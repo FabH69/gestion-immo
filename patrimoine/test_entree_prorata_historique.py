@@ -68,5 +68,5 @@ class EntreeAuProrataHistoriqueTests(TestCase):
         import importlib
 
         self.ancienne_reprise()
-        importlib.import_module("patrimoine.migrations.0094_mois_entree_historique").refaire(None, None)
+        importlib.import_module("patrimoine.migrations.0095_mois_entree_historique").refaire(None, None)
         self.verifier()

@@ -9,7 +9,7 @@ from django.test import TestCase
 
 from .annexe2072 import colonne, loyers_detailles
 from .models import Bail, Bien, EncaissementHistorique, Echeance, Locataire, Lot, Paiement, Proprietaire, Versement
-from .reprise_historique import convertir, reconstruire
+from .reprise_historique import convertir, reconstruire, solder_avant_historique
 
 
 class ChangementDeLocataireTests(TestCase):
@@ -200,3 +200,46 @@ class BailTermineTests(TestCase):
         self.assertEqual({e.periode.month: e.montant_paye for e in klobo.echeances.filter(periode__year=2025)},
                          {1: D("680"), 2: D("680"), 3: D("680"), 4: D("136")})
         self.assertEqual(voldoire.echeances.get(periode=date(2025, 4, 1)).montant_paye, D("560"))
+
+
+class AvantHistoriqueTests(TestCase):
+    """M. Lassus : décembre 2022 « en retard » (569 € dû, 227,03 € payé) alors que l'ancien suivi commence en janvier
+    2023. Un loyer d'avant l'historique n'est pas un impayé : soldé (ou retiré s'il n'a aucun paiement)."""
+
+    def setUp(self):
+        proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Saint Pierre", adresse="1 rue", code_postal="69000", ville="Lyon")
+        self.lot = Lot.objects.create(bien=bien, designation="Saint Pierre 2")
+        self.lassus = Bail.objects.create(lot=self.lot, type=Bail.Type.NU, date_debut=date(2021, 6, 30), date_fin=date(2024, 6, 30),
+                                          actif=False, loyer_hc=D("569"), charges=D("0"), jour_echeance=1)
+        # vieux loyer créé par l'appli avant la reprise : décembre 2022
+        Echeance.objects.create(bail=self.lassus, periode=date(2022, 12, 1), nature=Echeance.Nature.LOYER, loyer_hc=D("569"),
+                                charges=D("0"), date_exigibilite=date(2022, 12, 1))
+        # suivi repris à partir de janvier 2023 ; quelques mois payés plus que 569 € (révision non saisie)
+        for a in (2023, 2024):
+            for m in range(1, 13):
+                if (a, m) <= (2024, 6):
+                    montant = D("569") + (D("113.51") if (a, m) in ((2023, 7), (2023, 8)) else 0)
+                    EncaissementHistorique.objects.create(lot=self.lot, mois=date(a, m, 1), montant=montant)
+
+    def verifier(self):
+        dec = self.lassus.echeances.get(periode=date(2022, 12, 1))
+        self.assertEqual(dec.montant_paye, D("227.02"))  # le surplus de 2023 reste compté (argent reçu)
+        self.assertEqual(dec.reste_du, 0)
+        self.assertEqual(dec.motif_remise, "Antérieur à l'historique repris : réglé hors de l'appli")
+        novembre = Echeance.objects.create(bail=self.lassus, periode=date(2022, 11, 1), nature=Echeance.Nature.LOYER,
+                                           loyer_hc=D("569"), charges=D("0"), date_exigibilite=date(2022, 11, 1))
+        solder_avant_historique()
+        self.assertFalse(Echeance.objects.filter(pk=novembre.pk).exists())  # rien payé, avant l'historique : retiré
+        self.assertEqual(sum((e.reste_du for e in self.lassus.echeances.all()), D(0)), 0)
+
+    def test_reprise(self):
+        convertir(aujourdhui=date(2026, 1, 15))
+        self.verifier()
+
+    def test_refaire_la_repartition(self):
+        convertir(aujourdhui=date(2026, 1, 15))
+        reconstruire(aujourdhui=date(2026, 1, 15), lots=[self.lot])
+        self.verifier()
+        reconstruire(aujourdhui=date(2026, 1, 15))
+        self.verifier()

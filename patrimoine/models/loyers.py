@@ -162,16 +162,27 @@ class Echeance(models.Model):
                 echeance.actualiser_loyer()
         return crees
 
-    def actualiser_loyer(self):
+    def actualiser_loyer(self, meme_si_paye_en_partie=False):
         """Échéance pas encore réglée ni corrigée à la main : reprend le loyer en vigueur ce mois-là (après une révision)
-        et les charges du bail."""
-        if self.ajustee or self.nature != self.Nature.LOYER or self.paiements.exists():
+        et les charges du bail.
+
+        meme_si_paye_en_partie : sert pour une réduction temporaire saisie après coup ; un loyer payé en partie (le
+        locataire a déjà versé le montant réduit) est aussi recalculé, puis son statut remis à jour. Jamais un loyer
+        déjà soldé, ni un recalcul qui ferait passer le loyer sous ce qui a déjà été payé."""
+        if self.ajustee or self.nature != self.Nature.LOYER:
+            return False
+        paye = self.paiements.exists()
+        if paye and (not meme_si_paye_en_partie or self.statut == self.Statut.PAYE):
             return False
         loyer, charges = self.bail.montants_du_mois(self.periode)
         if (self.loyer_hc, self.charges) == (loyer, charges):
             return False
+        if paye and loyer + charges < self.montant_paye:
+            return False
         self.loyer_hc, self.charges = loyer, charges
         self.save(update_fields=["loyer_hc", "charges"])
+        if paye:
+            self.mettre_a_jour_statut()
         return True
 
 

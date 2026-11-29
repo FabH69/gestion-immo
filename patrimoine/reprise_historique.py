@@ -15,15 +15,19 @@ premier loyer du nouveau locataire au prorata : il est alors tout à lui.
 
 Pendant la reprise seulement, un mois payé presque entièrement (écart d'au plus 5 % : ancien loyer avant une révision
 non saisie, arrondi) est soldé par une remise « Écart de reprise de l'historique », visible sur le loyer : le loyer
-n'est pas modifié. Les paiements saisis ensuite suivent la règle stricte : seul un règlement reçu rend un loyer payé."""
+n'est pas modifié. À l'inverse, quelques centimes de trop sur un mois (au plus 1 € : prorata d'entrée arrondi par
+l'ancien suivi, 560 € reçus pour 559,67 €) restent sur ce mois : ils ne passent pas au mois suivant, sinon chaque mois
+suivant serait réglé par deux paiements (699,67 € + 0,33 €) et le décalage courrait jusqu'au dernier mois. Les paiements saisis ensuite suivent la règle stricte : seul un règlement reçu rend un loyer payé."""
 import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 
 NOTE = "Repris du suivi historique"
 MOTIF_ECART = "Écart de reprise de l'historique"
+MOTIF_AVANT = "Antérieur à l'historique repris : réglé hors de l'appli"
 ECART_MAX = Decimal("0.05")  # au plus 5 % du loyer du mois
 ECART_ENTREE = Decimal("1")  # mois d'entrée : montant égal au premier loyer du nouveau locataire, à 1 € près (arrondis)
+ARRONDI_MAX = Decimal("1.00")  # trop-perçu d'arrondi gardé sur son mois au lieu de passer au mois suivant
 
 
 def _mois_suivant(d):
@@ -147,13 +151,21 @@ def _repartir(v, bail, mois, limite, touches):
             touches[e.pk] = e
             reste -= part
 
+    propre = None
     if mois <= limite and not (bail.date_fin and mois > bail.date_fin):
-        payer(_echeance(bail, mois))
+        propre = _echeance(bail, mois)
+        payer(propre)
     premier = bail.echeances.filter(nature=Echeance.Nature.LOYER).order_by("periode").values_list("periode", flat=True).first()
     periode = max(premier, bail.date_debut.replace(day=1)) if premier else mois
     while reste > 0 and periode < mois:  # mois plus anciens, y compris un mois sans rien reçu entre deux paiements
         payer(_echeance(bail, periode))
         periode = _mois_suivant(periode)
+    if 0 < reste <= ARRONDI_MAX and propre is not None:
+        part = propre.paiements.filter(versement=v).first()
+        if part:  # centimes d'arrondi : gardés sur le mois payé, pas reportés sur le suivant
+            part.montant += reste
+            part.save(update_fields=["montant"])
+            reste = Decimal(0)
     periode = _mois_suivant(mois)
     while reste > 0 and periode <= limite and not (bail.date_fin and periode > bail.date_fin):
         payer(_echeance(bail, periode))
@@ -177,7 +189,7 @@ def _solder_ecarts(touches):
 
 def _retirer_soldes(echeances):
     """Retire les remises d'écart de reprise (avant de refaire la répartition)."""
-    for e in echeances.filter(motif_remise=MOTIF_ECART):
+    for e in echeances.filter(motif_remise__in=[MOTIF_ECART, MOTIF_AVANT]):
         e.remise, e.motif_remise = 0, ""
         e.save(update_fields=["remise", "motif_remise"])
 
@@ -217,7 +229,39 @@ def reconstruire(aujourdhui=None, lots=None):
     _solder_ecarts(touches)
     if lots is not None:
         nettoyer_hors_bail(lots)
+    solder_avant_historique(lots)
     return len(repris)
+
+
+def solder_avant_historique(lots=None):
+    """Loyers d'avant le premier mois de l'ancien suivi repris pour le logement : l'appli ne sait pas ce qui a été reçu,
+    ce ne sont donc pas des impayés. Sans aucun paiement : retirés. Payés en partie (par le surplus d'un mois suivant,
+    ex. décembre 2022 de M. Lassus, 227,03 € sur 569 €) : le reste est soldé par une remise « Antérieur à l'historique
+    repris », visible sur le loyer. Renvoie le nombre de loyers retirés ou soldés."""
+    from django.db.models import Min
+
+    from .models import Echeance, Versement
+
+    qs = Versement.objects.filter(notes__startswith=NOTE, annule=False)
+    if lots is not None:
+        qs = qs.filter(bail__lot__in=lots)
+    n = 0
+    for lot_id, premier in qs.order_by().values_list("bail__lot_id").annotate(premier=Min("date")):
+        avant = Echeance.objects.filter(bail__lot_id=lot_id, nature=Echeance.Nature.LOYER,
+                                        periode__lt=premier.replace(day=1)).exclude(statut=Echeance.Statut.PAYE)
+        for e in avant:
+            du = e.reste_du
+            if du <= 0:
+                continue
+            if not e.paiements.exists() and not e.remise:
+                e.delete()
+            else:
+                e.remise = (e.remise or 0) + du
+                e.motif_remise = MOTIF_AVANT
+                e.save(update_fields=["remise", "motif_remise"])
+                e.mettre_a_jour_statut()
+            n += 1
+    return n
 
 
 MOTIF_DOUBLON = "Doublon de l'historique repris : loyer en dehors des dates du bail"
@@ -321,4 +365,6 @@ def convertir(historiques=None, aujourdhui=None, bail_suivant=False):
         h.delete()
         converties += 1
     _solder_ecarts(touches)
+    if converties:
+        solder_avant_historique({h.lot for h in lignes})
     return converties, laissees
