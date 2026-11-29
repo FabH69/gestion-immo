@@ -229,6 +229,11 @@ def biens_lmnp(request):
     contexte = {**admin.site.each_context(request), "title": f"Bilan LMNP (2031) – {annee}", "annee": annee,
                 "annees": annees_disponibles(), **lmnp.bilan(annee, lot.pk if lot else None), "onglets": onglets("lmnp", "2031"),
                 "libelle_regime": "LMNP", "lien_regime": reverse("compta_lmnp"), "lots_lmnp": lots, "lot_choisi": lot}
+    from .. import dossiers, droits, soldes
+
+    dossier = dossiers.trouver("2031")
+    if dossier and droits.niveau(request.user, "loyers") != droits.AUCUN:  # solde des comptes du LMNP au bilan
+        contexte["disponibilites"] = soldes.disponibilites(dossier, annee)
     return render(request, "patrimoine/lmnp.html", contexte)
 
 

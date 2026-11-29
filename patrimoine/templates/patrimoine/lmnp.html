@@ -72,6 +72,11 @@ select.choix-annee { height: 34px !important; border-radius: 999px; padding: 0 1
     <tr class="fort"><td>Résultat fiscal (régime réel)</td><td class="m {% if total.resultat_fiscal < 0 %}neg{% endif %}">{{ total.resultat_fiscal|floatformat:"2g" }} €</td></tr>
     <tr><td class="aide">Micro-BIC (pour comparer)</td><td class="m aide">{{ total.micro_imposable|floatformat:"0g" }} € imposables</td></tr>
   </table>
+  {% if disponibilites and not lot_choisi %}
+  <h2 style="margin-top:14px">Bilan au 31/12/{{ annee }} · Trésorerie</h2>
+  <table class="bilan">{% for s in disponibilites.controles %}<tr><td><a href="{% url 'controle_solde' s.compte.pk annee %}">{{ s.compte.nom }}</a> <span class="aide">{{ s.etat.1 }}{% if s.verrouille %} · 🔒{% endif %}</span></td><td class="m">{% if s.final is not None %}{{ s.final|floatformat:"2g" }} €{% else %}à saisir{% endif %}</td></tr>{% endfor %}
+    <tr class="fort"><td>Disponibilités ({{ disponibilites.ligne }})</td><td class="m">{{ disponibilites.total|floatformat:"2g" }} €</td></tr></table>
+  {% endif %}
   <p class="aide" style="margin-top:12px">Les recettes viennent des baux (Chazay), du suivi des encaissements ou des réservations importées (Chasselay). Les intérêts et l'assurance des prêts sont calculés depuis Finances › Prêts. Les charges de la courte durée saisies dans « Charges mensuelles » (taxe foncière, copropriété, PNO…) sont déjà comptées : ne les ressaisissez pas ici. Les amortissements ne peuvent pas créer de déficit ; l'excédent se reporte sur les années suivantes. Le micro-BIC applique 50 % d'abattement en meublé classique et 30 % en meublé de tourisme non classé (règles 2025). Document d'aide : faites valider la déclaration 2031 par votre comptable.</p>
 </div>
 {% endif %}

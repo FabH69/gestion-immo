@@ -248,3 +248,45 @@ class RegleRapprochement(models.Model):
     def correspond(self, ligne):
         motif = normaliser(self.motif)
         return bool(motif) and motif in ligne.texte
+
+
+class ExerciceBancaire(models.Model):
+    """Une année d'un compte bancaire : soldes saisis à la main (quand aucun relevé importé ne les donne) et verrou de
+    la saisie. Le solde au 1/1 de l'année N est le solde au 31/12 de N-1 ; il ne se saisit que pour la première année
+    suivie. Verrouillé : plus d'import, de rapprochement ni de modification des mouvements de l'année sur ce compte,
+    jusqu'au déverrouillage (gardé dans l'historique : verrouillé le / déverrouillé le)."""
+
+    compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="exercices")
+    annee = models.PositiveSmallIntegerField("année")
+    solde_initial = models.DecimalField(
+        "solde au 1er janvier (saisi)", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Seulement pour la première année suivie dans l'appli : ensuite, c'est le solde au 31/12 de l'année d'avant.")
+    solde_final = models.DecimalField(
+        "solde au 31 décembre (relevé de la banque)", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Recopié du relevé de décembre ; vide : celui du dernier relevé importé de l'année.")
+    verrouille = models.BooleanField("saisie verrouillée", default=False)
+    verrouille_le = models.DateTimeField("verrouillée le", null=True, blank=True)
+    deverrouille_le = models.DateTimeField("déverrouillée le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "année d'un compte bancaire"
+        verbose_name_plural = "années des comptes bancaires"
+        ordering = ["compte", "-annee"]
+        constraints = [models.UniqueConstraint(fields=["compte", "annee"], name="exercice_bancaire_unique")]
+
+    def __str__(self):
+        return f"{self.compte.nom} {self.annee}{' (verrouillée)' if self.verrouille else ''}"
+
+    @property
+    def motif(self):
+        return f"Saisie {self.annee} du compte {self.compte.nom} verrouillée"
+
+    comment_debloquer = "cliquez sur « Déverrouiller » sur la page Contrôle du solde de ce compte (Ma comptabilité › ⚙️ Paramètres)"
+
+    @classmethod
+    def annees_verrouillees(cls, compte_id):
+        return set(cls.objects.filter(compte_id=compte_id, verrouille=True).values_list("annee", flat=True))
+
+    @classmethod
+    def est_verrouillee(cls, compte_id, annee):
+        return cls.objects.filter(compte_id=compte_id, annee=annee, verrouille=True).exists()

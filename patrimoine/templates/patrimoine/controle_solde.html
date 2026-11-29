@@ -1,0 +1,64 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.solde-d { max-width: 760px; }
+.solde-d table { width: 100%; border-collapse: collapse; }
+.solde-d td { padding: 8px 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); vertical-align: top; }
+.solde-d td.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.solde-d tr.fort td { font-weight: 700; }
+.solde-d tr.sous td { color: var(--body-quiet-color, #666); font-size: 0.92em; padding-left: 22px; }
+.solde-d .ecart-ok { color: #1a7f37; } .solde-d .ecart-ko { color: #b42318; }
+.solde-d form.soldes-f { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: end; }
+.solde-d form.soldes-f label { display: block; font-weight: 600; margin-bottom: 4px; }
+.solde-d form.soldes-f input { width: 100%; box-sizing: border-box; }
+.solde-d .nav-annees { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; flex-wrap: wrap; }
+.solde-d .verrou { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Contrôle du solde</div>{% endblock %}
+{% block content %}
+<div class="solde-d">
+<div class="titre-liste titre-compta"><h1>Contrôle du solde {{ annee }}</h1></div>
+<p class="petit-d">{{ compte.nom }}{% if compte.banque %} · {{ compte.banque }}{% endif %} · {{ compte.proprietaire }} · suivi {% if compte.mode == "releve" %}🏦 par le relevé de banque{% else %}✍️ en saisie{% endif %}</p>
+<div class="nav-annees"><a class="button" href="{{ precedente }}">← {{ annee|add:"-1" }}</a>{% if suivante %}<a class="button" href="{{ suivante }}">{{ annee|add:"1" }} →</a>{% endif %}
+  <span class="pill-d {{ c.etat.0 }}">{{ c.etat.1 }}</span>{% if c.verrouille %}<span class="pill-d lock">🔒 Saisie {{ annee }} verrouillée</span>{% endif %}</div>
+
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Solde au 1/1 + mouvements = solde au 31/12</h2>
+  <table>
+    <tr><td>Solde au 1/1/{{ annee }}<br><span class="petit-d">{{ c.origine_initial|default:"inconnu : saisissez-le ci-dessous (première année suivie)" }}</span></td><td class="m">{% if c.initial is not None %}{{ c.initial|euros:2 }}{% else %}–{% endif %}</td></tr>
+    {% for libelle, montant in c.detail %}<tr class="sous"><td>{{ libelle }}</td><td class="m">{{ montant|euros:2 }}</td></tr>{% empty %}<tr class="sous"><td>Aucun mouvement {% if c.source == "releve" %}importé{% else %}saisi{% endif %} en {{ annee }}</td><td class="m">–</td></tr>{% endfor %}
+    <tr><td>Mouvements de l'année<br><span class="petit-d">{% if c.source == "releve" %}lignes du relevé importées, rapprochées ou non{% if c.a_traiter %} (dont {{ c.a_traiter }} encore à traiter){% endif %}{% else %}saisies de l'appli sur les biens du compte (aucun relevé importé pour {{ annee }}){% endif %}</span></td><td class="m">{{ c.mouvements|euros:2 }}</td></tr>
+    <tr class="fort"><td>Solde calculé au 31/12/{{ annee }}</td><td class="m">{% if c.calcule is not None %}{{ c.calcule|euros:2 }}{% else %}–{% endif %}</td></tr>
+    <tr><td>Solde de la banque au 31/12/{{ annee }}<br><span class="petit-d">{% if c.origine_banque %}{{ c.origine_banque }}{% else %}aucun relevé importé ne le donne : recopiez-le ci-dessous{% endif %}</span></td><td class="m">{% if c.banque is not None %}{{ c.banque|euros:2 }}{% else %}–{% endif %}</td></tr>
+    <tr class="fort"><td>Écart{% if c.point %} <span class="petit-d">(au {{ c.point|date:"d/m/Y" }}, jour du solde lu)</span>{% endif %}</td><td class="m {% if c.ecart == 0 %}ecart-ok{% elif c.ecart is not None %}ecart-ko{% endif %}">{% if c.ecart is not None %}{{ c.ecart|euros:2 }}{% if c.ecart == 0 %} ✓{% endif %}{% else %}–{% endif %}</td></tr>
+  </table>
+  {% if c.ecart %}<p class="petit-d">Un écart veut dire qu'un mouvement manque ou est en trop{% if c.source == "releve" %} : un relevé d'un mois n'a peut-être pas été importé, ou une ligne a été mal lue{% else %} : un loyer, une facture ou une échéance n'a pas été saisi, ou a été saisi à une autre date{% endif %}.{% if c.source == "releve" %} <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}&onglet=toutes">Voir les lignes du relevé</a>{% endif %}</p>{% endif %}
+  <p class="petit-d">Solde au 31/12 retenu : <b>{% if c.final is not None %}{{ c.final|euros:2 }}{% else %}–{% endif %}</b>{% if c.final is not None %} ({% if c.banque is not None %}celui de la banque{% else %}le calculé{% endif %}){% endif %}. Il devient le solde au 1/1/{{ annee|add:"1" }} et les disponibilités du bilan (LMNP, SARL, société à l'IS).</p>
+</section>
+
+{% if peut_modifier and not c.verrouille %}
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Soldes recopiés du relevé de la banque</h2>
+  <form method="post" class="soldes-f">{% csrf_token %}<input type="hidden" name="action" value="soldes">
+    {% if not c.initial_reprise %}<div><label for="si">Solde au 1/1/{{ annee }}</label><input id="si" name="solde_initial" inputmode="decimal" value="{% if c.exercice.solde_initial is not None %}{{ c.exercice.solde_initial|stringformat:'s' }}{% endif %}" placeholder="ex. 1 234,56"><span class="petit-d">Première année suivie seulement.</span></div>{% endif %}
+    <div><label for="sf">Solde au 31/12/{{ annee }}</label><input id="sf" name="solde_final" inputmode="decimal" value="{% if c.exercice.solde_final is not None %}{{ c.exercice.solde_final|stringformat:'s' }}{% endif %}" placeholder="vide : celui du relevé importé"><span class="petit-d">Sur le relevé de décembre ; négatif si à découvert.</span></div>
+    <div><button type="submit" class="button default">Enregistrer</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="bloc-d">
+  <h2>Verrouiller la saisie {{ annee }} de ce compte</h2>
+  {% if c.verrouille %}
+  <p>🔒 Verrouillée le {{ c.exercice.verrouille_le|date:"d/m/Y à H:i" }} : plus d'import, de rapprochement ni de modification des mouvements de {{ annee }} sur ce compte{% if compte.mode == "saisie" %}, ni d'encaissement de loyer daté de {{ annee }} sur ses biens (page Encaisser le mois){% endif %}.</p>
+  {% if peut_modifier %}<form method="post" class="verrou">{% csrf_token %}<input type="hidden" name="action" value="deverrouiller"><button type="submit" class="button" onclick="return confirm('Déverrouiller rouvre l\'import et le rapprochement de {{ annee }} sur ce compte. Continuer ?')">Déverrouiller</button></form>{% endif %}
+  {% else %}
+  <p class="petit-d">Une fois l'année contrôlée (écart à zéro){% if c.a_traiter %} et ses {{ c.a_traiter }} ligne{{ c.a_traiter|pluralize }} à traiter rapprochée{{ c.a_traiter|pluralize }}{% endif %}, verrouillez-la : plus d'import, de rapprochement ni de modification des mouvements de {{ annee }} sur ce compte. On peut déverrouiller à tout moment.</p>
+  {% if peut_modifier %}<form method="post" class="verrou">{% csrf_token %}<input type="hidden" name="action" value="verrouiller"><button type="submit" class="button default">🔒 Verrouiller {{ annee }}</button>{% if c.ecart %}<span class="petit-d ecart-ko">Attention : il reste un écart de {{ c.ecart|euros:2 }}.</span>{% endif %}</form>{% endif %}
+  {% endif %}
+  {% if historique %}<p class="petit-d" style="margin-top:10px">Historique : {% for h in historique %}{{ h.annee }} verrouillée le {{ h.verrouille_le|date:"d/m/Y" }}{% if h.deverrouille_le %}, déverrouillée le {{ h.deverrouille_le|date:"d/m/Y" }}{% endif %}{% if h.verrouille %} 🔒{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</section>
+<p class="petit-d" style="margin-top:12px"><a href="{% url 'compta_accueil' %}?annee={{ annee }}">← Ma comptabilité</a>{% if compte.mode == "releve" %} · <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a>{% endif %}</p>
+</div>
+{% endblock %}

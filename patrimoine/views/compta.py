@@ -264,8 +264,15 @@ def compta_accueil(request):
             biens_par_dossier[d["code"]] = set(qs.values_list("pk", flat=True))
             d["proprietaires_biens"] = set(qs.values_list("proprietaire_id", flat=True))
         par_dossier = comptes_par_dossier(liste, biens_par_dossier)
+        from .. import soldes
+
+        controles = {}
         for c in cartes:
             c["comptes"] = par_dossier.get(c["code"], [])
+            for compte in c["comptes"]:  # contrôle du solde de l'année affichée et verrou, compte par compte
+                if compte.pk not in controles:
+                    controles[compte.pk] = soldes.controle(compte, annee)
+                compte.controle = controles[compte.pk]
         contexte["parametres"] = True
         contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
         contexte["ouvert"] = request.GET.get("ouvert", "")
@@ -307,6 +314,10 @@ def dossier_compta(request, code):
                 "lien_saisie": r["lien_factures"] + (f"&bien={bien.pk}" if bien else ""),
                 "onglets": dossiers.onglets(dossier, "accueil", annee), "libelle_regime": dossier["titre"],
                 "retour": request.get_full_path()}
+    if acces is None or acces.get("loyers"):  # bilan au 31/12 (LMNP, société) : soldes des comptes bancaires du dossier
+        from .. import soldes
+
+        contexte["disponibilites"] = soldes.disponibilites(dossier, annee)
     return render(request, "patrimoine/dossier_compta.html",
                   {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · comptabilité {annee}"})
 

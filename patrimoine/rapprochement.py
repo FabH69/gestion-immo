@@ -659,13 +659,20 @@ def importer(compte, nom, contenu):
                                       date_debut=min((l.date for l in lu.lignes), default=None),
                                       date_fin=max((l.date for l in lu.lignes), default=None),
                                       solde_debut=lu.solde_debut, solde_fin=lu.solde_fin, controle=controle)
+    from .models import ExerciceBancaire
+
     vus, nouvelles = Counter(), 0
+    verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
+    imp.ecartees = Counter()  # lignes d'une année verrouillée sur ce compte : non importées
     existantes = set(LigneReleve.objects.filter(compte=compte).values_list("empreinte", flat=True))
     for l in lu.lignes:
         cle = (l.date, l.montant, normaliser(l.libelle))
         empreinte = LigneReleve.calculer_empreinte(compte.pk, l.date, l.montant, l.libelle, vus[cle])
         vus[cle] += 1
         if empreinte in existantes:
+            continue
+        if l.date.year in verrouillees:
+            imp.ecartees[l.date.year] += 1
             continue
         LigneReleve.objects.create(compte=compte, releve=imp, date=l.date, libelle=l.libelle[:255], detail=l.detail,
                                    montant=l.montant, empreinte=empreinte)
