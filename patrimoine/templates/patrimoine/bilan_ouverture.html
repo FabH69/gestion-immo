@@ -49,11 +49,12 @@
     <tr class="titre"><td colspan="3">{{ r.titre }}</td></tr>
     {% for l in r.lignes %}<tr>
       <td>{% if r.code == "tresorerie" %}<select name="l_{{ l.pk }}_compte" aria-label="Compte bancaire"><option value="">compte bancaire…</option>{% for c in b.comptes %}<option value="{{ c.pk }}"{% if c.pk == l.compte_bancaire_id %} selected{% endif %}>{{ c.nom }}</option>{% endfor %}</select>{% endif %}
-        <input type="text" name="l_{{ l.pk }}_libelle" value="{{ l.libelle }}" aria-label="Libellé">{% if l.import_fec %}<span class="petit-d">repris du FEC</span>{% endif %}</td>
+        <input type="text" name="l_{{ l.pk }}_libelle" value="{{ l.libelle }}" aria-label="Libellé">{% if l.import_fec %}<span class="petit-d">repris du FEC</span>{% endif %}
+        {% if r.code in b.par_bien_rubriques and b.biens|length > 1 %}<select name="l_{{ l.pk }}_bien" aria-label="Bien"><option value="">bien…</option>{% for x in b.biens %}<option value="{{ x.pk }}"{% if x.pk == l.bien_id %} selected{% endif %}>{{ x.nom }}</option>{% endfor %}</select>{% endif %}</td>
       <td><label class="petit-d"><input type="checkbox" name="l_{{ l.pk }}_suppr"> supprimer</label></td>
       <td class="m"><input class="mt" type="text" inputmode="decimal" name="l_{{ l.pk }}_montant" value="{{ l.montant|stringformat:'s' }}" aria-label="Montant"></td></tr>{% endfor %}
     {% if r.code == "tresorerie" %}{% for c in b.comptes_sans_ligne %}<tr><td>{{ c.nom }}{% if c.banque %} <span class="petit-d">{{ c.banque }}</span>{% endif %}</td><td></td><td class="m"><input class="mt" type="text" inputmode="decimal" name="n_cpt_{{ c.pk }}" placeholder="solde au 31/12" aria-label="Solde de {{ c.nom }}"></td></tr>{% endfor %}{% endif %}
-    <tr><td><input type="text" name="n_{{ r.code }}_libelle" placeholder="+ ajouter : libellé{% if r.code == 'associes' %} (nom de l'associé){% elif r.code == 'emprunts' %} (banque, prêt){% endif %}" aria-label="Nouvelle ligne">{% if r.code == "tresorerie" %}<select name="n_{{ r.code }}_compte" aria-label="Compte bancaire"><option value="">compte bancaire…</option>{% for c in b.comptes %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select>{% endif %}</td><td></td>
+    <tr><td><input type="text" name="n_{{ r.code }}_libelle" placeholder="+ ajouter : libellé{% if r.code == 'associes' %} (nom de l'associé){% elif r.code == 'emprunts' %} (banque, prêt){% endif %}" aria-label="Nouvelle ligne">{% if r.code == "tresorerie" %}<select name="n_{{ r.code }}_compte" aria-label="Compte bancaire"><option value="">compte bancaire…</option>{% for c in b.comptes %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select>{% endif %}{% if r.code in b.par_bien_rubriques and b.biens|length > 1 %}<select name="n_{{ r.code }}_bien" aria-label="Bien"><option value="">bien…</option>{% for x in b.biens %}<option value="{{ x.pk }}">{{ x.nom }}</option>{% endfor %}</select>{% endif %}</td><td></td>
       <td class="m"><input class="mt" type="text" inputmode="decimal" name="n_{{ r.code }}_montant" placeholder="0,00" aria-label="Montant"></td></tr>
     {% if r.code == "emprunts" and b.prets %}<tr><td colspan="3" class="petit-d">Selon les prêts de l'appli au 31/12/{{ annee_bilan|add:"-1" }} : {{ b.emprunts_appli|euros:2 }}{% if b.ecart_emprunts %} · <span class="ecart-ko">écart {{ b.ecart_emprunts|euros:2 }}</span>{% elif b.ecart_emprunts == 0 %} · <span class="ecart-ok">identique ✓</span>{% endif %}</td></tr>{% endif %}
   {% endif %}{% endfor %}
@@ -65,6 +66,20 @@
 <p style="margin:12px 0"><b>Actif − passif : <span class="{% if b.ecart == 0 %}ecart-ok{% else %}ecart-ko{% endif %}">{{ b.ecart|euros:2 }}{% if b.ecart == 0 %} ✓ équilibré{% endif %}</span></b>{% if b.ecart %} <span class="petit-d">(le résultat de l'année {{ annee_bilan|add:"-1" }} est à mettre dans « Capital, réserves, report à nouveau » s'il n'est pas encore affecté)</span>{% endif %}</p>
 <button type="submit" class="button default">Enregistrer le bilan d'ouverture</button>
 </form>
+{% if b.par_bien.utile %}
+<section class="bloc-d" style="margin-top:16px">
+  <h2>Ventilation par bien au 31/12/{{ annee_bilan|add:"-1" }}</h2>
+  <p class="petit-d" style="margin-top:0">Immobilisations du registre et emprunts rattachés à chaque bien (choisissez le bien de chaque emprunt ci-dessus). Les capitaux propres, la banque et les comptes d'associés restent au niveau du dossier.</p>
+  <div class="defile-a"><table>
+    <tr><th>Bien</th><th class="m">Immobilisations brutes</th><th class="m">Amortissements</th><th class="m">Net</th><th class="m">Emprunts</th><th class="m">Selon les prêts de l'appli</th><th class="m">Dépôts reçus</th><th class="m">Net − emprunts − dépôts</th></tr>
+    {% for x in b.par_bien.biens %}<tr><td>{{ x.bien.nom }}{% if x.nb %} <span class="petit-d">{{ x.nb }} fiche{{ x.nb|pluralize }}</span>{% endif %}</td>
+      <td class="m">{{ x.brut|euros:2 }}</td><td class="m">{{ x.amort|euros:2 }}</td><td class="m">{{ x.net|euros:2 }}</td><td class="m">{{ x.emprunts|euros:2 }}</td>
+      <td class="m">{% if x.prets %}{{ x.emprunts_appli|euros:2 }}{% if x.ecart %} <span class="ecart-ko">écart {{ x.ecart|euros:2 }}</span>{% else %} <span class="ecart-ok">✓</span>{% endif %}{% else %}<span class="petit-d">pas de prêt</span>{% endif %}</td>
+      <td class="m">{{ x.depots|euros:2 }}</td><td class="m">{{ x.reste|euros:2 }}</td></tr>{% endfor %}
+    {% if b.par_bien.sans_bien %}<tr><td colspan="4"><span class="ecart-ko">Sans bien</span> : {% for l in b.par_bien.sans_bien %}{{ l.libelle|default:l.get_rubrique_display }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td class="m">{{ b.par_bien.total_sans_bien|euros:2 }}</td><td colspan="3"></td></tr>{% endif %}
+  </table></div>
+</section>
+{% endif %}
 <p class="petit-d" style="margin-top:12px">Les déficits reportables et, en LMNP, les amortissements non déduits (ARD) ne sont pas au bilan : saisissez-les sur <a href="{% url 'reprise_immobilisations' d.code %}?annee={{ annee_bilan }}">Reprendre l'existant</a>{% if d.formulaire == "2031" %} et dans <a href="{% url 'declaration_revenus' %}">Ma déclaration de revenus</a> (déficits antérieurs){% endif %}.</p>
 </div>
 {% endblock %}

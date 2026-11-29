@@ -26,12 +26,48 @@ RACINES = [("512", R.TRESORERIE), ("514", R.TRESORERIE), ("517", R.TRESORERIE), 
            ("411", R.CREANCES), ("4181", R.CREANCES), ("486", R.AUTRE_ACTIF), ("487", R.DETTES), ("40", R.DETTES)]
 
 
+PAR_BIEN = (R.EMPRUNTS, R.DEPOTS)  # rubriques qu'on rattache à un bien
+
+
+def bien_propose(libelle, biens):
+    """Le bien d'une ligne : le seul du dossier, ou celui que cite le libellé du compte (nom, adresse, ville)."""
+    from .fec import bien_du_libelle
+
+    if len(biens) == 1:
+        return biens[0]
+    return bien_du_libelle(libelle, biens)
+
+
+def ventilation(dossier, annee, reg, lignes, prets, fin):
+    """Bilan par bien : immobilisations du registre (brut, amortissements, net), emprunts et dépôts rattachés au bien,
+    capital restant dû des prêts de l'appli pour ce bien, et ce qui reste au bien (net − emprunts − dépôts)."""
+    biens = list(dossiers.biens(dossier))
+    res = []
+    for b in biens:
+        immos = [l for l in reg if l["immo"].bien_id == b.pk]
+        brut = sum((l["valeur"] for l in immos), ZERO)
+        amort = sum((l["amort"] for l in immos), ZERO)
+        net = sum((l["net"] for l in immos), ZERO)
+        emprunts = sum((l.montant for l in lignes if l.bien_id == b.pk and l.rubrique == R.EMPRUNTS), ZERO)
+        depots = sum((l.montant for l in lignes if l.bien_id == b.pk and l.rubrique == R.DEPOTS), ZERO)
+        prets_bien = [p for p in prets if p.bien_id == b.pk]
+        appli = sum((p.capital_restant_du(fin) for p in prets_bien), ZERO)
+        res.append({"bien": b, "nb": len(immos), "brut": brut, "amort": amort, "net": net, "emprunts": emprunts, "depots": depots,
+                    "prets": prets_bien, "emprunts_appli": appli, "ecart": emprunts - appli if prets_bien else None,
+                    "reste": net - emprunts - depots})
+    sans = [l for l in lignes if l.rubrique in PAR_BIEN and l.bien_id is None]
+    return {"biens": res, "sans_bien": sans, "total_sans_bien": sum((l.montant for l in sans), ZERO),
+            "utile": len(biens) > 1 or any(l.bien_id for l in lignes)}
+
+
 def concerne(dossier):
     return dossier is not None and dossier["formulaire"] in ("2031", "societe")
 
 
 def rubrique_du_compte(compte, solde):
     """Rubrique d'un compte de bilan du FEC ; solde = débit − crédit (sens pour les comptes de tiers mixtes)."""
+    if compte.startswith("27"):
+        return R.AUTRE_ACTIF  # dépôts et cautionnements versés, prêts : immobilisations financières, non amorties
     if compte.startswith(("2", "28", "29", "6", "7")):
         return None
     for racine, rubrique in sorted(RACINES, key=lambda x: -len(x[0])):
@@ -73,11 +109,16 @@ def annees(dossier):
 
 def bilan(dossier, annee):
     """Le bilan d'ouverture au 31/12/(annee − 1) : rubriques, immobilisations du registre, totaux et contrôles."""
-    lignes = list(LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee).select_related("compte_bancaire", "import_fec"))
-    reg, total_reg = amortissements.registre(dossier, annee - 1)
-    immo_brut = total_reg["valeur"]
-    immo_amort = total_reg["anterieurs"] + total_reg["dotation"]
-    immo_net = total_reg["vnc"]
+    lignes = list(LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee)
+                  .select_related("compte_bancaire", "import_fec", "bien"))
+    # Situation au 31/12/(annee − 1) = amortissements antérieurs à la première année tenue (marche aussi pour les fiches
+    # reprises avec leur cumul à cette date) ; les immobilisations mises en service pendant l'année n'y sont pas.
+    reg, _ = amortissements.registre(dossier, annee)
+    reg = [{**l, "amort": l["anterieurs"], "net": l["valeur"] - l["anterieurs"]} for l in reg
+           if l["immo"].mise_en_service.year < annee and not l["sortie"]]
+    immo_brut = sum((l["valeur"] for l in reg), ZERO)
+    immo_amort = sum((l["amort"] for l in reg), ZERO)
+    immo_net = immo_brut - immo_amort
     rubriques = []
     for code, titre in R.choices:
         ls = [l for l in lignes if l.rubrique == code]
@@ -93,7 +134,9 @@ def bilan(dossier, annee):
     emprunts = next(r["total"] for r in rubriques if r["code"] == R.EMPRUNTS)
     comptes = comptes_du_dossier(dossier)
     sans_ligne = [c for c in comptes if not any(l.compte_bancaire_id == c.pk for l in lignes)]
-    return {"annee": annee, "fin": fin, "lignes": lignes, "rubriques": rubriques, "registre": reg,
+    par_bien = ventilation(dossier, annee, reg, lignes, prets, fin)
+    return {"annee": annee, "fin": fin, "lignes": lignes, "rubriques": rubriques, "registre": reg, "par_bien": par_bien,
+            "biens": [x["bien"] for x in par_bien["biens"]], "par_bien_rubriques": PAR_BIEN,
             "immo_brut": immo_brut, "immo_amort": immo_amort, "immo_net": immo_net, "nb_immos": len(reg),
             "actif": actif, "passif": passif, "ecart": actif - passif, "vide": not lignes and not reg,
             "prets": prets, "emprunts_appli": emprunts_appli, "ecart_emprunts": emprunts - emprunts_appli if prets else None,
@@ -120,6 +163,7 @@ def _verifier_compte(compte_id, annee):
 def depuis_fec(dossier, imp, annee):
     """Remplace les lignes reprises de ce FEC par ses soldes de bilan (classes 1, 4, 5). Renvoie le nombre de lignes."""
     comptes = comptes_du_dossier(dossier)
+    biens = list(dossiers.biens(dossier))
     LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee, import_fec=imp).delete()
     pris = {l.compte_bancaire_id for l in LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee,
                                                                                compte_bancaire__isnull=False)}
@@ -135,8 +179,9 @@ def depuis_fec(dossier, imp, annee):
         if compte:
             _verifier_compte(compte.pk, annee)
             pris.add(compte.pk)
+        bien = bien_propose(s.libelle, biens) if rubrique in PAR_BIEN else None
         LigneBilanOuverture.objects.create(dossier=dossier["code"], annee=annee, rubrique=rubrique, compte_bancaire=compte,
-                                           libelle=f"{s.compte} {s.libelle}".strip()[:200], compte_fec=s.compte,
+                                           libelle=f"{s.compte} {s.libelle}".strip()[:200], compte_fec=s.compte, bien=bien,
                                            montant=montant_rubrique(rubrique, solde), import_fec=imp)
         n += 1
     return n
@@ -154,6 +199,7 @@ def enregistrer(dossier, annee, post):
     """Formulaire de la page : lignes existantes (l_<pk>_…) modifiées ou supprimées, une ligne nouvelle par rubrique
     (n_<rubrique>_…) et une par compte bancaire sans ligne (n_cpt_<pk>). Renvoie (créées, modifiées, supprimées)."""
     comptes = {str(c.pk): c for c in comptes_du_dossier(dossier)}
+    biens = {str(b.pk): b.pk for b in dossiers.biens(dossier)}
     creees = modifiees = supprimees = 0
     for l in LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee):
         p = f"l_{l.pk}_"
@@ -168,13 +214,20 @@ def enregistrer(dossier, annee, post):
         libelle = post.get(p + "libelle", l.libelle).strip()[:200]
         compte = comptes.get(post.get(p + "compte", "")) if l.rubrique == R.TRESORERIE else None
         compte_id = compte.pk if compte else None
+        bien_id = l.bien_id
+        if l.rubrique in PAR_BIEN and p + "bien" in post:
+            bien_id = biens.get(post.get(p + "bien", ""))
         if montant is None:
             continue
         if (montant, libelle, compte_id) != (l.montant, l.libelle, l.compte_bancaire_id):
             _verifier_compte(l.compte_bancaire_id, annee)
             _verifier_compte(compte_id, annee)
-            l.montant, l.libelle, l.compte_bancaire_id = montant, libelle, compte_id
+            l.montant, l.libelle, l.compte_bancaire_id, l.bien_id = montant, libelle, compte_id, bien_id
             l.save()
+            modifiees += 1
+        elif bien_id != l.bien_id:
+            l.bien_id = bien_id
+            l.save(update_fields=["bien"])
             modifiees += 1
     for code, _ in R.choices:
         montant = _decimal(post.get(f"n_{code}_montant"))
@@ -183,7 +236,8 @@ def enregistrer(dossier, annee, post):
         compte = comptes.get(post.get(f"n_{code}_compte", "")) if code == R.TRESORERIE else None
         _verifier_compte(compte.pk if compte else None, annee)
         LigneBilanOuverture.objects.create(dossier=dossier["code"], annee=annee, rubrique=code, montant=montant, compte_bancaire=compte,
-                                           libelle=post.get(f"n_{code}_libelle", "").strip()[:200] or (compte.nom if compte else ""))
+                                           libelle=post.get(f"n_{code}_libelle", "").strip()[:200] or (compte.nom if compte else ""),
+                                           bien_id=biens.get(post.get(f"n_{code}_bien", "")) if code in PAR_BIEN else None)
         creees += 1
     for pk, compte in comptes.items():
         montant = _decimal(post.get(f"n_cpt_{pk}"))
