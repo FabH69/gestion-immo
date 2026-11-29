@@ -889,3 +889,10 @@ class ChoixGuideTests(Base):
         l = self.ligne("VIR RBT", "-800.00")
         r = self.choisir(l, nature="depot", bail=self.bail.pk)
         self.assertTrue(any("ne montre que 500,00 €" in m for m in self.messages(r)))
+
+    def test_scinder_lignes_vides_reprennent_la_categorie(self):
+        piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 23), fournisseur="Inelys", montant=D("1020"), ligne="6")
+        r = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/")
+        html = r.content.decode()
+        for i in range(4):  # la ligne de la facture et les lignes à remplir : ligne 6 déjà choisie
+            self.assertRegex(html, r'name="code_%d">.*?<option value="6" selected>' % i)

@@ -795,7 +795,8 @@ class PieceComptableAdmin(admin.ModelAdmin):
         else:
             lignes = [{"bien": p.bien, "montant": p.montant, "code": getattr(p, champ)} for p in existantes]
         nb_vides = max(2, 4 - len(lignes))
-        lignes += [{"bien": mere.bien, "montant": None, "code": ""} for _ in range(nb_vides)]
+        # lignes à remplir : même bien et même codification que la facture, à changer si besoin
+        lignes += [{"bien": mere.bien, "montant": None, "code": getattr(mere, champ)} for _ in range(nb_vides)]
         return render(request, "admin/patrimoine/piececomptable/scinder.html", {
             **self.admin_site.each_context(request), "opts": self.model._meta, "mere": mere, "lignes": lignes, "total": total,
             "biens": biens, "codes": codes, "par_rubrique": par_rubrique, "erreurs": erreurs, "nb": len(lignes),
