@@ -234,6 +234,44 @@ def avances_non_utilisees():
             for v in qs]
 
 
+def fins_et_debuts_de_bail():
+    """Cohérence des dates entre deux baux qui se suivent sur un même logement : bail précédent resté ouvert,
+    baux qui se chevauchent, ou bail précédent fermé la veille de l'entrée du suivant (fermeture automatique) avec un
+    loyer de quelques jours resté à payer : la vraie date de départ est peut-être plus tôt (Chazay : 30/10/2025 et non
+    02/11/2025, veille de l'entrée de Mme Picot). Une ligne par bail précédent à vérifier."""
+    import calendar
+    from datetime import timedelta
+
+    from .models import Bail, Echeance
+
+    baux = {}
+    for b in (Bail.objects.filter(lot__vendu=False).select_related("lot__bien").prefetch_related("locataires")
+              .order_by("lot_id", "date_debut", "pk")):
+        baux.setdefault(b.lot_id, []).append(b)
+    noms = lambda b: ", ".join(str(l) for l in b.locataires.all()) or "bail sans locataire"
+    lignes = []
+    for liste in baux.values():
+        for avant, apres in zip(liste, liste[1:]):
+            entree = f"entrée de {noms(apres)} le {apres.date_debut:%d/%m/%Y}"
+            if avant.date_fin is None:
+                motif = f"pas de date de fin, malgré l'{entree}"
+            elif avant.date_fin >= apres.date_debut:
+                motif = f"fin le {avant.date_fin:%d/%m/%Y}, après l'{entree}"
+            elif avant.date_fin == apres.date_debut - timedelta(days=1):
+                fin_mois = calendar.monthrange(avant.date_fin.year, avant.date_fin.month)[1]
+                if avant.date_fin.day == fin_mois:
+                    continue
+                e = avant.echeances.filter(nature=Echeance.Nature.LOYER, periode=avant.date_fin.replace(day=1)).first()
+                if e is None or e.reste_du <= 0:
+                    continue
+                motif = (f"fin le {avant.date_fin:%d/%m/%Y}, veille de l'{entree}, et {e.reste_du:.2f} € de loyer "
+                         f"pour {avant.date_fin.day} jour(s) encore à payer : vraie date de départ ?").replace(".", ",", 1)
+            else:
+                continue
+            lignes.append((f"bail:{avant.pk}:{apres.pk}", f"{_nom(avant.lot)} – {noms(avant)} : {motif}", _a("bail", avant.pk)))
+    return lignes
+
+
 # (code, niveau, titre, explication, icône, fonction, module de droits nécessaire pour la voir)
 CONTROLES = [
     ("bail_irl", BLOQUANT, "Baux sans IRL de référence", "La révision du loyer ne peut pas être calculée.", "irl", baux_sans_irl, "baux"),
@@ -267,6 +305,10 @@ CONTROLES = [
      "Ces encaissements ne sont pas encore des paiements reçus : rattachez-les au bon bail.", "facture", historique_non_repris, "loyers"),
     ("avance", A_COMPLETER, "Avances non utilisées", "Trop-perçus gardés pour les loyers suivants : à imputer ou à rembourser.",
      "banque", avances_non_utilisees, "loyers"),
+    ("bail_dates", A_COMPLETER, "Fins et débuts de bail à vérifier",
+     "Deux baux qui se suivent sur un logement : bail précédent resté ouvert, dates qui se chevauchent, ou fin mise "
+     "automatiquement la veille de l'entrée avec un loyer de quelques jours à payer. Corrigez la date de fin du bail "
+     "précédent : les loyers d'après le départ sont retirés.", "personne", fins_et_debuts_de_bail, "baux"),
 ]
 NIVEAUX = [(BLOQUANT, "Bloquent un document"), (A_COMPLETER, "À compléter")]
 # ce qui est vérifié, dit court pour « Tout est bon »
@@ -275,7 +317,8 @@ SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "
           "locataire_email": "e-mails des locataires", "bail_depot": "dépôts de garantie", "bail_pdl": "compteurs électriques",
           "chaudiere": "entretien des chaudières", "conciergerie": "factures de conciergerie", "booking": "imports Booking",
           "pret_tableau": "tableaux des prêts", "loyer_sans_reglement": "règlements des loyers",
-          "historique": "reprise de l'historique", "avance": "avances des locataires"}
+          "historique": "reprise de l'historique", "avance": "avances des locataires",
+          "bail_dates": "fins et débuts de bail"}
 
 
 def executer(user=None):
