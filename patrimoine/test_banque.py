@@ -773,7 +773,7 @@ class CategorieDepenseTests(Base):
     def test_liste_des_categories_dans_le_choix(self):
         self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
-        self.assertContains(r, "Dépense : catégorie")
+        self.assertContains(r, "Catégorie <b class=\"oblig\">*</b>", html=False)
         self.assertContains(r, "Assurance PNO (ligne 8)")
         self.assertContains(r, "Charges de copropriété (ligne 13)")
 
@@ -814,3 +814,78 @@ class CategorieDepenseTests(Base):
                               "repartir": "1"})
         piece = PieceComptable.objects.get()
         self.assertRedirects(r, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/", fetch_redirect_response=False)
+
+
+class ChoixGuideTests(Base):
+    """Formulaire « Choisir » : champs utiles selon « C'est… », obligatoires vérifiés, présélections, contrôles de cohérence."""
+
+    def choisir(self, l, **champs):
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                                {"action": "choisir", "ligne": l.pk, **champs}, follow=True)
+
+    def messages(self, r):
+        return [str(m) for m in r.context["messages"]]
+
+    def test_depense_sans_bien_ni_categorie_message_precis(self):
+        Bien.objects.create(proprietaire=self.proprio, nom="Autre", adresse="2 rue", code_postal="69000", ville="Lyon")
+        l = self.ligne("ASSURANCE DU PROPRIETAIRE NON O", "-11.53")
+        r = self.choisir(l, nature="depense", rubrique="8")
+        self.assertIn("Dépense à créer : indiquez le bien.", self.messages(r)[0])
+        r = self.choisir(l, nature="depense", bien=self.bien.pk)
+        self.assertIn("indiquez la catégorie", self.messages(r)[0])
+        self.assertFalse(PieceComptable.objects.exists())
+        r = self.choisir(l, nature="depense", bien=self.bien.pk, rubrique="8")
+        self.assertEqual(PieceComptable.objects.get().ligne, "8")
+
+    def test_categorie_d_une_autre_liste_refusee(self):
+        l = self.ligne("PRLV EDF", "-62.40")
+        r = self.choisir(l, nature="depense", bien=self.bien.pk, rubrique="electricite")  # rubrique LMNP sur un bien 2072
+        self.assertIn("ne s'applique pas", self.messages(r)[0])
+
+    def test_seul_bien_et_seul_pret_preselectionnes(self):
+        Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P1", montant=D("10000"),
+                            taux=D("1"), duree_mois=120, date_premiere_echeance=date(2020, 1, 5))
+        self.ligne("PRLV XYZ", "-11.53")
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
+        html = r.content.decode()
+        self.assertRegex(html, r'<option value="%d" data-famille="foncier" selected>' % self.bien.pk)
+        self.assertRegex(html, r'name="pret" data-requis><option value="">–</option><option value="\d+" selected>')
+        self.assertIn('data-pour="depense"', html)
+        self.assertIn("marque <b>payée à la date du relevé</b>", html)  # explication de « facture déjà saisie »
+
+    def test_tresorerie_sans_associe_refusee(self):
+        l = self.ligne("VIR APPORT", "1000.00")
+        r = self.choisir(l, nature="tresorerie")
+        self.assertIn("indiquez le nom de l'associé", self.messages(r)[0])
+        r = self.choisir(l, nature="tresorerie", associe="Dupont Marc")
+        l.refresh_from_db()
+        self.assertEqual(l.associe, "Dupont Marc")
+        self.assertTrue(any("n'est pas dans la liste des associés" in m for m in self.messages(r)))
+
+    def test_depot_sans_bail_refuse(self):
+        l = self.ligne("VIR INST RBT VH5", "-700.00")
+        r = self.choisir(l, nature="depot")
+        self.assertIn("Dépôt de garantie : choisissez le bail.", self.messages(r)[0])
+
+    def test_sens_du_montant_controle(self):
+        l = self.ligne("VIR RECU XYZ", "50.00")
+        r = self.choisir(l, nature="depense", bien=self.bien.pk, rubrique="8")
+        self.assertIn("ne va qu'avec de l'argent sorti", self.messages(r)[0])
+        self.assertFalse(PieceComptable.objects.exists())
+
+    def test_facture_montant_different_alerte_mais_rapproche(self):
+        f = PieceComptable.objects.create(bien=self.bien, date=date(2026, 11, 1), fournisseur="Plombier", montant=D("120"), ligne="9")
+        l = self.ligne("PRLV PLOMBIER", "-100.00")
+        r = self.choisir(l, nature="facture", piece=f.pk)
+        msgs = self.messages(r)
+        self.assertTrue(any("rapprochée" in m for m in msgs))
+        self.assertTrue(any("la facture fait 120,00 € mais la ligne 100,00 €" in m for m in msgs))
+        autre = self.ligne("PRLV PLOMBIER BIS", "-120.00", jour=date(2026, 11, 9))
+        r = self.choisir(autre, nature="facture", piece=f.pk)
+        self.assertIn("déjà rapprochée d'une autre ligne", self.messages(r)[0])
+
+    def test_restitution_plus_grande_que_le_depot_encaisse(self):
+        MouvementDepot.objects.create(bail=self.bail, date=date(2026, 1, 1), montant=D("500"))
+        l = self.ligne("VIR RBT", "-800.00")
+        r = self.choisir(l, nature="depot", bail=self.bail.pk)
+        self.assertTrue(any("ne montre que 500,00 €" in m for m in self.messages(r)))

@@ -112,43 +112,54 @@ ONGLETS = [("a_verifier", "À vérifier"), ("sures", "Sûres"), ("aucune", "Non 
 
 
 def _choix_manuel(request, ligne, ctx):
-    """Proposition construite depuis le formulaire « Changer »."""
+    """Proposition construite depuis le formulaire « Changer » : (proposition, None) ou (None, ce qui manque)."""
     P = rapprochement.Proposition
-    nature = request.POST.get("nature")
+    nature, post = request.POST.get("nature"), request.POST
+    debit = ligne.montant < 0
+    if nature in ("loyer", "vente") and debit or nature in ("facture", "pret", "depense") and not debit:
+        sens = "reçu (crédit)" if debit else "sorti (débit)"
+        return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
-        bail = next((b for b in ctx.baux if str(b.pk) == request.POST.get("bail")), None)
-        if bail and ligne.montant > 0:
-            return rapprochement._loyer_du_bail(ligne, bail, True)
+        bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
+        return (rapprochement._loyer_du_bail(ligne, bail, True), None) if bail else (None, "Choisissez le bail du loyer.")
     if nature == "facture":
-        piece = PieceComptable.objects.filter(pk=request.POST.get("piece") or 0, bien__proprietaire=ligne.compte.proprietaire).first()
-        if piece:
-            return P("facture", rapprochement.VERIFIER, f"Facture {piece}", piece=piece)
+        piece = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
+        if not piece:
+            deja = PieceComptable.objects.filter(pk=post.get("piece") or 0, lignes_releve__isnull=False).exists()
+            return None, ("Cette facture est déjà rapprochée d'une autre ligne du relevé." if deja
+                          else "Choisissez la facture déjà saisie qui correspond à ce paiement.")
+        return P("facture", rapprochement.VERIFIER, f"Facture {piece}", piece=piece), None
     if nature == "pret":
-        pret = next((p for p in ctx.prets if str(p.pk) == request.POST.get("pret")), None)
-        if pret:
-            return P("pret", rapprochement.VERIFIER, f"Prêt {pret}", pret=pret)
+        pret = next((x for x in ctx.prets if str(x.pk) == post.get("pret")), None)
+        return (P("pret", rapprochement.VERIFIER, f"Prêt {pret}", pret=pret), None) if pret else (None, "Choisissez le prêt de cette échéance.")
     if nature == "depense":
-        bien = next((b for b in ctx.biens if str(b.pk) == request.POST.get("bien")), None)
-        if bien:
-            return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=request.POST.get("fournisseur", "").strip(),
-                     rubrique=request.POST.get("rubrique", ""))
+        bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien")), None)
+        rubrique = post.get("rubrique", "")
+        manque = [m for m, ok in (("le bien", bien), ("la catégorie", rubrique)) if not ok]
+        if manque:
+            return None, f"Dépense à créer : indiquez {' et '.join(manque)}."
+        if rubrique not in dict(rapprochement.FAMILLES_DEPENSE[rapprochement.famille_depense(bien)][1]):
+            return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
+        return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=post.get("fournisseur", "").strip(),
+                 rubrique=rubrique), None
     if nature == "vente":
-        bien = next((b for b in ctx.biens if str(b.pk) == request.POST.get("bien_vendu")), None)
-        if bien and ligne.montant > 0:
-            return rapprochement.vente_du_bien(ligne, bien)
+        bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien_vendu")), None)
+        return (rapprochement.vente_du_bien(ligne, bien), None) if bien else (None, "Choisissez le bien vendu.")
     if nature == "tresorerie":
-        return P("tresorerie", rapprochement.VERIFIER, "Mouvement de trésorerie", associe=request.POST.get("associe", "").strip() or "Associé")
-    if nature == "agence":
-        agence = next((a for a in ctx.agences if str(a.pk) == request.POST.get("agence")), None)
-        if agence:
-            return P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence)
+        associe = post.get("associe", "").strip()
+        if not associe:
+            return None, "Mouvement de trésorerie : indiquez le nom de l'associé."
+        return P("tresorerie", rapprochement.VERIFIER, "Mouvement de trésorerie", associe=associe), None
     if nature == "depot":
-        bail = next((b for b in ctx.baux if str(b.pk) == request.POST.get("bail")), None)
-        if bail:
-            return rapprochement.depot_du_bail(ligne, bail)
+        bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
+        return (rapprochement.depot_du_bail(ligne, bail), None) if bail else (None, "Dépôt de garantie : choisissez le bail.")
+    if nature == "agence":
+        agence = next((a for a in ctx.agences if str(a.pk) == post.get("agence")), None)
+        return (P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence), None) if agence else (
+            None, "Choisissez l'agence de gestion.")
     if nature == "ignore":
-        return P("ignore", rapprochement.VERIFIER, "Ignorer")
-    return None
+        return P("ignore", rapprochement.VERIFIER, "Ignorer"), None
+    return None, "Choisissez ce qu'est cette ligne."
 
 
 def _retenir(request, ligne, p):
@@ -214,13 +225,21 @@ def releve(request):
                 else:
                     messages.success(request, f"Justificatif joint à la ligne du {ligne.date:%d/%m/%Y} : {piece}.")
         elif action in ("valider", "choisir") and ligne.statut == LigneReleve.Statut.A_TRAITER:
-            p = rapprochement.proposer(ligne, ctx) if action == "valider" else _choix_manuel(request, ligne, ctx)
-            if p is None or not p.validable:
-                messages.error(request, "Choix incomplet : indiquez le bail, la facture, le prêt ou le bien.")
+            if action == "valider":
+                p, erreur = rapprochement.proposer(ligne, ctx), None
             else:
+                p, erreur = _choix_manuel(request, ligne, ctx)
+            if p is not None and not p.validable:
+                p, erreur = None, erreur or "Choix incomplet : choisissez parmi les possibilités proposées."
+            if p is None:
+                messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non rapprochée : {erreur}")
+            else:
+                alertes = rapprochement.controles(ligne, p, ctx)
                 rapprochement.appliquer(ligne, p)
                 _retenir(request, ligne, p)
                 messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} rapprochée : {p.titre}.")
+                for a in alertes:
+                    messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
                 if p.nature == "depense" and request.POST.get("repartir") and ligne.piece_id:
                     # dépense à partager entre plusieurs biens ou catégories : page « Scinder la facture »
                     return redirect("admin:patrimoine_piececomptable_scinder", ligne.piece_id)
@@ -250,6 +269,7 @@ def releve(request):
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
+        "associes": [n.strip() for n in (compte.associes or "").split(",") if n.strip()],
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
