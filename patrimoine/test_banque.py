@@ -1153,3 +1153,34 @@ class LoyerEtDepotTests(Base):
         l.refresh_from_db()
         self.assertEqual((l.versement.part_depot, l.versement.avance), (D("346.67"), 0))
         self.assertEqual(self.neuf.mouvements_depot.get().montant, D("346.67"))
+
+
+class DetailComptesCourantsTests(Base):
+    """Détail des comptes courants : mouvements, solde cumulé, par associé et par année, export CSV."""
+
+    def setUp(self):
+        super().setUp()
+        for jour, montant, qui in ((date(2025, 3, 1), "1000.00", "Martin Paul"), (date(2026, 2, 1), "500.00", "Martin Paul"),
+                                   (date(2026, 5, 1), "-300.00", "Martin Paul"), (date(2026, 6, 1), "200.00", "Durand Anne")):
+            l = self.ligne(f"VIR {qui.upper()}", montant, jour=jour)
+            LigneReleve.objects.filter(pk=l.pk).update(statut=LigneReleve.Statut.RAPPROCHEE, nature="tresorerie", associe=qui)
+        self.url = f"/loyers/comptes-courants/{self.proprio.pk}/"
+
+    def test_detail_par_annee_avec_report(self):
+        r = self.client.get(self.url + "?an=2026&associe=Martin Paul")
+        (c,) = r.context["comptes"]
+        self.assertEqual((c["report"], c["apports"], c["remboursements"], c["solde"]), (D("1000"), D("500"), D("300"), D("1200")))
+        self.assertEqual([m["solde"] for m in c["mouvements"]], [D("1500"), D("1200")])
+        self.assertContains(r, "Solde au 1er janvier")
+
+    def test_tous_les_associes_et_csv(self):
+        r = self.client.get(self.url)
+        self.assertEqual([c["associe"] for c in r.context["comptes"]], ["Durand Anne", "Martin Paul"])
+        r = self.client.get(self.url + "?an=2026&format=csv")
+        texte = r.content.decode("utf-8-sig")
+        self.assertIn("Martin Paul;01/01/2026;Solde au 1er janvier;;;;1000,00", texte)
+        self.assertIn("Martin Paul;01/05/2026;VIR MARTIN PAUL;Compte SCI;;300,00;1200,00", texte)
+
+    def test_lien_depuis_le_releve(self):
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=faites")
+        self.assertContains(r, f"/loyers/comptes-courants/{self.proprio.pk}/?associe=Martin%20Paul")

@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .cc-report td { color: var(--body-quiet-color); font-style: italic; }
+  .cc-total td { font-weight: 700; border-top: 2px solid var(--hairline-color); }
+  @media print { #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">Apports et remboursements validés sur les relevés de banque de {{ titulaire }}, avec le solde cumulé : ce que la société doit à chaque associé. Jamais une recette ni une charge.</p>
+<form method="get" class="bq-barre">
+  <label>Associé <select name="associe" onchange="this.form.submit()"><option value="">tous</option>{% for a in associes %}<option value="{{ a }}"{% if a == associe %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <label>Année <select name="an" onchange="this.form.submit()"><option value="">toutes</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <span class="espace"></span>
+  <a class="button" href="?{% if associe %}associe={{ associe|urlencode }}&{% endif %}{% if an %}an={{ an }}&{% endif %}format=csv">Exporter (CSV Excel)</a>
+  <button type="button" class="button" onclick="window.print()">Imprimer / PDF</button>
+</form>
+{% for c in comptes %}
+<div class="bq-carte"><h2>{{ c.associe }}{% if an %} – {{ an }}{% endif %}</h2>
+<table class="bq-table"><thead><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
+{% if an %}<tr class="cc-report"><td>01/01/{{ an }}</td><td colspan="4">Solde au 1er janvier</td><td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
+{% for m in c.mouvements %}<tr><td>{{ m.ligne.date|date:"d/m/Y" }}</td><td><a href="{% url 'releve_banque' %}?compte={{ m.ligne.compte_id }}&onglet=faites&an={{ m.ligne.date.year }}#ligne-{{ m.ligne.pk }}">{{ m.ligne.libelle }}</a></td><td>{{ m.ligne.compte.nom }}</td>
+  <td class="m">{% if m.apport %}{{ m.apport|euros:2 }}{% endif %}</td><td class="m">{% if m.remboursement %}{{ m.remboursement|euros:2 }}{% endif %}</td><td class="m">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
+<tr class="cc-total"><td colspan="3">{% if an %}Total {{ an }} et solde au 31/12/{{ an }}{% else %}Total et solde à ce jour{% endif %}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m">{{ c.solde|euros:2 }}</td></tr>
+</tbody></table></div>
+{% empty %}<div class="bq-carte"><p>Aucun apport ni remboursement d'associé{% if an %} en {{ an }}{% endif %}.</p></div>{% endfor %}
+{% endblock %}
