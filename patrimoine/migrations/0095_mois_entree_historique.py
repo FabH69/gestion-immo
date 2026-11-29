@@ -20,6 +20,21 @@ def refaire(apps, schema_editor):
             lots.add(v.bail.lot_id)
     if lots:
         reconstruire(lots=list(Lot.objects.filter(pk__in=lots)))
+    fin_bail_avant_picot()
+
+
+def fin_bail_avant_picot():
+    """Chazay : le bail d'avant Mme Picot a été fermé automatiquement la veille de son entrée (02/11/2025), alors que le
+    locataire est parti le 30/10/2025 (dit par Fabien le 29/11/2026). Date de fin corrigée : le loyer de 2 jours de
+    novembre, jamais payé, est retiré par le nettoyage habituel après un départ."""
+    from datetime import date
+
+    from patrimoine.models import Bail
+
+    for picot in Bail.objects.filter(locataires__nom__iexact="PICOT", date_debut=date(2025, 11, 3)).distinct():
+        for ancien in Bail.objects.filter(lot_id=picot.lot_id, date_fin=date(2025, 11, 2)).exclude(pk=picot.pk):
+            ancien.date_fin, ancien.actif = date(2025, 10, 30), False
+            ancien.save()
 
 
 class Migration(migrations.Migration):

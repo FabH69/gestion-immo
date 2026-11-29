@@ -70,3 +70,8 @@ class EntreeAuProrataHistoriqueTests(TestCase):
         self.ancienne_reprise()
         importlib.import_module("patrimoine.migrations.0095_mois_entree_historique").refaire(None, None)
         self.verifier()
+        # le locataire précédent est parti le 30/10/2025 : plus de loyer de novembre (2 jours) à payer chez lui
+        self.ancien.refresh_from_db()
+        self.assertEqual(self.ancien.date_fin, date(2025, 10, 30))
+        self.assertFalse(self.ancien.echeances.filter(periode=date(2025, 11, 1)).exists())
+        self.assertEqual(self.ancien.echeances.get(periode=date(2025, 10, 1)).statut, Echeance.Statut.PAYE)
