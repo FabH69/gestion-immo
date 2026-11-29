@@ -43,7 +43,17 @@ class EncaissementHistoriqueAdmin(admin.ModelAdmin):
     list_filter = ["lot__bien__proprietaire"]
     date_hierarchy = "mois"
     navigation_par = "mois"
-    actions = ["reprendre", "reprendre_bail_suivant"]
+    actions = ["reprendre", "reprendre_bail_suivant", "supprimer_avant_premier_bail"]
+
+    @admin.action(description="Supprimer les lignes d'avant le premier bail du logement (données trop anciennes)")
+    def supprimer_avant_premier_bail(self, request, queryset):
+        from ..reprise_historique import supprimer_avant_premier_bail
+
+        n, gardees = supprimer_avant_premier_bail(queryset)
+        self.message_user(request, f"{n} ligne(s) d'avant le premier bail supprimée(s). Loyers, paiements reçus et "
+                                   "déclarations ne changent pas.", messages.SUCCESS)
+        for h, raison in gardees:
+            self.message_user(request, f"{h.lot} – {h.mois:%m/%Y} gardée : {raison}.", messages.WARNING)
 
     @admin.display(description="pourquoi elle est encore ici")
     def pas_repris(self, obj):
