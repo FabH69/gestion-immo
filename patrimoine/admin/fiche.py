@@ -14,6 +14,8 @@ class FicheMixin:
 
     change_form_template = "admin/fiche_change_form.html"
     onglets = []
+    # True : « Enregistrer » revient à la liste de l'écran (ex. les baux) au lieu de rester sur la fiche
+    enregistrer_vers_liste = False
 
     def contenu_fiche(self, request, obj):
         return None
@@ -50,5 +52,6 @@ class FicheMixin:
                 context["onglets_inlines"] = inlines
             opts = self.model._meta
             context["url_historique"] = reverse(f"admin:{opts.app_label}_{opts.model_name}_history", args=[quote(obj.pk)])
+            context["enregistrer_vers_liste"] = self.enregistrer_vers_liste
             context["url_suppression"] = reverse(f"admin:{opts.app_label}_{opts.model_name}_delete", args=[quote(obj.pk)])
         return super().render_change_form(request, context, add, change, form_url, obj)

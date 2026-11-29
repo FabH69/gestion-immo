@@ -260,6 +260,7 @@ class Bail(models.Model):
         """Une ligne par date anniversaire depuis la signature, avec la révision faite ou l'année manquée."""
         aujourdhui = aujourdhui or date.today()
         revisions = list(self.revisions.order_by("date_effet"))
+        reportees = {r.anniversaire: r.date_decision for r in self.revisions_reportees.all()}
         lignes, n = [], 1
         while True:
             anniversaire = _ajouter_mois(self.date_debut, 12 * n)
@@ -271,6 +272,8 @@ class Bail(models.Model):
             if r:
                 ligne["statut"] = "appliquee" if r.appliquee else "calculee"
                 ligne["pourcentage"] = (r.nouvel_irl / r.ancien_irl - 1) * 100 if r.ancien_irl else None
+            elif anniversaire in reportees:
+                ligne["statut"], ligne["decision"] = "non_revisee", reportees[anniversaire]
             elif self.date_derniere_revision and anniversaire <= self.date_derniere_revision:
                 ligne["statut"] = "sans_detail"
             elif not self.revision_annuelle:
@@ -292,12 +295,14 @@ class Bail(models.Model):
         """Prochaine date anniversaire de révision, après la dernière révision.
 
         Une révision non demandée dans l'année qui suit sa date anniversaire est perdue
-        (pas de rattrapage) : on ne remonte donc pas plus d'un an en arrière.
+        (pas de rattrapage) : on ne remonte donc pas plus d'un an en arrière. Une année
+        « Ne pas réviser cette année » repousse la révision à l'anniversaire suivant.
         """
         if not self.revision_annuelle:
             return None
         aujourdhui = aujourdhui or date.today()
-        depart = max(self.date_derniere_revision or self.date_debut, _ajouter_mois(aujourdhui, -12))
+        reportee = max((r.anniversaire for r in self.revisions_reportees.all()), default=self.date_debut)
+        depart = max(self.date_derniere_revision or self.date_debut, reportee, _ajouter_mois(aujourdhui, -12))
         prochaine = _ajouter_mois(self.date_debut, 12 * max(depart.year - self.date_debut.year, 0))
         while prochaine <= depart:
             prochaine = _ajouter_mois(prochaine, 12)
@@ -513,6 +518,37 @@ class RevisionLoyer(models.Model):
         # les échéances déjà générées et pas encore réglées passent au nouveau loyer
         for e in bail.echeances.filter(periode__gte=self.date_effet.replace(day=1)):
             e.actualiser_loyer()
+
+
+class RevisionReportee(models.Model):
+    """Révision volontairement non appliquée une année (« Ne pas réviser cette année ») : le rappel repart à l'anniversaire suivant.
+    Le loyer et la date de dernière révision du bail ne changent pas ; l'année apparaît « Non révisée » dans l'historique."""
+
+    bail = models.ForeignKey(Bail, on_delete=models.CASCADE, related_name="revisions_reportees")
+    anniversaire = models.DateField("date anniversaire non révisée")
+    date_decision = models.DateField("décidé le", default=date.today)
+
+    class Meta:
+        verbose_name = "révision non appliquée"
+        verbose_name_plural = "révisions non appliquées"
+        ordering = ["-anniversaire"]
+        constraints = [models.UniqueConstraint(fields=["bail", "anniversaire"], name="revision_reportee_unique")]
+
+    def __str__(self):
+        return f"Révision du {self.anniversaire:%d/%m/%Y} non appliquée – {self.bail.lot}"
+
+    @classmethod
+    def reporter(cls, bail, aujourdhui=None, preavis_jours=30):
+        """Ferme la révision en attente du bail : elle repart pour un an. Renvoie (anniversaire passé, prochaine révision).
+        Seule une révision due (ou à moins de `preavis_jours`, comme la liste À faire) est reportée : un second clic ne saute pas une année de plus."""
+        aujourdhui = aujourdhui or date.today()
+        anniversaire = bail.prochaine_revision(aujourdhui)
+        if not anniversaire or anniversaire > aujourdhui + timedelta(days=preavis_jours):
+            return None, None
+        cls.objects.get_or_create(bail=bail, anniversaire=anniversaire, defaults={"date_decision": aujourdhui})
+        if hasattr(bail, "_prefetched_objects_cache"):
+            bail._prefetched_objects_cache.pop("revisions_reportees", None)
+        return anniversaire, bail.prochaine_revision(aujourdhui)
 
 
 class Garant(models.Model):

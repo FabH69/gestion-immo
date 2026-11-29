@@ -7,6 +7,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from ..admin.communs import garder_origine as _garder_origine
 from ..models import Lot
 
 
@@ -38,7 +39,7 @@ def suivi_lcd(request):
     if request.method == "POST" and lot and request.POST.get("action") == "charges_excel":
         n = lcd.reprendre_charges_excel(lot)
         messages.success(request, f"{lot} : charges mensuelles remplacées par le détail de l'Excel de suivi ({n} lignes).")
-        return redirect(f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}#charges")
+        return redirect(_garder_origine(request, f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}#charges"))
 
     if request.method == "POST" and lot:
         fichiers = request.FILES.getlist("fichiers")
@@ -52,7 +53,7 @@ def suivi_lcd(request):
             else:
                 messages.success(request, f"{f.name} ({plateforme.label if hasattr(plateforme, 'label') else plateforme}) : "
                                           f"{creees} réservation(s) ajoutée(s), {maj} mise(s) à jour, {ignorees} ligne(s) ignorée(s).")
-        return redirect(f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}")
+        return redirect(_garder_origine(request, f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}"))
 
     contexte = {**admin.site.each_context(request), "title": "Suivi location courte durée", "lots": lots_lcd or lots, "lot": lot, "annee": annee,
                 "annees": range(aujourdhui.year - 3, aujourdhui.year + 2)}

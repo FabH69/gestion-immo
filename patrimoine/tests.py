@@ -2983,7 +2983,7 @@ class FichesTests(TestCase):
     def test_fiche_bail(self):
         page = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
         for texte in ("Bail de Vaugneray", "En bref", "Bail PDF", "Déclarer un départ", 'data-onglet="argent"', "570\u00a0€ charges comprises",
-                      "Attestation non reçue", 'name="_continue"', f"/baux/{self.bail.pk}/depot/encaisser/"):
+                      "Attestation non reçue", 'name="_save"', f"/baux/{self.bail.pk}/depot/encaisser/"):
             self.assertIn(texte, page)
         self.assertNotIn("Enregistrer et continuer", page)
         ajout = self.client.get(f"/admin/patrimoine/bail/add/?lot={self.lot.pk}").content.decode()
@@ -5729,3 +5729,84 @@ class LocatairesFiltreParBienTests(TestCase):
         page = self.client.get(f"{self.url}?bien={self.biens['Chazay'][0].pk}&present=non").content.decode()
         self.assertIn("ANCIEN", page)
         self.assertNotIn("BOUVET", page)
+
+
+class NePasReviserTests(TestCase):
+    """« Ne pas réviser cette année » : la révision en attente se ferme et repart pour un an, avec une trace."""
+
+    def setUp(self):
+        from datetime import timedelta
+
+        from .models import _ajouter_mois
+        self.admin = User.objects.create_superuser("admin", "", "x")
+        self.client.force_login(self.admin)
+        self.aujourdhui = timezone.localdate()
+        self.anniversaire = self.aujourdhui - timedelta(days=10)  # révision due depuis 10 jours
+        proprio = Proprietaire.objects.create(nom="SCI Test", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Chazay", adresse="1 rue", code_postal="69380", ville="Chazay")
+        self.lot = Lot.objects.create(bien=bien, designation="Chazay 1")
+        self.bail = Bail.objects.create(lot=self.lot, type=Bail.Type.NU, date_debut=_ajouter_mois(self.anniversaire, -36),
+                                        date_derniere_revision=_ajouter_mois(self.anniversaire, -12),
+                                        loyer_hc=Decimal("600"), charges=Decimal("40"), irl_trimestre="T2", irl_valeur=Decimal("140"))
+        self.bail.locataires.add(Locataire.objects.create(nom="Picot"))
+        self.prochaine_attendue = _ajouter_mois(self.anniversaire, 12)
+
+    def _revisions_a_faire(self):
+        from .rappels import a_faire
+        return [i for i in a_faire(self.aujourdhui) if i["categorie"] == "Révision"]
+
+    def test_le_bouton_apparait_partout(self):
+        url = reverse("ne_pas_reviser", args=[self.bail.pk])
+        self.assertEqual(self._revisions_a_faire()[0]["ne_pas_reviser"], url)
+        self.assertIn("Ne pas réviser cette année", self.client.get("/a-faire/").content.decode())
+        self.assertIn(url, self.client.get("/admin/").content.decode())  # bloc À faire de l'accueil (une seule révision)
+        fiche = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
+        self.assertIn(f'action="{url}"', fiche)
+        self.assertIn("Ne pas réviser", fiche)
+        self.assertIn("Ne pas réviser cette année", self.client.get(reverse("revision_loyer", args=[self.bail.pk])).content.decode())
+
+    def test_repart_pour_un_an_avec_trace(self):
+        from .models import JournalFait, RevisionReportee
+        reponse = self.client.post(reverse("ne_pas_reviser", args=[self.bail.pk]), {"next": "/a-faire/"})
+        self.assertRedirects(reponse, "/a-faire/", fetch_redirect_response=False)
+        self.bail.refresh_from_db()
+        # loyer et date de dernière révision inchangés
+        self.assertEqual(self.bail.loyer_hc, Decimal("600"))
+        self.assertEqual(self.bail.date_derniere_revision, _ajouter_mois_test(self.anniversaire, -12))
+        r = RevisionReportee.objects.get()
+        self.assertEqual((r.anniversaire, r.date_decision), (self.anniversaire, self.aujourdhui))
+        self.assertEqual(self.bail.prochaine_revision(self.aujourdhui), self.prochaine_attendue)
+        self.assertEqual(self._revisions_a_faire(), [])  # l'alerte est fermée
+        journal = JournalFait.objects.get(categorie="Révision")
+        self.assertIn("non appliquée", journal.titre)
+        self.assertIn(f"{self.prochaine_attendue:%d/%m/%Y}", journal.detail)
+        ligne = next(l for l in self.bail.historique_revisions(self.aujourdhui) if l["anniversaire"] == self.anniversaire)
+        self.assertEqual(ligne["statut"], "non_revisee")
+        fiche = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
+        self.assertIn(f"Non révisée (choix du {self.aujourdhui:%d/%m/%Y})", fiche)
+        self.assertNotIn(f'action="{reverse("ne_pas_reviser", args=[self.bail.pk])}"', fiche)
+        # deux clics : une seule trace, pas de saut d'une année de plus
+        self.client.post(reverse("ne_pas_reviser", args=[self.bail.pk]))
+        self.assertEqual(RevisionReportee.objects.count(), 1)
+        self.assertEqual(Bail.objects.get(pk=self.bail.pk).prochaine_revision(self.aujourdhui), self.prochaine_attendue)
+
+    def test_loyers_inchanges(self):
+        avant = self.bail.loyer_au(self.aujourdhui.replace(day=1))
+        self.client.post(reverse("ne_pas_reviser", args=[self.bail.pk]))
+        self.bail.refresh_from_db()
+        self.assertEqual(self.bail.loyer_au(self.aujourdhui.replace(day=1)), avant)
+
+    def test_consultation_seule_refusee(self):
+        from django.contrib.auth.models import Permission
+
+        from .models import RevisionReportee
+        lecteur = User.objects.create_user("lecteur", "", "x", is_staff=True)
+        lecteur.user_permissions.add(Permission.objects.get(codename="view_bail"))
+        self.client.force_login(lecteur)
+        self.client.post(reverse("ne_pas_reviser", args=[self.bail.pk]))
+        self.assertFalse(RevisionReportee.objects.exists())
+
+
+def _ajouter_mois_test(jour, mois):
+    from .models import _ajouter_mois
+    return _ajouter_mois(jour, mois)

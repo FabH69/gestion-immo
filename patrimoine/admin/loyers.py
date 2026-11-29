@@ -1,4 +1,5 @@
 """Écrans des loyers (échéances et paiements), dépôts de garantie, révisions et loyers repris."""
+from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -11,7 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from ..models import EncaissementHistorique, Bail, Lot, CompteBancaire, Echeance, LigneReleve, MouvementDepot, RegleRapprochement, RevisionLoyer, Paiement, Proprietaire, Versement
-from .communs import euros_liste
+from .communs import _page_d_origine, euros_liste
 
 
 def url_encaisser(echeance, retour=""):
@@ -81,12 +82,12 @@ class EncaissementHistoriqueAdmin(admin.ModelAdmin):
 
     def response_add(self, request, obj, post_url_continue=None):
         if not EncaissementHistorique.objects.filter(pk=obj.pk).exists():
-            return redirect("admin:patrimoine_versement_changelist")
+            return redirect(_page_d_origine(request) or reverse("admin:patrimoine_versement_changelist"))
         return super().response_add(request, obj, post_url_continue)
 
     def response_change(self, request, obj):
         if not EncaissementHistorique.objects.filter(pk=obj.pk).exists():
-            return redirect("admin:patrimoine_versement_changelist")
+            return redirect(_page_d_origine(request) or reverse("admin:patrimoine_versement_changelist"))
         return super().response_change(request, obj)
 
 
@@ -199,6 +200,10 @@ class BailEcheanceFilter(admin.SimpleListFilter):
         return queryset.filter(bail_id=self.value()) if self.value() else queryset
 
 
+# page où revenir après « Encaisser » depuis la fiche d'un loyer (fiche ouverte depuis Contrôles : retour à Contrôles)
+_retour_encaisser = ContextVar("retour_encaisser", default="")
+
+
 @admin.register(Echeance)
 class EcheanceAdmin(admin.ModelAdmin):
     list_display = ["locataire_et_logement", "echeance_le", "total", "paye", "reste", "statut_colore", "actions_ligne"]
@@ -225,6 +230,16 @@ class EcheanceAdmin(admin.ModelAdmin):
             path("<int:pk>/encaisser/", self.admin_site.admin_view(self.encaisser_view), name="patrimoine_echeance_encaisser"),
             path("virement/", self.admin_site.admin_view(self.virement_view), name="patrimoine_echeance_virement"),
         ] + super().get_urls()
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        jeton = _retour_encaisser.set(_page_d_origine(request) or "")
+        try:
+            reponse = super().changeform_view(request, object_id, form_url, extra_context)
+            if hasattr(reponse, "render"):
+                reponse.render()  # le bouton « Encaisser » est calculé à l'affichage : tant que la page d'origine est connue
+            return reponse
+        finally:
+            _retour_encaisser.reset(jeton)
 
     def encaisser_view(self, request, pk):
         """Ancienne adresse du bouton « Encaisser » : ouvre le formulaire d'encaissement prérempli pour ce loyer."""
@@ -377,7 +392,8 @@ class EcheanceAdmin(admin.ModelAdmin):
         if obj.reste_du <= 0:
             return "Rien à encaisser : ce loyer est soldé."
         return format_html('<a class="button" href="{}">Encaisser</a> <span class="help">Ouvre le formulaire prérempli avec le reste dû ({} €).</span>',
-                           url_encaisser(obj, reverse("admin:patrimoine_echeance_change", args=[obj.pk])), obj.reste_du)
+                           url_encaisser(obj, _retour_encaisser.get() or reverse("admin:patrimoine_echeance_change", args=[obj.pk])),
+                           obj.reste_du)
 
     @admin.display(description="échéance", ordering="date_exigibilite")
     def echeance_le(self, obj):

@@ -34,10 +34,11 @@ class Fiche:
         """Action rare, rangée dans le menu « ⋯ »."""
         self.menu.append({"libelle": libelle, "url": url, "nouvel_onglet": nouvel_onglet})
 
-    def info(self, etiquette, valeur, detail="", classe="", bouton=None):
-        """Ligne de l'encart « En bref » ; `bouton` = (libellé, url)."""
+    def info(self, etiquette, valeur, detail="", classe="", bouton=None, envoi=None):
+        """Ligne de l'encart « En bref » ; `bouton` = (libellé, url) ; `envoi` = (libellé, url en POST, confirmation, info-bulle)."""
         self.bref.append({"etiquette": etiquette, "valeur": valeur, "detail": detail, "classe": classe,
-                          "bouton": {"libelle": bouton[0], "url": bouton[1]} if bouton else None})
+                          "bouton": {"libelle": bouton[0], "url": bouton[1]} if bouton else None,
+                          "envoi": dict(zip(("libelle", "url", "confirmation", "titre"), envoi)) if envoi else None})
 
     def contenu(self, onglet, html):
         """Bloc en lecture ajouté en bas d'un onglet."""
@@ -83,6 +84,9 @@ def badge_impayes(fiche, baux, url):
         texte = f"{len(lignes)} loyers non réglés · {eur(reste)}"
     fiche.badge(texte, "rouge", url)
     return lignes
+
+
+CONFIRMER_NE_PAS_REVISER = "Ne pas réviser le loyer cette année ? Le rappel reviendra à la prochaine date anniversaire."
 
 
 def revision_en_attente(bail):
@@ -235,7 +239,9 @@ def fiche_bail(bail):
             else "IRL de référence à compléter"
         if attente:
             f.info("Prochaine révision", f"En attente depuis le {attente:%d/%m/%Y}", irl, "orange",
-                   ("Réviser", reverse("revision_loyer", args=[bail.pk])))
+                   ("Réviser", reverse("revision_loyer", args=[bail.pk])),
+                   envoi=("Ne pas réviser", reverse("ne_pas_reviser", args=[bail.pk]), CONFIRMER_NE_PAS_REVISER,
+                          "Garder le loyer actuel : la révision repart pour un an"))
         elif bail.actif and bail.prochaine_revision():
             f.info("Prochaine révision", f"Le {bail.prochaine_revision():%d/%m/%Y}", irl)
     _depot(f, bail)
