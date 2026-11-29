@@ -67,6 +67,7 @@ from .outils import (  # noqa: F401
     personnaliser_accueil,
     fichier_prive,
     ne_plus_rappeler,
+    ne_pas_reviser,
     rappel_agenda,
     rappel_fait,
     recherche,

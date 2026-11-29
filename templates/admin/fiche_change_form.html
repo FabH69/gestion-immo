@@ -40,6 +40,8 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
 <nav class="onglets-fiche" aria-label="Onglets de la fiche">{% for o in onglets %}<a href="#{{ o.code }}" data-onglet="{{ o.code }}">{{ o.libelle }}{% if o.pastille %}<span class="pastille-onglet">{{ o.pastille }}</span>{% endif %}</a>{% endfor %}</nav>
 {{ onglets_inlines|json_script:"onglets-inlines" }}
 {% endif %}
+{# formulaires des boutons d'envoi de l'encart « En bref » : hors du formulaire de la fiche (Entrée dans un champ enregistre toujours la fiche) #}
+{% for i in fiche.bref %}{% if i.envoi %}<form id="envoi-bref-{{ forloop.counter }}" method="post" action="{{ i.envoi.url }}" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>{% endif %}{% endfor %}
 {% else %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block field_sets %}{% if fiche %}<div class="fiche-grille{% if fiche.bref %} avec-bref{% endif %}"><div class="fiche-corps">{% endif %}{{ block.super }}{% endblock %}
@@ -51,7 +53,8 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
     <h2>En bref</h2>
     {% for i in fiche.bref %}<div class="ligne-bref">
       <div><span class="etiquette">{{ i.etiquette }}</span><b class="{{ i.classe }}">{{ i.valeur }}</b>{% if i.detail %}<small>{{ i.detail }}</small>{% endif %}</div>
-      {% if i.bouton %}<a class="bouton-bref" href="{{ i.bouton.url }}">{{ i.bouton.libelle }}</a>{% endif %}
+      {% if i.envoi %}<div class="boutons-bref">{% endif %}{% if i.bouton %}<a class="bouton-bref" href="{{ i.bouton.url }}">{{ i.bouton.libelle }}</a>{% endif %}
+      {% if i.envoi %}<button type="submit" class="bouton-bref secondaire" form="envoi-bref-{{ forloop.counter }}"{% if i.envoi.titre %} title="{{ i.envoi.titre }}"{% endif %}{% if i.envoi.confirmation %} onclick="return confirm('{{ i.envoi.confirmation|escapejs }}')"{% endif %}>{{ i.envoi.libelle }}</button></div>{% endif %}
     </div>{% endfor %}
   </aside>{% endif %}
 </div>

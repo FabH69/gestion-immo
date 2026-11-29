@@ -60,7 +60,7 @@ def rappel_fait(request, type_rappel, pk):
                                    url=reverse("admin:patrimoine_lot_change", args=[pk]))
         messages.success(request, "Entretien de la chaudière noté à la date d'aujourd'hui.")
     elif type_rappel == "revision":
-        # Révision traitée hors de l'appli, ou volontairement non appliquée cette année.
+        # Révision traitée hors de l'appli (le choix de ne pas réviser a son propre bouton : ne_pas_reviser).
         bail = get_object_or_404(Bail, pk=pk)
         echeance = bail.prochaine_revision(aujourdhui)
         if echeance:
@@ -125,6 +125,31 @@ def ne_plus_rappeler(request, type_rappel, pk):
         JournalFait.objects.create(titre=f"Rappel de {libelle} désactivé", detail=_lieu(bail), categorie="Révision" if type_rappel == "revision" else "Assurance",
                                    url=reverse("admin:patrimoine_bail_change", args=[pk]))
         messages.success(request, f"{_lieu(bail)} : la {libelle} ne sera plus rappelée. Pour la réactiver, cochez la case sur la fiche du bail.")
+    return _retour(request)
+
+
+@staff_member_required
+@require_POST
+def ne_pas_reviser(request, pk):
+    """Bouton « Ne pas réviser cette année » : la révision en attente est fermée et repart pour un an.
+    Trace : l'année passe « Non révisée » dans l'historique du bail, et la décision va dans « Déjà fait »."""
+    from .. import droits
+    from ..models import RevisionReportee
+
+    bail = get_object_or_404(Bail, pk=pk)
+    if droits.niveau(request.user, "outils") != droits.MODIFICATION and not request.user.has_perm("patrimoine.change_bail"):
+        messages.error(request, "Vous n'avez pas le droit de modifier ce bail.")
+        return _retour(request)
+    from ..rappels import PREAVIS_JOURS
+
+    anniversaire, prochaine = RevisionReportee.reporter(bail, timezone.localdate(), PREAVIS_JOURS)
+    if anniversaire:
+        JournalFait.objects.create(titre=f"Révision du loyer du {anniversaire:%d/%m/%Y} non appliquée",
+                                   detail=f"{_lieu(bail)} · prochaine révision le {prochaine:%d/%m/%Y}", categorie="Révision",
+                                   url=reverse("admin:patrimoine_bail_change", args=[pk]))
+        messages.success(request, f"{_lieu(bail)} : loyer non révisé cette année. Prochaine révision le {prochaine:%d/%m/%Y}.")
+    else:
+        messages.info(request, "Aucune révision en attente sur ce bail.")
     return _retour(request)
 
 

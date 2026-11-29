@@ -13,6 +13,7 @@ from .location import (  # noqa: F401
     mois_depot_maximum,
     PhotoEDL,
     RevisionLoyer,
+    RevisionReportee,
     TYPES_GARANTIE,
 )
 from .loyers import Echeance, EncaissementHistorique, ModePaiement, MouvementDepot, Paiement, Relance, Versement  # noqa: F401

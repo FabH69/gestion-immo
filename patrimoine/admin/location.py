@@ -525,6 +525,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         "appliquee": ("Appliquée", "ok"), "calculee": ("Calculée, pas encore appliquée", "attention"),
         "sans_detail": ("Faite (détail non enregistré)", ""), "a_faire": ("À faire", "attention"),
         "manquee": ("Non appliquée", "alerte"), "pas_de_clause": ("Pas de révision prévue au bail", ""),
+        "non_revisee": ("Non révisée (choix)", ""),
     }
 
     @admin.display(description="")
@@ -536,6 +537,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         corps = []
         for l in reversed(lignes):
             r, (statut, classe) = l["revision"], self.STATUTS_REVISION[l["statut"]]
+            if l.get("decision"):
+                statut = f"Non révisée (choix du {l['decision']:%d/%m/%Y})"
             if r:
                 cellules = (euros(r.ancien_loyer), f"{r.ancien_irl}", f"{r.nouvel_irl} ({r.trimestre})",
                             f"+{l['pourcentage']:.2f} %".replace(".", ",") if l["pourcentage"] is not None else "", euros(r.nouveau_loyer), f"{r.date_effet:%d/%m/%Y}")

@@ -85,14 +85,15 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     items = []
 
     def ajouter(date, titre, detail, categorie, url, action=None, stop=None, important=False, limite_propre=None, genre="rappels",
-                heure=None, agenda=None, encaisser=None):
+                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None):
         if date <= (limite_propre or limite):
             items.append({
                 "date": date, "heure": heure, "heure_texte": heure_courte(heure), "agenda": agenda, "titre": titre, "detail": detail, "categorie": categorie, "genre": genre,
                 "url": url, "action": action, "stop": stop, "en_retard": date < aujourdhui, "important": important, "encaisser": encaisser,
+                "ne_pas_reviser": ne_pas_reviser,
             })
 
-    baux = Bail.objects.filter(actif=True).select_related("lot__bien").prefetch_related("locataires")
+    baux = Bail.objects.filter(actif=True).select_related("lot__bien").prefetch_related("locataires", "revisions_reportees")
     for bail in baux:
         noms = ", ".join(str(l) for l in bail.locataires.all())
         lieu = f"{bail.lot} – {noms}" if noms else str(bail.lot)
@@ -101,7 +102,8 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
         if revision and bail.rappel_revision:
             ajouter(revision, "Réviser le loyer (IRL)", lieu, "Révision", reverse("revision_loyer", args=[bail.pk]),
                     action=reverse("rappel_fait", args=["revision", bail.pk]),
-                    stop=reverse("ne_plus_rappeler", args=["revision", bail.pk]), genre="revisions")
+                    stop=reverse("ne_plus_rappeler", args=["revision", bail.pk]), genre="revisions",
+                    ne_pas_reviser=reverse("ne_pas_reviser", args=[bail.pk]))
 
         echeance = _anniversaire_recent(bail.date_attestation_assurance or bail.date_debut, aujourdhui)
         if bail.rappel_assurance:
