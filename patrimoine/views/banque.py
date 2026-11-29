@@ -247,20 +247,25 @@ def releve(request):
     return render(request, "patrimoine/releve.html", contexte)
 
 
-def modes_comptes_contexte():
-    """Accueil de Ma comptabilité, bloc « Encaissements et dépenses » : la façon de suivre chaque compte actif
-    (saisie à la main ou relevé de banque), réglable depuis l'accueil, un compte à la fois ou tous ensemble."""
-    comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
-    nb_releve = sum(1 for c in comptes if c.mode == CompteBancaire.Mode.RELEVE)
-    if not comptes:
-        global_ = None
-    elif nb_releve == 0:
-        global_ = CompteBancaire.Mode.SAISIE
-    elif nb_releve == len(comptes):
-        global_ = CompteBancaire.Mode.RELEVE
-    else:
-        global_ = "mixte"
-    return {"comptes": comptes, "nb_releve": nb_releve, "nb_saisie": len(comptes) - nb_releve, "global": global_}
+def comptes_par_dossier(liste, biens_par_dossier):
+    """Accueil de Ma comptabilité, bouton « Paramètres » de chaque carte : les comptes bancaires actifs qui portent les
+    biens du dossier (cochés sur le compte, sinon tous ceux du titulaire), chacun avec sa façon d'être suivi."""
+    comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire").prefetch_related("biens"))
+    a_traiter = {}
+    for compte_id in LigneReleve.objects.filter(statut=LigneReleve.Statut.A_TRAITER, compte__actif=True).values_list("compte_id", flat=True):
+        a_traiter[compte_id] = a_traiter.get(compte_id, 0) + 1
+    resultat = {}
+    for d in liste:
+        ids = biens_par_dossier.get(d["code"], set())
+        proprios = {d["proprietaire"].pk} if d["proprietaire"] else set()
+        trouves = []
+        for c in comptes:
+            coches = {b.pk for b in c.biens.all() if b.proprietaire_id == c.proprietaire_id}
+            if (coches & ids) if coches else (c.proprietaire_id in proprios or c.proprietaire_id in d.get("proprietaires_biens", set())):
+                c.a_traiter = a_traiter.get(c.pk, 0)
+                trouves.append(c)
+        resultat[d["code"]] = trouves
+    return resultat
 
 
 @staff_member_required
@@ -278,9 +283,18 @@ def modes_comptes(request):
             compte.mode = choix
             compte.save(update_fields=["mode"])
             changes.append(compte)
-    if changes:
-        libelle = {CompteBancaire.Mode.SAISIE: "saisie", CompteBancaire.Mode.RELEVE: "relevé de banque"}
-        messages.success(request, "Mode enregistré : " + ", ".join(f"{c.nom} en {libelle[c.mode]}" for c in changes) + ".")
-    else:
+    for c in changes:
+        if c.mode == CompteBancaire.Mode.RELEVE:
+            messages.success(request, f"{c.nom} : suivi par le relevé de banque. Ce qui est déjà saisi (loyers, factures) reste "
+                                      f"tel quel ; en important le relevé, ces paiements sont retrouvés (« Déjà saisi ») et "
+                                      f"reliés, sans doublon. Vous pouvez toujours saisir à la main en plus.")
+        else:
+            reste = LigneReleve.objects.filter(compte=c, statut=LigneReleve.Statut.A_TRAITER).count()
+            messages.success(request, f"{c.nom} : suivi en saisie. Les lignes déjà rapprochées restent enregistrées et les relevés "
+                                      f"importés sont gardés." + (f" Attention : {reste} ligne(s) du relevé restent à traiter ; "
+                                      f"saisissez ces paiements à la main ou repassez en relevé pour les valider." if reste else ""))
+    if not changes:
         messages.info(request, "Aucun changement.")
-    return redirect(reverse("compta_accueil") + "#modes-comptes")
+    retour = request.POST.get("retour", "")
+    ancre = f"#dossier-{retour}" if retour and retour.replace("-", "").isalnum() else ""
+    return redirect(reverse("compta_accueil") + (f"?ouvert={retour}" if ancre else "") + ancre)

@@ -270,8 +270,8 @@ AIDES_MENU = {
 
 
 def _menu_compta():
-    """Mes dossiers (accueil : une carte par dossier ; un sous-lien par dossier ; les pages des déclarations y sont
-    rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Évolution des dépenses (plusieurs années)
+    """Mes dossiers (accueil : une carte par dossier, chacune avec son bouton Paramètres ; pas de sous-lien par dossier,
+    les pages des dossiers et des déclarations y sont rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Évolution des dépenses (plusieurs années)
     et Réglages fiscaux."""
     from django.urls import reverse as r
 
@@ -281,7 +281,6 @@ def _menu_compta():
     importer = r("admin:patrimoine_piececomptable_import")
     conciergerie = r("conciergerie_ajouter")
     liste = dossiers.tous()
-    sous_dossiers = [(d["titre"], r("dossier_compta", args=[d["code"]])) for d in liste]
     prefixes = [r("compta_accueil") + "$", r("dossier_compta", args=["x"]).rsplit("x/", 1)[0], r("declarations"), r("declaration_revenus"), r("recap_2044"),
                 r("annexe_2072"), r("compta_lmnp"), r("compta_societe"), r("biens_lmnp"), r("admin:patrimoine_chargelmnp_changelist")]
     prefixes += [f"{u}?dossier={d['code']}" for d in liste for u in (factures, importer)]
@@ -292,7 +291,7 @@ def _menu_compta():
 
     if lots_conciergerie().exists():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
-    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, sous_dossiers + [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
+    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
             ("saisie", "Toutes les factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
             ("evolution", "Évolution des dépenses", r("evolution_depenses"), [r("evolution_depenses")], []),
             # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
