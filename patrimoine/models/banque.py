@@ -14,7 +14,7 @@ from django.db import models
 from .biens import AgenceGestion, Bien, Proprietaire
 from .finances import PieceComptable, Pret
 from .location import Bail
-from .loyers import Versement
+from .loyers import MouvementDepot, Versement
 
 
 def normaliser(texte):
@@ -156,6 +156,7 @@ class LigneReleve(models.Model):
         TRESORERIE = "tresorerie", "Mouvement de trésorerie"
         AGENCE = "agence", "Acompte ou solde de l'agence"
         VENTE = "vente", "Vente d'un bien (notaire)"
+        DEPOT = "depot", "Dépôt de garantie"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")
@@ -178,6 +179,9 @@ class LigneReleve(models.Model):
     agence = models.ForeignKey(AgenceGestion, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                                verbose_name="agence", help_text="Virement d'une agence de gestion : acompte mensuel ou solde du récap "
                                                                 "annuel (trésorerie, pas un loyer)")
+    mouvement_depot = models.ForeignKey(MouvementDepot, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
+                                        verbose_name="dépôt de garantie",
+                                        help_text="Dépôt encaissé ou rendu au locataire : hors loyers et hors charges")
     cree = models.BooleanField("créé par le rapprochement", default=False, editable=False,
                                help_text="Le paiement ou la dépense a été créé en validant cette ligne : dérapprocher le supprime")
     date_paiement_avant = models.DateField(null=True, blank=True, editable=False,
@@ -220,6 +224,7 @@ class RegleRapprochement(models.Model):
         TRESORERIE = "tresorerie", "Mouvement de trésorerie (associé)"
         DEPENSE = "depense", "Dépense de ce bien"
         PRET = "pret", "Échéance de ce prêt"
+        DEPOT = "depot", "Dépôt de garantie de ce bail"
         IGNORER = "ignorer", "Ignorer"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="regles")
