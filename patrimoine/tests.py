@@ -352,6 +352,19 @@ class PretTests(TestCase):
         self.assertEqual(self.client.get("/etats/endettement/", {"format": "pdf"})["Content-Type"], "application/pdf")
         self.assertEqual(self.client.get(f"/prets/{self.pret.pk}/amortissement.pdf").status_code, 200)
 
+    def test_pdf_amortissement_capital_avant_interets(self):
+        """Tableau d'amortissement PDF : la colonne Capital vient avant Intérêts (comme sur le tableau de la banque)."""
+        from django.template.loader import render_to_string
+
+        lignes = self.pret.echeancier()
+        html = render_to_string("patrimoine/amortissement_pdf.html", {"pret": self.pret, "lignes": lignes})
+        self.assertLess(html.index("<th>Capital</th>"), html.index("<th>Intérêts</th>"))
+        from django.template.defaultfilters import floatformat
+
+        l = lignes[0]
+        attendu = f'<td>{floatformat(l["capital"], "2g")}</td><td>{floatformat(l["interets"], "2g")}</td>'
+        self.assertIn(attendu, html)
+
 
 class RappelsEtRevisionTests(TestCase):
     def setUp(self):
