@@ -200,9 +200,10 @@ class RepriseHistoriqueTests(TestCase):
         v.repartir([(e, Decimal("65"))])
         self.H.objects.create(lot=self.lot, mois=date(2026, 10, 1), montant=Decimal("65"))  # déjà saisi dans l'appli
         n, laissees = convertir(aujourdhui=date(2026, 11, 25))
-        self.assertEqual(n, 0)
-        self.assertEqual(sorted(r for _, r in laissees), ["aucun bail ce mois-là : le bail de Johannel commence le 01/06/2025", "un paiement est déjà enregistré ce mois-là"])
-        self.assertEqual(self.H.objects.count(), 2)
+        self.assertEqual(n, 1)  # octobre : déjà payé dans l'appli, la ligne de l'historique faisait doublon
+        self.assertEqual([r for _, r in laissees], ["aucun bail ce mois-là : le bail de Johannel commence le 01/06/2025"])
+        self.assertEqual(self.H.objects.count(), 1)
+        self.assertEqual(list(Versement.objects.values_list("montant", flat=True)), [Decimal("65")])
 
     def test_saisie_dans_l_historique_devient_un_paiement_recu(self):
         r = self.client.post("/admin/patrimoine/encaissementhistorique/add/",

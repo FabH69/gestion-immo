@@ -5,8 +5,10 @@ ce mois-là, daté du 1er du mois, et réglant ses loyers du plus ancien au plus
 130 € reçus en janvier pour un loyer de 65 € règlent janvier et février. Les loyers de ces mois sont créés s'ils
 n'existent pas (jamais au-delà du mois en cours ni après la fin du bail) ; ce qui dépasse reste en avance.
 
-Une ligne est laissée telle quelle quand aucun bail ne couvre le mois, ou quand un paiement est déjà enregistré pour
-ce lot ce mois-là (les états et déclarations l'ignorent déjà dans ce cas : la convertir compterait deux fois).
+Une ligne est laissée telle quelle quand aucun bail ne couvre le mois. Quand un paiement est déjà enregistré pour ce lot
+ce mois-là (les états et déclarations ignorent alors la ligne : la convertir compterait deux fois) : s'il couvre le
+montant de l'historique (à 1 € près), la ligne est un doublon et est retirée ; s'il n'est que « Supposé réglé » (ancien
+rattrapage), il est retiré et la ligne est reprise ; s'il est plus petit, la ligne reste, à vérifier.
 Pour un mois antérieur au premier bail saisi (bail enregistré avec une date d'entrée trop tardive), l'action
 « Rattacher au locataire suivant » de l'historique force le rattachement au bail qui suit. Une ligne à 0 € est
 simplement retirée : rien n'a été reçu ce mois-là. Le mois d'un changement de locataire, le montant unique du mois
@@ -55,14 +57,37 @@ def _bail_suivant(lot, mois):
     return lot.baux.filter(date_debut__gt=mois).order_by("date_debut").first()
 
 
+def _suppose(notes):
+    from .models import Bail
+
+    return (notes or "").startswith(Bail.PAIEMENT_SUPPOSE)
+
+
+def _euros(x):
+    return f"{x:,.2f} €".replace(",", "\u202f").replace(".", ",")
+
+
+def _raison_deja_paye(h, deja):
+    """deja : [(montant, notes)] des paiements enregistrés pour le logement ce mois-là. Les cas que convertir() règle
+    seul (paiement saisi qui couvre le montant de l'historique, ou seulement « Supposé réglé ») sont signalés comme
+    pouvant être repris ; il reste le paiement saisi plus petit que l'historique, à vérifier."""
+    recu = sum((m for m, n in deja if not _suppose(n)), Decimal(0))
+    if not recu or recu >= h.montant - ECART_ENTREE:
+        return None
+    return (f"{_euros(h.montant)} dans l'historique, seulement {_euros(recu)} enregistrés dans l'appli ce mois-là : "
+            "à vérifier")
+
+
 def raison(h):
     """Pourquoi une ligne d'historique ne peut pas être reprise automatiquement (None si elle peut l'être)."""
     from .models import Paiement
 
     mois = h.mois.replace(day=1)
     fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
-    if Paiement.objects.filter(echeance__bail__lot_id=h.lot_id, date__gte=mois, date__lte=fin).exists():
-        return "un paiement est déjà enregistré ce mois-là"
+    deja = list(Paiement.objects.filter(echeance__bail__lot_id=h.lot_id, date__gte=mois, date__lte=fin)
+                .values_list("montant", "notes"))
+    if deja:
+        return _raison_deja_paye(h, deja)
     if _bail_du_mois(h.lot, mois) is None:
         suivant = _bail_suivant(h.lot, mois)
         if suivant:
@@ -79,8 +104,10 @@ def raisons(historiques):
     lots = {h.lot_id for h in historiques}
     if not lots:
         return []
-    payes = {(lot, d.year, d.month) for lot, d in
-             Paiement.objects.filter(echeance__bail__lot_id__in=lots).values_list("echeance__bail__lot_id", "date")}
+    payes = {}
+    for lot, d, montant, notes in Paiement.objects.filter(echeance__bail__lot_id__in=lots).values_list(
+            "echeance__bail__lot_id", "date", "montant", "notes"):
+        payes.setdefault((lot, d.year, d.month), []).append((montant, notes))
     baux = {}
     for b in Bail.objects.filter(lot_id__in=lots).prefetch_related("locataires").order_by("date_debut", "pk"):
         baux.setdefault(b.lot_id, []).append(b)
@@ -90,7 +117,7 @@ def raisons(historiques):
         fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
         du_lot = baux.get(h.lot_id, [])
         if (h.lot_id, mois.year, mois.month) in payes:
-            resultat.append("un paiement est déjà enregistré ce mois-là")
+            resultat.append(_raison_deja_paye(h, payes[(h.lot_id, mois.year, mois.month)]))
         elif not any(b.date_debut <= fin and not (b.date_fin and b.date_fin < mois) for b in du_lot):
             suivant = next((b for b in du_lot if b.date_debut > mois), None)
             if suivant:
@@ -336,6 +363,16 @@ def _regrouper_par_mois(repris):
     return gardes
 
 
+def _retirer_supposes(paiements):
+    """Retire des paiements « Supposé réglé » (ancien rattrapage, pas d'argent reçu) pour laisser la place à l'historique ;
+    le paiement reçu qui ne règle plus rien est supprimé."""
+    for p in paiements:
+        v = p.versement
+        p.delete()
+        if not v.paiements.exists():
+            v.delete()
+
+
 def convertir(historiques=None, aujourdhui=None, bail_suivant=False):
     """Convertit les lignes d'historique (toutes par défaut). Renvoie (nombre converti, lignes laissées).
     bail_suivant : un mois sans bail est rattaché au premier bail du lot qui commence après lui."""
@@ -349,9 +386,22 @@ def convertir(historiques=None, aujourdhui=None, bail_suivant=False):
     for h in lignes:
         mois = h.mois.replace(day=1)
         fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
-        if Paiement.objects.filter(echeance__bail__lot=h.lot, date__gte=mois, date__lte=fin).exists():
-            laissees.append((h, "un paiement est déjà enregistré ce mois-là"))
-            continue
+        deja = list(Paiement.objects.filter(echeance__bail__lot=h.lot, date__gte=mois, date__lte=fin)
+                    .select_related("versement", "echeance"))
+        if deja:
+            recu = sum((p.montant for p in deja if not _suppose(p.notes)), Decimal(0))
+            if recu and recu >= h.montant - ECART_ENTREE:
+                h.delete()  # le paiement saisi dans l'appli couvre déjà ce mois : la ligne de l'historique fait doublon
+                converties += 1
+                continue
+            if recu:
+                laissees.append((h, _raison_deja_paye(h, [(p.montant, p.notes) for p in deja])))
+                continue
+            if not h.montant or _bail_du_mois(h.lot, mois) is None:
+                h.delete()  # rien à reprendre à la place du « Supposé réglé » : rien ne change (déjà ignorée)
+                converties += 1
+                continue
+            _retirer_supposes(deja)  # seulement « Supposé réglé » : l'historique dit ce qui a vraiment été reçu
         if not h.montant:
             h.delete()  # rien reçu ce mois-là : pas de paiement à créer
             converties += 1
