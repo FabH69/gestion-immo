@@ -153,6 +153,7 @@ class LigneReleve(models.Model):
         FACTURE = "facture", "Facture"
         PRET = "pret", "Échéance de prêt"
         DEPENSE = "depense", "Dépense créée"
+        AVOIR = "avoir", "Avoir fournisseur (remboursement)"
         TRESORERIE = "tresorerie", "Mouvement de trésorerie"
         AGENCE = "agence", "Acompte ou solde de l'agence"
         VENTE = "vente", "Vente d'un bien (notaire)"

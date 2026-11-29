@@ -1,6 +1,7 @@
 """Les deux façons d'encaisser : « Encaisser le mois » (saisie) et « Relevé de banque » (import et rapprochement)."""
 from datetime import date
 from decimal import Decimal
+from urllib.parse import quote
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -121,12 +122,12 @@ def _choix_manuel(request, ligne, ctx):
     P = rapprochement.Proposition
     nature, post = request.POST.get("nature"), request.POST
     debit = ligne.montant < 0
-    if nature in ("loyer", "vente") and debit or nature in ("facture", "pret", "depense") and not debit:
+    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense") and not debit:
         sens = "reçu (crédit)" if debit else "sorti (débit)"
         return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
         bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
-        return (rapprochement._loyer_du_bail(ligne, bail, True), None) if bail else (None, "Choisissez le bail du loyer.")
+        return (rapprochement._loyer_du_bail(ligne, bail, True, ctx), None) if bail else (None, "Choisissez le bail du loyer.")
     if nature == "facture":
         piece = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         if not piece:
@@ -147,6 +148,18 @@ def _choix_manuel(request, ligne, ctx):
             return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
         return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=post.get("fournisseur", "").strip(),
                  rubrique=rubrique), None
+    if nature == "avoir":
+        facture = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
+        bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien")), None) or (facture.bien if facture else None)
+        rubrique = post.get("rubrique", "") or (facture.codification if facture else "")
+        manque = [m for m, ok in (("le bien", bien), ("la catégorie", rubrique)) if not ok]
+        if manque:
+            return None, f"Remboursement d'un avoir : indiquez {' et '.join(manque)} (ou la facture d'origine)."
+        if rubrique not in dict(rapprochement.FAMILLES_DEPENSE[rapprochement.famille_depense(bien)][1]):
+            return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
+        return P("avoir", rapprochement.VERIFIER, f"Avoir : remboursement {post.get('fournisseur', '').strip() or ligne.libelle}",
+                 bien=bien, fournisseur=post.get("fournisseur", "").strip() or (facture.fournisseur if facture else ""),
+                 rubrique=rubrique, piece=facture), None
     if nature == "vente":
         bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien_vendu")), None)
         return (rapprochement.vente_du_bien(ligne, bien), None) if bien else (None, "Choisissez le bien vendu.")
@@ -188,7 +201,10 @@ def releve(request):
                 "peut_modifier": peut_modifier}
     if compte is None:
         return render(request, "patrimoine/releve.html", contexte)
-    retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}"
+    # filtre « Année » : seules les lignes de cette année (onglets, compteurs, « Valider les sûres ») ; vide = toutes
+    annees = sorted({d.year for d in compte.lignes.dates("date", "year")}, reverse=True)
+    an = next((a for a in annees if str(a) == request.GET.get("an")), None)
+    retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{f'&an={an}' if an else ''}"
     if request.method == "POST" and peut_modifier:
         action = request.POST.get("action")
         if action == "importer" and request.FILES.get("fichier"):
@@ -201,8 +217,8 @@ def releve(request):
             texte = f"{imp.nb_lignes} ligne(s) lue(s), {imp.nb_nouvelles} nouvelle(s)"
             deja = imp.nb_lignes - imp.nb_nouvelles - sum(imp.ecartees.values())
             texte += f" ({deja} déjà importée(s), ignorées)." if deja > 0 else "."
-            for an, n in sorted(imp.ecartees.items()):
-                messages.warning(request, f"{n} ligne(s) de {an} non importée(s) : la saisie {an} de ce compte est verrouillée. "
+            for annee_v, n in sorted(imp.ecartees.items()):
+                messages.warning(request, f"{n} ligne(s) de {annee_v} non importée(s) : la saisie {annee_v} de ce compte est verrouillée. "
                                           f"Pour les importer, {ExerciceBancaire.comment_debloquer}.")
             (messages.success if ok is not False else messages.warning)(request, f"{texte} {imp.controle}")
             return redirect(retour)
@@ -210,7 +226,7 @@ def releve(request):
         if action == "valider_sures":
             n = 0
             verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
-            for ligne in compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk"):
+            for ligne in compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER, **({"date__year": an} if an else {})).order_by("date", "pk"):
                 if ligne.date.year in verrouillees:
                     continue
                 p = rapprochement.proposer(ligne, ctx)
@@ -259,12 +275,13 @@ def releve(request):
                     messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
                 if p.nature == "depense" and request.POST.get("repartir") and ligne.piece_id:
                     # dépense à partager entre plusieurs biens ou catégories : page « Scinder la facture »
-                    return redirect("admin:patrimoine_piececomptable_scinder", ligne.piece_id)
+                    url = reverse("admin:patrimoine_piececomptable_scinder", args=[ligne.piece_id])
+                    return redirect(f"{url}?next={quote(retour + '#ligne-' + str(ligne.pk), safe='/')}")
         return redirect(retour)
     ctx = rapprochement.Contexte(compte)
     for b in ctx.biens:
         b.famille_depense = rapprochement.famille_depense(b)
-    toutes = list(compte.lignes.select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
+    toutes = list(compte.lignes.filter(**({"date__year": an} if an else {})).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
@@ -279,13 +296,14 @@ def releve(request):
         l.a_justifier = rapprochement.a_justifier(l)
         l.joindre = rapprochement.peut_joindre(l) and not (l.piece_id and l.piece.fichier)
     sans_justificatif = sum(1 for l in toutes if l.a_justifier)
-    annee = int(request.GET.get("annee") or (timezone.localdate().year - (1 if timezone.localdate().month <= 4 else 0)))
+    annee = an or int(request.GET.get("annee") or (timezone.localdate().year - (1 if timezone.localdate().month <= 4 else 0)))
     contexte.update({
         "onglets": [(c, t, len(compte_onglets[c])) for c, t in ONGLETS], "onglet": onglet, "lignes": compte_onglets.get(onglet, []),
         "nb_sures": len(compte_onglets["sures"]), "sans_justificatif": sans_justificatif, "imports": compte.imports.all()[:5],
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
+        "retour_ici": request.get_full_path(), "annees": annees, "an": an,
         "associes": [n.strip() for n in (compte.associes or "").split(",") if n.strip()],
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),

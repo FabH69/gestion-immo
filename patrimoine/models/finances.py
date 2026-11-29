@@ -563,7 +563,7 @@ class PieceComptable(models.Model):
                                  ("impots_taxes", "Impôts et taxes (CFE)")]),
         ("Prêt", [("pret", "Rbt prêt (capital)"), ("interets_pret", "Intérêts d'emprunt"),
                   ("assurance_pret", "Assurance et frais de prêt")]),
-        ("Autre", [("autre", "Autre")]),
+        ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
         ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)")]),
     ]
     LIBELLES_RUBRIQUES = {code: libelle for _, rubriques in RUBRIQUES for code, libelle in rubriques}
