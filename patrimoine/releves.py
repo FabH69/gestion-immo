@@ -276,7 +276,7 @@ def lire_pdf(contenu, chiffres_iban=""):
         raise ReleveIllisible(f"Ce PDF contient {len(comptes)} comptes (n° {numeros}) et aucun ne correspond à l'IBAN "
                               f"de ce compte bancaire : vérifiez l'IBAN dans sa fiche ou choisissez un autre compte.")
     raise ReleveIllisible(f"Ce PDF contient {len(comptes)} comptes (n° {numeros}). Indiquez l'IBAN du compte dans sa fiche "
-                          f"(Comptabilité › Banque › Comptes bancaires) pour que l'appli garde le bon.")
+                          f"(Ma comptabilité › Banque › Comptes bancaires) pour que l'appli garde le bon.")
 
 
 MONTANT_NU = r"(\d{1,3}(?:[ .\xa0\u202f]\d{3})*,\d{2})"

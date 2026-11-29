@@ -1,7 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}</style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{{ retour }}">Immobilisations</a> › Reprendre l'existant</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{{ retour }}">Immobilisations</a> › Reprendre l'existant</div>{% endblock %}
 {% block content %}
 <h1>Reprendre les immobilisations existantes · {{ d.titre }}</h1>
 <div class="info-a">Recopiez le <b>tableau des immobilisations et amortissements</b> de votre comptable (2033-C, ou 2054 / 2055) arrêté au 31/12 de la dernière année déclarée. L'appli calcule ensuite seule les dotations à partir de l'année choisie. Chaque ligne devient une fiche immobilisation, modifiable ensuite.</div>

@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a>{% if dossier %} › <a href="{% url 'dossier_compta' dossier.code %}">{{ dossier.titre }}</a>{% elif libelle_regime %} › {{ libelle_regime }}{% endif %} › <a href="{{ lien_factures }}">Factures</a> › Ajouter</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a>{% if dossier %} › <a href="{% url 'dossier_compta' dossier.code %}">{{ dossier.titre }}</a>{% elif libelle_regime %} › {{ libelle_regime }}{% endif %} › <a href="{{ lien_factures }}">Factures</a> › Ajouter</div>{% endblock %}
 {% block content %}
 <div class="module aligned" style="max-width:720px;padding:16px 18px">
   <p>Sélectionnez ou glissez plusieurs factures d'un coup. Chacune devient une pièce <b>à classer</b> :
