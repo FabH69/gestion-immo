@@ -259,9 +259,12 @@ def lire_pdf(contenu, chiffres_iban=""):
         if operation and not re.match(r"(DONT TVA|MONTANT|EN EUR|DATE)", ligne, re.I) and operation.detail.count(" | ") < 2:
             operation.detail = (operation.detail + " | " + ligne) if operation.detail else ligne
     comptes = [c for c in comptes if c.lignes or c.solde_fin is not None]
+    if not any(c.lignes for c in comptes):
+        # montants sans signe, rangés dans des colonnes « Débit » et « Crédit » (Crédit Mutuel, CIC, LCL, BNP, SG, CA…)
+        comptes = _lire_pdf_colonnes(texte) or comptes
     if not comptes:
         raise ReleveIllisible("Aucune opération reconnue dans ce PDF. Sa mise en page n'est pas encore connue : importez "
-                              "plutôt le fichier OFX ou CSV de la banque.")
+                              "plutôt le fichier OFX ou CSV de la banque, ou envoyez-nous ce PDF pour qu'on l'ajoute.")
     if len(comptes) == 1:
         return comptes[0]
     if chiffres_iban:
@@ -269,8 +272,95 @@ def lire_pdf(contenu, chiffres_iban=""):
         if len(bons) == 1:
             return bons[0]
     numeros = ", ".join(c.numero or "?" for c in comptes)
+    if chiffres_iban:
+        raise ReleveIllisible(f"Ce PDF contient {len(comptes)} comptes (n° {numeros}) et aucun ne correspond à l'IBAN "
+                              f"de ce compte bancaire : vérifiez l'IBAN dans sa fiche ou choisissez un autre compte.")
     raise ReleveIllisible(f"Ce PDF contient {len(comptes)} comptes (n° {numeros}). Indiquez l'IBAN du compte dans sa fiche "
-                          f"pour que l'appli garde le bon.")
+                          f"(Comptabilité › Banque › Comptes bancaires) pour que l'appli garde le bon.")
+
+
+MONTANT_NU = r"(\d{1,3}(?:[ .\xa0\u202f]\d{3})*,\d{2})"
+DATE_LIBRE = r"(\d\d[/.-]\d\d(?:[/.-]\d{2}(?:\d{2})?)?)"
+SOLDE = re.compile(r"(?:ANCIEN |NOUVEAU )?SOLDE\b(?! INTERM)", re.I)
+ENTETE = re.compile(r"D[ée]bit.*Cr[ée]dit", re.I)
+
+
+def _date_libre(texte, annee_fin, mois_fin):
+    """« 02/01/2025 », « 02.01.25 » ou « 02.01 » (année déduite de la fin du relevé)."""
+    j, m, *a = re.split(r"[/.-]", texte)
+    try:
+        if a:
+            annee = int(a[0]) + (2000 if len(a[0]) == 2 else 0)
+        elif annee_fin:
+            annee = annee_fin - 1 if int(m) > mois_fin else annee_fin
+        else:
+            return None
+        return date(annee, int(m), int(j))
+    except ValueError:
+        return None
+
+
+def _lire_pdf_colonnes(texte):
+    """Relevés où le sens se lit à la colonne : un montant sous « Débit » sort du compte, sous « Crédit » il y entre.
+    La position de chaque montant dans la ligne (mise en page conservée) est comparée à celle des deux titres."""
+    dates = [_date_libre(d, None, 12) for d in re.findall(r"\b(\d\d[/.-]\d\d[/.-]\d{4})\b", texte)]
+    dates = [d for d in dates if d and d.year > 1990]
+    fin = max(dates, default=None)
+    annee_fin, mois_fin = (fin.year, fin.month) if fin else (None, 12)
+    colonnes, comptes, courant, operation, numero = None, [], None, None, ""
+
+    def sens(debut, fin):
+        """-1 si le montant est plus près de la colonne Débit, +1 s'il est plus près de Crédit."""
+        centre = (debut + fin) / 2
+        return -1 if abs(centre - colonnes[0]) <= abs(centre - colonnes[1]) else 1
+
+    for brut in texte.splitlines():
+        ligne = brut.rstrip()
+        propre = ligne.strip()
+        if m := re.search(r"COMPTE[^\n]*?N°\s*([\d ]{8,})", propre, re.I):
+            numero = re.sub(r"\D", "", m.group(1))
+        if ENTETE.search(ligne) and not re.search(MONTANT_NU, ligne):
+            d, c = re.search(r"D[ée]bit", ligne, re.I), re.search(r"Cr[ée]dit", ligne, re.I)
+            colonnes = ((d.start() + d.end()) / 2, (c.start() + c.end()) / 2)
+            operation = None
+            continue
+        montants = list(re.finditer(MONTANT_NU, ligne))
+        if SOLDE.match(propre) and montants and not re.match(r"SOLDE\s+(?:EN|DE|INTERM)", propre, re.I):
+            m = montants[-1]
+            valeur = montant_fr(m.group(1))
+            if re.search(r"D[ÉE]BITEUR", propre, re.I) or ligne[:m.start()].rstrip().endswith("-"):
+                valeur = -valeur
+            elif not re.search(r"CR[ÉE]DITEUR", propre, re.I) and colonnes and sens(m.start(), m.end()) == -1:
+                valeur = -valeur
+            if courant is None or courant.solde_fin is not None:
+                courant = Releve("PDF", solde_debut=valeur, numero=numero)
+                comptes.append(courant)
+            else:
+                courant.solde_fin = valeur
+            operation = None
+            continue
+        if m := re.match(r"\s*" + DATE_LIBRE + r"\s+(?:" + DATE_LIBRE + r"\s+)?(.*?)\s+" + MONTANT_NU + r"\D{0,3}$", ligne):
+            if colonnes is None or re.match(r"(TOTAL|REPORT|SOUS[- ]TOTAL)", m.group(3), re.I):
+                continue
+            jour = _date_libre(m.group(1), annee_fin, mois_fin)
+            montant = montant_fr(m.group(4))
+            if jour is None or montant is None:
+                continue
+            if courant is None or courant.solde_fin is not None:  # pas de solde de début lu : on ouvre quand même
+                courant = Releve("PDF", numero=numero)
+                comptes.append(courant)
+            libelle = re.sub(r"\s+" + DATE_LIBRE + r"$", "", m.group(3).strip())  # date de valeur après le libellé (BNP)
+            operation = Ligne(jour, re.sub(r"\s{2,}", " ", libelle), sens(m.start(4), m.end(4)) * montant)
+            courant.lignes.append(operation)
+            continue
+        if not propre or montants or len(propre) > 110 or re.search(
+                r"Page \d|Relev[ée] N|ne constitue pas|SIEGE SOCIAL|CAPITAL SOCIAL|TOTAL", propre, re.I):
+            operation = None
+            continue
+        if operation and operation.detail.count(" | ") < 2:
+            detail = re.sub(r"\s{2,}", " ", propre)
+            operation.detail = (operation.detail + " | " + detail) if operation.detail else detail
+    return [c for c in comptes if c.lignes]
 
 
 def lire(nom, contenu, chiffres_iban=""):
