@@ -25,9 +25,10 @@ def refaire(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        # réunit les deux mises à jour arrivées avec les PR 124 et 125 : une seule suite de migrations
+        # réunit les trois mises à jour arrivées avec les PR 123, 124 et 125 : une seule suite de migrations
         ("patrimoine", "0093_loyers_avant_historique"),
         ("patrimoine", "0094_reprise_sans_centimes_reportes"),
+        ("patrimoine", "0093_edl_repris_de_la_sortie"),
     ]
 
     operations = [
