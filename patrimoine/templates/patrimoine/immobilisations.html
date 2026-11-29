@@ -2,7 +2,7 @@
 {% load tableau_bord %}
 {% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}</style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › Immobilisations</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › Immobilisations</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1>
   {% if dossiers|length > 1 %}<label class="petit-d">Changer de dossier

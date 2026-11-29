@@ -34,7 +34,7 @@ details.dr-details > summary { cursor: pointer; font-weight: 600; margin-top: 10
   .dr-cases td.montant-dr { font-size: .95rem; } .copier-dr { display: block; margin: 4px 0 0 auto; } }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › Ma déclaration de revenus</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Ma déclaration de revenus</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Ma déclaration de revenus {{ annee }}</h1>
   <ul class="object-tools"><li><a href="{% url 'declaration_revenus_detail' %}?annee={{ annee }}" class="default">Détail des montants</a></li><li><a href="{% url 'declarations' %}">Toutes les déclarations</a></li></ul></div>

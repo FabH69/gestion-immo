@@ -255,8 +255,22 @@ def compta_accueil(request):
         # Banque (relevé et rapprochement) : rangée avec la comptabilité, accessible aussi depuis cette page
         contexte["lien_releve"] = reverse("releve_banque")
         contexte["releve_a_traiter"] = LigneReleve.objects.filter(statut=LigneReleve.Statut.A_TRAITER, compte__actif=True).count()
+        # Bouton « Paramètres » de chaque carte : saisie à la main ou relevé de banque, pour chaque compte du dossier
+        from .banque import comptes_par_dossier
+
+        biens_par_dossier = {}
+        for d in liste:
+            qs = dossiers.biens(d)
+            biens_par_dossier[d["code"]] = set(qs.values_list("pk", flat=True))
+            d["proprietaires_biens"] = set(qs.values_list("proprietaire_id", flat=True))
+        par_dossier = comptes_par_dossier(liste, biens_par_dossier)
+        for c in cartes:
+            c["comptes"] = par_dossier.get(c["code"], [])
+        contexte["parametres"] = True
+        contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
+        contexte["ouvert"] = request.GET.get("ouvert", "")
     return render(request, "patrimoine/compta_accueil.html",
-                  {**admin.site.each_context(request), **contexte, "title": "Mes dossiers comptables"})
+                  {**admin.site.each_context(request), **contexte, "title": "Ma comptabilité"})
 
 
 @staff_member_required

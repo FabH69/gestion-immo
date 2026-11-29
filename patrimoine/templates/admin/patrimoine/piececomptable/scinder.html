@@ -9,7 +9,7 @@
 .entete-facture { margin: 0 0 12px; }
 </style>{% endblock %}
 {% block breadcrumbs %}
-<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Comptabilité › {{ libelle_regime }} › <a href="{{ lien_factures }}">Factures</a> › <a href="{% url 'admin:patrimoine_piececomptable_change' mere.pk %}">{{ mere|truncatewords:"12" }}</a> › Scinder</div>
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › {{ libelle_regime }} › <a href="{{ lien_factures }}">Factures</a> › <a href="{% url 'admin:patrimoine_piececomptable_change' mere.pk %}">{{ mere|truncatewords:"12" }}</a> › Scinder</div>
 {% endblock %}
 {% block content %}
 <div class="module" style="padding:12px 16px">

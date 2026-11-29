@@ -418,7 +418,7 @@ class DeclarationFaite(models.Model):
     def motif(self):
         return f"{self.libelle_court} {self.annee} déclarée le {self.date_declaration:%d/%m/%Y}"
 
-    comment_debloquer = "décochez « Déclaration effectuée » sur la page Comptabilité › Déclarations"
+    comment_debloquer = "décochez « Déclaration effectuée » sur la page Ma comptabilité › Déclarations"
 
     @classmethod
     def verrous(cls, blocages=True):

@@ -1,7 +1,7 @@
 {% extends "admin/change_form.html" %}
 {% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}
 .plan-immo { margin: 0 0 16px; } .plan-immo .deux-col-d { margin-top: 6px; }</style>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> ›
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> ›
   {% if lien_registre %}<a href="{{ lien_registre }}">Immobilisations</a>{% else %}<a href="{% url 'admin:patrimoine_immobilisation_changelist' %}">Immobilisations</a>{% endif %} › {% if add %}Nouvelle immobilisation{% else %}{{ original.designation|truncatewords:"12" }}{% endif %}</div>{% endblock %}
 {% block form_top %}{% if original.piece_id %}<p class="info-a">📎 Créée depuis la facture <a href="{% url 'admin:patrimoine_piececomptable_change' original.piece_id %}">{{ original.piece.fournisseur|default:original.piece.libelle|default:"facture" }} du {{ original.piece.date|date:"d/m/Y" }} · {{ original.piece.montant|floatformat:"2g" }} €</a>. Le bien, la valeur et le fournisseur suivent la facture.</p>{% endif %}{{ block.super }}{% endblock %}
 {% block after_field_sets %}{{ block.super }}
