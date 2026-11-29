@@ -5685,3 +5685,47 @@ class DepotsFiltreParCartesTests(TestCase):
         page = self.client.get(f"{self.url}?en_cours=oui&{self.param}={self.p2.pk}").content.decode()
         self.assertRegex(page.replace("&amp;", "&"), r'href="\?en_cours=oui"[^>]*title="Afficher tous les propriétaires"')
         self.assertIn("Effacer les filtres", page)
+
+
+class LocatairesFiltreParBienTests(TestCase):
+    """Locataires : le filtre par propriétaire est remplacé par un filtre par bien (pastilles ou liste déroulante)."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        self.p1 = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        self.p2 = Proprietaire.objects.create(nom="H-INVEST", type=Proprietaire.Type.SCI_IR)
+        self.biens = {}
+        for proprio, nom in ((self.p1, "Chazay"), (self.p2, "Vaugneray")):
+            bien = Bien.objects.create(proprietaire=proprio, nom=nom, adresse="1 rue", code_postal="69000", ville="Lyon")
+            self.biens[nom] = (bien, Lot.objects.create(bien=bien, designation=nom))
+        Bien.objects.create(proprietaire=self.p1, nom="Terrain sans bail", adresse="1 rue", code_postal="69000", ville="Lyon")
+        self.bouvet = Locataire.objects.create(nom="BOUVET", prenom="Lucie")
+        self.dagnelie = Locataire.objects.create(nom="DAGNELIE", prenom="Gael")
+        self.parti = Locataire.objects.create(nom="ANCIEN", prenom="Paul")
+        for loc, nom, actif in ((self.bouvet, "Chazay", True), (self.dagnelie, "Vaugneray", True), (self.parti, "Chazay", False)):
+            bail = Bail.objects.create(lot=self.biens[nom][1], type=Bail.Type.NU, date_debut=date(2024, 1, 1), loyer_hc=500, actif=actif)
+            bail.locataires.add(loc)
+        # Dagnelie a eu un ancien bail à Chazay avant de déménager à Vaugneray
+        ancien = Bail.objects.create(lot=self.biens["Chazay"][1], type=Bail.Type.NU, date_debut=date(2020, 1, 1), loyer_hc=400, actif=False)
+        ancien.locataires.add(self.dagnelie)
+        self.url = reverse("admin:patrimoine_locataire_changelist")
+
+    def test_plus_de_filtre_proprietaire_mais_un_filtre_bien(self):
+        page = self.client.get(self.url).content.decode()
+        self.assertNotIn("proprietaire__id__exact", page)
+        self.assertNotIn('aria-label="Propriétaire"', page)
+        self.assertIn("Tous les biens", page)
+        self.assertIn(f"?bien={self.biens['Chazay'][0].pk}", page)
+        self.assertNotIn("Terrain sans bail", page)  # seulement les biens qui ont des baux
+        self.assertIn("Présents et à venir", page)  # le filtre de statut reste
+
+    def test_filtrer_un_bien(self):
+        page = self.client.get(f"{self.url}?bien={self.biens['Chazay'][0].pk}").content.decode()
+        self.assertIn("BOUVET", page)
+        self.assertNotIn("DAGNELIE", page)  # son bail en cours est à Vaugneray
+        self.assertNotIn("ANCIEN", page)  # parti
+
+    def test_bien_et_partis(self):
+        page = self.client.get(f"{self.url}?bien={self.biens['Chazay'][0].pk}&present=non").content.decode()
+        self.assertIn("ANCIEN", page)
+        self.assertNotIn("BOUVET", page)
