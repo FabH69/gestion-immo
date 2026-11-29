@@ -356,6 +356,9 @@ class EtatDesLieux(models.Model):
     bailleur_signe_le = models.DateTimeField("bailleur signé le", null=True, blank=True, editable=False)
     signe_le = models.DateTimeField("signé et verrouillé le", null=True, blank=True, editable=False)
     empreinte = models.CharField("empreinte SHA-256 du document signé", max_length=64, blank=True, editable=False)
+    repris_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, editable=False, related_name="+",
+                                  verbose_name="repris de l'état des lieux",
+                                  help_text="Entrée préparée à partir de l'état des lieux de sortie du locataire précédent")
 
     class Meta:
         verbose_name = "état des lieux"
@@ -394,6 +397,13 @@ class EtatDesLieux(models.Model):
         if self.type != self.Type.SORTIE:
             return None
         return self.bail.etats_des_lieux.filter(type=self.Type.ENTREE).exclude(pk=self.pk).order_by("-date", "-pk").first()
+
+    def sortie_precedente(self):
+        """Pour une entrée : le dernier état des lieux de sortie signé du même logement, fait sur un autre bail (locataire précédent)."""
+        if self.type != self.Type.ENTREE:
+            return None
+        return (EtatDesLieux.objects.filter(bail__lot_id=self.bail.lot_id, type=self.Type.SORTIE, signe_le__isnull=False)
+                .exclude(bail_id=self.bail_id).select_related("bail").order_by("-date", "-pk").first())
 
 
 def _chemin_photo_edl(instance, nom):
@@ -451,6 +461,8 @@ class PhotoEDL(models.Model):
     recue_le = models.DateTimeField("reçue par le serveur le", auto_now_add=True)
     prise_le = models.DateTimeField("prise de vue (appareil)", null=True, blank=True)
     empreinte = models.CharField("empreinte SHA-256", max_length=64)
+    reprise_du = models.DateField("reprise de l'état des lieux du", null=True, blank=True, editable=False,
+                                  help_text="Photo reprise de la sortie du locataire précédent (et non prise ce jour-là)")
 
     class Meta:
         verbose_name = "photo d'état des lieux"
