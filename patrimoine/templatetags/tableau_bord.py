@@ -524,7 +524,9 @@ def a_faire_groupes(items, aujourdhui):
         plus_ancien = min(i["date"] for i in liste)
         detail = (liste[0]["detail"] if n == 1 else
                   f"le plus ancien du {plus_ancien:%d/%m/%Y}" if plus_ancien < aujourdhui else f"à partir du {plus_ancien:%d/%m/%Y}")
-        encaisser = None
+        encaisser = ne_pas_reviser = None
+        if categorie == "Révision" and n == 1:
+            ne_pas_reviser = liste[0].get("ne_pas_reviser")  # « soit on révise, soit ça repart pour un an »
         if categorie == "Loyer":
             url = reverse("relances_impayes")
             # le locataire a peut-être payé : « Encaisser » ouvre le formulaire prérempli (un loyer) ou la liste à encaisser
@@ -535,6 +537,7 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("a_faire") + f"?type={liste[0].get('genre', '')}"
         lignes.append({"categorie": categorie, "titre": titre, "detail": detail, "url": url, "bouton": bouton, "nombre": n,
                        "retard": sum(1 for i in liste if i["en_retard"]), "date": plus_ancien, "encaisser": encaisser,
+                       "ne_pas_reviser": ne_pas_reviser,
                        "detail_url": reverse("a_faire") + f"?type={liste[0].get('genre', '')}"})
     return sorted(lignes, key=lambda l: (not l.get("important"), not l["retard"], l["date"],
                                          l.get("heure") is not None, l.get("heure") or time.min))

@@ -170,8 +170,17 @@ def revision_loyer(request, pk):
     elif request.GET.get("revision"):
         revision = get_object_or_404(RevisionLoyer, pk=request.GET["revision"], bail=bail)
 
-    prochaine = bail.prochaine_revision() or timezone.localdate()
+    from datetime import timedelta
+
+    from ..rappels import PREAVIS_JOURS
+
+    aujourdhui = timezone.localdate()
+    a_venir = bail.prochaine_revision(aujourdhui) if bail.actif else None
+    prochaine = a_venir or aujourdhui
     contexte = {
+        # « Ne pas réviser cette année » : proposé quand la révision est due (ou dans le délai de rappel de la liste À faire)
+        "peut_reporter": bool(a_venir and a_venir <= aujourdhui + timedelta(days=PREAVIS_JOURS) and bail.rappel_revision),
+        "reportees": bail.revisions_reportees.all(),
         **admin.site.each_context(request),
         "title": f"Révision du loyer – {bail.lot}",
         "bail": bail,

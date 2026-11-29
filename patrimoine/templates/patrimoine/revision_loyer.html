@@ -20,6 +20,7 @@
     <label>Loyer actuel hors charges</label><div><strong>{{ bail.loyer_hc|floatformat:2 }} €</strong> + {{ bail.charges|floatformat:2 }} € de charges</div>
     <label>IRL de référence actuel</label><div>{% if bail.irl_valeur %}{{ bail.irl_trimestre }} : {{ bail.irl_valeur }}{% else %}non renseigné{% endif %}</div>
     <label>Dernière révision</label><div>{{ bail.date_derniere_revision|date:"d/m/Y"|default:"jamais" }}</div>
+    {% if reportees %}<label>Années non révisées</label><div>{% for r in reportees %}{{ r.anniversaire|date:"d/m/Y" }} (choix du {{ r.date_decision|date:"d/m/Y" }}){% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
   </div>
 </div>
 
@@ -34,8 +35,10 @@
       <label for="nouvel_irl">Nouvel IRL : valeur</label><div><input type="text" id="nouvel_irl" name="nouvel_irl" placeholder="ex. 146,12"><div class="calc">Valeur publiée par l'INSEE : <a href="https://www.insee.fr/fr/statistiques/serie/001515333" target="_blank" rel="noopener">série IRL sur insee.fr</a></div></div>
       <label>Nouveau loyer</label><div class="resultat" id="apercu">–</div>
     </div>
-    <div class="actions"><button type="submit" class="button default">Enregistrer la révision</button> <a href="{% url 'admin:index' %}" class="button annuler">Annuler</a></div>
+    <div class="actions"><button type="submit" class="button default">Enregistrer la révision</button>{% if peut_reporter %} <button type="submit" form="ne-pas-reviser" class="button" title="Garder le loyer actuel : la révision repart pour un an" onclick="return confirm('Ne pas réviser le loyer cette année ? Le rappel reviendra à la prochaine date anniversaire.')">Ne pas réviser cette année</button>{% endif %} <a href="{% url 'admin:index' %}" class="button annuler">Annuler</a></div>
   </form>
+  {% if peut_reporter %}<form id="ne-pas-reviser" method="post" action="{% url 'ne_pas_reviser' bail.pk %}" hidden>{% csrf_token %}<input type="hidden" name="next" value="{% url 'admin:patrimoine_bail_change' bail.pk %}"></form>
+  <p class="calc">Pas de révision cette année ? « Ne pas réviser cette année » garde le loyer de {{ bail.loyer_hc|floatformat:2 }} € et repousse la révision au {{ date_effet|date:"d/m" }} de l'an prochain.</p>{% endif %}
   <script>
   (function () {
     const loyer = {{ bail.loyer_hc|stringformat:"s" }};
