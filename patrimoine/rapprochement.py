@@ -27,6 +27,7 @@ MOTS_VIDES = {"MME", "MR", "MLLE", "MONSIEUR", "MADAME", "M", "OU", "ET", "LES",
               "VIR", "VIREMENT", "SEPA", "PRLV", "INST", "RECU", "EMIS", "LOYER", "LOYERS", "REF", "CB"}
 FRAIS = ("COMMISSION", "COMMISSIONS", "FRAIS", "COTIS", "COTISATION", "AGIOS", "CENET", "TENUE DE COMPTE", "ABONNEMENT")
 DEUX = Decimal("0.01")
+ARRONDI = Decimal("1.00")  # loyer au prorata (46,67 €) payé en euros ronds (47 €) : même loyer, pas d'avance
 
 
 def _e(m):
@@ -252,8 +253,11 @@ def _deja_encaisse(ligne, bail, qui, ctx):
         if v.bail_id != bail.pk or abs((v.date - ligne.date).days) > 45:
             continue
         reste = v.montant - (ctx.deja_pointe.get(v.pk) or Decimal(0))
-        if m <= reste:
-            possibles.append((m != reste, abs((v.date - ligne.date).days), v, reste))
+        ecart = abs((v.date - ligne.date).days)
+        partiel = reste - m > ARRONDI
+        # une partie d'un paiement : seulement s'il est tout proche (pas le loyer d'un autre mois)
+        if m <= reste + ARRONDI and (not partiel or ecart <= 20):
+            possibles.append((partiel, ecart, v, reste))
     if not possibles:
         return None
     partiel, _, v, reste = min(possibles, key=lambda x: (x[0], x[1]))
@@ -261,6 +265,30 @@ def _deja_encaisse(ligne, bail, qui, ctx):
     quoi = "ce virement le règle" if not partiel else f"ce virement en est une partie ({_e(reste)} restant à pointer)"
     return Proposition("loyer", VERIFIER, f"Déjà encaissé : paiement du {v.date:%d/%m/%Y} de {qui} ({_e(v.montant)})",
                        f"paiement {origine} dans l'appli ; {quoi} : on le relie, sans doublon ni avance", bail=bail, versement=v)
+
+
+def _mois_de_depart(ligne, bail, base, caf, qui, mode):
+    """Bail terminé avant que le loyer du mois de départ soit créé (ex. départ le 02/06 : juin jamais généré) : le virement
+    reçu peu après est ce loyer au prorata. L'échéance est créée en validant."""
+    if not bail.date_fin or not bail.pk:
+        return None
+    periode = bail.date_fin.replace(day=1)
+    if not (periode <= ligne.date <= bail.date_fin + timedelta(days=45)) or periode < bail.date_debut.replace(day=1):
+        return None
+    if Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).exists():
+        return None
+    import calendar
+
+    loyer, charges = bail.montants_du_mois(periode)
+    fin = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
+    e = Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
+                 date_exigibilite=periode.replace(day=min(bail.jour_echeance, fin.day)))
+    du = loyer + charges
+    if abs(du - ligne.montant) > ARRONDI:
+        return None
+    return Proposition("loyer", VERIFIER, f"Loyer {periode:%m/%Y} (départ le {bail.date_fin:%d/%m/%Y}){caf} : {qui}",
+                       f"{base} ; loyer du mois de départ au prorata ({_e(du)}), pas encore créé : il le sera en validant",
+                       bail=bail, parts=[(e, ligne.montant)], mode=mode)
 
 
 def _loyer_du_bail(ligne, bail, nomme, ctx=None):
@@ -276,6 +304,9 @@ def _loyer_du_bail(ligne, bail, nomme, ctx=None):
         deja = _deja_encaisse(ligne, bail, qui, ctx)
         if deja:
             return deja
+        depart = _mois_de_depart(ligne, bail, base, caf, qui, mode)
+        if depart:
+            return depart
         if not bail.actif:
             return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
                                f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
@@ -283,9 +314,9 @@ def _loyer_du_bail(ligne, bail, nomme, ctx=None):
         return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui}", f"{base} ; aucun loyer à payer, le montant reste en avance",
                            bail=bail, parts=[], mode=mode)
     mois_ligne = ligne.date.replace(day=1)
-    exacts = [(e, r) for e, r in restes if r == m]
+    exacts = [(e, r) for e, r in restes if abs(r - m) <= ARRONDI]
     if exacts:
-        e = min(exacts, key=lambda x: abs((x[0].periode - mois_ligne).days))[0]
+        e = min(exacts, key=lambda x: (x[1] != m, abs((x[0].periode - mois_ligne).days)))[0]
         proche = abs((e.periode - mois_ligne).days) <= 62 or e == restes[0][0]
         return Proposition("loyer", SURE if nomme and proche else VERIFIER, f"Loyer {e.periode:%m/%Y}{caf} : {qui}",
                            f"{base} + montant exact", bail=bail, parts=[(e, m)], mode=mode)
@@ -530,6 +561,9 @@ def appliquer(ligne, p):
         else:
             v = Versement.objects.create(bail=p.bail, date=ligne.date, montant=ligne.montant, mode=p.mode,
                                          notes=f"Relevé : {ligne.libelle}"[:255])
+            for e, _ in p.parts:
+                if e.pk is None:  # loyer du mois de départ créé à la validation
+                    e.save()
             v.repartir(p.parts)
             ligne.versement, ligne.cree = v, True
     elif p.nature == "facture":
