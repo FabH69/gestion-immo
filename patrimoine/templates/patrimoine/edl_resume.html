@@ -14,7 +14,7 @@
   {% for piece, elements in pieces %}
   <h2 class="piece">{{ piece }}</h2>
   {% for e in elements %}<div class="carte{% if e.degrade %} degrade{% endif %}"><div class="titre"><span>{{ e.nom }}{% if e.quantite is not None %} × {{ e.quantite }}{% endif %}</span><span>{{ e.get_etat_display|default:"–" }}{% if e.etat_entree %} <span class="note">(entrée : {{ e.get_etat_entree_display }})</span>{% endif %}</span></div>{% if e.commentaire %}<div>{{ e.commentaire }}</div>{% endif %}
-    {% if e.photos.all %}<div class="photos">{% for p in e.photos.all %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}" alt="Photo de {{ e.nom }}" loading="lazy"></a><figcaption>{{ p.recue_le|date:"d/m H:i:s" }}</figcaption></figure>{% endfor %}</div>{% endif %}</div>{% endfor %}
+    {% if e.photos.all %}<div class="photos">{% for p in e.photos.all %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}" alt="Photo de {{ e.nom }}" loading="lazy"></a><figcaption>{% if p.reprise_du %}sortie du {{ p.reprise_du|date:"d/m/Y" }}{% else %}{{ p.recue_le|date:"d/m H:i:s" }}{% endif %}</figcaption></figure>{% endfor %}</div>{% endif %}</div>{% endfor %}
   {% endfor %}
 </div>
 {% endblock %}

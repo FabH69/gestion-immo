@@ -21,6 +21,28 @@ def est_meuble(bail):
 
 
 @transaction.atomic
+def reprendre_sortie(edl, sortie):
+    """Entrée du locataire suivant préparée depuis la sortie du précédent : pièces, éléments, états, commentaires, compteurs, clés
+    et photos (copiées, marquées « sortie du … », supprimables comme les autres). Tout reste à vérifier pendant la visite."""
+    edl.repris_de = sortie
+    for champ in ("compteur_electricite", "compteur_gaz", "compteur_eau_froide", "compteur_eau_chaude", "nb_cles"):
+        if not getattr(edl, champ):
+            setattr(edl, champ, getattr(sortie, champ))
+    edl.save()
+    for e in sortie.elements.prefetch_related("photos"):
+        copie = ElementEDL.objects.create(edl=edl, piece=e.piece, ordre=e.ordre, nom=e.nom, etat=e.etat, quantite=e.quantite, commentaire=e.commentaire)
+        for p in e.photos.all():
+            try:
+                with p.image.open("rb") as f:
+                    contenu = f.read()
+            except (OSError, ValueError):
+                continue  # fichier introuvable : on n'arrête pas la reprise pour une photo
+            photo = PhotoEDL(edl=edl, element=copie, prise_le=p.prise_le, empreinte=hashlib.sha256(contenu).hexdigest(), reprise_du=sortie.date)
+            photo.image.save("photo.jpg", ContentFile(contenu), save=False)
+            photo.save()
+
+
+@transaction.atomic
 def preparer(edl):
     """Crée la liste des éléments à la première ouverture : celle de l'entrée pour une sortie, sinon le modèle généré par la configuration du logement."""
     if edl.elements.exists():

@@ -170,3 +170,88 @@ class EquipementsParPieceTests(TestCase):
         edl = EtatDesLieux.objects.get()
         self.assertIn("Plaques de cuisson (électriques, 2 feux)", [e.nom for e in dict(logique.pieces(edl))["Cuisine"]])
         self.assertEqual(self.client.get(f"/baux/{bail.pk}/etat-des-lieux-entree.pdf").status_code, 200)
+
+
+class EntreeRepriseDeLaSortieTests(TestCase):
+    """Entrée du locataire suivant préparée à partir de la sortie signée du précédent."""
+
+    def setUp(self):
+        import tempfile
+
+        self.dossier = tempfile.mkdtemp()
+        reglage = self.settings(PRIVE_ROOT=self.dossier)
+        reglage.enable()
+        self.addCleanup(reglage.disable)
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        proprio = Proprietaire.objects.create(nom="SCI Suite", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(nom="Imm", proprietaire=proprio, adresse="4 rue", code_postal="69000", ville="Lyon")
+        self.lot = Lot.objects.create(bien=bien, designation="T2", configuration={"sejour": 1, "cuisine": 1})
+        self.ancien = Bail.objects.create(lot=self.lot, type=Bail.Type.NU, date_debut=date(2023, 1, 1), loyer_hc=600, actif=False)
+        self.ancien.locataires.add(Locataire.objects.create(nom="ANCIEN", prenom="Jo"))
+        self.nouveau = Bail.objects.create(lot=self.lot, type=Bail.Type.NU, date_debut=date(2026, 12, 1), loyer_hc=650)
+        self.nouveau.locataires.add(Locataire.objects.create(nom="NOUVEAU", prenom="Lu"))
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.dossier, ignore_errors=True)
+
+    def _sortie_signee(self):
+        import io
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.utils import timezone
+        from PIL import Image
+        from .models import ElementEDL
+        sortie = EtatDesLieux.objects.create(bail=self.ancien, type="sortie", date=date(2026, 11, 20), compteur_electricite="12345", nb_cles="3 clés")
+        sol = ElementEDL.objects.create(edl=sortie, piece="Séjour", ordre=1, nom="Sol", etat="u", commentaire="Rayure près de la fenêtre")
+        ElementEDL.objects.create(edl=sortie, piece="Séjour", ordre=2, nom="Placard ajouté", etat="b")
+        tampon = io.BytesIO()
+        Image.new("RGB", (400, 300), (120, 90, 60)).save(tampon, "JPEG")
+        logique.enregistrer_photo(sol, SimpleUploadedFile("p.jpg", tampon.getvalue(), content_type="image/jpeg"))
+        sortie.signe_le = timezone.now()
+        sortie.save()
+        return sortie
+
+    def test_choix_propose_seulement_s_il_y_a_une_sortie_signee(self):
+        url = f"/baux/{self.nouveau.pk}/etat-des-lieux/entree/"
+        self.assertNotIn('name="depart"', self.client.get(url).content.decode())
+        self._sortie_signee()
+        page = self.client.get(url).content.decode()
+        self.assertIn("Partir de l'état des lieux de sortie du 20/11/2026", page)
+        self.assertIn("ANCIEN", page)
+        self.assertIn('value="modele"', page)
+
+    def test_reprise_de_la_sortie_et_photo_supprimable(self):
+        sortie = self._sortie_signee()
+        self.client.post(f"/baux/{self.nouveau.pk}/etat-des-lieux/entree/", {"signataire_bailleur": "SCI", "depart": "sortie"})
+        entree = EtatDesLieux.objects.get(bail=self.nouveau, type="entree")
+        self.assertEqual(entree.repris_de, sortie)
+        self.assertEqual((entree.compteur_electricite, entree.nb_cles), ("12345", "3 clés"))
+        elements = list(entree.elements.order_by("ordre"))
+        self.assertEqual([(e.nom, e.etat, e.commentaire) for e in elements], [("Sol", "u", "Rayure près de la fenêtre"), ("Placard ajouté", "b", "")])
+        photo = elements[0].photos.get()
+        self.assertEqual(photo.reprise_du, date(2026, 11, 20))
+        self.assertNotEqual(photo.image.name, sortie.photos.get().image.name)  # une copie : la sortie signée ne bouge pas
+        page = self.client.get(f"/etats-des-lieux/{entree.pk}/saisie/?etape=1").content.decode()
+        self.assertIn("sortie du 20/11/2026", page)
+        self.assertIn(f'value="photo_supprimer:{photo.pk}"', page)
+        self.client.post(f"/etats-des-lieux/{entree.pk}/saisie/?etape=1", {"action": f"photo_supprimer:{photo.pk}"})
+        self.assertFalse(elements[0].photos.exists())
+        self.assertEqual(sortie.photos.count(), 1)
+        self.assertTrue(sortie.photos.get().image.storage.exists(sortie.photos.get().image.name))  # le fichier de la sortie reste
+
+    def test_partir_du_modele(self):
+        self._sortie_signee()
+        self.client.post(f"/baux/{self.nouveau.pk}/etat-des-lieux/entree/", {"signataire_bailleur": "SCI", "depart": "modele"})
+        entree = EtatDesLieux.objects.get(bail=self.nouveau, type="entree")
+        self.assertIsNone(entree.repris_de)
+        self.assertEqual(list(dict(logique.pieces(entree))), ["Séjour", "Cuisine"])
+        self.assertFalse(entree.elements.exclude(etat="").exists())
+
+    def test_sortie_non_signee_ou_du_meme_bail_ignoree(self):
+        from .models import ElementEDL
+        brouillon = EtatDesLieux.objects.create(bail=self.ancien, type="sortie", date=date(2026, 11, 20))
+        ElementEDL.objects.create(edl=brouillon, piece="Séjour", nom="Sol", etat="u")
+        self.assertIsNone(EtatDesLieux(bail=self.nouveau, type="entree").sortie_precedente())
+        self.assertIsNone(EtatDesLieux(bail=self.ancien, type="entree").sortie_precedente())
