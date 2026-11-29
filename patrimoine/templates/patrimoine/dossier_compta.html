@@ -25,6 +25,19 @@
         {% for e in d.etapes %}{% if e.libelle != "Factures" %}<div><span>{{ e.libelle }}</span>{% if e.url %}<a href="{{ e.url }}" class="pill-d {{ e.etat }}">{{ e.texte }}</a>{% else %}<span class="pill-d {{ e.etat }}">{{ e.texte }}</span>{% endif %}</div>{% endif %}{% endfor %}
       </div>
     </section>
+    {% if disponibilites %}
+    <section class="bloc-d" style="margin-bottom:16px" id="bilan-tresorerie">
+      <h2>Bilan au 31/12/{{ annee }} · Trésorerie</h2>
+      <div class="petit-d" style="margin-bottom:6px">Disponibilités ({{ disponibilites.ligne }}), à l'actif du bilan. Solde au 31/12 de chaque compte bancaire du dossier (celui de la banque, à défaut le calculé).</div>
+      {% if disponibilites.controles %}
+      <div class="apercu-d">{% for s in disponibilites.controles %}<div><span><a href="{% url 'controle_solde' s.compte.pk annee %}">{{ s.compte.nom }}</a> <span class="pill-d {{ s.etat.0 }}">{{ s.etat.1 }}</span>{% if s.verrouille %} <span class="pill-d lock">🔒</span>{% endif %}</span><b>{% if s.final is not None %}{{ s.final|euros:2 }}{% else %}à saisir{% endif %}</b></div>{% endfor %}
+        <div class="fort"><span>Disponibilités</span><b>{{ disponibilites.total|euros:2 }}</b></div></div>
+      {% if disponibilites.incomplet %}<p class="petit-d">Un solde manque : ouvrez le compte pour recopier le solde du relevé de décembre.</p>{% endif %}
+      {% if disponibilites.ecarts %}<p class="petit-d">⚠ Écart sur {% for s in disponibilites.ecarts %}{{ s.compte.nom }}{% if not forloop.last %}, {% endif %}{% endfor %} : un mouvement manque ou est en trop, à vérifier avant de reporter le montant.</p>{% endif %}
+      <p class="petit-d"><a href="{% url 'bilan_ouverture' d.code %}">Bilan d'ouverture (reprise de l'historique)</a> : par saisie du dernier bilan ou avec les soldes d'un FEC.</p>
+      {% else %}<p class="petit-d">Aucun compte bancaire pour ce dossier. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ retour|urlencode }}">Ajouter un compte bancaire</a> pour reprendre son solde au bilan.</p>{% endif %}
+    </section>
+    {% endif %}
     <section class="bloc-d">
       <h2>Factures {{ annee }} {% if bien_choisi %}de {{ bien_choisi.nom }}{% else %}du dossier{% endif %} ({{ nb_pieces }})</h2>
       {% if pieces %}

@@ -1,0 +1,70 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.bo-d table { width: 100%; border-collapse: collapse; }
+.bo-d td, .bo-d th { padding: 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); vertical-align: middle; text-align: left; }
+.bo-d td.m, .bo-d th.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bo-d input[type=text], .bo-d select { width: 100%; box-sizing: border-box; }
+.bo-d input.mt { width: 9em; text-align: right; }
+.bo-d tr.titre td { font-weight: 700; background: var(--darkened-bg, #f6f6f6); }
+.bo-d tr.total td { font-weight: 700; }
+.bo-d .deux { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.bo-d .ecart-ok { color: #1a7f37; } .bo-d .ecart-ko { color: #b42318; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › Bilan d'ouverture</div>{% endblock %}
+{% block content %}
+<div class="bo-d">
+<div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1></div>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }}</p>
+{% include "patrimoine/_onglets_compta.html" %}
+<div class="info-a">Pour reprendre l'historique d'un dossier déjà tenu ailleurs : le <b>bilan au 31/12/{{ annee_bilan|add:"-1" }}</b>, veille de la première année tenue dans l'appli.
+  Deux façons : <b>reprendre les soldes d'un FEC</b> déjà importé (onglet Reprise FEC), ou <b>recopier le dernier bilan</b> du comptable ci-dessous. Les immobilisations et leurs amortissements viennent du registre ; la banque de chaque compte devient son solde au 1/1/{{ annee_bilan }} dans le contrôle du solde.</div>
+
+<form method="get" class="barre-compta" style="margin:10px 0"><label class="petit-d">Première année tenue dans l'appli
+  <select name="annee" onchange="this.form.submit()">{% for a in choix_annees %}<option value="{{ a }}"{% if a == annee_bilan %} selected{% endif %}>{{ a }} (bilan au 31/12/{{ a|add:"-1" }}){% if a in annees_existantes %} ✓{% endif %}</option>{% endfor %}</select></label></form>
+
+{% if b.fecs %}
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Reprendre les soldes d'un FEC</h2>
+  <form method="post" class="verrou">{% csrf_token %}<input type="hidden" name="action" value="fec"><input type="hidden" name="annee" value="{{ annee_bilan }}">
+    <select name="import_fec">{% for f in b.fecs %}<option value="{{ f.pk }}"{% if f.date_cloture and f.date_cloture.year == annee_bilan|add:"-1" %} selected{% endif %}>{{ f.nom_fichier }}{% if f.date_cloture %} (clôture {{ f.date_cloture|date:"d/m/Y" }}){% endif %}</option>{% endfor %}</select>
+    <button type="submit" class="button default">Reprendre les soldes du FEC</button>
+  </form>
+  <p class="petit-d">Banque (512), associés (455), emprunts (164), capital et réserves (classe 1), clients et fournisseurs (classe 4) sont rangés dans leur rubrique. Reprendre de nouveau remplace les lignes de ce FEC ; vos lignes saisies à la main restent.</p>
+</section>
+{% else %}<p class="petit-d">Pas de FEC importé pour ce dossier : saisissez le bilan ci-dessous, ou importez d'abord le FEC dans l'onglet <a href="{% url 'reprise_fec' d.code %}">Reprise FEC</a>.</p>{% endif %}
+
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="saisie"><input type="hidden" name="annee" value="{{ annee_bilan }}">
+<div class="deux">
+{% for cote in "AP" %}
+<section class="bloc-d">
+  <h2>{% if cote == "A" %}Actif{% else %}Passif{% endif %} au 31/12/{{ annee_bilan|add:"-1" }}</h2>
+  <table>
+  {% if cote == "A" %}
+    <tr class="titre"><td colspan="3">Immobilisations (registre)</td></tr>
+    <tr><td colspan="2">{{ b.nb_immos }} immobilisation{{ b.nb_immos|pluralize }} : brut {{ b.immo_brut|euros:2 }}, amortissements {{ b.immo_amort|euros:2 }} · <a href="{% url 'reprise_immobilisations' d.code %}?annee={{ annee_bilan }}">Reprendre l'existant</a></td><td class="m">{{ b.immo_net|euros:2 }}</td></tr>
+  {% endif %}
+  {% for r in b.rubriques %}{% if r.actif and cote == "A" or not r.actif and cote == "P" %}
+    <tr class="titre"><td colspan="3">{{ r.titre }}</td></tr>
+    {% for l in r.lignes %}<tr>
+      <td>{% if r.code == "tresorerie" %}<select name="l_{{ l.pk }}_compte" aria-label="Compte bancaire"><option value="">compte bancaire…</option>{% for c in b.comptes %}<option value="{{ c.pk }}"{% if c.pk == l.compte_bancaire_id %} selected{% endif %}>{{ c.nom }}</option>{% endfor %}</select>{% endif %}
+        <input type="text" name="l_{{ l.pk }}_libelle" value="{{ l.libelle }}" aria-label="Libellé">{% if l.import_fec %}<span class="petit-d">repris du FEC</span>{% endif %}</td>
+      <td><label class="petit-d"><input type="checkbox" name="l_{{ l.pk }}_suppr"> supprimer</label></td>
+      <td class="m"><input class="mt" type="text" inputmode="decimal" name="l_{{ l.pk }}_montant" value="{{ l.montant|stringformat:'s' }}" aria-label="Montant"></td></tr>{% endfor %}
+    {% if r.code == "tresorerie" %}{% for c in b.comptes_sans_ligne %}<tr><td>{{ c.nom }}{% if c.banque %} <span class="petit-d">{{ c.banque }}</span>{% endif %}</td><td></td><td class="m"><input class="mt" type="text" inputmode="decimal" name="n_cpt_{{ c.pk }}" placeholder="solde au 31/12" aria-label="Solde de {{ c.nom }}"></td></tr>{% endfor %}{% endif %}
+    <tr><td><input type="text" name="n_{{ r.code }}_libelle" placeholder="+ ajouter : libellé{% if r.code == 'associes' %} (nom de l'associé){% elif r.code == 'emprunts' %} (banque, prêt){% endif %}" aria-label="Nouvelle ligne">{% if r.code == "tresorerie" %}<select name="n_{{ r.code }}_compte" aria-label="Compte bancaire"><option value="">compte bancaire…</option>{% for c in b.comptes %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select>{% endif %}</td><td></td>
+      <td class="m"><input class="mt" type="text" inputmode="decimal" name="n_{{ r.code }}_montant" placeholder="0,00" aria-label="Montant"></td></tr>
+    {% if r.code == "emprunts" and b.prets %}<tr><td colspan="3" class="petit-d">Selon les prêts de l'appli au 31/12/{{ annee_bilan|add:"-1" }} : {{ b.emprunts_appli|euros:2 }}{% if b.ecart_emprunts %} · <span class="ecart-ko">écart {{ b.ecart_emprunts|euros:2 }}</span>{% elif b.ecart_emprunts == 0 %} · <span class="ecart-ok">identique ✓</span>{% endif %}</td></tr>{% endif %}
+  {% endif %}{% endfor %}
+    <tr class="total"><td colspan="2">Total {% if cote == "A" %}actif{% else %}passif{% endif %}</td><td class="m">{% if cote == "A" %}{{ b.actif|euros:2 }}{% else %}{{ b.passif|euros:2 }}{% endif %}</td></tr>
+  </table>
+</section>
+{% endfor %}
+</div>
+<p style="margin:12px 0"><b>Actif − passif : <span class="{% if b.ecart == 0 %}ecart-ok{% else %}ecart-ko{% endif %}">{{ b.ecart|euros:2 }}{% if b.ecart == 0 %} ✓ équilibré{% endif %}</span></b>{% if b.ecart %} <span class="petit-d">(le résultat de l'année {{ annee_bilan|add:"-1" }} est à mettre dans « Capital, réserves, report à nouveau » s'il n'est pas encore affecté)</span>{% endif %}</p>
+<button type="submit" class="button default">Enregistrer le bilan d'ouverture</button>
+</form>
+<p class="petit-d" style="margin-top:12px">Les déficits reportables et, en LMNP, les amortissements non déduits (ARD) ne sont pas au bilan : saisissez-les sur <a href="{% url 'reprise_immobilisations' d.code %}?annee={{ annee_bilan }}">Reprendre l'existant</a>{% if d.formulaire == "2031" %} et dans <a href="{% url 'declaration_revenus' %}">Ma déclaration de revenus</a> (déficits antérieurs){% endif %}.</p>
+</div>
+{% endblock %}

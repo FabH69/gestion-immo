@@ -10,8 +10,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from .. import droits, rapprochement
-from ..models import (CompteBancaire, Echeance, LigneReleve, Paiement, PieceComptable, Proprietaire,
+from .. import droits, rapprochement, soldes
+from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
 
@@ -59,7 +59,12 @@ def encaisser_mois(request):
     if request.method == "POST" and peut_modifier:
         ids = request.POST.getlist("coches") if "tous" in request.POST else [request.POST.get("un")]
         faits = []
-        for e in Echeance.objects.filter(pk__in=[i for i in ids if (i or "").isdigit()]).select_related("bail"):
+        for e in Echeance.objects.filter(pk__in=[i for i in ids if (i or "").isdigit()]).select_related("bail__lot"):
+            verrou = soldes.verrou_saisie_bien(e.bail.lot.bien_id, min(e.date_exigibilite, aujourdhui))
+            if verrou:
+                messages.error(request, f"Loyer {e.periode:%m/%Y} de {e.bail.lot} non encaissé : {verrou.motif}. "
+                                        f"Pour l'encaisser, {verrou.comment_debloquer}.")
+                continue
             if _encaisser_recu(e, aujourdhui):
                 faits.append(e)
         if faits:
@@ -210,13 +215,20 @@ def releve(request):
                 messages.error(request, f"Relevé non importé : {e}")
                 return redirect(retour)
             texte = f"{imp.nb_lignes} ligne(s) lue(s), {imp.nb_nouvelles} nouvelle(s)"
-            texte += f" ({imp.nb_lignes - imp.nb_nouvelles} déjà importée(s), ignorées)." if imp.nb_lignes > imp.nb_nouvelles else "."
+            deja = imp.nb_lignes - imp.nb_nouvelles - sum(imp.ecartees.values())
+            texte += f" ({deja} déjà importée(s), ignorées)." if deja > 0 else "."
+            for annee_v, n in sorted(imp.ecartees.items()):
+                messages.warning(request, f"{n} ligne(s) de {annee_v} non importée(s) : la saisie {annee_v} de ce compte est verrouillée. "
+                                          f"Pour les importer, {ExerciceBancaire.comment_debloquer}.")
             (messages.success if ok is not False else messages.warning)(request, f"{texte} {imp.controle}")
             return redirect(retour)
         ctx = rapprochement.Contexte(compte)
         if action == "valider_sures":
             n = 0
+            verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
             for ligne in compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER, **({"date__year": an} if an else {})).order_by("date", "pk"):
+                if ligne.date.year in verrouillees:
+                    continue
                 p = rapprochement.proposer(ligne, ctx)
                 if p.certitude == rapprochement.SURE and p.validable:
                     rapprochement.appliquer(ligne, p)
@@ -225,6 +237,11 @@ def releve(request):
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
             return redirect(retour)
         ligne = get_object_or_404(LigneReleve, pk=request.POST.get("ligne"), compte=compte)
+        try:
+            soldes.verifier(compte.pk, ligne.date)
+        except soldes.AnneeVerrouillee as e:
+            messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+            return redirect(retour)
         if action == "derapprocher":
             rapprochement.derapprocher(ligne)
             messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} remise à traiter.")
@@ -291,7 +308,10 @@ def releve(request):
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
+        "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
     })
+    for l in toutes:
+        l.verrouillee = l.date.year in contexte["annees_verrouillees"]
     return render(request, "patrimoine/releve.html", contexte)
 
 
@@ -346,3 +366,59 @@ def modes_comptes(request):
     retour = request.POST.get("retour", "")
     ancre = f"#dossier-{retour}" if retour and retour.replace("-", "").isalnum() else ""
     return redirect(reverse("compta_accueil") + (f"?ouvert={retour}" if ancre else "") + ancre)
+
+
+def _montant(texte):
+    t = (texte or "").replace(" ", "").replace("\xa0", "").replace(" ", "").replace("€", "").replace(",", ".").replace("−", "-")
+    if not t:
+        return None
+    try:
+        return Decimal(t).quantize(Decimal("0.01"))
+    except ArithmeticError:
+        raise ValueError(texte)
+
+
+@staff_member_required
+def controle_solde(request, pk, annee):
+    """Contrôle du solde d'un compte pour une année (solde au 1/1, mouvements, solde de la banque au 31/12, écart) et
+    verrouillage de la saisie de l'année sur ce compte. Ouvert depuis ⚙️ Paramètres de l'accueil de Ma comptabilité."""
+    compte = get_object_or_404(CompteBancaire.objects.select_related("proprietaire"), pk=pk)
+    if not 2000 <= annee <= timezone.localdate().year + 1:
+        return redirect("controle_solde", pk, timezone.localdate().year)
+    peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
+    ici = reverse("controle_solde", args=[pk, annee])
+    if request.method == "POST" and peut_modifier:
+        action = request.POST.get("action")
+        if action == "verrouiller":
+            soldes.verrouiller(compte, annee)
+            messages.success(request, f"Saisie {annee} du compte {compte.nom} verrouillée : plus d'import, de rapprochement ni de "
+                                      f"modification des mouvements de {annee} sur ce compte.")
+        elif action == "deverrouiller":
+            if soldes.deverrouiller(compte, annee):
+                messages.success(request, f"Saisie {annee} du compte {compte.nom} déverrouillée : vous pouvez de nouveau importer "
+                                          f"et rapprocher. Pensez à reverrouiller une fois les corrections faites.")
+        elif action == "soldes":
+            ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
+            if ex and ex.verrouille:
+                messages.error(request, f"Soldes non modifiés : {ex.motif}. Déverrouillez d'abord l'année.")
+                return redirect(ici)
+            try:
+                initial = _montant(request.POST.get("solde_initial"))
+                final = _montant(request.POST.get("solde_final"))
+            except ValueError as e:
+                messages.error(request, f"Montant illisible : « {e} ». Écrivez par exemple 1 234,56 ou -80,00.")
+                return redirect(ici)
+            ex = ex or ExerciceBancaire(compte=compte, annee=annee)
+            if "solde_initial" in request.POST:
+                ex.solde_initial = initial
+            ex.solde_final = final
+            ex.save()
+            messages.success(request, "Soldes enregistrés.")
+        return redirect(ici)
+    c = soldes.controle(compte, annee)
+    contexte = {**admin.site.each_context(request), "title": f"Contrôle du solde {annee} · {compte.nom}", "compte": compte,
+                "annee": annee, "c": c, "peut_modifier": peut_modifier,
+                "precedente": reverse("controle_solde", args=[pk, annee - 1]),
+                "suivante": reverse("controle_solde", args=[pk, annee + 1]) if annee <= timezone.localdate().year else None,
+                "historique": ExerciceBancaire.objects.filter(compte=compte).exclude(verrouille_le=None).order_by("-annee")}
+    return render(request, "patrimoine/controle_solde.html", contexte)

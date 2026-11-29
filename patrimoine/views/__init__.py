@@ -80,11 +80,12 @@ from .outils import (  # noqa: F401
 from .controles import controle_ignorer, controles  # noqa: F401
 from .depot import depot_bail  # noqa: F401
 from .immobilisations import decomposer as decomposer_bien, immobilisations, reprise as reprise_immobilisations  # noqa: F401
+from .reprise_fec import bilan_ouverture, reprise_fec, reprise_fec_annuler, reprise_fec_detail  # noqa: F401
 from .comparatif import comparatif_lcd  # noqa: F401
 from .edl import edl_commencer, edl_resume, edl_saisie  # noqa: F401
 from .gerer_lcd import lcd_accueil, lcd_calendrier, lcd_calendriers  # noqa: F401
 from .essai import essai_demo, essai_entrer, essai_reinitialiser, essai_sortir  # noqa: F401
 from .import_excel import completer_impayes, impayes_excel, import_excel_page, modele_import_excel  # noqa: F401
 from .maison import ma_maison, maison_entretien_fait, maison_fiche, maison_fiches  # noqa: F401,E402
-from .banque import encaisser_mois, modes_comptes, releve  # noqa: F401
+from .banque import controle_solde, encaisser_mois, modes_comptes, releve  # noqa: F401
 from .agence import recap_agence  # noqa: F401,E402
