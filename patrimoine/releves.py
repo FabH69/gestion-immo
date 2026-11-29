@@ -227,6 +227,11 @@ def lire_pdf(contenu, chiffres_iban=""):
         raise ReleveIllisible(f"PDF illisible ({e}).")
     if len(texte.strip()) < 50:
         raise ReleveIllisible("Ce PDF ne contient pas de texte (relevé scanné ou photo) : importez plutôt le fichier OFX ou CSV.")
+    if not re.search(r"SOLDE|D[ée]bit|Cr[ée]dit|COMPTE", texte, re.I):
+        # texte présent mais codé (PDF repassé par une imprimante PDF : PDF24, Ghostscript…) : les lettres sont illisibles
+        raise ReleveIllisible("Le texte de ce PDF est illisible : il a sans doute été ré-enregistré par un logiciel "
+                              "(PDF24, « Imprimer en PDF »…) qui a codé les lettres. Importez le fichier tel qu'il a été "
+                              "téléchargé sur le site de la banque, sans l'ouvrir ni le ré-enregistrer.")
     comptes, courant, operation, numero = [], None, None, ""
     for brut in texte.splitlines():
         ligne = brut.strip()
@@ -325,6 +330,7 @@ def _lire_pdf_colonnes(texte):
             operation = None
             continue
         montants = list(re.finditer(MONTANT_NU, ligne))
+        propre = re.sub(r"^R[ée]f\s*:\s*\S+\s+", "", propre)  # « Réf : 010   SOLDE CREDITEUR AU … » (Crédit Mutuel)
         if SOLDE.match(propre) and montants and not re.match(r"SOLDE\s+(?:EN|DE|INTERM)", propre, re.I):
             m = montants[-1]
             valeur = montant_fr(m.group(1))

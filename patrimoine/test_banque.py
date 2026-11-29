@@ -164,8 +164,7 @@ Date        Date valeur   Opération                                    Débit E
                           REF 123456 MANDAT ABC
 05/01/2026  05/01/2026    VIR DURAND LOYER JANVIER                                           840,00
 05/01/2026  05/01/2026    ECHEANCE PRET 00012345602                         1 234,56
-                          Total des mouvements                              1 296,96         840,00
-                          SOLDE CREDITEUR AU 31/01/2026                                    1 043,04
+Réf : 010                 SOLDE CREDITEUR AU 31/01/2026                                    1 043,04
 </pre>"""
         r = releves.lire("r.pdf", HTML(string=html).write_pdf())
         self.assertEqual([(l.date, l.montant, l.libelle) for l in r.lignes], [
@@ -174,6 +173,14 @@ Date        Date valeur   Opération                                    Débit E
             (date(2026, 1, 5), D("-1234.56"), "ECHEANCE PRET 00012345602")])
         self.assertEqual(r.lignes[0].detail, "REF 123456 MANDAT ABC")
         self.assertEqual((r.solde_debut, r.solde_fin, r.controle[0]), (D("1500.00"), D("1043.04"), True))
+
+    def test_pdf_texte_code_par_une_imprimante_pdf(self):
+        """PDF repassé par PDF24 / Ghostscript : du texte, mais des lettres codées (« /0 /2 /3 … ») sans aucun mot connu."""
+        page = mock.Mock()
+        page.extract_text.return_value = "/0 /2 /3 /0 /4 /5 /6 /7 /8 /4 /9 /10 /3 /9 /6 /3 /11 /12\n" * 20
+        with mock.patch("pypdf.PdfReader", return_value=mock.Mock(pages=[page])):
+            with self.assertRaisesMessage(releves.ReleveIllisible, "tel qu'il a été téléchargé"):
+                releves.lire("r.pdf", b"%PDF-1.4")
 
     def test_pdf_colonnes_dates_courtes_et_valeur_apres_le_libelle(self):
         """Dates « jj.mm » sans année (prise à la fin du relevé, décembre = année d'avant), date de valeur après le libellé."""
