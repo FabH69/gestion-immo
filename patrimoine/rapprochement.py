@@ -849,6 +849,33 @@ def comptes_courants(proprietaire):
     return [{"associe": a, **s, "solde": s["apports"] - s["remboursements"]} for a, s in sorted(soldes.items())]
 
 
+def detail_comptes_courants(proprietaire, associe=None, annee=None):
+    """Détail par associé : chaque apport ou remboursement (ligne du relevé validée) avec le solde cumulé. Une année
+    choisie : solde au 1er janvier (report), mouvements de l'année, solde au 31/12."""
+    lignes = (LigneReleve.objects.filter(compte__proprietaire=proprietaire, nature="tresorerie")
+              .exclude(associe__startswith="Virement interne").select_related("compte").order_by("date", "pk"))
+    par_associe = {}
+    for l in lignes:
+        par_associe.setdefault(l.associe or "Associé", []).append(l)
+    resultat = []
+    for nom, mouvements in sorted(par_associe.items()):
+        if associe and nom != associe:
+            continue
+        report = sum((l.montant for l in mouvements if annee and l.date.year < annee), Decimal(0))
+        solde, detail = report, []
+        for l in mouvements:
+            if annee and l.date.year != annee:
+                continue
+            solde += l.montant
+            detail.append({"ligne": l, "apport": l.montant if l.montant > 0 else None,
+                           "remboursement": -l.montant if l.montant < 0 else None, "solde": solde})
+        if detail or report:
+            resultat.append({"associe": nom, "report": report, "mouvements": detail, "solde": solde,
+                             "apports": sum((d["apport"] or 0 for d in detail), Decimal(0)),
+                             "remboursements": sum((d["remboursement"] or 0 for d in detail), Decimal(0))})
+    return resultat
+
+
 def fin_exercice(proprietaire, annee):
     """Engagement (IS, BIC) : au 31/12, loyers de l'année pas encore reçus (créances) et factures de l'année payées après
     (dettes)."""

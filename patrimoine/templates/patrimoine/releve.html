@@ -97,10 +97,10 @@
 {% else %}<p class="bq-intro" style="margin:6px 0">Aucune ligne ici.{% if onglet == "a_verifier" and nb_sures %} Les {{ nb_sures }} lignes sûres sont dans l'onglet « Sûres ».{% endif %}</p>{% endif %}
 </div>
 {% if peut_modifier and nb_sures %}<form method="post" class="bq-pied">{% csrf_token %}<span>{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} prête{{ nb_sures|pluralize }}</span><span class="espace"></span><button class="button" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }}</button></form>{% endif %}
-{% if comptes_courants %}<div class="bq-carte" style="margin-top:14px"><h2>Comptes courants d'associés – {{ compte.proprietaire }}</h2>
+{% if comptes_courants %}<div class="bq-carte" style="margin-top:14px"><h2>Comptes courants d'associés – {{ compte.proprietaire }} <a class="button" style="float:right" href="{% url 'comptes_courants' compte.proprietaire_id %}">Voir le détail</a></h2>
 <p class="bq-regle">Apports et remboursements validés depuis les relevés : jamais une recette ni une charge.</p>
 <table class="bq-table"><thead><tr><th>Associé</th><th class="m">Apports</th><th class="m">Remboursements</th><th class="m">Solde dû par la société</th></tr></thead><tbody>
-{% for c in comptes_courants %}<tr><td>{{ c.associe }}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% for c in comptes_courants %}<tr><td><a href="{% url 'comptes_courants' compte.proprietaire_id %}?associe={{ c.associe|urlencode }}" title="Voir chaque apport et remboursement">{{ c.associe }}</a></td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if fin_exercice %}<div class="bq-carte"><h2>Au 31/12/{{ fin_exercice.annee }} : à recevoir et à payer ({{ compte.logique_libelle }})</h2>
 <p class="bq-regle">{{ compte.logique_explication }}</p>
 <p><b>Loyers à recevoir (créances) : {{ fin_exercice.total_creances|euros:2 }}</b>{% for e, r in fin_exercice.creances %}{% if forloop.first %}<br>{% endif %}<span class="bq-regle">{{ e.bail.lot }} {{ e.periode|date:"m/Y" }} : {{ r|euros:2 }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p>

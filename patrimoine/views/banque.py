@@ -450,3 +450,44 @@ def controle_solde(request, pk, annee):
                 "suivante": reverse("controle_solde", args=[pk, annee + 1]) if annee <= timezone.localdate().year else None,
                 "historique": ExerciceBancaire.objects.filter(compte=compte).exclude(verrouille_le=None).order_by("-annee")}
     return render(request, "patrimoine/controle_solde.html", contexte)
+
+
+@staff_member_required
+def comptes_courants(request, proprietaire):
+    """Détail des comptes courants d'associés d'un titulaire : mouvements, solde cumulé, par associé et par année ;
+    export CSV (Excel) et impression / PDF par le navigateur."""
+    import csv
+
+    from django.http import Http404, HttpResponse
+
+    from ..models import Proprietaire
+
+    if not droits.niveau(request.user, "loyers"):
+        raise Http404
+    titulaire = get_object_or_404(Proprietaire, pk=proprietaire)
+    annees = sorted({d.year for d in LigneReleve.objects.filter(compte__proprietaire=titulaire, nature="tresorerie")
+                     .dates("date", "year")}, reverse=True)
+    an = next((a for a in annees if str(a) == request.GET.get("an")), None)
+    associe = request.GET.get("associe") or None
+    comptes = rapprochement.detail_comptes_courants(titulaire, associe, an)
+    if request.GET.get("format") == "csv":
+        reponse = HttpResponse(content_type="text/csv; charset=utf-8")
+        nom = f"comptes-courants-{titulaire.pk}{f'-{an}' if an else ''}"
+        reponse["Content-Disposition"] = f'attachment; filename="{nom}.csv"'
+        reponse.write("\ufeff")
+        w = csv.writer(reponse, delimiter=";")
+        fr = lambda d: "" if d is None else f"{d:.2f}".replace(".", ",")
+        w.writerow(["Associé", "Date", "Libellé", "Compte bancaire", "Apport", "Remboursement", "Solde"])
+        for c in comptes:
+            if an:
+                w.writerow([c["associe"], f"01/01/{an}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
+            for m in c["mouvements"]:
+                l = m["ligne"]
+                w.writerow([c["associe"], f"{l.date:%d/%m/%Y}", l.libelle, l.compte.nom, fr(m["apport"]), fr(m["remboursement"]), fr(m["solde"])])
+        return reponse
+    compte = CompteBancaire.objects.filter(proprietaire=titulaire, actif=True).first()
+    return render(request, "patrimoine/comptes_courants.html", {
+        **admin.site.each_context(request), "title": f"Comptes courants d'associés – {titulaire}", "titulaire": titulaire,
+        "comptes": comptes, "annees": annees, "an": an, "associe": associe, "compte": compte,
+        "associes": [c["associe"] for c in rapprochement.detail_comptes_courants(titulaire)],
+    })
