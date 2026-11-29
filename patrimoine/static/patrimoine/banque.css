@@ -2,6 +2,8 @@
 .bq-intro { color: var(--body-quiet-color); max-width: 860px; margin: 0 0 14px; line-height: 1.45; }
 .bq-barre { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .bq-barre .espace { flex: 1; }
+.bq-annee { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.bq-annee input[type=search] { min-width: 220px; max-width: 100%; }
 .bq-onglet { display: inline-block; padding: 6px 14px; border-radius: 999px; background: var(--darkened-bg); color: var(--body-fg); text-decoration: none; font-size: 13.5px; }
 .bq-onglet.actif { background: var(--primary); color: #fff; }
 .bq-chiffres { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }

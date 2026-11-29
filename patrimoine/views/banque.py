@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -192,6 +192,19 @@ def _retenir(request, ligne, p):
             "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur})
 
 
+def _montant_cherche(mot):
+    """« 47 », « 47,00 », « 1 303,33 », « -3.27 € » → Decimal positif ; None si ce n'est pas un montant."""
+    from decimal import Decimal, InvalidOperation
+
+    texte = mot.replace("€", "").replace("\u00a0", "").replace("\u202f", "").replace(",", ".").lstrip("+-")
+    if not texte or not any(c.isdigit() for c in texte):
+        return None
+    try:
+        return Decimal(texte).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
     compte = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None) or next(
@@ -204,7 +217,17 @@ def releve(request):
     # filtre « Année » : seules les lignes de cette année (onglets, compteurs, « Valider les sûres ») ; vide = toutes
     annees = sorted({d.year for d in compte.lignes.dates("date", "year")}, reverse=True)
     an = next((a for a in annees if str(a) == request.GET.get("an")), None)
-    retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{f'&an={an}' if an else ''}"
+    # recherche : mots du libellé (ou du détail) et/ou montant (« 47 », « 47,00 », « -3,27 » : au signe près)
+    cherche = request.GET.get("q", "").strip()
+    filtre = Q(date__year=an) if an else Q()
+    for mot in cherche.split():
+        montant = _montant_cherche(mot)
+        f = Q(libelle__icontains=mot) | Q(detail__icontains=mot)
+        if montant is not None:
+            f |= Q(montant=montant) | Q(montant=-montant)
+        filtre &= f
+    suite = (f"&an={an}" if an else "") + (f"&q={quote(cherche)}" if cherche else "")
+    retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{suite}"
     if request.method == "POST" and peut_modifier:
         action = request.POST.get("action")
         if action == "importer" and request.FILES.get("fichier"):
@@ -226,7 +249,7 @@ def releve(request):
         if action == "valider_sures":
             n = 0
             verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
-            for ligne in compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER, **({"date__year": an} if an else {})).order_by("date", "pk"):
+            for ligne in compte.lignes.filter(filtre, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk"):
                 if ligne.date.year in verrouillees:
                     continue
                 p = rapprochement.proposer(ligne, ctx)
@@ -281,7 +304,7 @@ def releve(request):
     ctx = rapprochement.Contexte(compte)
     for b in ctx.biens:
         b.famille_depense = rapprochement.famille_depense(b)
-    toutes = list(compte.lignes.filter(**({"date__year": an} if an else {})).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
+    toutes = list(compte.lignes.filter(filtre).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
@@ -303,7 +326,7 @@ def releve(request):
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
-        "retour_ici": request.get_full_path(), "annees": annees, "an": an,
+        "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
         "associes": [n.strip() for n in (compte.associes or "").split(",") if n.strip()],
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),

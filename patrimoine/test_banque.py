@@ -1091,3 +1091,22 @@ class FiltreAnneeTests(Base):
         self.assertEqual(len(r.context["lignes"]), 2)
         r = self.client.post(url + "&an=2025", {"action": "derapprocher", "ligne": a.pk})
         self.assertIn("&an=2025", r["Location"])
+
+
+class RechercheTests(Base):
+    """Menu Relevé : barre de recherche (libellé, détail ou montant), combinée avec l'année et les onglets."""
+
+    def test_recherche_libelle_montant_et_annee(self):
+        a = self.ligne("VIR MME PICOT VIREMENT", "47.00", jour=date(2026, 6, 2))
+        b = self.ligne("PRLV EDF", "-47.00", jour=date(2025, 6, 2))
+        c = self.ligne("F INT/FRAIS", "-3.27", jour=date(2026, 4, 2))
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
+        pks = lambda r: {l.pk for l in r.context["lignes"]}
+        self.assertEqual(pks(self.client.get(url + "&q=picot")), {a.pk})
+        self.assertEqual(pks(self.client.get(url + "&q=47")), {a.pk, b.pk})
+        self.assertEqual(pks(self.client.get(url + "&q=-3,27")), {c.pk})
+        self.assertEqual(pks(self.client.get(url + "&q=47,00&an=2025")), {b.pk})
+        r = self.client.get(url + "&q=picot")
+        self.assertContains(r, "onglet=faites&q=picot")
+        r = self.client.post(url + "&q=picot", {"action": "derapprocher", "ligne": a.pk})
+        self.assertIn("&q=picot", r["Location"])
