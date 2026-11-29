@@ -292,7 +292,45 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
                            format_html('<small>{}</small>', obj.telephone) if obj.telephone else "")
 
 
+def _noms_bail(b):
+    return ", ".join(str(l) for l in b.locataires.all()) or "un bail sans locataire"
+
+
+def baux_qui_chevauchent(lot, debut, fin, exclure_pk=None):
+    """Autres baux du même logement dont les dates croisent [debut, fin] (fin vide = sans fin). Un bail terminé sans
+    date de fin (décoché « actif ») est ignoré. Même règle que le contrôle « Fins et débuts de bail à vérifier » :
+    un bail qui finit le jour de l'entrée du suivant chevauche ; un bail qui commence après la fin de l'autre, non.
+    La colocation se fait dans un seul bail (plusieurs locataires) : deux baux sur les mêmes dates sont une erreur."""
+    if lot is None or debut is None:
+        return []
+    qs = (Bail.objects.filter(lot=lot).exclude(pk=exclure_pk).filter(Q(date_fin__gte=debut) | Q(date_fin__isnull=True, actif=True))
+          .prefetch_related("locataires").order_by("date_debut", "pk"))
+    if fin is not None:
+        qs = qs.filter(date_debut__lte=fin)
+    return list(qs)
+
+
+def texte_occupation(b):
+    if b.date_fin is None:
+        return f"{_noms_bail(b)} depuis le {b.date_debut:%d/%m/%Y} (bail sans date de fin)"
+    return f"{_noms_bail(b)} du {b.date_debut:%d/%m/%Y} au {b.date_fin:%d/%m/%Y}"
+
+
+def occupation_des_lots(exclure_pk=None):
+    """Pour l'alerte dès le choix du lot (occupation_lot.js) : {lot: [[début, fin ou null, locataires], …]}."""
+    donnees = {}
+    for b in (Bail.objects.filter(lot__vendu=False).exclude(pk=exclure_pk).filter(Q(date_fin__isnull=False) | Q(actif=True))
+              .prefetch_related("locataires").order_by("date_debut", "pk")):
+        donnees.setdefault(str(b.lot_id), []).append(
+            [b.date_debut.isoformat(), b.date_fin.isoformat() if b.date_fin else None, _noms_bail(b)])
+    return donnees
+
+
 class BailForm(forms.ModelForm):
+    confirmer_occupation = forms.BooleanField(
+        label="Enregistrer quand même", required=False,
+        help_text="Le logement est déjà loué sur ces dates : cochez pour confirmer.")
+
     class Meta:
         model = Bail
         fields = "__all__"
@@ -336,7 +374,36 @@ class BailForm(forms.ModelForm):
                                f"× surface ({majore} € × {lot.surface} m² = {plafond:.2f} €). Baissez le loyer ou justifiez un complément de loyer.")
             if complement and not donnees.get("complement_loyer_motif"):
                 self.add_error("complement_loyer_motif", "Indiquez ce qui justifie le complément de loyer (obligatoire).")
+        self.verifier_occupation(donnees)
         return donnees
+
+    def verifier_occupation(self, donnees):
+        """Logement déjà loué sur ces dates (lot changé, nouveau bail…) : message avec le locataire en place et ses
+        dates ; l'enregistrement demande de cocher « Enregistrer quand même ». Rien si le lot et les dates n'ont pas
+        changé (on ne redemande pas à chaque modification d'un vieux bail)."""
+        from datetime import date, timedelta
+
+        if "lot" not in self.fields or donnees.get("confirmer_occupation"):
+            return
+        if self.instance.pk and not {"lot", "date_debut", "date_fin", "actif"} & set(self.changed_data):
+            return
+        lot, debut, fin = donnees.get("lot"), donnees.get("date_debut"), donnees.get("date_fin")
+        if fin is None and donnees.get("actif") is False:
+            return
+        autres = baux_qui_chevauchent(lot, debut, fin, self.instance.pk)
+        if not autres:
+            return
+        liste = " ; ".join(texte_occupation(b) for b in autres)
+        texte = f"Ce logement est déjà loué sur ces dates : {liste}."
+        # nouveau bail commencé : le bail resté ouvert d'avant se termine tout seul la veille (Bail.save)
+        fermes = [b for b in autres if b.date_fin is None and b.actif and b.date_debut < debut]
+        if not self.instance.pk and debut <= date.today() and len(fermes) == len(autres):
+            texte += (f" En enregistrant, ce bail sera terminé le {debut - timedelta(days=1):%d/%m/%Y} (veille de l'entrée) : "
+                      "vérifiez que c'est le bon logement.")
+        else:
+            texte += (" Colocation : ajoutez le locataire dans le bail existant plutôt que d'en créer un second. Départ du "
+                      "locataire en place : mettez d'abord la date de fin de son bail.")
+        self.add_error("lot", texte + " Pour enregistrer malgré tout, cochez « Enregistrer quand même ».")
 
 
 def refaire_repartition_historique(modeladmin, request, lots):
@@ -386,6 +453,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         lot = form.base_fields.get("lot")
         if obj is not None and lot is not None:  # le lot s'ouvre par le lien de l'en-tête : pas d'icônes sous la liste
             lot.widget.can_add_related = lot.widget.can_change_related = lot.widget.can_delete_related = lot.widget.can_view_related = False
+        if lot is not None:  # alerte « logement déjà loué » dès le choix du lot (occupation_lot.js)
+            import json
+            getattr(lot.widget, "widget", lot.widget).attrs["data-occupation"] = json.dumps(occupation_des_lots(obj.pk if obj else None))
         return form
 
     def get_fieldsets(self, request, obj=None):
@@ -396,7 +466,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         return fieldsets
 
     class Media:
-        js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js"]
+        js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js"]
     list_display = ["liste_locataires", "lot", "type", "date_debut", "colonne_loyer_initial", "colonne_loyer_actuel", "colonne_charges", "loyer_cc", "actif"]
     list_display_links = ["liste_locataires", "lot"]
     list_filter = [BailEnCoursFilter, "lot__bien__proprietaire", "mode_charges"]
@@ -424,7 +494,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             return redirect(f"{request.path}?{params.urlencode()}" if params else request.path)
         return super().changelist_view(request, extra_context)
     fieldsets = [
-        (None, {"fields": [("lot", "type"), "locataires", ("date_debut", "date_fin"), "destination", "actif"]}),
+        (None, {"fields": [("lot", "type"), "locataires", ("date_debut", "date_fin"), "confirmer_occupation", "destination", "actif"]}),
         ("Conditions financières", {"fields": [("loyer_initial", "loyer_hc"), ("charges", "mode_charges"), ("depot_garantie", "etat_depot"), "jour_echeance", "paiement_a_echoir"]}),
         ("Réduction temporaire", {"classes": ["identite-lot"], "fields": [("reduction_montant", "reduction_debut", "reduction_fin")],
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
