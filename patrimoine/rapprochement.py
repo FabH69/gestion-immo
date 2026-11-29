@@ -57,6 +57,7 @@ class Proposition:
     recap: object = None  # récap annuel d'agence dont la ligne est le solde
     choix: list = field(default_factory=list)  # plusieurs baux possibles : à choisir
     ventilation: list = field(default_factory=list)  # virement du notaire : [(prix ou remboursement, montant)]
+    part_depot: Decimal = Decimal(0)  # virement qui comprend le dépôt de garantie (avec le premier loyer)
 
     @property
     def validable(self):
@@ -267,79 +268,131 @@ def _deja_encaisse(ligne, bail, qui, ctx):
                        f"paiement {origine} dans l'appli ; {quoi} : on le relie, sans doublon ni avance", bail=bail, versement=v)
 
 
-def _mois_de_depart(ligne, bail, base, caf, qui, mode):
-    """Bail terminé avant que le loyer du mois de départ soit créé (ex. départ le 02/06 : juin jamais généré) : le virement
-    reçu peu après est ce loyer au prorata. L'échéance est créée en validant."""
-    if not bail.date_fin or not bail.pk:
-        return None
-    periode = bail.date_fin.replace(day=1)
-    if not (periode <= ligne.date <= bail.date_fin + timedelta(days=45)) or periode < bail.date_debut.replace(day=1):
-        return None
-    if Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).exists():
+def _mois_manquant(ligne, bail):
+    """Loyer d'un mois du bail jamais créé autour de la date du virement : mois d'entrée d'un bail saisi après coup, mois de
+    départ d'un bail terminé avant sa création (départ le 02/06 : juin jamais généré)… Échéance non enregistrée, au
+    prorata des jours occupés : elle est créée en validant."""
+    if not bail.pk or not bail.date_debut:
         return None
     import calendar
 
-    loyer, charges = bail.montants_du_mois(periode)
-    fin = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
-    e = Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
-                 date_exigibilite=periode.replace(day=min(bail.jour_echeance, fin.day)))
-    du = loyer + charges
-    if abs(du - ligne.montant) > ARRONDI:
-        return None
-    return Proposition("loyer", VERIFIER, f"Loyer {periode:%m/%Y} (départ le {bail.date_fin:%d/%m/%Y}){caf} : {qui}",
-                       f"{base} ; loyer du mois de départ au prorata ({_e(du)}), pas encore créé : il le sera en validant",
-                       bail=bail, parts=[(e, ligne.montant)], mode=mode)
+    mois = ligne.date.replace(day=1)
+    suivant = (mois.replace(day=28) + timedelta(days=4)).replace(day=1)
+    precedent = (mois - timedelta(days=1)).replace(day=1)
+    debut = bail.date_debut.replace(day=1)
+    fin = bail.date_fin.replace(day=1) if bail.date_fin else None
+    for periode in (mois, suivant, precedent):
+        if periode < debut or (fin and periode > fin) or (fin and ligne.date > bail.date_fin + timedelta(days=45)):
+            continue
+        if Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).exists():
+            continue
+        loyer, charges = bail.montants_du_mois(periode)
+        dernier = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
+        return Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
+                        date_exigibilite=periode.replace(day=min(bail.jour_echeance, dernier.day)))
+    return None
 
 
-def _loyer_du_bail(ligne, bail, nomme, ctx=None):
-    """Proposition de loyer pour un bail donné : montant comparé aux loyers non soldés, du plus ancien au plus récent."""
+def _depot_a_recevoir(bail):
+    """Dépôt de garantie prévu au bail et pas encore encaissé (souvent payé avec le premier loyer)."""
+    prevu = bail.depot_garantie or Decimal(0)
+    if prevu <= 0 or not bail.pk:
+        return Decimal(0)
+    recu = sum((x.montant for x in bail.mouvements_depot.all() if x.type == MouvementDepot.Type.ENCAISSEMENT), Decimal(0))
+    return max(prevu - recu, Decimal(0))
+
+
+def _loyer_du_bail(ligne, bail, nomme, ctx=None, depot=None):
+    """Proposition de loyer pour un bail donné : montant comparé aux loyers non soldés, du plus ancien au plus récent.
+    Virement qui mêle loyer et dépôt de garantie (premier loyer + dépôt) : le dépôt prévu au bail et pas encore reçu est mis
+    à part quand le reste correspond au loyer. `depot` : part de dépôt indiquée à la main (formulaire « Changer »)."""
     m = ligne.montant
+    if depot:
+        p, _ = _loyer_montant(ligne, bail, nomme, ctx, m - depot, avec_deja=False)
+        return _avec_depot(p, depot, f"dont {_e(depot)} de dépôt de garantie (indiqué)")
+    p, bon = _loyer_montant(ligne, bail, nomme, ctx, m)
+    if bon:
+        return p
+    a_recevoir = _depot_a_recevoir(bail)
+    if a_recevoir > 0 and m > a_recevoir + ARRONDI:
+        p2, bon2 = _loyer_montant(ligne, bail, nomme, ctx, m - a_recevoir, avec_deja=False)
+        if bon2:
+            return _avec_depot(p2, a_recevoir, f"{_e(m - a_recevoir)} de loyer + {_e(a_recevoir)} de dépôt de garantie prévu au bail")
+    if a_recevoir > 0 and abs(m - a_recevoir) <= ARRONDI and not p.parts and not p.versement:
+        return depot_du_bail(ligne, bail, VERIFIER, f"{'nom reconnu' if nomme else 'nom absent du libellé'} + montant du dépôt "
+                                                    "de garantie prévu au bail, aucun loyer à payer")
+    return p
+
+
+def _avec_depot(p, depot, pourquoi):
+    p.part_depot = depot
+    p.certitude = VERIFIER
+    p.titre = p.titre.replace(" : ", " + dépôt de garantie : ", 1) if p.parts else p.titre.replace("Avance", "Dépôt de garantie + avance", 1)
+    p.pourquoi = f"{p.pourquoi} ; {pourquoi}"
+    return p
+
+
+def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
+    """(proposition, trouvé) pour le montant m de loyer : trouvé = montant exact d'un loyer (à 1 € près), de plusieurs loyers
+    à la suite, d'un loyer à créer, ou paiement déjà enregistré."""
     mode = _mode(ligne)
     caf = " (part CAF)" if mode == ModePaiement.CAF else ""
     qui = f"{', '.join(str(l) for l in bail.locataires.all())} – {bail.lot}"
     restes = [(e, e.total - e.remise - sum((p.montant for p in e.paiements.all()), Decimal(0))) for e in getattr(bail, "non_payees", [])]
     restes = [(e, r) for e, r in restes if r > 0]
     base = "nom reconnu" if nomme else "nom absent du libellé"
-    if not restes:
-        deja = _deja_encaisse(ligne, bail, qui, ctx)
-        if deja:
-            return deja
-        depart = _mois_de_depart(ligne, bail, base, caf, qui, mode)
-        if depart:
-            return depart
-        if not bail.actif:
-            return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
-                               f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
-                               "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode)
-        return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui}", f"{base} ; aucun loyer à payer, le montant reste en avance",
-                           bail=bail, parts=[], mode=mode)
     mois_ligne = ligne.date.replace(day=1)
     exacts = [(e, r) for e, r in restes if abs(r - m) <= ARRONDI]
     if exacts:
         e = min(exacts, key=lambda x: (x[1] != m, abs((x[0].periode - mois_ligne).days)))[0]
         proche = abs((e.periode - mois_ligne).days) <= 62 or e == restes[0][0]
         return Proposition("loyer", SURE if nomme and proche else VERIFIER, f"Loyer {e.periode:%m/%Y}{caf} : {qui}",
-                           f"{base} + montant exact", bail=bail, parts=[(e, m)], mode=mode)
+                           f"{base} + montant exact", bail=bail, parts=[(e, m)], mode=mode), True
     cumul, parts = Decimal(0), []
     for e, r in restes:
         cumul += r
         parts.append((e, r))
-        if cumul == m and len(parts) > 1:
+        if abs(cumul - m) <= ARRONDI and len(parts) > 1:
+            parts[-1] = (e, r + m - cumul)  # l'arrondi va sur le dernier mois, sans avance
             mois = " + ".join(f"{e.periode:%m/%Y}" for e, _ in parts)
             return Proposition("loyer", VERIFIER, f"Loyers {mois}{caf} : {qui}", f"{base} ; montant = {len(parts)} loyers non soldés",
-                               bail=bail, parts=parts, mode=mode)
-        if cumul > m:
+                               bail=bail, parts=parts, mode=mode), True
+        if cumul > m + ARRONDI:
             break
+    if avec_deja and not restes:
+        deja = _deja_encaisse(ligne, bail, qui, ctx)
+        if deja:
+            return deja, True
+    manquant = _mois_manquant(ligne, bail)
+    if manquant is not None and abs(manquant.total - m) <= ARRONDI:
+        periode = manquant.periode
+        if bail.date_fin and periode == bail.date_fin.replace(day=1):
+            quand, mot = f" (départ le {bail.date_fin:%d/%m/%Y})", "du mois de départ au prorata"
+        elif periode == bail.date_debut.replace(day=1) and bail.date_debut.day > 1:
+            quand, mot = f" (entrée le {bail.date_debut:%d/%m/%Y})", "du mois d'entrée au prorata"
+        else:
+            quand, mot = "", "de ce mois"
+        return Proposition("loyer", VERIFIER, f"Loyer {periode:%m/%Y}{quand}{caf} : {qui}",
+                           f"{base} ; loyer {mot} ({_e(manquant.total)}), pas encore créé : il le sera en validant",
+                           bail=bail, parts=[(manquant, m)], mode=mode), True
+    if not restes:
+        if not bail.actif:
+            return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
+                               f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
+                               "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode), False
+        return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui}", f"{base} ; aucun loyer à payer, le montant reste en avance",
+                           bail=bail, parts=[], mode=mode), False
     parts = [(e, p) for e, p in Versement.repartition_proposee(bail, m) if p > 0] if bail.pk else []
     premier, reste_premier = restes[0]
     if m < reste_premier:
         return Proposition("loyer", VERIFIER, f"Loyer {premier.periode:%m/%Y} partiel{caf} : {qui}",
-                           f"{base} ; {_e(m)} reçus sur {_e(reste_premier)} dus, le reste restera à payer", bail=bail, parts=parts, mode=mode)
+                           f"{base} ; {_e(m)} reçus sur {_e(reste_premier)} dus, le reste restera à payer", bail=bail, parts=parts,
+                           mode=mode), False
     avance = m - sum((p for _, p in parts), Decimal(0))
     mois = " + ".join(f"{e.periode:%m/%Y}" for e, _ in parts)
     return Proposition("loyer", VERIFIER, f"Loyers {mois}{caf} : {qui}",
                        f"{base} ; {'avance gardée : ' + _e(avance) if avance > 0 else 'dernier loyer en partie'}",
-                       bail=bail, parts=parts, mode=mode)
+                       bail=bail, parts=parts, mode=mode), False
 
 
 def _loyer(ligne, ctx):
@@ -559,8 +612,9 @@ def appliquer(ligne, p):
         elif p.versement:
             ligne.versement, ligne.cree = p.versement, False
         else:
-            v = Versement.objects.create(bail=p.bail, date=ligne.date, montant=ligne.montant, mode=p.mode,
+            v = Versement.objects.create(bail=p.bail, date=ligne.date, montant=ligne.montant, mode=p.mode, part_depot=p.part_depot,
                                          notes=f"Relevé : {ligne.libelle}"[:255])
+            v.enregistrer_depot()
             for e, _ in p.parts:
                 if e.pk is None:  # loyer du mois de départ créé à la validation
                     e.save()

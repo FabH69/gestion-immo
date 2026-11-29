@@ -1110,3 +1110,46 @@ class RechercheTests(Base):
         self.assertContains(r, "onglet=faites&q=picot")
         r = self.client.post(url + "&q=picot", {"action": "derapprocher", "ligne": a.pk})
         self.assertIn("&q=picot", r["Location"])
+
+    def test_recherche_globale_trouve_les_lignes_du_releve(self):
+        a = self.ligne("VIR INST HONORAIRES AGENCE RELOC", "-371.03", jour=date(2026, 6, 4))
+        r = self.client.get("/recherche/?q=reloc")
+        self.assertContains(r, "Relevés de banque")
+        self.assertContains(r, f"#ligne-{a.pk}")
+        r = self.client.get("/recherche/?q=371,03")
+        self.assertContains(r, "HONORAIRES AGENCE RELOC")
+
+
+class LoyerEtDepotTests(Base):
+    """Premier virement = loyer du mois d'entrée (au prorata) + dépôt de garantie : réparti entre les deux."""
+
+    def setUp(self):
+        super().setUp()
+        lot = Lot.objects.create(bien=self.bien, designation="Studio")
+        self.neuf = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2026, 6, 3), loyer_hc=D("700"), charges=D("0"),
+                                        jour_echeance=1, depot_garantie=D("650"))
+        self.neuf.locataires.add(Locataire.objects.create(nom="Bouvet", prenom="Lucie"))
+
+    def test_loyer_du_mois_d_entree_et_depot(self):
+        # juin pas encore créé : 700 × 28/30 = 653,33 + 650 de dépôt
+        l = self.ligne("VIR INST MLLE BOUVET LUCIE VIREM", "1303.33", jour=date(2026, 6, 2))
+        p = self.proposer(l)
+        self.assertEqual(p.titre, "Loyer 06/2026 (entrée le 03/06/2026) + dépôt de garantie : Lucie Bouvet – Les Lilas – Studio")
+        self.assertEqual(p.part_depot, D("650"))
+        rapprochement.appliquer(l, p)
+        e = Echeance.objects.get(bail=self.neuf, periode=date(2026, 6, 1))
+        self.assertEqual((e.total, e.statut), (D("653.33"), Echeance.Statut.PAYE))
+        self.assertEqual(self.neuf.mouvements_depot.get().montant, D("650"))
+        self.assertEqual(l.versement.avance, 0)
+        rapprochement.derapprocher(l)
+        self.assertFalse(self.neuf.mouvements_depot.exists())
+
+    def test_part_de_depot_indiquee_a_la_main(self):
+        Echeance.objects.create(bail=self.neuf, periode=date(2026, 6, 1), nature="loyer", loyer_hc=D("653.33"), charges=0,
+                                date_exigibilite=date(2026, 6, 3))
+        l = self.ligne("VIR LUCIE", "1000.00", jour=date(2026, 6, 2))
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "loyer", "bail": self.neuf.pk, "part_depot": "346,67"})
+        l.refresh_from_db()
+        self.assertEqual((l.versement.part_depot, l.versement.avance), (D("346.67"), 0))
+        self.assertEqual(self.neuf.mouvements_depot.get().montant, D("346.67"))

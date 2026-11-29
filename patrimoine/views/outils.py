@@ -290,6 +290,22 @@ def resultats_recherche(q, user, par_groupe=15):
     ajouter("Prêts", "finances", Pret.objects.filter(filtre(["banque", "reference", "bien__nom"])).select_related("proprietaire"),
             change("pret"), lambda o: str(o.proprietaire))
     ajouter("Syndics", "biens", Syndic.objects.filter(filtre(["nom", "ville"])), change("syndic"))
+    # lignes des relevés de banque : mots du libellé ou du détail, ou montant (« 47 », « -3,27 », au signe près)
+    from ..models import LigneReleve
+    from .banque import _montant_cherche
+
+    condition = Q()
+    for mot in mots:
+        sous = Q(libelle__icontains=mot) | Q(detail__icontains=mot)
+        montant = _montant_cherche(mot)
+        if montant is not None:
+            sous |= Q(montant=montant) | Q(montant=-montant)
+        condition &= sous
+    releve = reverse("releve_banque")
+    ajouter("Relevés de banque", "loyers", LigneReleve.objects.filter(condition).select_related("compte").order_by("-date", "-pk"),
+            lambda o: f"{releve}?compte={o.compte_id}&onglet=toutes&q={quote(q)}#ligne-{o.pk}",
+            lambda o: f"{o.compte.nom} · {o.get_statut_display().lower()}",
+            lambda o: f"{o.date:%d/%m/%Y} {o.libelle} · {'+' if o.montant > 0 else ''}{str(o.montant).replace('.', ',')} €")
     return groupes
 
 
