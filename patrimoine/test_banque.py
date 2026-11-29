@@ -515,6 +515,19 @@ class PlusieursComptesTests(Base):
         self.assertEqual(r.status_code, 302, getattr(r, "context", None) and r.context["adminform"].form.errors)
         self.assertEqual(set(self.compte2.biens.all()), {self.bien, self.bien2})
 
+    def test_biens_du_compte_compacts_par_proprietaire(self):
+        autre = Proprietaire.objects.create(nom="SCI Autre")
+        Bien.objects.create(proprietaire=autre, nom="Chasselay", adresse="3 rue", code_postal="69380", ville="Chasselay")
+        Bien.objects.create(proprietaire=autre, nom="Immeuble Pontcharra", adresse="4 rue", code_postal="69490", ville="Pontcharra sur turdine")
+        r = self.client.get("/admin/patrimoine/comptebancaire/add/")
+        self.assertContains(r, f'class="bc-groupe" data-proprietaire="{autre.pk}"')
+        self.assertContains(r, f'class="bc-groupe" data-proprietaire="{self.proprio.pk}"')
+        self.assertContains(r, "<span>Chasselay</span></label>", html=False)  # ville identique au nom : pas répétée
+        self.assertContains(r, "<span>Immeuble Pontcharra</span> <small>Pontcharra sur turdine</small>")
+        self.assertNotContains(r, "– SCI Autre</label>")  # le propriétaire est dans le titre du bloc, plus sur chaque ligne
+        self.assertContains(r, "Tout cocher")
+        self.assertContains(r, "biens_du_compte.js")
+
     def test_liste_et_releve_montrent_les_biens(self):
         r = self.client.get("/admin/patrimoine/comptebancaire/")
         self.assertContains(r, "Les Roses")
