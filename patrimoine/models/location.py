@@ -156,9 +156,24 @@ class Bail(models.Model):
         if not self.actif and self.date_fin and avant != {"actif": self.actif, "date_fin": self.date_fin}:
             self.nettoyer_apres_depart()
         if reduction_avant is not None and reduction(reduction_avant) != (self.reduction_montant, self.reduction_debut, self.reduction_fin):
-            # réduction ajoutée ou modifiée : les loyers non réglés (et non corrigés à la main) sont recalculés
+            # réduction ajoutée ou modifiée : les loyers non réglés (et non corrigés à la main) sont recalculés, y compris
+            # ceux des mois de la réduction (ancienne ou nouvelle) déjà payés en partie du montant réduit
+            mois = self.mois_de_reduction(reduction_avant) | self.mois_de_reduction()
             for e in self.echeances.all():
-                e.actualiser_loyer()
+                e.actualiser_loyer(meme_si_paye_en_partie=e.periode in mois)
+
+    def mois_de_reduction(self, valeurs=None):
+        """Premiers jours des mois couverts par la réduction temporaire (celle du bail, ou celle donnée en valeurs)."""
+        montant, debut, fin = (valeurs.get("reduction_montant"), valeurs.get("reduction_debut"), valeurs.get("reduction_fin")) \
+            if valeurs is not None else (self.reduction_montant, self.reduction_debut, self.reduction_fin)
+        if not (montant and debut):
+            return set()
+        fin = fin or self.date_fin or date.today()
+        mois, resultat = debut.replace(day=1), set()
+        while mois <= fin:
+            resultat.add(mois)
+            mois = (mois.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return resultat
 
     PAIEMENT_SUPPOSE = "Supposé réglé"
 
