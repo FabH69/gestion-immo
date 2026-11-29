@@ -16,8 +16,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Prefetch, Q, prefetch_related_objects
+from django.db.models import Prefetch, Q, Sum, prefetch_related_objects
 
+from . import amortissements
 from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, ModePaiement, MouvementDepot, PieceComptable,
                      Pret, RecapAgence, RegleRapprochement, Versement, normaliser)
 
@@ -86,6 +87,9 @@ class Contexte:
         self.versements = list(Versement.objects.filter(bail__in=self.baux, annule=False).exclude(pk__in=relies)
                                .exclude(mode=ModePaiement.AGENCE))  # encaissé par l'agence : jamais sur le relevé
         self.versements_relies = list(Versement.objects.filter(bail__in=self.baux, annule=False, pk__in=relies))
+        # part de chaque paiement déjà pointée sur le relevé (un paiement de 747 € peut venir de deux virements)
+        self.deja_pointe = dict(LigneReleve.objects.exclude(versement=None).values("versement_id").annotate(s=Sum("montant"))
+                                .values_list("versement_id", "s"))
         par_pk = {b.pk: b for b in self.baux}
         for v in self.versements + self.versements_relies:
             v.bail = par_pk[v.bail_id]  # le même objet que dans self.baux : noms et loyers non soldés déjà chargés
@@ -132,7 +136,7 @@ def _depuis_regle(ligne, regle, ctx):
     pourquoi = f"règle apprise : le libellé contient « {regle.motif} »"
     A = RegleRapprochement.Action
     if regle.action == A.LOYER and regle.bail and ligne.montant > 0:
-        p = _loyer_du_bail(ligne, ctx.bail(regle.bail_id) or regle.bail, True)
+        p = _loyer_du_bail(ligne, ctx.bail(regle.bail_id) or regle.bail, True, ctx)
         p.pourquoi = pourquoi
         return p
     if regle.action == A.TRESORERIE:
@@ -237,7 +241,29 @@ def _mode(ligne):
     return ModePaiement.VIREMENT
 
 
-def _loyer_du_bail(ligne, bail, nomme):
+def _deja_encaisse(ligne, bail, qui, ctx):
+    """Loyer déjà enregistré dans l'appli (historique repris, « Encaisser le mois », saisie) : la ligne du relevé est
+    l'argent de ce paiement, ou une partie (paiement en deux virements). On relie, sans créer d'avance."""
+    if ctx is None:
+        return None
+    m = ligne.montant
+    possibles = []
+    for v in ctx.versements + ctx.versements_relies:
+        if v.bail_id != bail.pk or abs((v.date - ligne.date).days) > 45:
+            continue
+        reste = v.montant - (ctx.deja_pointe.get(v.pk) or Decimal(0))
+        if m <= reste:
+            possibles.append((m != reste, abs((v.date - ligne.date).days), v, reste))
+    if not possibles:
+        return None
+    partiel, _, v, reste = min(possibles, key=lambda x: (x[0], x[1]))
+    origine = "repris de l'historique" if (v.notes or "").startswith("Repris du suivi historique") else "déjà saisi"
+    quoi = "ce virement le règle" if not partiel else f"ce virement en est une partie ({_e(reste)} restant à pointer)"
+    return Proposition("loyer", VERIFIER, f"Déjà encaissé : paiement du {v.date:%d/%m/%Y} de {qui} ({_e(v.montant)})",
+                       f"paiement {origine} dans l'appli ; {quoi} : on le relie, sans doublon ni avance", bail=bail, versement=v)
+
+
+def _loyer_du_bail(ligne, bail, nomme, ctx=None):
     """Proposition de loyer pour un bail donné : montant comparé aux loyers non soldés, du plus ancien au plus récent."""
     m = ligne.montant
     mode = _mode(ligne)
@@ -247,6 +273,13 @@ def _loyer_du_bail(ligne, bail, nomme):
     restes = [(e, r) for e, r in restes if r > 0]
     base = "nom reconnu" if nomme else "nom absent du libellé"
     if not restes:
+        deja = _deja_encaisse(ligne, bail, qui, ctx)
+        if deja:
+            return deja
+        if not bail.actif:
+            return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
+                               f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
+                               "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode)
         return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui}", f"{base} ; aucun loyer à payer, le montant reste en avance",
                            bail=bail, parts=[], mode=mode)
     mois_ligne = ligne.date.replace(day=1)
@@ -287,15 +320,15 @@ def _loyer(ligne, ctx):
                                "même montant, date proche : on le relie, sans doublon", bail=v.bail, versement=v)
     actifs = [b for b in nommes if b.actif] or nommes
     if len(actifs) == 1:
-        return _loyer_du_bail(ligne, actifs[0], True)
+        return _loyer_du_bail(ligne, actifs[0], True, ctx)
     if len(actifs) > 1:
-        p = _loyer_du_bail(ligne, actifs[0], True)
+        p = _loyer_du_bail(ligne, actifs[0], True, ctx)
         p.certitude, p.choix = VERIFIER, actifs
         p.pourquoi = "plusieurs baux à ce nom : choisissez le bon"
         return p
     candidats = [b for b in ctx.baux if any(e.reste_du == ligne.montant for e in getattr(b, "non_payees", []))]
     if len(candidats) == 1:
-        return _loyer_du_bail(ligne, candidats[0], False)
+        return _loyer_du_bail(ligne, candidats[0], False, ctx)
     if len(candidats) > 1:
         p = Proposition("loyer", VERIFIER, f"{len(candidats)} locataires doivent {_e(ligne.montant)}", "même montant, nom absent du libellé",
                         choix=candidats)
@@ -386,7 +419,8 @@ def _frais(ligne, ctx):
         return None
     bien = ctx.biens[0] if len(ctx.biens) == 1 else None
     return Proposition("depense", VERIFIER if bien else AUCUNE, "Frais bancaires : créer une dépense" + (f" – {bien}" if bien else " (choisir le bien)"),
-                       "mot-clé de frais bancaires", bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="frais_bancaires")
+                       "mot-clé de frais bancaires", bien=bien, fournisseur=ctx.compte.banque or "Banque",
+                       rubrique="6" if bien and famille_depense(bien) == "foncier" else "frais_bancaires")
 
 
 # --- application -----------------------------------------------------------------------------------------------------
@@ -399,7 +433,7 @@ FAMILLES_DEPENSE = {
     "foncier": ("Location nue : ligne de la 2044 / 2072", _courantes_d_abord(
         [c for c in PieceComptable.Ligne.choices if c[0] != "3"],
         {"13": "Charges de copropriété (ligne 13)", "8": "Assurance PNO (ligne 8)",
-         "6": "Expertise comptable, syndic, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
+         "6": "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
          "9": "Travaux, réparations, entretien (ligne 9)"}), "6"),
     "rubrique": ("LMNP, société : rubrique comptable", _courantes_d_abord(
         list(PieceComptable.LIBELLES_RUBRIQUES.items()),
@@ -407,7 +441,7 @@ FAMILLES_DEPENSE = {
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
          "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
-         "impots_taxes": "Impôts et taxes (CFE)"}), "autre"),
+         "impots_taxes": "Impôts et taxes (CFE)", "frais_bancaires": "Frais bancaires"}), "autre"),
     "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
 }
 
@@ -432,11 +466,13 @@ def rubrique_depense(bien, rubrique=""):
     if bien.est_maison:
         return {"rubrique": rubrique if rubrique in PieceComptable.LIBELLES_MAISON else "autre"}
     lignes = dict(PieceComptable.Ligne.choices)
+    if rubrique == "frais_bancaires":  # revenus fonciers : frais de gestion (ligne 6 de la 2072, 221 de la 2044)
+        rubrique = "6"
     return {"ligne": rubrique if rubrique in lignes else "6"}
 
 
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
-                 ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("depot", "un dépôt de garantie"),
+                 ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
                  ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"), ("ignore", "à ignorer")]
 
 
@@ -450,6 +486,8 @@ def controles(ligne, p, ctx):
             alertes.append(f"la facture date du {p.piece.date:%d/%m/%Y}, plus de 4 mois avant ou après le paiement.")
         if p.piece.date_paiement and p.piece.date_paiement != ligne.date:
             alertes.append(f"la facture était notée payée le {p.piece.date_paiement:%d/%m/%Y} : la date du relevé la remplace.")
+    if p.nature == "avoir" and p.piece and p.piece.montant is not None and m > p.piece.montant:
+        alertes.append(f"l'avoir ({_e(m)}) dépasse la facture d'origine ({_e(p.piece.montant)}).")
     if p.nature == "pret" and p.pret:
         proches = [(d, x) for d, x in ctx.echeances_pret(p.pret) if abs((d - ligne.date).days) <= 20]
         if not proches:
@@ -471,7 +509,8 @@ def controles(ligne, p, ctx):
     if p.nature == "tresorerie" and p.associe and ctx.compte.liste_associes:
         if normaliser(p.associe) not in ctx.compte.liste_associes:
             alertes.append(f"« {p.associe} » n'est pas dans la liste des associés du compte ({ctx.compte.associes}).")
-    if p.nature == "depense" and m >= 500 and p.rubrique in ("9", "9b", "autre", "travaux"):
+    if (p.nature == "depense" and p.bien and m > amortissements.SEUIL and famille_depense(p.bien) == "rubrique"
+            and p.rubrique in amortissements.RUBRIQUES_A_VERIFIER):  # meuble, équipement, travaux : pas comptable, copro…
         alertes.append(f"dépense de {_e(m)} : si c'est un équipement ou de gros travaux, elle est peut-être à amortir.")
     return alertes
 
@@ -504,6 +543,16 @@ def appliquer(ligne, p):
                                               montant=-ligne.montant, notes="Créée depuis le relevé de banque",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
+    elif p.nature == "avoir":
+        # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
+        origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
+        piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date,
+                                              fournisseur=(p.fournisseur or ligne.libelle)[:150],
+                                              libelle=f"Avoir : {ligne.libelle}"[:200], montant=-ligne.montant,
+                                              notes=f"Remboursement reçu sur le relevé de banque{origine}",
+                                              **rubrique_depense(p.bien, p.rubrique))
+        ligne.piece, ligne.cree = piece, True
+        ligne.note = f"Avoir sur la facture {p.piece}"[:255] if p.piece else ""
     elif p.nature == "pret":
         ligne.pret = p.pret
     elif p.nature == "tresorerie":
@@ -577,14 +626,15 @@ class PieceRefusee(Exception):
 
 
 def a_justifier(ligne):
-    """Sortie d'argent rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif."""
-    return ligne.montant < 0 and ligne.statut == LigneReleve.Statut.RAPPROCHEE and bool(ligne.piece_id) and not ligne.piece.fichier
+    """Sortie d'argent (ou avoir remboursé) rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif."""
+    return (ligne.montant < 0 or ligne.nature == LigneReleve.Nature.AVOIR) and ligne.statut == LigneReleve.Statut.RAPPROCHEE and bool(ligne.piece_id) and not ligne.piece.fichier
 
 
 def peut_joindre(ligne):
-    """📎 possible : sortie déjà reliée à une facture, ou sortie encore à traiter (la dépense est alors créée)."""
+    """📎 possible : sortie déjà reliée à une facture, sortie encore à traiter (la dépense est alors créée), ou
+    remboursement d'un avoir déjà enregistré (la pièce va dans l'avoir créé)."""
     if ligne.montant >= 0:
-        return False
+        return ligne.nature == LigneReleve.Nature.AVOIR and ligne.statut == LigneReleve.Statut.RAPPROCHEE and bool(ligne.piece_id)
     return bool(ligne.piece_id) if ligne.statut == LigneReleve.Statut.RAPPROCHEE else ligne.statut == LigneReleve.Statut.A_TRAITER
 
 
@@ -609,7 +659,8 @@ def joindre_piece(ligne, fichier, bien=None):
       (montant et date du relevé, fournisseur et codification lus dans le PDF), avec le fichier joint.
     Le même fichier déjà enregistré comme facture non reliée : la ligne est rapprochée de cette facture."""
     if not peut_joindre(ligne):
-        raise PieceRefusee("on ne joint une pièce qu'à une sortie d'argent reliée à une facture ou encore à traiter")
+        raise PieceRefusee("on ne joint une pièce qu'à une sortie d'argent reliée à une facture ou encore à traiter, "
+                           "ou à un avoir déjà enregistré")
     empreinte = PieceComptable.calculer_empreinte(fichier)
     proprietaire = ligne.compte.proprietaire
     if ligne.statut == LigneReleve.Statut.RAPPROCHEE:

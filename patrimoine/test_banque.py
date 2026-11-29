@@ -3,6 +3,7 @@ Toutes les données ci-dessous sont fictives."""
 from datetime import date
 from decimal import Decimal
 from unittest import mock
+from urllib.parse import quote
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -799,7 +800,7 @@ class CategorieDepenseTests(Base):
     def test_categories_courantes_en_tete(self):
         noms = [l for _, l in rapprochement.FAMILLES_DEPENSE["foncier"][1][:3]]
         self.assertEqual(noms, ["Charges de copropriété (ligne 13)", "Assurance PNO (ligne 8)",
-                                "Expertise comptable, syndic, frais de gestion (ligne 6)"])
+                                "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)"])
         self.assertEqual([c for c, _ in rapprochement.FAMILLES_DEPENSE["rubrique"][1][:3]], ["copro", "pno", "comptable"])
         lmnp = dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1])  # dépenses suivies d'un meublé de courte durée
         for code in ("commission", "menage", "consommables", "electricite", "eau", "fibre", "taxe_fonciere"):
@@ -813,7 +814,12 @@ class CategorieDepenseTests(Base):
                              {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
                               "repartir": "1"})
         piece = PieceComptable.objects.get()
-        self.assertRedirects(r, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/", fetch_redirect_response=False)
+        retour = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier#ligne-{l.pk}"
+        self.assertEqual(r.url, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/?next=" + quote(retour, safe="/"))
+        r = self.client.post(r.url, {"nb": 2, "bien_0": self.bien.pk, "code_0": "13", "montant_0": "200",
+                                     "bien_1": self.bien.pk, "code_1": "6", "montant_1": "100"})
+        self.assertEqual(r.url, retour)  # enregistrer la répartition ramène à la ligne du relevé
+        self.assertEqual(sorted(PieceComptable.objects.values_list("ligne", flat=True)), ["13", "6"])
 
 
 class ChoixGuideTests(Base):
@@ -889,3 +895,158 @@ class ChoixGuideTests(Base):
         l = self.ligne("VIR RBT", "-800.00")
         r = self.choisir(l, nature="depot", bail=self.bail.pk)
         self.assertTrue(any("ne montre que 500,00 €" in m for m in self.messages(r)))
+
+    def test_scinder_lignes_vides_reprennent_la_categorie(self):
+        piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 23), fournisseur="Inelys", montant=D("1020"), ligne="6")
+        r = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/")
+        html = r.content.decode()
+        for i in range(4):  # la ligne de la facture et les lignes à remplir : ligne 6 déjà choisie
+            self.assertRegex(html, r'name="code_%d">.*?<option value="6" selected>' % i)
+
+    def test_alerte_amortir_seulement_meubles_equipements(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        l = self.ligne("PRLV SEPA INELYS EXPERTISE", "-1020.00")
+        r = self.choisir(l, nature="depense", bien=self.bien.pk, rubrique="comptable")
+        self.assertFalse(any("amortir" in m for m in self.messages(r)))  # honoraires comptables : jamais une immobilisation
+        l2 = self.ligne("CB IKEA", "-900.00", jour=date(2026, 11, 10))
+        r = self.choisir(l2, nature="depense", bien=self.bien.pk, rubrique="autre")
+        self.assertTrue(any("peut-être à amortir" in m for m in self.messages(r)))
+
+    def test_fiche_facture_alerte_limitee_aux_rubriques_a_verifier(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 23), fournisseur="Inelys", montant=D("1020"),
+                                              rubrique="comptable")
+        r = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/change/")
+        self.assertContains(r, '<script id="rubriques-a-verifier" type="application/json">["autre", "consommables"]</script>', html=False)
+        self.assertContains(r, "aVerifier.indexOf(rubrique.value) >= 0")
+
+    def test_liens_vers_la_facture_reviennent_au_releve(self):
+        l = self.ligne("PRLV SYNDIC", "-300.00")
+        self.choisir(l, nature="depense", bien=self.bien.pk, rubrique="13")
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=faites")
+        piece = PieceComptable.objects.get()
+        self.assertContains(r, f"/admin/patrimoine/piececomptable/{piece.pk}/change/?next=/loyers/releve-de-banque/%3Fcompte%3D{self.compte.pk}%26onglet%3Dfaites%23ligne-{l.pk}")
+        fiche = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/change/?next=" + quote(f"/loyers/releve-de-banque/?compte={self.compte.pk}#ligne-{l.pk}", safe="/"))
+        self.assertContains(fiche, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/?next=")
+
+
+class DejaEncaisseTests(Base):
+    """Loyer déjà enregistré (historique repris, « Encaisser le mois ») : le virement du relevé s'y relie, pas d'avance."""
+
+    def test_paiement_en_deux_virements_relie_au_paiement_de_l_historique(self):
+        e = self.echeance(self.bail, 11)
+        v = Versement.objects.create(bail=self.bail, date=date(2026, 11, 1), montant=D("840"), notes="Repris du suivi historique")
+        v.repartir([(e, D("840"))])
+        e10 = self.echeance(self.bail, 10)
+        Versement.objects.create(bail=self.bail, date=date(2026, 10, 1), montant=D("840")).repartir([(e10, D("840"))])
+        l1 = self.ligne("VIR INST DURAND VIREMENT", "800.00", jour=date(2026, 10, 31))
+        p = self.proposer(l1)
+        self.assertEqual((p.nature, p.versement), ("loyer", v))
+        self.assertIn("Déjà encaissé", p.titre)
+        self.assertIn("une partie (840,00 € restant à pointer)", p.pourquoi)
+        rapprochement.appliquer(l1, p)
+        l2 = self.ligne("VIR DURAND VIREMENT DE", "40.00", jour=date(2026, 11, 2))
+        p = self.proposer(l2)
+        self.assertEqual(p.versement, v)
+        self.assertIn("ce virement le règle", p.pourquoi)
+        rapprochement.appliquer(l2, p)
+        self.assertEqual(Versement.objects.filter(bail=self.bail).count(), 2)  # aucun paiement ni avance en plus
+
+    def test_bail_termine_le_dit(self):
+        for e in self.bail.echeances.all():
+            Versement.objects.create(bail=self.bail, date=e.periode, montant=e.total, notes="x").repartir([(e, e.total)])
+        Bail.objects.filter(pk=self.bail.pk).update(actif=False)
+        l = self.ligne("VIR DURAND", "123.00", jour=date(2027, 3, 2))
+        p = self.proposer(l)
+        self.assertIn("(bail terminé)", p.titre)
+        self.assertIn("vérifiez sa date de fin", p.pourquoi)
+
+
+class FraisBancairesTests(Base):
+    def test_lmnp_rubrique_frais_bancaires(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        l = self.ligne("F INT/FRAIS", "-3.27")
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.rubrique), ("depense", "frais_bancaires"))
+        rapprochement.appliquer(l, p)
+        self.assertEqual(PieceComptable.objects.get().rubrique, "frais_bancaires")
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["frais_bancaires"], "Frais bancaires")
+
+    def test_foncier_ligne_6(self):
+        l = self.ligne("COMMISSIONS INTERVENTION", "-8.00")
+        p = self.proposer(l)
+        self.assertEqual(p.rubrique, "6")
+        rapprochement.appliquer(l, p)
+        self.assertEqual(PieceComptable.objects.get().ligne, "6")
+
+
+class AvoirTests(Base):
+    """Encaissement « remboursement d'un avoir » : dépense négative dans la catégorie, jamais un revenu."""
+
+    def choisir(self, l, **champs):
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                                {"action": "choisir", "ligne": l.pk, **champs}, follow=True)
+
+    def test_avoir_diminue_les_charges(self):
+        l = self.ligne("VIR ASSUREUR REMBOURSEMENT TROP PERCU", "35.00")
+        r = self.choisir(l, nature="avoir", bien=self.bien.pk, rubrique="8", fournisseur="Assureur")
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.ligne, piece.bien), (D("-35.00"), "8", self.bien))
+        self.assertFalse(Versement.objects.exists())  # pas un loyer, pas un revenu
+        l.refresh_from_db()
+        self.assertEqual((l.nature, l.piece), ("avoir", piece))
+        rapprochement.derapprocher(l)
+        self.assertFalse(PieceComptable.objects.exists())
+
+    def test_avoir_reprend_bien_et_categorie_de_la_facture(self):
+        f = PieceComptable.objects.create(bien=self.bien, date=date(2026, 10, 1), fournisseur="Plombier", montant=D("300"), ligne="9")
+        l = self.ligne("VIR PLOMBIER AVOIR", "50.00")
+        self.choisir(l, nature="avoir", piece=f.pk)
+        avoir = PieceComptable.objects.exclude(pk=f.pk).get()
+        self.assertEqual((avoir.montant, avoir.ligne, avoir.fournisseur), (D("-50.00"), "9", "Plombier"))
+        self.assertIn("avoir sur la facture", avoir.notes)
+
+    def test_avoir_obligatoires_et_sens(self):
+        l = self.ligne("VIR REMB", "20.00")
+        r = self.choisir(l, nature="avoir")
+        self.assertIn("Remboursement d'un avoir : indiquez le bien et la catégorie", str(list(r.context["messages"])[0]))
+        d = self.ligne("PRLV X", "-20.00")
+        r = self.choisir(d, nature="avoir", bien=self.bien.pk, rubrique="8")
+        self.assertIn("ne va qu'avec de l'argent reçu", str(list(r.context["messages"])[0]))
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
+        self.assertContains(r, "le remboursement d'un avoir (fournisseur)")
+
+    def test_joindre_la_piece_a_un_avoir(self):
+        l = self.ligne("VIR ASSUREUR AVOIR", "35.00")
+        self.assertFalse(rapprochement.peut_joindre(l))  # encore à traiter : on ne sait pas que c'est un avoir
+        self.choisir(l, nature="avoir", bien=self.bien.pk, rubrique="8", fournisseur="Assureur")
+        l.refresh_from_db()
+        self.assertTrue(rapprochement.peut_joindre(l) and rapprochement.a_justifier(l))
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=faites")
+        self.assertContains(r, "📎 Joindre la pièce")
+        fichier = SimpleUploadedFile("avoir.pdf", b"%PDF-1.4 avoir", content_type="application/pdf")
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", {"action": "joindre", "ligne": l.pk, "piece": fichier},
+                         follow=True)
+        l.piece.refresh_from_db()
+        self.assertTrue(l.piece.fichier)
+        self.assertEqual(l.piece.montant, D("-35.00"))
+
+
+class FiltreAnneeTests(Base):
+    """Menu Relevé : filtre sur l'année des mouvements (onglets, compteurs, liens, « Valider les sûres »)."""
+
+    def test_filtre_par_annee(self):
+        a = self.ligne("PRLV ANCIEN", "-10.00", jour=date(2025, 3, 2))
+        b = self.ligne("PRLV RECENT", "-12.00", jour=date(2026, 3, 2))
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
+        r = self.client.get(url)
+        self.assertEqual([l.pk for l in r.context["lignes"]], [b.pk, a.pk])
+        self.assertEqual(r.context["annees"], [2026, 2025])
+        self.assertContains(r, "Année des mouvements")
+        r = self.client.get(url + "&an=2025")
+        self.assertEqual([l.pk for l in r.context["lignes"]], [a.pk])
+        self.assertContains(r, "onglet=faites&an=2025")
+        r = self.client.get(url + "&an=1990")  # année sans mouvement : pas de filtre
+        self.assertEqual(len(r.context["lignes"]), 2)
+        r = self.client.post(url + "&an=2025", {"action": "derapprocher", "ligne": a.pk})
+        self.assertIn("&an=2025", r["Location"])
