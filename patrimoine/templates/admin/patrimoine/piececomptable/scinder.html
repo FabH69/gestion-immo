@@ -28,7 +28,7 @@
     </tr>{% endfor %}
     </tbody></table>
     <p class="reste" id="reste" data-total="{{ total|stringformat:'s' }}"></p>
-    <div class="submit-row"><input type="submit" class="default" value="Enregistrer la répartition"> <a href="{% url 'admin:patrimoine_piececomptable_change' mere.pk %}" class="button cancel-link">Annuler</a></div>
+    <div class="submit-row"><input type="submit" class="default" value="Enregistrer la répartition"> {% url 'admin:patrimoine_piececomptable_change' mere.pk as fiche %}<a href="{% garde_retour fiche %}" class="button cancel-link">Annuler</a></div>
   </form>
 </div>
 <script>

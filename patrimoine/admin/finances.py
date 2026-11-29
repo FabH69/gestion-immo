@@ -791,7 +791,9 @@ class PieceComptableAdmin(admin.ModelAdmin):
                     for p in parts[len(lignes) - 1:]:
                         p.delete()
                 messages.success(request, f"Facture répartie sur {len(lignes)} ligne{'s' if len(lignes) > 1 else ''}.")
-                return redirect("admin:patrimoine_piececomptable_change", mere.pk)
+                from .communs import _page_d_origine
+
+                return redirect(_page_d_origine(request) or reverse("admin:patrimoine_piececomptable_change", args=[mere.pk]))
         else:
             lignes = [{"bien": p.bien, "montant": p.montant, "code": getattr(p, champ)} for p in existantes]
         nb_vides = max(2, 4 - len(lignes))
@@ -1188,6 +1190,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
             regime = PieceComptable.objects.filter(pk=object_id).values_list("bien__comptabilite", flat=True).first() or ""
         extra_context = {**(extra_context or {}), "regimes_des_biens": biens, "regime": regime,
                          "seuil_immobilisation": int(amortissements.SEUIL), "durees_immo": amortissements.DUREES,
+                         "rubriques_a_verifier": list(amortissements.RUBRIQUES_A_VERIFIER),
                          "libelle_regime": compta.libelle(regime) if regime else "",
                          "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + (f"?compta={regime}" if regime else "")}
         piece = PieceComptable.objects.filter(pk=object_id).select_related("bien").first() if object_id and str(object_id).isdigit() else None

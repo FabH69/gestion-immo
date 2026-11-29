@@ -1,4 +1,4 @@
-{% extends "admin/change_form.html" %}{% load static %}
+{% extends "admin/change_form.html" %}{% load static tableau_bord %}
 {% block breadcrumbs %}
 <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a>{% if libelle_regime %} › {{ libelle_regime }}{% endif %} › <a href="{{ lien_factures }}">Factures</a> › {% if add %}{{ title }}{% else %}{{ original|truncatewords:"18" }}{% endif %}</div>
 {% endblock %}
@@ -48,9 +48,9 @@
   }).catch(indisponible);
 })();
 </script>{% endif %}{% endif %}{{ block.super }}{% endblock %}
-{% block object-tools-items %}{% if original and not annee_verrouillee %}<li><a href="{% url 'admin:patrimoine_piececomptable_scinder' original.pk %}">{% if original.piece_mere_id or original.parts.exists %}Modifier la répartition{% else %}Scinder la facture{% endif %}</a></li>{% endif %}{{ block.super }}{% endblock %}
+{% block object-tools-items %}{% if original and not annee_verrouillee %}{% url 'admin:patrimoine_piececomptable_scinder' original.pk as url_scinder %}<li><a href="{% garde_retour url_scinder %}">{% if original.piece_mere_id or original.parts.exists %}Modifier la répartition{% else %}Scinder la facture{% endif %}</a></li>{% endif %}{{ block.super }}{% endblock %}
 {% block admin_change_form_document_ready %}{{ block.super }}
-{{ regimes_des_biens|json_script:"regimes-des-biens" }}{{ durees_immo|json_script:"durees-immo" }}
+{{ regimes_des_biens|json_script:"regimes-des-biens" }}{{ durees_immo|json_script:"durees-immo" }}{{ rubriques_a_verifier|json_script:"rubriques-a-verifier" }}
 <style>
   .alerte-immo { border-radius: 12px; padding: 12px 16px; margin: 0 0 14px; background: var(--orange-c, #fdf0dc); color: var(--orange, #9a5a00); }
   .alerte-immo b { font-weight: 700; } .alerte-immo .boutons { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -60,6 +60,8 @@
 (function () {
   // Plus de 500 € en LMNP ou en société : alerte « à amortir ? » ; « Immobilisation (à amortir) » montre sa catégorie, sa durée et sa date.
   var regimes = JSON.parse(document.getElementById("regimes-des-biens").textContent);
+  // seulement les rubriques où peut se cacher un meuble, un équipement ou des travaux (pas comptable, copro, assurance, taxes…)
+  var aVerifier = JSON.parse((document.getElementById("rubriques-a-verifier") || {}).textContent || '["autre", "consommables"]');
   var durees = JSON.parse(document.getElementById("durees-immo").textContent), seuil = {{ seuil_immobilisation|default:500 }};
   var bien = document.getElementById("id_bien"), montant = document.getElementById("id_montant"), rubrique = document.getElementById("id_rubrique");
   var confirmee = document.getElementById("id_charge_confirmee"), bloc = document.querySelector("fieldset.immo-facture");
@@ -77,7 +79,7 @@
   function nombre(v) { return parseFloat(String(v || "").replace(/[\s\u00a0\u202f€]/g, "").replace(",", ".")) || 0; }
   function amortissable() { var r = bien ? regimes[bien.value] : "{{ regime|escapejs }}"; return r === "lmnp" || r === "societe"; }
   function maj() {
-    var m = nombre(montant.value), immo = rubrique.value === "immobilisation", gros = amortissable() && m > seuil;
+    var m = nombre(montant.value), immo = rubrique.value === "immobilisation", gros = amortissable() && m > seuil && aVerifier.indexOf(rubrique.value) >= 0;
     if (bloc) bloc.hidden = !immo;
     if (ligneConfirmee) ligneConfirmee.hidden = !gros || immo;
     alerte.hidden = !gros || immo || (confirmee && confirmee.checked);
