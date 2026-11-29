@@ -777,13 +777,51 @@ class RegleRapprochementInline(admin.TabularInline):
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
 
+class BiensParProprietaireWidget(forms.CheckboxSelectMultiple):
+    """Cases à cocher compactes : un bloc par propriétaire, biens en colonnes, ville en petit si elle diffère du nom.
+    Sur la fiche, seul le bloc du titulaire choisi reste affiché (biens_du_compte.js)."""
+
+    def render(self, name, value, attrs=None, renderer=None):
+        from itertools import groupby
+
+        from django.utils.html import format_html_join
+        from django.utils.safestring import mark_safe
+
+        from ..models.banque import normaliser
+
+        def meme_lieu(nom, ville):  # « Chasselay (Chasselay) », « Saint Pierre (Saint-Pierre-la-Palud) » : ville inutile
+            n, v = normaliser(nom), normaliser(ville)
+            return n in v or v in n
+
+        coches = {str(v) for v in (value or [])}
+        id_base = (attrs or {}).get("id", f"id_{name}")
+        blocs = []
+        for proprio, biens in groupby(self.choices.queryset, key=lambda b: b.proprietaire):
+            cases = format_html_join("", '<label class="bc-bien" title="{}"><input type="checkbox" name="{}" value="{}" id="{}_{}"{}> '
+                                         '<span>{}</span>{}</label>', (
+                (f"{b.nom} – {b.adresse} {b.code_postal} {b.ville}".strip(), name, b.pk, id_base, b.pk,
+                 mark_safe(" checked") if str(b.pk) in coches else "", b.nom,
+                 format_html(' <small>{}</small>', b.ville) if b.ville and not meme_lieu(b.nom, b.ville) else "")
+                for b in biens))
+            blocs.append(format_html(
+                '<div class="bc-groupe" data-proprietaire="{}"><div class="bc-titre">{} '
+                '<button type="button" class="bc-tout">Tout cocher</button></div><div class="bc-grille">{}</div></div>',
+                proprio.pk, proprio, cases))
+        return format_html('<div class="biens-du-compte" id="{}">{}<p class="bc-autres" hidden>'
+                           '<button type="button" class="bc-voir-tout">Voir les biens des autres propriétaires</button></p></div>',
+                           id_base, mark_safe("".join(blocs)))
+
+    class Media:
+        css = {"all": ["patrimoine/biens_du_compte.css"]}
+        js = ["patrimoine/biens_du_compte.js"]
+
+
 class BiensDuCompteField(forms.ModelMultipleChoiceField):
-    def label_from_instance(self, obj):
-        return f"{obj} – {obj.proprietaire}"
+    widget = BiensParProprietaireWidget
 
 
 class CompteBancaireForm(forms.ModelForm):
-    biens = BiensDuCompteField(queryset=None, required=False, widget=forms.CheckboxSelectMultiple, label="biens gérés sur ce compte",
+    biens = BiensDuCompteField(queryset=None, required=False, label="biens gérés sur ce compte",
                                help_text=CompteBancaire._meta.get_field("biens").help_text)
 
     class Meta:
