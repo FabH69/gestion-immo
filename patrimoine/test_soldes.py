@@ -6,7 +6,8 @@ from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from . import rapprochement, soldes
-from .models import Bien, CompteBancaire, Echeance, ExerciceBancaire, ImportReleve, LigneReleve, Lot, Proprietaire, Versement
+from .models import (Bien, CompteBancaire, Echeance, ExerciceBancaire, ImportFEC, ImportReleve, LigneBilanOuverture, LigneReleve, Lot,
+                     Proprietaire, SoldeFEC, Versement)
 from .test_banque import Base
 
 D = Decimal
@@ -162,3 +163,75 @@ class BilanTests(SoldeBase):
         r = self.client.get("/lmnp/?annee=2025")
         self.assertContains(r, "Disponibilités (2033-A, ligne 084)")
         self.assertContains(r, "500,00")
+
+
+class BilanOuvertureTests(SoldeBase):
+    """Reprise de l'historique : bilan d'ouverture saisi ou repris des soldes d'un FEC, branché sur le solde au 1/1."""
+
+    def setUp(self):
+        super().setUp()
+        self.sas = Proprietaire.objects.create(nom="SCI Tilleuls", type=Proprietaire.Type.SCI_IS)
+        self.tilleuls = Bien.objects.create(proprietaire=self.sas, nom="Tilleuls", adresse="1 rue", code_postal="69001", ville="Lyon")
+        Lot.objects.create(bien=self.tilleuls, designation="T3", type="appartement")
+        self.cpt = CompteBancaire.objects.create(proprietaire=self.sas, nom="Compte Tilleuls", banque="Crédit Agricole")
+        self.code = f"societe-{self.sas.pk}"
+        self.url = f"/comptabilite/dossier/{self.code}/bilan-d-ouverture/"
+
+    def test_onglet_et_saisie_a_la_main_donne_le_solde_au_1_1(self):
+        r = self.client.get(self.url + "?annee=2026")
+        self.assertContains(r, "Bilan d&#x27;ouverture")
+        self.assertContains(r, "Actif au 31/12/2025")
+        r = self.client.post(self.url, {"annee": "2026", "action": "saisie", f"n_cpt_{self.cpt.pk}": "1 250,00",
+                                        "n_associes_libelle": "Martin", "n_associes_montant": "1250"}, follow=True)
+        self.assertContains(r, "2 ligne(s) ajoutée(s)")
+        self.assertContains(r, "équilibré")
+        c = soldes.controle(self.cpt, 2026)
+        self.assertEqual(c.initial, D("1250"))
+        self.assertIn("bilan d'ouverture au 31/12/2025", c.origine_initial)
+        self.assertTrue(c.initial_reprise)
+
+    def test_soldes_du_fec_ranges_par_rubrique(self):
+        import shutil
+        import tempfile
+
+        from django.test import override_settings
+
+        from . import bilan_ouverture as bo
+        from .test_fec import FEC, NOM
+
+        dossier_prive = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dossier_prive, True)
+        with override_settings(PRIVE_ROOT=dossier_prive):
+            self.client.post(f"/comptabilite/dossier/{self.code}/reprise-fec/", {"fichier": SimpleUploadedFile(NOM, FEC)})
+            imp = ImportFEC.objects.get()
+            imp.etat = ImportFEC.Etat.IMPORTE
+            imp.save()
+            for compte, lib, debit, credit in (("51200000", "Banque Crédit Agricole", "1600", "1500"), ("45500000", "Compte courant associé", "0", "58000"),
+                                               ("16400000", "Emprunt", "0", "120000"), ("40100000", "Fournisseurs", "1270.50", "1270.50")):
+                SoldeFEC.objects.create(import_fec=imp, compte=compte, libelle=lib, debit=D(debit), credit=D(credit))
+            r = self.client.post(self.url, {"annee": "2026", "action": "fec", "import_fec": imp.pk}, follow=True)
+        self.assertContains(r, "3 solde(s) de bilan repris du FEC")
+        lignes = {l.rubrique: l for l in LigneBilanOuverture.objects.all()}
+        self.assertEqual(lignes["tresorerie"].montant, D("100"))
+        self.assertEqual(lignes["tresorerie"].compte_bancaire, self.cpt)  # seul compte du dossier
+        self.assertEqual((lignes["associes"].montant, lignes["emprunts"].montant), (D("58000"), D("120000")))
+        self.assertEqual(soldes.controle(self.cpt, 2026).initial, D("100"))
+        self.assertEqual(bo.rubrique_du_compte("44566", D("10")), "autre_actif")
+        self.assertEqual(bo.rubrique_du_compte("21310000", D("10")), None)
+
+    def test_compte_verrouille_refuse_la_modification(self):
+        self.client.post(self.url, {"annee": "2026", "action": "saisie", f"n_cpt_{self.cpt.pk}": "500"})
+        self.client.post(f"/comptabilite/compte/{self.cpt.pk}/2026/", {"action": "verrouiller"})
+        l = LigneBilanOuverture.objects.get()
+        r = self.client.post(self.url, {"annee": "2026", "action": "saisie", f"l_{l.pk}_montant": "600",
+                                        f"l_{l.pk}_libelle": l.libelle, f"l_{l.pk}_compte": self.cpt.pk}, follow=True)
+        self.assertContains(r, "Rien n&#x27;a été modifié")
+        l.refresh_from_db()
+        self.assertEqual(l.montant, D("500"))
+
+    def test_pas_de_bilan_d_ouverture_pour_la_2072(self):
+        from . import dossiers
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal=Bien.RegimeFiscal.SCI_IR)
+        code = next(d["code"] for d in dossiers.tous() if d["formulaire"] == "2072")
+        self.assertEqual(self.client.get(f"/comptabilite/dossier/{code}/bilan-d-ouverture/").status_code, 404)

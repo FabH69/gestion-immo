@@ -21,6 +21,7 @@ table.liste-d select { max-width: 260px; }
   <div class="boutons-a" style="margin-top:8px"><a class="button" href="{{ lien_factures }}">Voir les factures</a>{% if lien_immos %}<a class="button" href="{{ lien_immos }}">Voir le registre des immobilisations</a>{% endif %}
     <form method="post" action="{% url 'reprise_fec_annuler' d.code imp.pk %}" onsubmit="return confirm('Supprimer tout ce que cet import a créé ?')">{% csrf_token %}<button type="submit" class="button"{% if bloquees %} disabled title="Des factures sont dans une année clôturée ou déclarée"{% endif %}>Annuler cet import</button></form></div>
   {% if bloquees %}<p class="petit-d">{{ bloquees|length }} facture{{ bloquees|length|pluralize }} de l'import {{ bloquees|length|pluralize:"est,sont" }} dans une année clôturée ou déclarée : déverrouillez l'année pour pouvoir annuler.</p>{% endif %}
+  {% if d.formulaire == "2031" or d.formulaire == "societe" %}<p class="petit-d">Bilan : reprenez les soldes de banque, d'associés et d'emprunts de ce FEC dans le <a href="{% url 'bilan_ouverture' d.code %}{% if imp.date_cloture %}?annee={{ imp.date_cloture.year|add:1 }}{% endif %}">bilan d'ouverture</a> (bouton « Reprendre les soldes du FEC »).</p>{% endif %}
   {% if lien_reprise_immos %}<p class="petit-d">LMNP : le FEC ne contient pas les amortissements réputés différés (ARD, hors comptabilité). Saisissez-les si besoin sur la page <a href="{{ lien_reprise_immos }}">Reprendre l'existant</a>.</p>{% endif %}
 </div>
 {% elif imp.etat == "annule" %}

@@ -69,3 +69,46 @@ class SoldeFEC(models.Model):
     @property
     def solde(self):
         return self.debit - self.credit
+
+
+class LigneBilanOuverture(models.Model):
+    """Reprise de l'historique sans FEC, ou complément d'un FEC : une ligne du bilan au 31/12 de l'année précédant la
+    première année tenue dans l'appli (dossiers qui ont un bilan : LMNP, sociétés). Les immobilisations et leurs
+    amortissements viennent du registre (reprise de l'existant ou FEC) ; la banque de chaque compte devient son solde
+    au 1/1 dans le contrôle du solde."""
+
+    class Rubrique(models.TextChoices):
+        TRESORERIE = "tresorerie", "Banque (disponibilités)"
+        CREANCES = "creances", "Loyers et créances à recevoir"
+        AUTRE_ACTIF = "autre_actif", "Autres éléments d'actif (charges d'avance, TVA à récupérer…)"
+        CAPITAUX = "capitaux", "Capital, réserves, report à nouveau"
+        ASSOCIES = "associes", "Comptes courants d'associés ou de l'exploitant"
+        EMPRUNTS = "emprunts", "Emprunts (capital restant dû)"
+        DEPOTS = "depots", "Dépôts de garantie reçus"
+        DETTES = "dettes", "Fournisseurs et autres dettes"
+
+    ACTIF = (Rubrique.TRESORERIE, Rubrique.CREANCES, Rubrique.AUTRE_ACTIF)
+
+    dossier = models.CharField(max_length=30, help_text="Code du dossier comptable : 2031 ou societe-<id>")
+    annee = models.PositiveSmallIntegerField("première année tenue dans l'appli",
+                                             help_text="Le bilan d'ouverture est celui du 31/12 de l'année d'avant")
+    rubrique = models.CharField(max_length=12, choices=Rubrique.choices)
+    libelle = models.CharField("libellé", max_length=200, blank=True)
+    montant = models.DecimalField("montant (€)", max_digits=14, decimal_places=2)
+    compte_bancaire = models.ForeignKey("CompteBancaire", on_delete=models.SET_NULL, null=True, blank=True,
+                                        related_name="lignes_bilan_ouverture", verbose_name="compte bancaire")
+    compte_fec = models.CharField("compte du FEC", max_length=20, blank=True)
+    import_fec = models.ForeignKey(ImportFEC, on_delete=models.CASCADE, null=True, blank=True, related_name="lignes_bilan",
+                                   verbose_name="repris du FEC")
+
+    class Meta:
+        verbose_name = "ligne du bilan d'ouverture"
+        verbose_name_plural = "bilan d'ouverture (reprise)"
+        ordering = ["dossier", "annee", "rubrique", "pk"]
+
+    def __str__(self):
+        return f"{self.get_rubrique_display()} {self.libelle} : {self.montant} €"
+
+    @property
+    def actif(self):
+        return self.rubrique in self.ACTIF

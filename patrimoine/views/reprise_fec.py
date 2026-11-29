@@ -155,3 +155,44 @@ def reprise_fec_annuler(request, code, pk):
     else:
         messages.success(request, "Import annulé : les factures, loyers, immobilisations et soldes qu'il avait créés sont supprimés.")
     return redirect("reprise_fec_detail", code, pk)
+
+
+@staff_member_required
+def bilan_ouverture(request, code):
+    """Reprise de l'historique : bilan d'ouverture du dossier (LMNP, société), saisi ou repris des soldes d'un FEC."""
+    from django.utils import timezone
+
+    from .. import bilan_ouverture as bo
+
+    dossier = dossiers.trouver(code)
+    if not bo.concerne(dossier):
+        raise Http404
+    existantes = bo.annees(dossier)
+    try:
+        annee = int(request.GET.get("annee") or request.POST.get("annee") or 0)
+    except ValueError:
+        annee = 0
+    if not 2000 <= annee <= timezone.localdate().year + 1:
+        annee = existantes[0] if existantes else annee_fiscale(request)
+    ici = f"{reverse('bilan_ouverture', args=[code])}?annee={annee}"
+    if request.method == "POST":
+        try:
+            if request.POST.get("action") == "fec":
+                imp = get_object_or_404(ImportFEC, pk=request.POST.get("import_fec"), dossier=code, etat=ImportFEC.Etat.IMPORTE)
+                n = bo.depuis_fec(dossier, imp, annee)
+                messages.success(request, f"{n} solde(s) de bilan repris du FEC {imp.nom_fichier}. Vérifiez les rubriques et "
+                                          f"choisissez le compte bancaire de chaque ligne « Banque ».")
+            else:
+                creees, modifiees, supprimees = bo.enregistrer(dossier, annee, request.POST)
+                messages.success(request, f"Bilan d'ouverture enregistré : {creees} ligne(s) ajoutée(s), {modifiees} modifiée(s), "
+                                          f"{supprimees} supprimée(s).")
+        except bo.Verrouille as e:
+            messages.error(request, f"Rien n'a été modifié : {e}.")
+        except ArithmeticError:
+            messages.error(request, "Un montant est illisible : écrivez par exemple 1 234,56.")
+        return redirect(ici)
+    c = _base(request, dossier, f"Bilan d'ouverture · {dossier['titre']}")
+    c["onglets"] = dossiers.onglets(dossier, "ouverture", annee)
+    c.update({"b": bo.bilan(dossier, annee), "annee_bilan": annee, "annees_existantes": existantes,
+              "choix_annees": range(timezone.localdate().year + 1, timezone.localdate().year - 15, -1)})
+    return render(request, "patrimoine/bilan_ouverture.html", c)

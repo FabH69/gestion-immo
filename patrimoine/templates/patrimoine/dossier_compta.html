@@ -34,6 +34,7 @@
         <div class="fort"><span>Disponibilités</span><b>{{ disponibilites.total|euros:2 }}</b></div></div>
       {% if disponibilites.incomplet %}<p class="petit-d">Un solde manque : ouvrez le compte pour recopier le solde du relevé de décembre.</p>{% endif %}
       {% if disponibilites.ecarts %}<p class="petit-d">⚠ Écart sur {% for s in disponibilites.ecarts %}{{ s.compte.nom }}{% if not forloop.last %}, {% endif %}{% endfor %} : un mouvement manque ou est en trop, à vérifier avant de reporter le montant.</p>{% endif %}
+      <p class="petit-d"><a href="{% url 'bilan_ouverture' d.code %}">Bilan d'ouverture (reprise de l'historique)</a> : par saisie du dernier bilan ou avec les soldes d'un FEC.</p>
       {% else %}<p class="petit-d">Aucun compte bancaire pour ce dossier. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ retour|urlencode }}">Ajouter un compte bancaire</a> pour reprendre son solde au bilan.</p>{% endif %}
     </section>
     {% endif %}

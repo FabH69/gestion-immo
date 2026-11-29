@@ -156,6 +156,13 @@ def controle(compte, annee, _profondeur=0):
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
             c.origine_initial = f"solde au 31/12/{annee - 1} ({'banque' if avant.banque is not None else 'calculé'})"
+    if c.initial is None:  # reprise de l'historique : banque du bilan d'ouverture (saisie ou FEC)
+        from .bilan_ouverture import tresorerie_d_ouverture
+
+        ouverture = tresorerie_d_ouverture(compte.pk, annee)
+        if ouverture:
+            c.initial, c.initial_reprise = ouverture.montant, True
+            c.origine_initial = f"bilan d'ouverture au 31/12/{annee - 1}{' (repris du FEC)' if ouverture.import_fec_id else ''}"
     if c.initial is None and ex and ex.solde_initial is not None:
         c.initial, c.origine_initial = ex.solde_initial, "saisi à la main"
     if c.initial is None:
