@@ -14,7 +14,9 @@ règle d'abord le loyer du locataire sortant (au prorata), le reste va au nouvea
 
 Pendant la reprise seulement, un mois payé presque entièrement (écart d'au plus 5 % : ancien loyer avant une révision
 non saisie, arrondi) est soldé par une remise « Écart de reprise de l'historique », visible sur le loyer : le loyer
-n'est pas modifié. Les paiements saisis ensuite suivent la règle stricte : seul un règlement reçu rend un loyer payé."""
+n'est pas modifié. À l'inverse, quelques centimes de trop sur un mois (au plus 1 € : prorata d'entrée arrondi par
+l'ancien suivi, 560 € reçus pour 559,67 €) restent sur ce mois : ils ne passent pas au mois suivant, sinon chaque mois
+suivant serait réglé par deux paiements (699,67 € + 0,33 €) et le décalage courrait jusqu'au dernier mois. Les paiements saisis ensuite suivent la règle stricte : seul un règlement reçu rend un loyer payé."""
 import calendar
 from datetime import date, timedelta
 from decimal import Decimal
@@ -22,6 +24,7 @@ from decimal import Decimal
 NOTE = "Repris du suivi historique"
 MOTIF_ECART = "Écart de reprise de l'historique"
 ECART_MAX = Decimal("0.05")  # au plus 5 % du loyer du mois
+ARRONDI_MAX = Decimal("1.00")  # trop-perçu d'arrondi gardé sur son mois au lieu de passer au mois suivant
 
 
 def _mois_suivant(d):
@@ -141,13 +144,21 @@ def _repartir(v, bail, mois, limite, touches):
             touches[e.pk] = e
             reste -= part
 
+    propre = None
     if mois <= limite and not (bail.date_fin and mois > bail.date_fin):
-        payer(_echeance(bail, mois))
+        propre = _echeance(bail, mois)
+        payer(propre)
     premier = bail.echeances.filter(nature=Echeance.Nature.LOYER).order_by("periode").values_list("periode", flat=True).first()
     periode = max(premier, bail.date_debut.replace(day=1)) if premier else mois
     while reste > 0 and periode < mois:  # mois plus anciens, y compris un mois sans rien reçu entre deux paiements
         payer(_echeance(bail, periode))
         periode = _mois_suivant(periode)
+    if 0 < reste <= ARRONDI_MAX and propre is not None:
+        part = propre.paiements.filter(versement=v).first()
+        if part:  # centimes d'arrondi : gardés sur le mois payé, pas reportés sur le suivant
+            part.montant += reste
+            part.save(update_fields=["montant"])
+            reste = Decimal(0)
     periode = _mois_suivant(mois)
     while reste > 0 and periode <= limite and not (bail.date_fin and periode > bail.date_fin):
         payer(_echeance(bail, periode))

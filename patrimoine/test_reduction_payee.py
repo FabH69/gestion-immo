@@ -72,3 +72,60 @@ class ReductionApresPaiementTests(TestCase):
         self.sept.refresh_from_db()
         self.assertEqual(self.sept.statut, Echeance.Statut.PAYE)
         self.assertEqual(self.bail.echeances.get(periode=date(2026, 10, 1)).loyer_hc, Decimal("650"))
+
+
+class CentimesDeRepriseTests(TestCase):
+    """Chazay : l'ancien suivi avait arrondi le prorata du mois d'entrée (0,33 € de plus que le loyer calculé). Ces
+    centimes passaient au mois suivant, puis au suivant… : août réglé par 699,67 € + 0,33 €, et 0,33 € du paiement
+    d'août sur septembre."""
+
+    def setUp(self):
+        from .models import EncaissementHistorique
+
+        proprio = Proprietaire.objects.create(nom="SCI C", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Chazay", adresse="1 rue", code_postal="69380", ville="Chazay")
+        self.lot = Lot.objects.create(bien=bien, designation="Chazay")
+        self.bail = Bail.objects.create(lot=self.lot, type=Bail.Type.NU, date_debut=date(2026, 1, 20), loyer_hc=Decimal("650"),
+                                        charges=Decimal("50"), jour_echeance=1, reduction_montant=Decimal("50"),
+                                        reduction_debut=date(2026, 9, 1), reduction_fin=date(2026, 9, 30))
+        entree = sum(self.bail.montants_du_mois(date(2026, 1, 1)))  # 270,96 € au prorata
+        lignes = [(1, entree + Decimal("0.33"))] + [(m, Decimal("700")) for m in range(2, 9)] + [(9, Decimal("650"))]
+        for m, montant in lignes:
+            EncaissementHistorique.objects.create(lot=self.lot, mois=date(2026, m, 1), montant=montant)
+
+    def verifier(self):
+        from .models import Versement
+
+        for e in self.bail.echeances.filter(periode__gte=date(2026, 2, 1)):
+            self.assertEqual(e.paiements.count(), 1, e)  # un seul paiement par mois, plus de 0,33 € venu du mois d'avant
+            self.assertEqual(e.statut, Echeance.Statut.PAYE, e)
+        aout = self.bail.echeances.get(periode=date(2026, 8, 1))
+        sept = self.bail.echeances.get(periode=date(2026, 9, 1))
+        self.assertEqual((aout.total, aout.montant_paye), (Decimal("700"), Decimal("700")))
+        self.assertEqual((sept.total, sept.montant_paye), (Decimal("650.00"), Decimal("650")))
+        janvier = self.bail.echeances.get(periode=date(2026, 1, 1))
+        self.assertEqual(janvier.montant_paye - janvier.total, Decimal("0.33"))  # les centimes restent sur le mois d'entrée
+        self.assertFalse(any(v.avance for v in Versement.objects.all()))
+
+    def test_reprise(self):
+        from .reprise_historique import convertir
+
+        convertir(aujourdhui=date(2026, 11, 29))
+        self.verifier()
+
+    def test_reconstruire_corrige_une_ancienne_reprise(self):
+        from .reprise_historique import convertir, reconstruire
+
+        convertir(aujourdhui=date(2026, 11, 29))
+        reconstruire(aujourdhui=date(2026, 11, 29))
+        self.verifier()
+
+    def test_gros_trop_percu_toujours_reporte(self):
+        from .models import EncaissementHistorique
+        from .reprise_historique import convertir
+
+        EncaissementHistorique.objects.filter(mois=date(2026, 2, 1)).update(montant=Decimal("1400"))
+        EncaissementHistorique.objects.filter(mois=date(2026, 3, 1)).delete()
+        convertir(aujourdhui=date(2026, 11, 29))
+        mars = self.bail.echeances.get(periode=date(2026, 3, 1))
+        self.assertEqual(mars.montant_paye, Decimal("700"))  # 1 400 € en février : février et mars
