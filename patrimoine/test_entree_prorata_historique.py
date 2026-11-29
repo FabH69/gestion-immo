@@ -75,3 +75,53 @@ class EntreeAuProrataHistoriqueTests(TestCase):
         self.assertEqual(self.ancien.date_fin, date(2025, 10, 30))
         self.assertFalse(self.ancien.echeances.filter(periode=date(2025, 11, 1)).exists())
         self.assertEqual(self.ancien.echeances.get(periode=date(2025, 10, 1)).statut, Echeance.Statut.PAYE)
+
+
+class FinsEtDebutsDeBailTests(TestCase):
+    """Contrôle « Fins et débuts de bail à vérifier »."""
+
+    def setUp(self):
+        proprio = Proprietaire.objects.create(nom="SCI C", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Chazay", adresse="1 rue", code_postal="69380", ville="Chazay")
+        self.lot = Lot.objects.create(bien=bien, designation="Chazay")
+        self.ancien = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=date(2024, 11, 1),
+                                          loyer_hc=D("650"), charges=D("50"), jour_echeance=5)
+        self.ancien.locataires.add(Locataire.objects.create(nom="ANCIEN"))
+
+    def lignes(self):
+        from .controles import fins_et_debuts_de_bail
+
+        return [libelle for _, libelle, _ in fins_et_debuts_de_bail()]
+
+    def nouveau(self, debut):
+        b = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=debut, loyer_hc=D("650"), charges=D("50"), jour_echeance=5)
+        b.locataires.add(Locataire.objects.create(nom="PICOT", prenom="Cindy"))
+        return b
+
+    def test_fin_la_veille_avec_loyer_de_quelques_jours(self):
+        Echeance.generer_pour_mois(date(2025, 11, 1))
+        self.nouveau(date(2025, 11, 3))  # ferme l'ancien bail au 02/11/2025
+        lignes = self.lignes()
+        self.assertEqual(len(lignes), 1)
+        self.assertIn("ANCIEN : fin le 02/11/2025, veille de l'entrée de Cindy PICOT le 03/11/2025", lignes[0])
+        self.assertIn("46,66 € de loyer pour 2 jour(s) encore à payer", lignes[0])
+        self.ancien.refresh_from_db()
+        self.ancien.date_fin = date(2025, 10, 30)
+        self.ancien.save()  # vraie date de départ : le loyer de novembre est retiré
+        self.assertFalse(self.ancien.echeances.filter(periode=date(2025, 11, 1)).exists())
+        self.assertEqual(self.lignes(), [])
+
+    def test_fin_de_mois_la_veille_rien_a_signaler(self):
+        self.nouveau(date(2025, 11, 1))
+        self.assertEqual(self.lignes(), [])
+
+    def test_baux_qui_se_chevauchent_ou_ouvert(self):
+        self.ancien.date_fin, self.ancien.actif = date(2025, 11, 10), False
+        self.ancien.save()
+        futur = self.nouveau(date(2025, 11, 3))
+        self.assertIn("fin le 10/11/2025, après l'entrée de Cindy PICOT le 03/11/2025", self.lignes()[0])
+        self.ancien.date_fin = None
+        self.ancien.save()
+        self.assertIn("pas de date de fin, malgré l'entrée", self.lignes()[0])
+        futur.delete()
+        self.assertEqual(self.lignes(), [])
