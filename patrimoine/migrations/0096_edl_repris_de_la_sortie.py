@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0092_loyers_hors_dates_du_bail"),
+        ("patrimoine", "0095_mois_entree_historique"),  # après la PR 126 : la fusionner avant celle-ci
     ]
 
     operations = [
