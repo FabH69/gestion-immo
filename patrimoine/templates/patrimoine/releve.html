@@ -62,19 +62,24 @@
               <option value="depot"{% if l.prop.nature == "depot" %} selected{% endif %}>{% if l.montant > 0 %}un dépôt de garantie encaissé{% else %}un dépôt de garantie rendu au locataire{% endif %}</option>
               {% if agences %}<option value="agence"{% if l.prop.nature == "agence" %} selected{% endif %}>un acompte de l'agence de gestion</option>{% endif %}
               <option value="ignore"{% if l.prop.nature == "ignore" %} selected{% endif %}>à ignorer (hors gestion)</option></select></div>
-            <div><label>Bail ({% if l.montant > 0 %}loyer ou {% endif %}dépôt de garantie)</label><select name="bail"><option value="">–</option>{% for b in baux %}<option value="{{ b.pk }}"{% if b == l.prop.bail %} selected{% endif %}>{{ b.lot }} – {% for x in b.locataires.all %}{{ x }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if not b.actif %} (terminé){% endif %}</option>{% endfor %}</select></div>
+            <div data-pour="loyer depot"><label>Bail <b class="oblig">*</b></label><select name="bail" data-requis><option value="">–</option>{% for b in baux %}<option value="{{ b.pk }}"{% if b == l.prop.bail or baux|length == 1 %} selected{% endif %}>{{ b.lot }} – {% for x in b.locataires.all %}{{ x }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if not b.actif %} (terminé){% endif %}</option>{% endfor %}</select></div>
             {% if l.montant > 0 %}
-            {% if biens_vendus %}<div><label>Vente : bien vendu</label><select name="bien_vendu"><option value="">–</option>{% for b in biens_vendus %}<option value="{{ b.pk }}"{% if b == l.prop.bien %} selected{% endif %}>{{ b }}{% if b.date_vente %} (vendu le {{ b.date_vente|date:"d/m/Y" }}){% endif %}</option>{% endfor %}</select></div>{% endif %}
-            {% else %}<div><label>Facture</label><select name="piece"><option value="">–</option>{% for f in factures %}<option value="{{ f.pk }}"{% if f == l.prop.piece %} selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
-            <div><label>Prêt</label><select name="pret"><option value="">–</option>{% for p in prets %}<option value="{{ p.pk }}"{% if p == l.prop.pret %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
-            <div><label>Dépense : bien</label><select name="bien" class="bq-bien-depense"><option value="">–</option>{% for b in biens %}<option value="{{ b.pk }}" data-famille="{{ b.famille_depense }}"{% if b == l.prop.bien %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>
-            <div><label title="Même liste que pour une facture : la dépense est rangée dans cette catégorie des déclarations">Dépense : catégorie</label><select name="rubrique" class="bq-categorie"><option value="">– à préciser –</option>{% for f, titre, choix in categories_depense %}<optgroup label="{{ titre }}" data-famille="{{ f }}">{% for code, libelle in choix %}<option value="{{ code }}"{% if code == l.prop.rubrique %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
-            <div><label>Dépense : fournisseur</label><input type="text" name="fournisseur" value="{{ l.prop.fournisseur }}"></div>{% endif %}
-            {% if agences %}<div><label>Agence de gestion</label><select name="agence">{% for a in agences %}<option value="{{ a.pk }}"{% if a == l.prop.agence %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>{% endif %}
-            <div><label>Trésorerie : associé</label><input type="text" name="associe" value="{{ l.prop.associe }}" placeholder="nom de l'associé"></div>
-            {% if l.montant < 0 %}<div><label><input type="checkbox" name="repartir" value="1"> Dépense à répartir ensuite</label><small class="pourquoi">entre plusieurs biens ou catégories (ex. charges de copropriété d'un immeuble)</small></div>{% endif %}
+            {% if biens_vendus %}<div data-pour="vente"><label>Bien vendu <b class="oblig">*</b></label><select name="bien_vendu" data-requis><option value="">–</option>{% for b in biens_vendus %}<option value="{{ b.pk }}"{% if b == l.prop.bien or biens_vendus|length == 1 %} selected{% endif %}>{{ b }}{% if b.date_vente %} (vendu le {{ b.date_vente|date:"d/m/Y" }}){% endif %}</option>{% endfor %}</select></div>{% endif %}
+            {% else %}<div data-pour="facture"><label>Facture <b class="oblig">*</b></label><select name="piece" data-requis><option value="">–</option>{% for f in factures %}<option value="{{ f.pk }}"{% if f == l.prop.piece %} selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
+            <div data-pour="pret"><label>Prêt <b class="oblig">*</b></label><select name="pret" data-requis><option value="">–</option>{% for p in prets %}<option value="{{ p.pk }}"{% if p == l.prop.pret or prets|length == 1 %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+            <div data-pour="depense"><label>Bien <b class="oblig">*</b></label><select name="bien" class="bq-bien-depense" data-requis><option value="">–</option>{% for b in biens %}<option value="{{ b.pk }}" data-famille="{{ b.famille_depense }}"{% if b == l.prop.bien or biens|length == 1 %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>
+            <div data-pour="depense"><label title="Même liste que pour une facture : la dépense est rangée dans cette catégorie des déclarations">Catégorie <b class="oblig">*</b></label><select name="rubrique" class="bq-categorie" data-requis><option value="">– à préciser –</option>{% for f, titre, choix in categories_depense %}<optgroup label="{{ titre }}" data-famille="{{ f }}">{% for code, libelle in choix %}<option value="{{ code }}"{% if code == l.prop.rubrique %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+            <div data-pour="depense"><label>Fournisseur</label><input type="text" name="fournisseur" value="{{ l.prop.fournisseur }}" placeholder="libellé du relevé si vide"></div>{% endif %}
+            {% if agences %}<div data-pour="agence"><label>Agence de gestion <b class="oblig">*</b></label><select name="agence" data-requis>{% for a in agences %}<option value="{{ a.pk }}"{% if a == l.prop.agence %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>{% endif %}
+            <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label><input type="text" name="associe" value="{{ l.prop.associe }}" placeholder="nom de l'associé" list="associes-{{ compte.pk }}" data-requis></div>
+            {% if l.montant < 0 %}<div data-pour="depense"><label><input type="checkbox" name="repartir" value="1"> Dépense à répartir ensuite</label><small class="pourquoi">entre plusieurs biens ou catégories (ex. charges de copropriété d'un immeuble)</small></div>{% endif %}
             <div><label><input type="checkbox" name="retenir" value="1"> Retenir : si le libellé contient</label><input type="text" name="motif" value="{{ l.libelle|truncatechars:30 }}"></div>
           </div>
+          <p class="pourquoi bq-aide" data-pour="facture">La facture est déjà dans la compta : la ligne la marque <b>payée à la date du relevé</b> (année fiscale du paiement en 2044 / 2072). Rien d'autre à faire. Si la facture n'est pas encore saisie, choisissez plutôt « une dépense à créer ».</p>
+          <p class="pourquoi bq-aide" data-pour="depense">Crée la facture dans la compta, au montant et à la date du relevé, dans la catégorie choisie. Le PDF peut s'ajouter ensuite avec 📎 Joindre la pièce.</p>
+          <p class="pourquoi bq-aide" data-pour="pret">L'échéance est déjà dans le tableau d'amortissement du prêt : la ligne sert de preuve du paiement, rien n'est créé.</p>
+          <p class="pourquoi bq-aide" data-pour="depot">Enregistré dans le suivi des dépôts du bail : ni loyer, ni charge dans les déclarations.</p>
+          <p class="pourquoi bq-aide" data-pour="tresorerie">Apport ou remboursement en compte courant d'associé : jamais dans les déclarations.</p>
           <p style="margin:8px 0 0"><button class="button" type="submit">Enregistrer ce choix</button></p></form>
         </details>
       </div>{% endif %}
@@ -93,7 +98,23 @@
 <p><b>Loyers à recevoir (créances) : {{ fin_exercice.total_creances|euros:2 }}</b>{% for e, r in fin_exercice.creances %}{% if forloop.first %}<br>{% endif %}<span class="bq-regle">{{ e.bail.lot }} {{ e.periode|date:"m/Y" }} : {{ r|euros:2 }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
 <p><b>Factures de l'année payées après le 31/12 (dettes) : {{ fin_exercice.total_dettes|euros:2 }}</b>{% for p in fin_exercice.dettes %}{% if forloop.first %}<br>{% endif %}<span class="bq-regle">{{ p }} (payée le {{ p.date_paiement|date:"d/m/Y" }})</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p></div>{% endif %}
 {% endif %}
+<datalist id="associes-{{ compte.pk }}">{% for a in associes %}<option value="{{ a }}">{% endfor %}</datalist>
+<style>.bq-changer .oblig{color:#b42318}.bq-changer [data-pour][hidden]{display:none}</style>
 <script>
+/* « C'est… » : seuls les champs utiles à ce choix ; ceux marqués * sont obligatoires */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var nature = f.querySelector("select[name=nature]");
+  if (!nature) return;
+  function montrer() {
+    f.querySelectorAll("[data-pour]").forEach(function (el) {
+      var ok = el.dataset.pour.split(" ").indexOf(nature.value) >= 0;
+      el.hidden = !ok;
+      el.querySelectorAll("[data-requis]").forEach(function (c) { c.required = ok; });
+      el.querySelectorAll("input, select").forEach(function (c) { c.disabled = !ok; });
+    });
+  }
+  nature.addEventListener("change", montrer); montrer();
+});
 /* Dépense : seules les catégories qui valent pour le bien choisi (2044/2072, LMNP-société ou Ma maison) */
 document.querySelectorAll(".bq-changer form").forEach(function (f) {
   var bien = f.querySelector(".bq-bien-depense"), cat = f.querySelector(".bq-categorie");

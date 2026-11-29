@@ -435,6 +435,47 @@ def rubrique_depense(bien, rubrique=""):
     return {"ligne": rubrique if rubrique in lignes else "6"}
 
 
+NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
+                 ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("depot", "un dépôt de garantie"),
+                 ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"), ("ignore", "à ignorer")]
+
+
+def controles(ligne, p, ctx):
+    """Contrôles de cohérence avant d'enregistrer un choix : ce qui mérite un second regard (n'empêche pas l'enregistrement)."""
+    alertes, m = [], abs(ligne.montant)
+    if p.nature == "facture" and p.piece and p.piece.montant is not None:
+        if p.piece.montant != m:
+            alertes.append(f"la facture fait {_e(p.piece.montant)} mais la ligne {_e(m)} (paiement partiel, ou une autre facture ?).")
+        if p.piece.date and abs((ligne.date - p.piece.date).days) > 120:
+            alertes.append(f"la facture date du {p.piece.date:%d/%m/%Y}, plus de 4 mois avant ou après le paiement.")
+        if p.piece.date_paiement and p.piece.date_paiement != ligne.date:
+            alertes.append(f"la facture était notée payée le {p.piece.date_paiement:%d/%m/%Y} : la date du relevé la remplace.")
+    if p.nature == "pret" and p.pret:
+        proches = [(d, x) for d, x in ctx.echeances_pret(p.pret) if abs((d - ligne.date).days) <= 20]
+        if not proches:
+            alertes.append(f"aucune échéance du prêt {p.pret} à moins de 20 jours du {ligne.date:%d/%m/%Y}.")
+        elif all(x != m for _, x in proches):
+            d, x = min(proches, key=lambda e: abs((e[0] - ligne.date).days))
+            alertes.append(f"l'échéance du {d:%d/%m/%Y} est de {_e(x)} (assurance comprise), la ligne de {_e(m)}.")
+    if p.nature == "depot" and p.bail:
+        dg = p.bail.depot_garantie or Decimal(0)
+        if ligne.montant > 0 and dg and m != dg:
+            alertes.append(f"le dépôt prévu au bail est de {_e(dg)}, la ligne de {_e(m)}.")
+        if ligne.montant < 0:
+            solde = sum((x.montant_signe for x in p.bail.mouvements_depot.all()), Decimal(0))
+            if m > solde:
+                alertes.append(f"vous rendez {_e(m)} alors que le suivi du bail ne montre que {_e(solde)} de dépôt encaissé "
+                               "(enregistrez l'encaissement s'il manque).")
+    if p.nature == "loyer" and p.bail and not p.bail.actif and not p.parts:
+        alertes.append(f"le bail {p.bail.lot} est terminé et n'a plus de loyer à payer : le montant restera en avance.")
+    if p.nature == "tresorerie" and p.associe and ctx.compte.liste_associes:
+        if normaliser(p.associe) not in ctx.compte.liste_associes:
+            alertes.append(f"« {p.associe} » n'est pas dans la liste des associés du compte ({ctx.compte.associes}).")
+    if p.nature == "depense" and m >= 500 and p.rubrique in ("9", "9b", "autre", "travaux"):
+        alertes.append(f"dépense de {_e(m)} : si c'est un équipement ou de gros travaux, elle est peut-être à amortir.")
+    return alertes
+
+
 @transaction.atomic
 def appliquer(ligne, p):
     """Enregistre la proposition validée. Les dates viennent du relevé : c'est la date du paiement, donc la date fiscale
