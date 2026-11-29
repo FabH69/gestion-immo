@@ -10,7 +10,8 @@ ce lot ce mois-là (les états et déclarations l'ignorent déjà dans ce cas : 
 Pour un mois antérieur au premier bail saisi (bail enregistré avec une date d'entrée trop tardive), l'action
 « Rattacher au locataire suivant » de l'historique force le rattachement au bail qui suit. Une ligne à 0 € est
 simplement retirée : rien n'a été reçu ce mois-là. Le mois d'un changement de locataire, le montant unique du mois
-règle d'abord le loyer du locataire sortant (au prorata), le reste va au nouveau.
+règle d'abord le loyer du locataire sortant (au prorata), le reste va au nouveau ; sauf s'il est égal (à 1 € près) au
+premier loyer du nouveau locataire au prorata : il est alors tout à lui.
 
 Pendant la reprise seulement, un mois payé presque entièrement (écart d'au plus 5 % : ancien loyer avant une révision
 non saisie, arrondi) est soldé par une remise « Écart de reprise de l'historique », visible sur le loyer : le loyer
@@ -22,6 +23,7 @@ from decimal import Decimal
 NOTE = "Repris du suivi historique"
 MOTIF_ECART = "Écart de reprise de l'historique"
 ECART_MAX = Decimal("0.05")  # au plus 5 % du loyer du mois
+ECART_ENTREE = Decimal("1")  # mois d'entrée : montant égal au premier loyer du nouveau locataire, à 1 € près (arrondis)
 
 
 def _mois_suivant(d):
@@ -106,6 +108,10 @@ def _partager_changement_de_locataire(v, bail, mois, touches):
     fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
     sortants = (bail.lot.baux.exclude(pk=bail.pk).filter(date_debut__lte=fin, date_fin__gte=mois, date_fin__lte=fin)
                 .order_by("date_debut", "pk"))
+    if sortants.exists() and bail.date_debut >= mois and abs(v.montant - _echeance(bail, mois).reste_du) <= ECART_ENTREE:
+        # le montant du mois est celui du premier loyer du nouveau locataire, au prorata (Mme Picot, Chazay : 653,33 €
+        # reçus pour son entrée le 03/11/2025) : il est tout à lui, rien ne part au locataire sortant
+        return
     for autre in sortants:
         if v.montant <= 0:
             break
