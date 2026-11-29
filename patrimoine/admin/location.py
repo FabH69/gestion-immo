@@ -120,6 +120,33 @@ class BailEnCoursFilter(admin.SimpleListFilter):
         return queryset
 
 
+class BienLocataireFilter(admin.SimpleListFilter):
+    """Biens qui ont (ou ont eu) un bail : remplace le filtre par propriétaire sur la liste des locataires."""
+    title = "bien"
+    parameter_name = "bien"
+    a_droite = True
+
+    def lookups(self, request, model_admin):
+        from ..models import Bien
+
+        return [(str(b.pk), b.nom) for b in Bien.objects.filter(lots__baux__isnull=False).distinct().order_by("nom")]
+
+    def choices(self, changelist):
+        yield {"selected": self.value() is None, "query_string": changelist.get_query_string(remove=[self.parameter_name]),
+               "display": "Tous les biens"}
+        for code, libelle in self.lookup_choices:
+            yield {"selected": self.value() == code, "query_string": changelist.get_query_string({self.parameter_name: code}),
+                   "display": libelle}
+
+    def queryset(self, request, queryset):
+        if not self.value():
+            return queryset
+        if (request.GET.get(PresentFilter.parameter_name) or "oui") == "oui":
+            # présents : le bail en cours doit être dans ce bien (pas un ancien bail d'un locataire parti ailleurs)
+            return queryset.filter(baux__lot__bien_id=self.value(), baux__actif=True).distinct()
+        return queryset.filter(baux__lot__bien_id=self.value()).distinct()
+
+
 class LocataireForm(forms.ModelForm):
     """Fiche locataire : identité et notes. Le bail se crée dans Baux › Nouveau bail (ou depuis une candidature),
     le départ se déclare avec « Déclarer un départ »."""
@@ -149,7 +176,7 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         return fiches.fiche_locataire(obj)
     list_display = ["fiche", "statut_present", "contact", "bouton_contacter"]
     list_display_links = ["fiche"]
-    list_filter = [PresentFilter, "baux__lot__bien__proprietaire"]
+    list_filter = [PresentFilter, BienLocataireFilter]
     search_fields = ["nom", "prenom", "email"]
     inlines = [DocumentLocataireInline, GarantInline]
     readonly_fields = ["encart_documents"]
