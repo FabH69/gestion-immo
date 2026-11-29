@@ -2983,7 +2983,7 @@ class FichesTests(TestCase):
     def test_fiche_bail(self):
         page = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
         for texte in ("Bail de Vaugneray", "En bref", "Bail PDF", "Déclarer un départ", 'data-onglet="argent"', "570\u00a0€ charges comprises",
-                      "Attestation non reçue", 'name="_continue"', f"/baux/{self.bail.pk}/depot/encaisser/"):
+                      "Attestation non reçue", 'name="_save"', f"/baux/{self.bail.pk}/depot/encaisser/"):
             self.assertIn(texte, page)
         self.assertNotIn("Enregistrer et continuer", page)
         ajout = self.client.get(f"/admin/patrimoine/bail/add/?lot={self.lot.pk}").content.decode()
