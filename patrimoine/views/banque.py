@@ -127,7 +127,12 @@ def _choix_manuel(request, ligne, ctx):
         return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
         bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
-        return (rapprochement._loyer_du_bail(ligne, bail, True, ctx), None) if bail else (None, "Choisissez le bail du loyer.")
+        if not bail:
+            return None, "Choisissez le bail du loyer."
+        depot = _montant(post.get("part_depot", "")) if post.get("part_depot", "").strip() else None
+        if depot is not None and not (0 <= depot < ligne.montant):
+            return None, f"Dépôt de garantie : indiquez une part entre 0 et {ligne.montant} €, le reste va sur les loyers."
+        return rapprochement._loyer_du_bail(ligne, bail, True, ctx, depot=depot or None), None
     if nature == "facture":
         piece = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         if not piece:
