@@ -1184,3 +1184,98 @@ class DetailComptesCourantsTests(Base):
     def test_lien_depuis_le_releve(self):
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=faites")
         self.assertContains(r, f"/loyers/comptes-courants/{self.proprio.pk}/?associe=Martin%20Paul")
+
+
+class OrigineFacturesTests(Base):
+    """Liste des factures : filtre « Origine » (relevé, saisie manuelle rapprochée ou non) et pastille."""
+
+    def test_filtre_et_pastille(self):
+        cree = self.ligne("F INT/FRAIS", "-3.27", jour=date(2026, 4, 2))
+        rapprochement.appliquer(cree, self.proposer(cree))
+        manuelle = PieceComptable.objects.create(bien=self.bien, date=date(2026, 5, 1), fournisseur="Plombier", montant=D("80"), ligne="9")
+        l = self.ligne("PRLV PLOMBIER", "-80.00", jour=date(2026, 5, 3))
+        rapprochement.appliquer(l, rapprochement.Proposition("facture", rapprochement.VERIFIER, "x", piece=manuelle))
+        libre = PieceComptable.objects.create(bien=self.bien, date=date(2026, 6, 1), fournisseur="Peintre", montant=D("50"), ligne="9")
+        url = "/admin/patrimoine/piececomptable/?origine="
+        pks = lambda r: {o.pk for o in r.context["cl"].result_list}
+        self.assertEqual(pks(self.client.get(url + "releve")), {cree.piece_id})
+        self.assertEqual(pks(self.client.get(url + "manuelle")), {manuelle.pk, libre.pk})
+        self.assertEqual(pks(self.client.get(url + "rapprochee")), {manuelle.pk})
+        self.assertEqual(pks(self.client.get(url + "non_rapprochee")), {libre.pk})
+        r = self.client.get("/admin/patrimoine/piececomptable/")
+        self.assertContains(r, ">relevé</span>")
+        self.assertContains(r, ">rapprochée</span>")
+
+    def test_ajouter_propose_le_bien_du_filtre(self):
+        autre = Proprietaire.objects.create(nom="H Invest", type=Proprietaire.Type.SCI_IR)
+        Bien.objects.create(proprietaire=autre, nom="Villeurbanne", adresse="2 rue", code_postal="69100", ville="Villeurbanne")
+        self.client.get(f"/admin/patrimoine/piececomptable/?bien__proprietaire__id__exact={autre.pk}")
+        self.client.get(f"/admin/patrimoine/piececomptable/?bien={self.bien.pk}")  # propriétaire : Tout, bien : Les Lilas
+        r = self.client.get("/admin/patrimoine/piececomptable/import/")
+        champ = r.context["form"].fields["bien"]
+        self.assertEqual(set(champ.queryset.values_list("nom", flat=True)), {"Les Lilas", "Villeurbanne"})
+        self.assertEqual(champ.initial, self.bien.pk)
+
+
+class PlateformeLCDTests(Base):
+    """Virement net d'Airbnb ou de Booking : rapproché des réservations importées, ou ventilé à la main."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import ReservationLCD
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        self.studio = Lot.objects.create(bien=self.bien, designation="Studio LCD", exploitation="courte")
+        R = ReservationLCD
+        self.r1 = R.objects.create(lot=self.studio, plateforme="airbnb", reference="HM1", voyageur="Ana", arrivee=date(2026, 7, 1),
+                                   depart=date(2026, 7, 4), montant_brut=D("300"), commission=D("45"), taxe_sejour=D("6"))
+        self.r2 = R.objects.create(lot=self.studio, plateforme="airbnb", reference="HM2", voyageur="Ben", arrivee=date(2026, 7, 5),
+                                   depart=date(2026, 7, 7), montant_brut=D("200"), commission=D("30"), taxe_sejour=D("4"))
+
+    def test_une_reservation(self):
+        l = self.ligne("VIR AIRBNB PAYMENTS", "249.00", jour=date(2026, 7, 2))
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.reservations), ("lcd", [self.r1]))
+        self.assertIn("brut 300,00 € (recette)", p.pourquoi)
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes")
+        self.assertContains(r, "un versement Airbnb / Booking")
+        self.assertContains(r, "Sans export : ventiler à la main")
+        rapprochement.appliquer(l, p)
+        self.r1.refresh_from_db()
+        self.assertEqual((self.r1.ligne_releve, self.r1.date_versement), (l, date(2026, 7, 2)))
+        rapprochement.derapprocher(l)
+        self.r1.refresh_from_db()
+        self.assertIsNone(self.r1.ligne_releve)
+
+    def test_plusieurs_reservations_dans_un_virement(self):
+        p = self.proposer(self.ligne("AIRBNB PAYMENTS LUXEMBOURG", "415.00", jour=date(2026, 7, 8)))
+        self.assertEqual({r.pk for r in p.reservations}, {self.r1.pk, self.r2.pk})
+
+    def test_sans_export_ventilation_a_la_main(self):
+        from .models import ReservationLCD
+        l = self.ligne("VIR BOOKING.COM", "180.00", jour=date(2026, 8, 3))
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.titre), ("lcd", "Versement Booking : à ventiler"))
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}"
+        champs = {"action": "choisir", "ligne": l.pk, "nature": "lcd", "lot_lcd": self.studio.pk, "plateforme_lcd": "booking",
+                  "arrivee": "2026-08-01", "depart": "2026-08-03", "brut": "220", "commission": "33", "frais": "3", "taxe": "4"}
+        r = self.client.post(url, {**champs, "commission": "30"}, follow=True)  # 220 − 30 − 3 − 4 = 183 ≠ 180
+        self.assertIn("corrigez les montants", str(list(r.context["messages"])[0]))
+        self.client.post(url, champs)
+        l.refresh_from_db()
+        res = ReservationLCD.objects.get(ligne_releve=l)
+        self.assertEqual((res.montant_brut, res.commission, res.plateforme), (D("220"), D("33"), "booking"))
+        rapprochement.derapprocher(l)
+        self.assertFalse(ReservationLCD.objects.filter(reference=f"RELEVE-{l.pk}").exists())
+
+    def test_conciergerie_repartie(self):
+        from .models import ParametresLCD
+        ParametresLCD.objects.create(lot=self.studio, commission_gestion=D("20"), menage_par_sejour=D("40"),
+                                     consommables_par_sejour=D("5"))
+        f = PieceComptable.objects.create(bien=self.bien, date=date(2026, 8, 5), fournisseur="Conciergerie", montant=D("200"),
+                                          rubrique="commission")
+        r = self.client.get(f"/admin/patrimoine/piececomptable/{f.pk}/scinder/")
+        lignes = {l["code"]: l["montant"] for l in r.context["lignes"] if l["montant"] is not None}
+        # juillet : net 415 € (2 séjours), commission 20 % hors ménage = 20 % × 335 = 67, ménage 2 × 40, consommables 2 × 5,
+        # autre = le reste
+        self.assertEqual(lignes, {"commission": D("67.00"), "menage": D("80.00"), "consommables": D("10.00"), "autre": D("43.00")})
+        self.assertContains(r, "commission 20 % du revenu net")

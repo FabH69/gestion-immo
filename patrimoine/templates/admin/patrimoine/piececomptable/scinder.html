@@ -16,6 +16,7 @@
   <p class="entete-facture"><b>{{ mere.fournisseur|default:"Facture" }}</b>{% if mere.libelle %} – {{ mere.libelle }}{% endif %}{% if mere.date %} · {{ mere.date|date:"d/m/Y" }}{% endif %}<br>
   Total de la facture : <b>{{ total|euros:2 }}</b></p>
   <p class="help">Répartissez la facture sur plusieurs lignes, chacune avec son montant, sa {% if par_rubrique %}rubrique{% else %}ligne de l'annexe 2072{% endif %} et son bien. La somme des lignes doit être égale au total. Pour revenir à une seule ligne, videz les montants des autres.</p>
+  {% if conciergerie_proposee %}<p class="help" style="background:var(--darkened-bg);padding:8px 12px;border-radius:8px">🧹 {{ conciergerie_proposee }}</p>{% endif %}
   {% if erreurs %}<ul class="errorlist">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <form method="post">{% csrf_token %}
     <input type="hidden" name="nb" value="{{ nb }}">

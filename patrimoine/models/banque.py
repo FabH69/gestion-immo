@@ -158,6 +158,7 @@ class LigneReleve(models.Model):
         AGENCE = "agence", "Acompte ou solde de l'agence"
         VENTE = "vente", "Vente d'un bien (notaire)"
         DEPOT = "depot", "Dépôt de garantie"
+        LCD = "lcd", "Versement de plateforme (courte durée)"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")

@@ -86,6 +86,9 @@ class ReservationLCD(models.Model):
     taxe_sejour = models.DecimalField("taxe de séjour (€)", max_digits=10, decimal_places=2, default=0)
     date_versement = models.DateField("versée le", null=True, blank=True)
     annulee = models.BooleanField("annulée", default=False)
+    ligne_releve = models.ForeignKey("LigneReleve", null=True, blank=True, on_delete=models.SET_NULL, related_name="reservations_lcd",
+                                     verbose_name="ligne du relevé",
+                                     help_text="Virement de la plateforme (net) rapproché de cette réservation")
 
     class Meta:
         verbose_name = "réservation courte durée"

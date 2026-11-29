@@ -185,3 +185,36 @@ def enregistrer(lot, fichier, texte):
             PieceComptable.objects.create(**commun, libelle=f"{titre} ({quoi})"[:200], montant=montant, rubrique=rubrique,
                                           notes=f"Même facture que la pièce n° {principale.pk} (PDF joint à celle-ci).")
     return principale
+
+
+def repartition_proposee(piece):
+    """Facture de conciergerie à répartir (« Scinder », fiche facture ou relevé) : commission au taux du logement sur le
+    revenu net du mois, ménage et consommables par séjour (paramètres courte durée du logement), le reste en « Autre ».
+    Renvoie ([(rubrique, montant)], explication) ou None si le bien n'a pas de logement courte durée paramétré."""
+    from datetime import timedelta
+
+    from .lcd import suivi_annuel
+    from .models import ParametresLCD
+
+    if not piece.bien_id or piece.montant is None:
+        return None
+    parametres = ParametresLCD.objects.filter(lot__bien=piece.bien).select_related("lot").first()
+    if not parametres:
+        return None
+    jour = piece.mois_concerne or ((piece.date_paiement or piece.date).replace(day=1) - timedelta(days=1) if (piece.date_paiement or piece.date) else None)
+    if not jour:
+        return None
+    m = suivi_annuel(parametres.lot, jour.year)[jour.month - 1]
+    deux = Decimal("0.01")
+    menage, consommables = m["menage"].quantize(deux), m["consommables"].quantize(deux)
+    commission = m["conciergerie"].quantize(deux)
+    total = piece.montant
+    if commission + menage + consommables > total:  # estimation au-dessus de la facture : la commission prend le reste
+        commission = max(total - menage - consommables, Decimal(0))
+    autre = total - commission - menage - consommables
+    lignes = [(r, v) for r, v in (("commission", commission), ("menage", menage), ("consommables", consommables), ("autre", autre)) if v]
+    explication = (f"Proposition pour {['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][jour.month - 1]} {jour.year} "
+                   f"({parametres.lot}) : commission {_t(parametres.commission_gestion)} du revenu net {_e(m['net'])}"
+                   f"{' hors ménage' if parametres.commission_hors_menage else ''}, {m['sejours']} séjour(s) × ménage {_e(parametres.menage_par_sejour)} "
+                   f"et consommables {_e(parametres.consommables_par_sejour)}, le reste en « Autre ». Corrigez les montants selon la facture.")
+    return lignes, explication
