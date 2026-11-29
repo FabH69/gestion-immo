@@ -17,6 +17,7 @@ from .loyers import (  # noqa: F401
     preparer_mail_quittance,
     preparer_mail_relance,
     relances_impayes,
+    solder_impayes,
     revision_loyer,
 )
 from .documents import (  # noqa: F401

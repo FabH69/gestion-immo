@@ -33,6 +33,7 @@
     <a class="button" href="{% url 'preparer_mail_relance' detail.bail.pk %}?niveau={{ niveau }}">Préparer le mail dans Outlook</a>
     <a class="button annuler" target="_blank" href="{% url 'lettre_relance' detail.bail.pk %}?niveau={{ niveau }}">Lettre PDF</a>
     <a class="button annuler" href="{% url 'admin:patrimoine_echeance_virement' %}?bail={{ detail.bail.pk }}&amp;montant={{ detail.total|stringformat:'.2f' }}&amp;next={{ request.get_full_path|urlencode }}" title="Le locataire a payé : enregistrer le paiement">Encaisser</a>
+    <form method="post" action="{% url 'solder_impayes' detail.bail.pk %}" style="display:inline" onsubmit="return confirm('Solder les loyers restants de ce locataire ? Ils ne seront plus des impayés (remise « Réglé hors de l\'appli », visible sur chaque loyer). Aucun paiement n\'est créé.')">{% csrf_token %}<input type="hidden" name="next" value="{% url 'relances_impayes' %}"><button type="submit" class="button annuler" title="Le locataire ne doit rien : loyers réglés hors de l'appli">Solder</button></form>
   </div>
   <p class="legende">Chaque mail ou lettre préparé est noté dans l'historique ci-dessous ; la relance suivante est proposée d'après lui.</p>
   {% endif %}
@@ -52,7 +53,7 @@
     <td>{% for e, r in b.lignes %}{{ e.periode|date:"M Y" }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
     <td class="m">{{ b.total|euros }}</td>
     <td>{% if b.derniere %}{{ b.derniere.get_niveau_display }} le {{ b.derniere.date|date:"d/m" }}{% else %}–{% endif %}</td>
-    <td><a class="button" href="?bail={{ b.bail.pk }}">{{ b.suggere_libelle }}</a>{% if peut_modifier %} <a class="button annuler" href="{% url 'admin:patrimoine_echeance_virement' %}?bail={{ b.bail.pk }}&amp;montant={{ b.total|stringformat:'.2f' }}&amp;next={{ request.get_full_path|urlencode }}" title="Le locataire a payé : enregistrer le paiement">Encaisser</a>{% endif %}</td>
+    <td><a class="button" href="?bail={{ b.bail.pk }}">{{ b.suggere_libelle }}</a>{% if peut_modifier %} <a class="button annuler" href="{% url 'admin:patrimoine_echeance_virement' %}?bail={{ b.bail.pk }}&amp;montant={{ b.total|stringformat:'.2f' }}&amp;next={{ request.get_full_path|urlencode }}" title="Le locataire a payé : enregistrer le paiement">Encaisser</a> <form method="post" action="{% url 'solder_impayes' b.bail.pk %}" style="display:inline" onsubmit="return confirm('Solder les loyers restants de ce locataire ? Ils ne seront plus des impayés (remise « Réglé hors de l\'appli », visible sur chaque loyer). Aucun paiement n\'est créé.')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="button annuler" title="Le locataire ne doit rien : loyers réglés hors de l'appli">Solder</button></form>{% endif %}</td>
   </tr>{% endfor %}</tbody></table>
   {% else %}<p>Aucun loyer impayé en retard : rien à relancer.</p>{% endif %}
 </div>

@@ -100,3 +100,31 @@ class HistoriqueDejaPayeTests(TestCase):
 
         importlib.import_module("patrimoine.migrations.0098_historique_deja_paye").reprendre(apps, None)
         self.assertEqual(list(EncaissementHistorique.objects.values_list("mois", flat=True)), [date(2026, 3, 1)])
+
+
+class SolderImpayesTests(TestCase):
+    """Relances : M. Lassus (parti le 30/06/2024, a toujours tout payé) affiché avec décembre 2022, 342 € dus. Le bouton
+    « Solder » solde ses loyers restants par une remise, sans créer de paiement."""
+
+    def test_bouton_solder(self):
+        from .models import Echeance
+
+        proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Saint Pierre", adresse="1 rue", code_postal="69000", ville="Lyon")
+        lot = Lot.objects.create(bien=bien, designation="Saint Pierre 2")
+        bail = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2021, 6, 30), date_fin=date(2024, 6, 30),
+                                   actif=False, loyer_hc=D("569"), charges=D("0"), jour_echeance=1)
+        bail.locataires.add(Locataire.objects.create(nom="LASSUS"))
+        e = Echeance.objects.create(bail=bail, periode=date(2022, 12, 1), nature=Echeance.Nature.LOYER, loyer_hc=D("569"),
+                                    charges=D("0"), date_exigibilite=date(2022, 12, 1))
+        Paiement.recu(e, date(2023, 7, 1), D("227"))
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        page = self.client.get("/impayes/relancer/")
+        self.assertContains(page, "LASSUS")
+        self.assertContains(page, f"/impayes/{bail.pk}/solder/")
+        r = self.client.post(f"/impayes/{bail.pk}/solder/", {"next": "/impayes/relancer/"})
+        self.assertRedirects(r, "/impayes/relancer/", fetch_redirect_response=False)
+        e.refresh_from_db()
+        self.assertEqual((e.reste_du, e.remise, e.motif_remise), (0, D("342"), "Réglé hors de l'appli"))
+        self.assertEqual(Paiement.objects.count(), 1)
+        self.assertNotContains(self.client.get("/impayes/relancer/"), "LASSUS")
