@@ -15,7 +15,7 @@ def supprimer(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0095_mois_entree_historique"),
+        ("patrimoine", "0096_revision_non_appliquee"),
     ]
 
     operations = [
