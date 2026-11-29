@@ -248,3 +248,62 @@ class RecapAgenceTests(Base):
         r = self.client.get("/admin/patrimoine/agencegestion/")
         self.assertContains(r, "Rue des Tilleuls")
         self.assertContains(r, f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/")
+
+
+class RepriseAnneePasseeTests(Base):
+    """Bien confié à l'agence depuis longtemps mais suivi après coup : loyers 2025 absents ou payés par les acomptes."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/"
+
+    def test_loyers_absents_crees_d_apres_le_bail(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        self.assertEqual(len(ag.loyers_manquants(self.agence, self.proprio, 2025)), 12)
+        r = self.client.get(self.url)
+        self.assertContains(r, "12 loyer(s) de 2025 absent(s) de l'appli")
+        r = self.client.post(self.url, {"action": "creer_loyers"}, follow=True)
+        self.assertContains(r, "12 loyer(s) de 2025 créé(s)")
+        self.assertEqual(Echeance.objects.filter(bail=self.bail, statut=Echeance.Statut.PAYE).count(), 12)
+        self.assertEqual(ag.loyers_manquants(self.agence, self.proprio, 2025), [])
+        # le bien géré en direct n'est pas concerné
+        self.assertEqual(Echeance.objects.filter(bail=self.bail_direct).count(), 12)
+
+    def test_agence_depuis_limite_la_creation(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        self.bien.agence_depuis = date(2025, 9, 1)
+        self.bien.save()
+        self.assertEqual([m.month for _, m in ag.loyers_manquants(self.agence, self.proprio, 2025)], [9, 10, 11, 12])
+
+    def test_acompte_saisi_comme_loyer_redevient_acompte(self):
+        # mars 2025 : le virement de l'agence (680 € nets) a été rapproché comme loyer avant le réglage de l'agence
+        mars = self.e(3)
+        l = self.ligne("VIR AG DU PARC", "680", date(2025, 3, 20))
+        v = Versement.objects.create(bail=self.bail, date=l.date, montant=D("680"), mode="virement")
+        v.repartir([(mars, D("680"))])
+        l.versement, l.nature, l.statut, l.cree = v, "loyer", LigneReleve.Statut.RAPPROCHEE, True
+        l.save()
+        r = self.client.get(self.url)
+        self.assertContains(r, "Déjà réglé : virement du 20/03/2025")
+        self.assertContains(r, f'name="remplacer-{mars.pk}" value="1" checked')
+        data = {f"loyer-{e.pk}": "750" for e in Echeance.objects.filter(bail=self.bail)}
+        data.update({"nb_charges": 0, f"remplacer-{mars.pk}": "1"})
+        self.client.post(self.url, data)
+        l.refresh_from_db()
+        self.assertEqual((l.nature, l.agence, l.versement), ("agence", self.agence, None))
+        self.assertFalse(Versement.objects.filter(pk=v.pk).exists())
+        mars.refresh_from_db()
+        self.assertEqual((mars.statut, mars.montant_paye), (Echeance.Statut.PAYE, D("750")))
+        self.assertEqual(Versement.objects.get(paiements__echeance=mars).mode, "agence")
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2025), (D("680"), 1))
+
+    def test_paiement_du_locataire_garde_si_decoche(self):
+        mai = self.e(5)
+        Versement.objects.create(bail=self.bail, date=date(2025, 5, 5), montant=D("750"), mode="cheque").repartir([(mai, D("750"))])
+        r = self.client.get(self.url)
+        self.assertContains(r, f'name="remplacer-{mai.pk}" value="1">')  # pas coché : aucun lien avec l'agence
+        data = {f"loyer-{e.pk}": "750" for e in Echeance.objects.filter(bail=self.bail)}
+        data["nb_charges"] = 0
+        self.client.post(self.url, data)
+        self.assertEqual(Versement.objects.get(paiements__echeance=mai).mode, "cheque")
+        self.assertEqual(self.e(5).montant_paye, D("750"))  # pas de double encaissement

@@ -47,6 +47,10 @@ def recap_agence(request, agence, proprietaire, annee):
         RecapAgence(agence=agence, proprietaire=proprietaire, annee=annee)
     biens = ag.biens_du_recap(agence, proprietaire)
     peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
+    if request.method == "POST" and peut_modifier and request.POST.get("action") == "creer_loyers":
+        n = ag.creer_loyers_manquants(agence, proprietaire, annee)
+        messages.success(request, f"{n} loyer(s) de {annee} créé(s) d'après les baux, encaissés par l'agence. Corrigez-les avec le récap.")
+        return redirect(request.path)
     if request.method == "POST" and peut_modifier:
         echeances = ag.echeances_du_recap(agence, proprietaire, annee)
         encaisses = {}
@@ -61,7 +65,8 @@ def recap_agence(request, agence, proprietaire, annee):
         if request.FILES.get("fichier"):
             recap.fichier = request.FILES["fichier"]
         try:
-            b = ag.appliquer(recap, encaisses, _charges_postees(request, biens))
+            remplacer = [e.pk for e in echeances if request.POST.get(f"remplacer-{e.pk}")]
+            b = ag.appliquer(recap, encaisses, _charges_postees(request, biens), remplacer)
         except ag.RecapRefuse as e:
             messages.error(request, f"Récap non appliqué : {e}.")
             return redirect(request.path)
@@ -87,8 +92,10 @@ def recap_agence(request, agence, proprietaire, annee):
             groupes.append(courant)
         valeur = ag.valeur_initiale(e)
         du = e.total - (e.remise or 0)
+        autres = ag.autres_paiements(e)
         courant["lignes"].append({"e": e, "du": du, "valeur": valeur, "manque": du - valeur if valeur < du else 0,
-                                  "impaye": e.statut != Echeance.Statut.PAYE})
+                                  "impaye": e.statut != Echeance.Statut.PAYE, "autres": autres,
+                                  "acompte_probable": any(ag.est_acompte_probable(v, agence) for v, _ in autres)})
     charges = [{"c": c, "codes": ag.codes_possibles(c.bien)} for c in (recap.charges.select_related("bien") if recap.pk else [])]
     defaut = biens[0] if biens else None
     vides = [{"c": ChargeRecapAgence(bien=defaut, nature=ChargeRecapAgence.Nature.HONORAIRES if not charges and i == 0
@@ -97,7 +104,8 @@ def recap_agence(request, agence, proprietaire, annee):
               "codes": ag.codes_possibles(defaut) if defaut else []} for i in range(LIGNES_VIDES)]
     contexte = {**admin.site.each_context(request), "title": f"Récap {annee} de l'agence {agence} – {proprietaire}",
                 "agence": agence, "proprietaire": proprietaire, "annee": annee, "recap": recap, "biens": biens,
-                "groupes": groupes, "charges": charges + vides, "nb_charges": len(charges) + LIGNES_VIDES, "bilan": b,
+                "groupes": groupes, "manquants": ag.loyers_manquants(agence, proprietaire, annee),
+                "nb_autres": sum(1 for g in groupes for l in g["lignes"] if l["autres"]), "charges": charges + vides, "nb_charges": len(charges) + LIGNES_VIDES, "bilan": b,
                 "natures": ChargeRecapAgence.Nature.choices, "peut_modifier": peut_modifier,
                 "precedent": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee - 1]),
                 "suivant": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee + 1]),
