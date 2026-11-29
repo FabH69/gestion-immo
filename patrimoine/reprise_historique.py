@@ -368,3 +368,42 @@ def convertir(historiques=None, aujourdhui=None, bail_suivant=False):
     if converties:
         solder_avant_historique({h.lot for h in lignes})
     return converties, laissees
+
+
+def lignes_avant_premier_bail(historiques=None):
+    """Lignes de l'ancien suivi d'un mois antérieur au premier bail saisi pour le logement (ex. Saint Pierre 2 de 2016
+    à juin 2021, alors que le premier bail saisi, M. Lassus, commence le 30/06/2021) : aucun locataire de l'appli ne
+    peut les recevoir. Renvoie (à supprimer, gardées avec leur raison). Gardées : année déjà déclarée ou bloquée pour
+    ce bien (la déclaration faite ne doit pas bouger), ou année où le bien a des factures saisies (le résultat de
+    l'année, et donc les déficits reportés, changeraient)."""
+    from .models import Bail, DeclarationFaite, EncaissementHistorique, PieceComptable
+
+    lignes = list((historiques if historiques is not None else EncaissementHistorique.objects.all()).select_related("lot"))
+    premiers = {}
+    for lot_id, debut in Bail.objects.order_by("date_debut").values_list("lot_id", "date_debut"):
+        premiers.setdefault(lot_id, debut)
+    verrous = DeclarationFaite.verrous()
+    factures = set(PieceComptable.objects.exclude(date=None).values_list("bien_id", "date__year"))
+    a_supprimer, gardees = [], []
+    for h in lignes:
+        premier = premiers.get(h.lot_id)
+        if premier is None or h.mois >= premier.replace(day=1):
+            continue
+        bien = h.lot.bien_id
+        if bien in verrous.get(h.mois.year, {}):
+            gardees.append((h, f"déclaration {h.mois.year} déjà faite ou bloquée pour ce bien"))
+        elif (bien, h.mois.year) in factures:
+            gardees.append((h, f"factures saisies en {h.mois.year} pour ce bien"))
+        else:
+            a_supprimer.append(h)
+    return a_supprimer, gardees
+
+
+def supprimer_avant_premier_bail(historiques=None):
+    """Supprime les lignes de l'ancien suivi antérieures au premier bail du logement (voir lignes_avant_premier_bail).
+    Ne touche ni aux loyers, ni aux paiements reçus, ni aux lignes des années déclarées. Renvoie (supprimées, gardées)."""
+    from .models import EncaissementHistorique
+
+    a_supprimer, gardees = lignes_avant_premier_bail(historiques)
+    EncaissementHistorique.objects.filter(pk__in=[h.pk for h in a_supprimer]).delete()
+    return len(a_supprimer), gardees
