@@ -962,6 +962,47 @@ class DejaEncaisseTests(Base):
         self.assertIn("vérifiez sa date de fin", p.pourquoi)
 
 
+class MoisDeDepartTests(Base):
+    """Locataire parti le 02/12 : le virement de 55 € est le loyer de décembre au prorata (54,19 €), pas une part de
+    novembre ni une avance, même si décembre n'a jamais été créé."""
+
+    def setUp(self):
+        super().setUp()
+        for m in (10, 11):
+            e = self.echeance(self.bail, m)
+            Versement.objects.create(bail=self.bail, date=date(2026, m, 1), montant=e.total,
+                                     notes="Repris du suivi historique").repartir([(e, e.total)])
+        Bail.objects.filter(pk=self.bail.pk).update(actif=False, date_fin=date(2026, 12, 2))
+        self.bail.refresh_from_db()
+
+    def test_loyer_du_mois_de_depart_cree_en_validant(self):
+        l = self.ligne("VIR DURAND VIREMENT DE", "55.00", jour=date(2026, 12, 2))
+        p = self.proposer(l)
+        self.assertEqual(p.titre, "Loyer 12/2026 (départ le 02/12/2026) : Jean Durand – Les Lilas – Apt 1er")
+        self.assertIn("au prorata (54,19 €)", p.pourquoi)
+        rapprochement.appliquer(l, p)
+        e = self.echeance(self.bail, 12)
+        self.assertEqual((e.total, e.statut, e.montant_paye), (D("54.19"), Echeance.Statut.PAYE, D("55.00")))
+        self.assertEqual(l.versement.avance, 0)
+
+    def test_arrondi_sur_le_loyer_au_prorata_existant(self):
+        loyer, charges = self.bail.montants_du_mois(date(2026, 12, 1))
+        Echeance.objects.create(bail=self.bail, periode=date(2026, 12, 1), nature="loyer", loyer_hc=loyer, charges=charges,
+                                date_exigibilite=date(2026, 12, 5))
+        p = self.proposer(self.ligne("VIR DURAND", "54.00", jour=date(2026, 12, 3)))
+        self.assertTrue(p.titre.startswith("Loyer 12/2026 : "))
+        self.assertEqual(p.parts[0][1], D("54.00"))
+
+    def test_deja_encaisse_a_l_arrondi_pres(self):
+        loyer, charges = self.bail.montants_du_mois(date(2026, 12, 1))
+        e = Echeance.objects.create(bail=self.bail, periode=date(2026, 12, 1), nature="loyer", loyer_hc=loyer, charges=charges,
+                                    date_exigibilite=date(2026, 12, 5))
+        v = Versement.objects.create(bail=self.bail, date=date(2026, 12, 1), montant=e.total, notes="Repris du suivi historique")
+        v.repartir([(e, e.total)])
+        p = self.proposer(self.ligne("VIR DURAND", "54.00", jour=date(2026, 12, 2)))
+        self.assertEqual(p.versement, v)
+        self.assertIn("ce virement le règle", p.pourquoi)
+
 class FraisBancairesTests(Base):
     def test_lmnp_rubrique_frais_bancaires(self):
         Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
