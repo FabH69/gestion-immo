@@ -415,6 +415,41 @@ class RubriqueFilter(admin.SimpleListFilter):
         return queryset.filter(rubrique=self.value()) if self.value() else queryset
 
 
+class OrigineFilter(admin.SimpleListFilter):
+    """Créée depuis le relevé de banque, ou saisie à la main (rapprochée ou non d'une ligne du relevé). Une part d'une
+    facture scindée suit sa facture d'origine."""
+    title = "origine"
+    parameter_name = "origine"
+
+    def lookups(self, request, model_admin):
+        return [("releve", "Relevé de banque"), ("manuelle", "Saisie manuelle"),
+                ("rapprochee", "Saisie manuelle rapprochée"), ("non_rapprochee", "Saisie manuelle non rapprochée")]
+
+    def queryset(self, request, queryset):
+        v = self.value()
+        if v == "releve":
+            return queryset.filter(releve_cree=True)
+        if v == "manuelle":
+            return queryset.filter(releve_cree=False)
+        if v == "rapprochee":
+            return queryset.filter(releve_cree=False, releve_lie=True)
+        if v == "non_rapprochee":
+            return queryset.filter(releve_cree=False, releve_lie=False)
+        return queryset
+
+
+def avec_origine(qs):
+    """Annote releve_cree (dépense créée depuis le relevé) et releve_lie (reliée à une ligne du relevé)."""
+    from django.db.models import Exists, OuterRef
+
+    from ..models import LigneReleve
+
+    lignes = LigneReleve.objects.all()
+    return qs.annotate(
+        releve_cree=Exists(lignes.filter(piece=OuterRef("pk"), cree=True)) | Exists(lignes.filter(piece=OuterRef("piece_mere"), cree=True)),
+        releve_lie=Exists(lignes.filter(piece=OuterRef("pk"))) | Exists(lignes.filter(piece=OuterRef("piece_mere"))))
+
+
 class ACodifierFilter(admin.SimpleListFilter):
     title = "codification"
     parameter_name = "a_codifier"
@@ -496,8 +531,10 @@ class ImportFacturesForm(forms.Form):
     def __init__(self, *args, regime="", proprietaire=None, bien_choisi=None, biens=None, **kwargs):
         super().__init__(*args, **kwargs)
         biens = _biens_comptables(regime) if biens is None else biens
-        # dernier propriétaire choisi dans la liste des factures : seulement ses biens (tous s'il n'en a aucun ici)
-        if proprietaire and biens.filter(proprietaire=proprietaire).exists():
+        # dernier propriétaire choisi dans la liste des factures : seulement ses biens (tous s'il n'en a aucun ici, ou si le
+        # bien choisi dans les filtres est à un autre propriétaire)
+        autre_bien = bien_choisi and biens.filter(pk=bien_choisi).exclude(proprietaire=proprietaire).exists()
+        if proprietaire and not autre_bien and biens.filter(proprietaire=proprietaire).exists():
             biens = biens.filter(proprietaire=proprietaire)
         self.fields["bien"].queryset = biens
         self.fields["bien"].label_from_instance = lambda b: f"{b.proprietaire.nom} – {b.nom}"
@@ -669,7 +706,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
         codif = {"foncier": ["ligne"], "lmnp": [RubriqueFilter], "societe": [RubriqueFilter]}.get(regime, ["ligne", RubriqueFilter])
         # dans un dossier, le propriétaire est déjà fixé : pas de filtre propriétaire
         proprietaire = [] if _dossier(request) else ["bien__proprietaire"]
-        return [ComptabiliteFilter, DossierFilter, ACodifierFilter, AnneeFiscaleFilter] + proprietaire + [BienPieceFilter] + codif
+        return [ComptabiliteFilter, DossierFilter, ACodifierFilter, AnneeFiscaleFilter] + proprietaire + [BienPieceFilter] + codif + [OrigineFilter]
 
     def get_list_display(self, request):
         if self._codifier(request):
@@ -1067,6 +1104,12 @@ class PieceComptableAdmin(admin.ModelAdmin):
     @admin.display(description="payée le", ordering="date_paiement")
     def payee_le(self, obj):
         if obj.date_paiement:
+            if getattr(obj, "releve_cree", False):
+                return format_html('{} <span class="pill-decl info" title="Dépense créée depuis le relevé de banque">relevé</span>',
+                                   obj.date_paiement.strftime("%d/%m/%Y"))
+            if getattr(obj, "releve_lie", False):
+                return format_html('{} <span class="pill-decl ok" title="Saisie à la main, rapprochée d\'une ligne du relevé de banque">'
+                                   'rapprochée</span>', obj.date_paiement.strftime("%d/%m/%Y"))
             return obj.date_paiement.strftime("%d/%m/%Y")
         if obj.date:
             return format_html('<span style="color:#888" title="Date de paiement non renseignée : la facture est rangée dans '
@@ -1117,7 +1160,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                            obj.fichier.url, "1" if image else "", "Photo" if image else "XML" if extension == "xml" else "PDF")
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("bien", "piece_mere")
+        qs = avec_origine(super().get_queryset(request).select_related("bien", "piece_mere"))
         # listes de la comptabilité : sans les factures de la maison, qui ont leur page (sauf la liste filtrée sur la maison)
         vue = getattr(getattr(request, "resolver_match", None), "url_name", "") or ""
         if vue.endswith("_changelist") and not _maisons().filter(pk=request.GET.get("bien") if str(request.GET.get("bien", "")).isdigit() else None).exists():
@@ -1148,8 +1191,12 @@ class PieceComptableAdmin(admin.ModelAdmin):
             if request.session.get("saisie_proprietaire") != int(choisi):
                 request.session.pop("saisie_bien", None)
             request.session["saisie_proprietaire"] = int(choisi)
+        else:  # « Propriétaire : Tout » : plus de propriétaire retenu (sinon « Ajouter » ne proposerait que ses biens)
+            request.session.pop("saisie_proprietaire", None)
         if request.GET.get("bien", "").isdigit():
             request.session["saisie_bien"] = int(request.GET["bien"])
+        else:
+            request.session.pop("saisie_bien", None)
         dossier = _dossier(request)
         lien_import = reverse("admin:patrimoine_piececomptable_import") + (
             f"?dossier={dossier['code']}" if dossier else f"?compta={regime}" if regime else "")

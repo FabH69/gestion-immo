@@ -1184,3 +1184,34 @@ class DetailComptesCourantsTests(Base):
     def test_lien_depuis_le_releve(self):
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=faites")
         self.assertContains(r, f"/loyers/comptes-courants/{self.proprio.pk}/?associe=Martin%20Paul")
+
+
+class OrigineFacturesTests(Base):
+    """Liste des factures : filtre « Origine » (relevé, saisie manuelle rapprochée ou non) et pastille."""
+
+    def test_filtre_et_pastille(self):
+        cree = self.ligne("F INT/FRAIS", "-3.27", jour=date(2026, 4, 2))
+        rapprochement.appliquer(cree, self.proposer(cree))
+        manuelle = PieceComptable.objects.create(bien=self.bien, date=date(2026, 5, 1), fournisseur="Plombier", montant=D("80"), ligne="9")
+        l = self.ligne("PRLV PLOMBIER", "-80.00", jour=date(2026, 5, 3))
+        rapprochement.appliquer(l, rapprochement.Proposition("facture", rapprochement.VERIFIER, "x", piece=manuelle))
+        libre = PieceComptable.objects.create(bien=self.bien, date=date(2026, 6, 1), fournisseur="Peintre", montant=D("50"), ligne="9")
+        url = "/admin/patrimoine/piececomptable/?origine="
+        pks = lambda r: {o.pk for o in r.context["cl"].result_list}
+        self.assertEqual(pks(self.client.get(url + "releve")), {cree.piece_id})
+        self.assertEqual(pks(self.client.get(url + "manuelle")), {manuelle.pk, libre.pk})
+        self.assertEqual(pks(self.client.get(url + "rapprochee")), {manuelle.pk})
+        self.assertEqual(pks(self.client.get(url + "non_rapprochee")), {libre.pk})
+        r = self.client.get("/admin/patrimoine/piececomptable/")
+        self.assertContains(r, ">relevé</span>")
+        self.assertContains(r, ">rapprochée</span>")
+
+    def test_ajouter_propose_le_bien_du_filtre(self):
+        autre = Proprietaire.objects.create(nom="H Invest", type=Proprietaire.Type.SCI_IR)
+        Bien.objects.create(proprietaire=autre, nom="Villeurbanne", adresse="2 rue", code_postal="69100", ville="Villeurbanne")
+        self.client.get(f"/admin/patrimoine/piececomptable/?bien__proprietaire__id__exact={autre.pk}")
+        self.client.get(f"/admin/patrimoine/piececomptable/?bien={self.bien.pk}")  # propriétaire : Tout, bien : Les Lilas
+        r = self.client.get("/admin/patrimoine/piececomptable/import/")
+        champ = r.context["form"].fields["bien"]
+        self.assertEqual(set(champ.queryset.values_list("nom", flat=True)), {"Les Lilas", "Villeurbanne"})
+        self.assertEqual(champ.initial, self.bien.pk)
