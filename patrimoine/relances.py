@@ -40,6 +40,22 @@ def impayes(bail, a_date=None):
     return lignes
 
 
+MOTIF_HORS_APPLI = "Réglé hors de l'appli"
+
+
+def solder(bail):
+    """Loyers échus restant dus d'un bail soldés par une remise « Réglé hors de l'appli » (ancien locataire qui a tout
+    payé, loyer repris d'un ancien suivi sans le détail) : ce ne sont plus des impayés. Aucun paiement n'est créé, les
+    déclarations (qui comptent l'argent reçu) ne changent pas. Renvoie les lignes soldées."""
+    lignes = impayes(bail)
+    for e, reste in lignes:
+        e.remise = (e.remise or 0) + reste
+        e.motif_remise = MOTIF_HORS_APPLI
+        e.save(update_fields=["remise", "motif_remise"])
+        e.mettre_a_jour_statut()
+    return lignes
+
+
 def baux_en_impaye():
     """Baux ayant au moins un loyer échu non soldé, avec le total dû et la dernière relance."""
     ids = (Echeance.objects.exclude(statut=Echeance.Statut.PAYE).filter(date_exigibilite__lt=timezone.localdate())

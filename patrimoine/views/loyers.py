@@ -234,6 +234,20 @@ def relances_impayes(request):
     return render(request, "patrimoine/relances.html", contexte)
 
 
+@staff_member_required
+def solder_impayes(request, pk):
+    """Bouton « Solder » des relances : le locataire ne doit rien (réglé hors de l'appli), ses loyers restants sont soldés."""
+    from .. import relances
+
+    bail = get_object_or_404(Bail, pk=pk)
+    if request.method == "POST":
+        lignes = relances.solder(bail)
+        if lignes:
+            mois = ", ".join(relances.mois_texte(e.periode) for e, _ in lignes)
+            messages.success(request, f"{bail.lot} : {mois} soldé (remise « {relances.MOTIF_HORS_APPLI} », visible sur le loyer).")
+    return redirect(request.POST.get("next") or reverse("relances_impayes"))
+
+
 def _pdf_relance(bail, niveau, lignes):
     from .. import relances
     from ..models import Relance

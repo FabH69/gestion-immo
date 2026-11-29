@@ -60,6 +60,7 @@ urlpatterns = [
     path("impayes/completer/", views.completer_impayes, name="completer_impayes"),
     path("impayes/completer/loyers-a-completer.xlsx", views.impayes_excel, name="impayes_excel"),
     path("impayes/<int:pk>/lettre.pdf", views.lettre_relance, name="lettre_relance"),
+    path("impayes/<int:pk>/solder/", views.solder_impayes, name="solder_impayes"),
     path("impayes/<int:pk>/preparer-mail/", views.preparer_mail_relance, name="preparer_mail_relance"),
     path("taches/<int:pk>/faite/", views.tache_faite, name="tache_faite"),
     path("notes/enregistrer/", views.enregistrer_note, name="enregistrer_note"),
