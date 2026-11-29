@@ -2,9 +2,9 @@
 {% load tableau_bord %}
 {% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}</style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Comptabilité</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Ma comptabilité</div>{% endblock %}
 {% block content %}
-<div class="titre-liste titre-compta"><h1>Mes dossiers comptables</h1>
+<div class="titre-liste titre-compta"><h1>Ma comptabilité</h1>
   <ul class="object-tools"><li><a href="{% url 'declaration_revenus' %}">Ma déclaration de revenus</a></li><li><a href="{% url 'evolution_depenses' %}">Évolution des dépenses</a></li>{% if lien_releve %}<li><a href="{{ lien_releve }}" title="Importer le relevé de la banque et rapprocher loyers, factures et prêts">Relevé de banque{% if releve_a_traiter %} ({{ releve_a_traiter }} à traiter){% endif %}</a></li>{% endif %}<li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul></div>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
 
@@ -15,6 +15,34 @@
   {% if attestations_manquantes %}<a href="{{ carte_attestation.url }}"><b>{{ attestations_manquantes }} dossier{{ attestations_manquantes|pluralize }}</b> avec une attestation d'emprunt manquante</a>{% endif %}
 </div>
 {% else %}<div class="a-faire-d vide" role="status">Tout est saisi : aucune facture importée en attente.</div>{% endif %}
+
+{% if modes %}
+<section class="bloc-d modes-d" id="modes-comptes" aria-label="Encaissements et dépenses">
+  <h2>Encaissements et dépenses : comment je les enregistre <span class="aide-mode" title="Saisie : vous enregistrez les loyers reçus (page Encaisser le mois) et les factures payées à la main, rien à importer. Relevé de banque : vous importez le relevé téléchargé sur le site de la banque (OFX, CSV, CAMT ou PDF) ; l'appli propose loyers, factures, prêts et frais, vous validez. On peut changer à tout moment : un paiement déjà saisi est retrouvé dans le relevé, sans doublon.">?</span></h2>
+  {% if not modes.comptes %}
+  <p class="petit-d">Tout se fait en <b>saisie</b> pour l'instant. Pour importer les relevés de la banque, ajoutez d'abord un compte bancaire : <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={% url 'compta_accueil' %}">Ajouter un compte bancaire</a>.</p>
+  {% else %}
+  <form method="post" action="{% url 'modes_comptes' %}">{% csrf_token %}
+    {% if modes.comptes|length > 1 %}
+    <div class="modes-tous"><span>Pour tous les comptes :</span>
+      {% if modes_modifiables %}<button type="submit" name="tous" value="saisie" class="choix-mode{% if modes.global == 'saisie' %} actif{% endif %}">✍️ Saisie</button><button type="submit" name="tous" value="releve" class="choix-mode{% if modes.global == 'releve' %} actif{% endif %}">🏦 Relevé de banque</button>{% endif %}
+      {% if modes.global == "mixte" %}<span class="pill-d info">Mixte : {{ modes.nb_saisie }} en saisie, {{ modes.nb_releve }} en relevé</span>{% endif %}
+    </div>
+    {% endif %}
+    <table class="liste-d modes-table"><thead><tr><th>Compte</th><th>Titulaire</th><th>Mode</th><th></th></tr></thead><tbody>
+      {% for c in modes.comptes %}<tr>
+        <td><a href="{% url 'admin:patrimoine_comptebancaire_change' c.pk %}?next={% url 'compta_accueil' %}">{{ c.nom }}</a>{% if c.banque %} <span class="petit-d">{{ c.banque }}</span>{% endif %}</td>
+        <td>{{ c.proprietaire.nom }}</td>
+        <td class="modes-radio">{% if modes_modifiables %}<label><input type="radio" name="mode_{{ c.pk }}" value="saisie"{% if c.mode == "saisie" %} checked{% endif %} onchange="this.form.submit()"> Saisie</label> <label><input type="radio" name="mode_{{ c.pk }}" value="releve"{% if c.mode == "releve" %} checked{% endif %} onchange="this.form.submit()"> Relevé de banque</label>
+          {% else %}{% if c.mode == "releve" %}Relevé de banque{% else %}Saisie{% endif %}{% endif %}</td>
+        <td>{% if c.mode == "releve" %}<a href="{% url 'releve_banque' %}?compte={{ c.pk }}">Importer le relevé</a>{% else %}<a href="{% url 'encaisser_mois' %}">Encaisser le mois</a>{% endif %}</td>
+      </tr>{% endfor %}
+    </tbody></table>
+    {% if modes_modifiables %}<noscript><button type="submit" class="button">Enregistrer</button></noscript>{% endif %}
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if cartes %}
 <div class="cartes-dossiers">

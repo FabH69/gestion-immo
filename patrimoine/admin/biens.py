@@ -434,7 +434,7 @@ class BienAdmin(admin.ModelAdmin):
                            "description": format_html(
                                "Choisit la comptabilité du bien, ses écrans et le formulaire à remplir : <b>2044</b> (location nue), "
                                "<b>2072</b> (SCI à l'IR), <b>2031 / 2042-C-PRO</b> (meublé). Récapitulatif et alertes : "
-                               "Comptabilité › Régimes fiscaux.")}),
+                               "Ma comptabilité › Régimes fiscaux.")}),
         ("L'immeuble (repris dans les baux)", {"fields": [("type_habitat", "regime_juridique")]}),
         ("Équipements à usage commun", {"classes": ["cases-a-cocher"], "fields": [
             ("gardiennage", "ascenseur", "interphone", "local_velos"),
@@ -452,7 +452,7 @@ class BienAdmin(admin.ModelAdmin):
                                               "L'agence encaisse les loyers et vous vire un <b>acompte</b> chaque mois, puis régularise "
                                               "en fin d'année. Les loyers du bien sont marqués <b>encaissés par l'agence</b> à leur "
                                               "échéance (jamais à relancer) ; en fin d'année, saisissez son récap depuis "
-                                              "Comptabilité › Banque › Agences de gestion.")}),
+                                              "Ma comptabilité › Banque › Agences de gestion.")}),
         ("Vente", {"classes": ["cases-a-cocher"], "fields": [("vendu", "date_vente", "prix_vente")],
                    "description": "Un bien vendu (et tous ses lots) n'est plus proposé pour les baux, candidatures et annonces, "
                                   "mais reste dans les états des loyers. La date de vente est facultative."}),

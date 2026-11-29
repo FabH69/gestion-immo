@@ -88,11 +88,11 @@ class EncaisserLeMoisTests(Base):
         from .templatetags.tableau_bord import _menu
 
         groupes = {titre: [l[1] for l in liens] for titre, liens in _menu()}
-        self.assertIn("Banque", groupes["Comptabilité"])
+        self.assertIn("Banque", groupes["Ma comptabilité"])
         loyers = next(l for titre, liens in _menu() for l in liens if l[1] == "Loyers")
         self.assertEqual([s[0] for s in loyers[4]][:2], ["Encaisser le mois", "Paiements reçus"])
         r = self.client.get("/loyers/releve-de-banque/")
-        self.assertContains(r, "Comptabilité</a> › Banque › Relevé de banque")
+        self.assertContains(r, "Ma comptabilité</a> › Banque › Relevé de banque")
 
 
 class LectureRelevesTests(TestCase):
@@ -596,3 +596,77 @@ class PlusieursComptesTests(Base):
         self.assertContains(r, "Biens : Les Roses")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
         self.assertContains(r, "tous ceux de SCI Lilas")
+
+
+class ModesSurAccueilCompta(Base):
+    """« Ma comptabilité » : le menu et le fil d'Ariane renommés, le choix saisie / relevé de banque réglé sur l'accueil,
+    compte par compte ou pour tous les comptes d'un coup."""
+
+    def setUp(self):
+        super().setUp()
+        self.autre = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte Roses", mode=CompteBancaire.Mode.SAISIE)
+
+    def test_menu_et_titre_ma_comptabilite(self):
+        from .templatetags.tableau_bord import _menu
+
+        self.assertIn("Ma comptabilité", [titre for titre, _ in _menu()])
+        self.assertNotIn("Comptabilité", [titre for titre, _ in _menu()])
+        r = self.client.get("/comptabilite/")
+        self.assertContains(r, "<h1>Ma comptabilité</h1>", html=True)
+        self.assertContains(r, "› Ma comptabilité</div>")
+        r = self.client.get("/comptabilite/declarations/")
+        self.assertContains(r, ">Ma comptabilité</a> › Déclarations")
+
+    def test_bloc_modes_affiche_chaque_compte(self):
+        r = self.client.get("/comptabilite/")
+        self.assertContains(r, "Encaissements et dépenses")
+        self.assertContains(r, "Compte SCI")
+        self.assertContains(r, "Compte Roses")
+        self.assertContains(r, "Mixte : 1 en saisie, 1 en relevé")
+        self.assertContains(r, f'name="mode_{self.compte.pk}" value="releve" checked', html=False)
+        self.assertContains(r, f'name="mode_{self.autre.pk}" value="saisie" checked', html=False)
+        self.assertContains(r, f"/loyers/releve-de-banque/?compte={self.compte.pk}")
+        self.assertContains(r, "/loyers/encaisser-le-mois/")
+
+    def test_changer_un_compte(self):
+        r = self.client.post("/comptabilite/modes-des-comptes/", {f"mode_{self.compte.pk}": "releve", f"mode_{self.autre.pk}": "releve"})
+        self.assertRedirects(r, "/comptabilite/#modes-comptes", fetch_redirect_response=False)
+        self.autre.refresh_from_db()
+        self.compte.refresh_from_db()
+        self.assertEqual((self.compte.mode, self.autre.mode), ("releve", "releve"))
+
+    def test_tous_les_comptes_d_un_coup(self):
+        self.client.post("/comptabilite/modes-des-comptes/", {"tous": "saisie"})
+        self.assertEqual(set(CompteBancaire.objects.values_list("mode", flat=True)), {"saisie"})
+        r = self.client.get("/comptabilite/")
+        self.assertNotContains(r, "Mixte")
+
+    def test_valeur_inconnue_ignoree_et_compte_inactif_intouche(self):
+        inactif = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Ancien", actif=False)
+        self.client.post("/comptabilite/modes-des-comptes/", {"tous": "releve"})
+        inactif.refresh_from_db()
+        self.assertEqual(inactif.mode, "saisie")
+        self.client.post("/comptabilite/modes-des-comptes/", {f"mode_{self.autre.pk}": "n'importe quoi"})
+        self.autre.refresh_from_db()
+        self.assertEqual(self.autre.mode, "releve")
+
+    def test_sans_compte_tout_en_saisie(self):
+        LigneReleve.objects.all().delete()
+        CompteBancaire.objects.all().delete()
+        r = self.client.get("/comptabilite/")
+        self.assertContains(r, "Tout se fait en <b>saisie</b>")
+        self.assertContains(r, "Ajouter un compte bancaire")
+
+    def test_consultation_seule_ne_peut_pas_changer(self):
+        from . import droits
+
+        u = User.objects.create_user("lecteur", "l@l.fr", "x", is_staff=True)
+        droits.appliquer(u, {"loyers": droits.CONSULTATION, "compta": droits.CONSULTATION})
+        self.client.force_login(u)
+        r = self.client.get("/comptabilite/")
+        self.assertContains(r, "Encaissements et dépenses")
+        self.assertNotContains(r, f'name="mode_{self.compte.pk}"')
+        r = self.client.post("/comptabilite/modes-des-comptes/", {"tous": "saisie"})
+        self.assertEqual(r.status_code, 403)
+        self.compte.refresh_from_db()
+        self.assertEqual(self.compte.mode, "releve")

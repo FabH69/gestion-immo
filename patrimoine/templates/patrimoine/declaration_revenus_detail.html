@@ -35,7 +35,7 @@ details.dr-imm > div { padding: 4px 8px 10px; overflow-x: auto; }
 .dr-calcul { font-size: .9rem; line-height: 1.8; margin: 0; padding-left: 18px; }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › <a href="{% url 'declaration_revenus' %}?annee={{ annee }}">Ma déclaration de revenus</a> › Détail des montants</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'declaration_revenus' %}?annee={{ annee }}">Ma déclaration de revenus</a> › Détail des montants</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Détail des montants – revenus {{ annee }}</h1>
   <ul class="object-tools"><li><a href="{% url 'declaration_revenus' %}?annee={{ annee }}">Retour aux cases</a></li></ul></div>

@@ -227,7 +227,7 @@ def _menu():
             ("maison", "Ma maison", r("ma_maison"), [r("ma_maison"), r("maison_fiches")],
              [("Fiches pratiques", r("maison_fiches"))]),
         ]),
-        ("Comptabilité", _menu_compta()),
+        ("Ma comptabilité", _menu_compta()),
         ("Investir", [
             ("invest", "Simulations", r("simulateurs:accueil"),
              [r("simulateurs:accueil"), r("simulateurs:mes_simulations"), r("simulateurs:rentabilite")],

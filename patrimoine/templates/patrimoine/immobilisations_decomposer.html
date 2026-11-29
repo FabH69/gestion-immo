@@ -1,7 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}</style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{{ retour }}">Immobilisations</a> › Décomposer le prix d'achat</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{{ retour }}">Immobilisations</a> › Décomposer le prix d'achat</div>{% endblock %}
 {% block content %}
 <h1>Décomposer le prix d'achat{% if bien %} · {{ bien.nom }}{% endif %}</h1>
 <div class="info-a">Un logement ne s'amortit pas d'un seul bloc : le terrain ne s'amortit pas, et chaque partie a sa durée. Les parts proposées sont celles généralement admises ; mettez celles de votre comptable ou d'une expertise si vous les avez. Chaque partie devient une fiche immobilisation.</div>

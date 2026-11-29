@@ -4,7 +4,7 @@
 {% include "patrimoine/_bouton_bloquer_bien.css" %}
 .bloquer-bien-d form.bloquer-bien { justify-content: flex-start; }</style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Comptabilité</a> › {{ d.titre }}</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › {{ d.titre }}</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1>
   <label class="petit-d">Changer de dossier

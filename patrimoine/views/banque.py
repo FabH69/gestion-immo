@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib import admin, messages
+from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -244,3 +245,42 @@ def releve(request):
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
     })
     return render(request, "patrimoine/releve.html", contexte)
+
+
+def modes_comptes_contexte():
+    """Accueil de Ma comptabilité, bloc « Encaissements et dépenses » : la façon de suivre chaque compte actif
+    (saisie à la main ou relevé de banque), réglable depuis l'accueil, un compte à la fois ou tous ensemble."""
+    comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
+    nb_releve = sum(1 for c in comptes if c.mode == CompteBancaire.Mode.RELEVE)
+    if not comptes:
+        global_ = None
+    elif nb_releve == 0:
+        global_ = CompteBancaire.Mode.SAISIE
+    elif nb_releve == len(comptes):
+        global_ = CompteBancaire.Mode.RELEVE
+    else:
+        global_ = "mixte"
+    return {"comptes": comptes, "nb_releve": nb_releve, "nb_saisie": len(comptes) - nb_releve, "global": global_}
+
+
+@staff_member_required
+def modes_comptes(request):
+    """Enregistre le mode choisi sur l'accueil de Ma comptabilité : « tous » (un seul réglage pour tous les comptes)
+    ou un choix par compte (champ mode_<pk>). Retour à l'accueil."""
+    if request.method != "POST":
+        return redirect("compta_accueil")
+    valides = {CompteBancaire.Mode.SAISIE, CompteBancaire.Mode.RELEVE}
+    tous = request.POST.get("tous")
+    changes = []
+    for compte in CompteBancaire.objects.filter(actif=True):
+        choix = tous if tous in valides else request.POST.get(f"mode_{compte.pk}")
+        if choix in valides and choix != compte.mode:
+            compte.mode = choix
+            compte.save(update_fields=["mode"])
+            changes.append(compte)
+    if changes:
+        libelle = {CompteBancaire.Mode.SAISIE: "saisie", CompteBancaire.Mode.RELEVE: "relevé de banque"}
+        messages.success(request, "Mode enregistré : " + ", ".join(f"{c.nom} en {libelle[c.mode]}" for c in changes) + ".")
+    else:
+        messages.info(request, "Aucun changement.")
+    return redirect(reverse("compta_accueil") + "#modes-comptes")
