@@ -133,6 +133,8 @@ def _choix_manuel(request, ligne, ctx):
         if depot is not None and not (0 <= depot < ligne.montant):
             return None, f"Dépôt de garantie : indiquez une part entre 0 et {ligne.montant} €, le reste va sur les loyers."
         return rapprochement._loyer_du_bail(ligne, bail, True, ctx, depot=depot or None), None
+    if nature == "lcd":
+        return _choix_lcd(ligne, post, ctx)
     if nature == "facture":
         piece = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         if not piece:
@@ -195,6 +197,39 @@ def _retenir(request, ligne, p):
         RegleRapprochement.objects.update_or_create(compte=ligne.compte, motif=motif, defaults={
             "action": action, "bail": p.bail if action in (A.LOYER, A.DEPOT) else None, "bien": p.bien if action == A.DEPENSE else None,
             "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur})
+
+
+def _choix_lcd(ligne, post, ctx):
+    """Versement Airbnb / Booking : réservations importées cochées, ou ventilation à la main (brut, commission, frais,
+    taxe de séjour) qui crée la réservation. Le net doit égaler le virement (à 1 € près)."""
+    from datetime import datetime
+
+    P, R = rapprochement.Proposition, rapprochement.ReservationLCD
+    cochees = [r for r in ctx.reservations if str(r.pk) in post.getlist("reservations")]
+    if cochees:
+        net = sum((r.net for r in cochees), Decimal(0))
+        if abs(net - ligne.montant) > rapprochement.ARRONDI:
+            return None, f"Les réservations cochées font {net} € net, le virement {ligne.montant} € : vérifiez la sélection."
+        return P("lcd", rapprochement.VERIFIER, f"Versement de plateforme : {len(cochees)} réservation(s)", reservations=cochees), None
+    lot = next((l for l in ctx.lots_lcd if str(l.pk) == post.get("lot_lcd")), None)
+    try:
+        montants = {c: _montant(post.get(c, "")) or Decimal(0) for c in ("brut", "commission", "frais", "taxe")}
+        arrivee = datetime.strptime(post.get("arrivee", ""), "%Y-%m-%d").date()
+        depart = datetime.strptime(post.get("depart", ""), "%Y-%m-%d").date()
+    except ValueError:
+        return None, "Versement de plateforme : cochez les réservations, ou indiquez le logement, les dates du séjour et le brut."
+    if not lot or not montants["brut"] or depart <= arrivee:
+        return None, "Versement de plateforme : indiquez le logement, les dates du séjour (départ après l'arrivée) et le brut."
+    net = montants["brut"] - montants["commission"] - montants["frais"] - montants["taxe"]
+    if abs(net - ligne.montant) > rapprochement.ARRONDI:
+        return None, (f"Brut − commission − frais − taxe de séjour = {net} €, le virement fait {ligne.montant} € : "
+                      "corrigez les montants.")
+    code = rapprochement.plateforme_du_libelle(ligne) or R.Plateforme.DIRECT
+    nouvelle = {"lot": lot, "plateforme": post.get("plateforme_lcd") or code, "reference": f"RELEVE-{ligne.pk}",
+                "voyageur": post.get("voyageur", "").strip()[:150], "arrivee": arrivee, "depart": depart,
+                "montant_brut": montants["brut"], "commission": montants["commission"], "frais_service": montants["frais"],
+                "taxe_sejour": montants["taxe"]}
+    return P("lcd", rapprochement.VERIFIER, f"Versement de plateforme ventilé : brut {montants['brut']} €", nouvelle_reservation=nouvelle), None
 
 
 def _montant_cherche(mot):
@@ -302,7 +337,8 @@ def releve(request):
                 for a in alertes:
                     messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
                 if p.nature == "depense" and request.POST.get("repartir") and ligne.piece_id:
-                    # dépense à partager entre plusieurs biens ou catégories : page « Scinder la facture »
+                    # dépense à partager entre plusieurs biens ou catégories : page « Scinder la facture » (une facture de
+                    # conciergerie y est proposée répartie en commission, ménage, consommables et autres frais)
                     url = reverse("admin:patrimoine_piececomptable_scinder", args=[ligne.piece_id])
                     return redirect(f"{url}?next={quote(retour + '#ligne-' + str(ligne.pk), safe='/')}")
         return redirect(retour)
@@ -330,6 +366,7 @@ def releve(request):
         "nb_sures": len(compte_onglets["sures"]), "sans_justificatif": sans_justificatif, "imports": compte.imports.all()[:5],
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
+        "lots_lcd": ctx.lots_lcd, "reservations_lcd": sorted(ctx.reservations, key=lambda r: r.arrivee, reverse=True)[:100],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
         "associes": [n.strip() for n in (compte.associes or "").split(",") if n.strip()],

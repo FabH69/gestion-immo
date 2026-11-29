@@ -19,8 +19,8 @@ from django.db import transaction
 from django.db.models import Prefetch, Q, Sum, prefetch_related_objects
 
 from . import amortissements
-from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, ModePaiement, MouvementDepot, PieceComptable,
-                     Pret, RecapAgence, RegleRapprochement, Versement, normaliser)
+from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, Lot, ModePaiement, MouvementDepot, PieceComptable,
+                     Pret, RecapAgence, RegleRapprochement, ReservationLCD, Versement, normaliser)
 
 SURE, VERIFIER, AUCUNE = "sure", "verifier", "aucune"
 MOTS_VIDES = {"MME", "MR", "MLLE", "MONSIEUR", "MADAME", "M", "OU", "ET", "LES", "DES", "DE", "DU", "LA", "LE", "SCI", "SARL",
@@ -57,6 +57,8 @@ class Proposition:
     recap: object = None  # récap annuel d'agence dont la ligne est le solde
     choix: list = field(default_factory=list)  # plusieurs baux possibles : à choisir
     ventilation: list = field(default_factory=list)  # virement du notaire : [(prix ou remboursement, montant)]
+    reservations: list = field(default_factory=list)  # courte durée : réservations payées par ce virement de plateforme
+    nouvelle_reservation: dict = field(default_factory=dict)  # courte durée sans réservation importée : brut et frais saisis
     part_depot: Decimal = Decimal(0)  # virement qui comprend le dépôt de garantie (avec le premier loyer)
 
     @property
@@ -108,6 +110,11 @@ class Contexte:
         self.autres_lignes = list(LigneReleve.objects.filter(compte__in=autres).select_related("compte"))
         prefetch_related_objects(biens, "immobilisations")  # prix de vente connu (virement du notaire)
         self.biens = biens
+        # courte durée : réservations pas encore rapprochées d'un virement de plateforme, logements loués à la nuitée
+        self.reservations = list(ReservationLCD.objects.filter(lot__bien__in=biens, annulee=False, ligne_releve=None)
+                                 .select_related("lot__bien"))
+        self.lots_lcd = list(Lot.objects.filter(bien__in=biens).filter(Q(exploitation="courte") | Q(reservations_lcd__isnull=False))
+                             .select_related("bien").distinct())
         self.agences = list(AgenceGestion.objects.filter(biens__in=biens).distinct())
         self.recaps = list(RecapAgence.objects.filter(proprietaire=p, ligne_solde=None).exclude(solde_annonce=None).select_related("agence"))
 
@@ -126,7 +133,7 @@ def proposer(ligne, ctx):
             p = _depuis_regle(ligne, regle, ctx)
             if p:
                 return p
-    p = _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx)
+    p = _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx) or _plateforme(ligne, ctx)
     if p:
         return p
     if ligne.montant > 0:
@@ -154,6 +161,53 @@ def _depuis_regle(ligne, regle, ctx):
     if regle.action == A.IGNORER:
         return Proposition("ignore", SURE, "Ignorer (hors gestion)", pourquoi, regle=regle)
     return None
+
+
+MOTS_PLATEFORMES = {"airbnb": ("AIRBNB",), "booking": ("BOOKING",)}
+
+
+def plateforme_du_libelle(ligne):
+    for code, mots in MOTS_PLATEFORMES.items():
+        if any(m in ligne.texte for m in mots):
+            return code
+    return None
+
+
+def _plateforme(ligne, ctx):
+    """Virement d'Airbnb ou de Booking : le net de une ou plusieurs réservations importées (à 1 € près). Le brut est la
+    recette et la commission et les frais sont des charges (déjà comptés depuis les réservations) ; la taxe de séjour reste
+    hors résultat. Sans réservation qui corresponde : à ventiler à la main (brut, commission, frais, taxe)."""
+    from itertools import combinations
+
+    if ligne.montant <= 0:
+        return None
+    code = plateforme_du_libelle(ligne)
+    if not code:
+        return None
+    nom = dict(ReservationLCD.Plateforme.choices)[code]
+    m = ligne.montant
+    candidates = [r for r in ctx.reservations if r.plateforme == code and r.net > 0 and (
+        (r.date_versement and abs((r.date_versement - ligne.date).days) <= 7)
+        or (not r.date_versement and -45 <= (ligne.date - r.arrivee).days <= 45))]
+    candidates.sort(key=lambda r: (abs(((r.date_versement or r.arrivee) - ligne.date).days), r.pk))
+    trouve = None
+    meme_jour = [r for r in candidates if r.date_versement and abs((r.date_versement - ligne.date).days) <= 3]
+    if meme_jour and abs(sum((r.net for r in meme_jour), Decimal(0)) - m) <= ARRONDI:
+        trouve = meme_jour
+    else:
+        for n in range(1, min(4, len(candidates[:15])) + 1):
+            trouve = next((list(c) for c in combinations(candidates[:15], n) if abs(sum((r.net for r in c), Decimal(0)) - m) <= ARRONDI), None)
+            if trouve:
+                break
+    if trouve:
+        total = lambda champ: sum((getattr(r, champ) for r in trouve), Decimal(0))
+        detail = (f"brut {_e(total('montant_brut'))} (recette) − commission {_e(total('commission'))} − frais "
+                  f"{_e(total('frais_service'))} (charges) − taxe de séjour {_e(total('taxe_sejour'))} (hors résultat)")
+        qui = trouve[0].voyageur if len(trouve) == 1 else f"{len(trouve)} réservations"
+        return Proposition("lcd", SURE if len(trouve) == 1 else VERIFIER, f"Versement {nom} : {qui} – {trouve[0].lot}",
+                           f"net des réservations importées = montant du virement ; {detail}", reservations=trouve)
+    return Proposition("lcd", VERIFIER, f"Versement {nom} : à ventiler",
+                       f"aucune réservation importée ne correspond : importez le CSV de {nom} ou indiquez le brut et les frais")
 
 
 def _virement_interne(ligne, ctx):
@@ -557,7 +611,8 @@ def rubrique_depense(bien, rubrique=""):
 
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
                  ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
-                 ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"), ("ignore", "à ignorer")]
+                 ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"),
+                 ("lcd", "un versement Airbnb / Booking"), ("ignore", "à ignorer")]
 
 
 def controles(ligne, p, ctx):
@@ -672,6 +727,15 @@ def appliquer(ligne, p):
             ligne.mouvement_depot = MouvementDepot.objects.create(bail=p.bail, type=type_, date=ligne.date, montant=abs(ligne.montant),
                                                                   mode=p.mode, justification=f"Relevé : {ligne.libelle}"[:255])
             ligne.cree = True
+    elif p.nature == "lcd":
+        ligne.save()
+        if p.nouvelle_reservation:  # sans CSV : la réservation est créée avec le brut et les frais saisis
+            r = ReservationLCD.objects.create(ligne_releve=ligne, date_versement=ligne.date, **p.nouvelle_reservation)
+            p.reservations = [r]
+            ligne.cree = True
+        for r in p.reservations:
+            ReservationLCD.objects.filter(pk=r.pk).update(ligne_releve=ligne, date_versement=r.date_versement or ligne.date)
+        ligne.note = ", ".join(str(r) for r in p.reservations)[:255]
     elif p.nature == "ignore":
         ligne.statut = LigneReleve.Statut.IGNOREE
     ligne.save()
@@ -695,6 +759,11 @@ def derapprocher(ligne):
             if piece.date_paiement == ligne.date and not piece.est_verrouillee():
                 piece.date_paiement = None
                 piece.save(update_fields=["date_paiement"])
+    if ligne.nature == "lcd":
+        if ligne.cree:
+            ReservationLCD.objects.filter(ligne_releve=ligne).delete()
+        else:
+            ReservationLCD.objects.filter(ligne_releve=ligne).update(ligne_releve=None)
     if ligne.mouvement_depot_id and ligne.cree:
         ligne.mouvement_depot.delete()
     if ligne.piece_id:

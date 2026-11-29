@@ -833,12 +833,21 @@ class PieceComptableAdmin(admin.ModelAdmin):
                 return redirect(_page_d_origine(request) or reverse("admin:patrimoine_piececomptable_change", args=[mere.pk]))
         else:
             lignes = [{"bien": p.bien, "montant": p.montant, "code": getattr(p, champ)} for p in existantes]
+        conciergerie_proposee = ""
+        if request.method != "POST" and par_rubrique and len(existantes) == 1 and (mere.rubrique == "commission" or request.GET.get("conciergerie")):
+            from .. import conciergerie
+
+            proposee = conciergerie.repartition_proposee(mere)
+            if proposee:  # facture de conciergerie : commission (taux du logement), ménage, consommables, autres frais
+                lignes = [{"bien": mere.bien, "montant": v, "code": r} for r, v in proposee[0]]
+                conciergerie_proposee = proposee[1]
         nb_vides = max(2, 4 - len(lignes))
         # lignes à remplir : même bien et même codification que la facture, à changer si besoin
         lignes += [{"bien": mere.bien, "montant": None, "code": getattr(mere, champ)} for _ in range(nb_vides)]
         return render(request, "admin/patrimoine/piececomptable/scinder.html", {
             **self.admin_site.each_context(request), "opts": self.model._meta, "mere": mere, "lignes": lignes, "total": total,
             "biens": biens, "codes": codes, "par_rubrique": par_rubrique, "erreurs": erreurs, "nb": len(lignes),
+            "conciergerie_proposee": conciergerie_proposee,
             "libelle_regime": compta.libelle(regime), "title": "Scinder la facture",
             "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + f"?compta={regime}"})
 
