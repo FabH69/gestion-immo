@@ -51,7 +51,7 @@
   <tr><th>Élément</th>{% if sortie %}<th>Entrée</th>{% endif %}<th>État</th><th>Commentaire</th><th>Photos</th></tr>
   {% for e in elements %}<tr><td class="nom">{{ e.nom }}{% if e.quantite is not None %} × {{ e.quantite }}{% endif %}</td>{% if sortie %}<td class="etat">{{ e.get_etat_entree_display|default:"–" }}</td>{% endif %}<td class="etat{% if e.degrade %} degrade{% endif %}">{{ e.get_etat_display|default:"–" }}</td><td>{{ e.commentaire|linebreaksbr }}</td><td class="ph">{% for p in e.liste_photos %}n° {{ p.numero }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}
 </table>
-<div class="photos">{% for e in elements %}{% for p in e.liste_photos %}<div class="photo"><img src="{{ p.donnees }}" alt=""><div class="legende"><strong>N° {{ p.numero }}</strong> · {{ e.nom }}<br>Reçue le {{ p.recue_le|date:"d/m/Y à H:i:s" }}{% if p.prise_le %}<br>Prise de vue (appareil) : {{ p.prise_le|date:"d/m/Y H:i" }}{% endif %}<br>SHA-256 {{ p.empreinte|slice:":16" }}…</div></div>{% endfor %}{% endfor %}</div>
+<div class="photos">{% for e in elements %}{% for p in e.liste_photos %}<div class="photo"><img src="{{ p.donnees }}" alt=""><div class="legende"><strong>N° {{ p.numero }}</strong> · {{ e.nom }}<br>{% if p.reprise_du %}Photo reprise de l'état des lieux de sortie du {{ p.reprise_du|date:"d/m/Y" }}{% else %}Reçue le {{ p.recue_le|date:"d/m/Y à H:i:s" }}{% endif %}{% if p.prise_le %}<br>Prise de vue (appareil) : {{ p.prise_le|date:"d/m/Y H:i" }}{% endif %}<br>SHA-256 {{ p.empreinte|slice:":16" }}…</div></div>{% endfor %}{% endfor %}</div>
 </div>
 {% endfor %}
 

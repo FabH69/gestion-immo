@@ -38,15 +38,24 @@ def edl_commencer(request, pk, type_edl):
                            signataire_bailleur=request.POST.get("signataire_bailleur", "")[:150],
                            signataire_locataire=request.POST.get("signataire_locataire", "")[:200])
         edl.save()
-        logique.preparer(edl)
+        sortie = edl.sortie_precedente() if request.POST.get("depart") == "sortie" else None
+        if sortie:
+            logique.reprendre_sortie(edl, sortie)
+            messages.info(request, f"Repris de l'état des lieux de sortie du {sortie.date:%d/%m/%Y} : vérifiez chaque élément, "
+                                   "supprimez les photos qui ne correspondent plus et prenez les nouvelles.")
+        else:
+            logique.preparer(edl)
         return redirect(reverse("edl_saisie", args=[edl.pk]) + "?etape=1")
     proprietaire = bail.lot.bien.proprietaire
     entree = EtatDesLieux(bail=bail, type=type_edl).edl_entree()
+    sortie_precedente = EtatDesLieux(bail=bail, type=type_edl).sortie_precedente()
     return _rendu(request, "patrimoine/edl_commencer.html", {
         "title": f"État des lieux {'d’entrée' if type_edl == 'entree' else 'de sortie'}", "bail": bail, "type_edl": type_edl,
         "signataire_bailleur": getattr(proprietaire, "representant", "") or proprietaire.nom,
         "signataire_locataire": _locataires_texte(bail), "entree": entree,
         "entree_detaillee": bool(entree and entree.elements.exists()),
+        "sortie_precedente": sortie_precedente if sortie_precedente and sortie_precedente.elements.exists() else None,
+        "sortie_locataires": _locataires_texte(sortie_precedente.bail) if sortie_precedente else "",
     })
 
 

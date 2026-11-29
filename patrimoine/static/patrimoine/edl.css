@@ -81,3 +81,7 @@
 }
 .visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .edl .form-signature .edl-nav { position: static; }
+.edl .depart-edl { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; margin: 0 0 14px; }
+.edl .depart-edl legend { font-weight: 600; padding: 0 6px; }
+.edl .depart-edl label { display: block; padding: 8px 0; cursor: pointer; }
+.edl .depart-edl label + label { border-top: 1px solid var(--hairline-color); }
