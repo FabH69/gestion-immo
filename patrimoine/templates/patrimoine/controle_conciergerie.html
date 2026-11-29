@@ -4,6 +4,7 @@
 {% block content_title %}{% endblock %}
 {% block breadcrumbs %}{% include "patrimoine/_fil_compta.html" with page_fil="Contrôle conciergerie" %}{% endblock %}
 {% block content %}
+{% include "patrimoine/_retour_origine.html" %}
 <div class="titre-liste titre-compta">
   <h1>Facture {{ facture.numero }}{% if mois %} · séjours de {{ mois|date:"F Y" }}{% endif %}</h1>
   <ul class="object-tools">

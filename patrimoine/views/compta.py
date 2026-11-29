@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .. import compta, conciergerie
+from ..admin.communs import garder_origine as _garder_origine
 from ..declarations import annee_fiscale
 from ..models import Lot, PieceComptable
 from .communs import _pdf
@@ -114,14 +115,14 @@ def conciergerie_ajouter(request):
         deja = PieceComptable.objects.filter(empreinte=empreinte).first()
         if deja:
             messages.warning(request, f"Cette facture est déjà enregistrée{f' en {deja.annee}' if deja.annee else ''} : voici son contrôle.")
-            return redirect("controle_conciergerie", pk=deja.pk)
+            return redirect(_garder_origine(request, reverse("controle_conciergerie", args=[deja.pk])))
         texte = texte_pdf(fichier) if fichier.name.lower().endswith(".pdf") else ""
         if not conciergerie.est_une_facture(texte):
             messages.error(request, "Ce fichier ne ressemble pas à une facture de conciergerie (aucun séjour avec son honoraire "
                                     "n'a pu être lu). Ajoutez-la avec « Ajouter des factures » pour la codifier à la main.")
             return redirect(request.get_full_path())
         principale = conciergerie.enregistrer(lot, fichier, texte)
-        return redirect("controle_conciergerie", pk=principale.pk)
+        return redirect(_garder_origine(request, reverse("controle_conciergerie", args=[principale.pk])))
     regime_affiche = regime if regime in compta.PAR_RUBRIQUE else (lots[0].bien.comptabilite if lots else "lmnp")
     historique = []
     for p in factures_conciergerie(regime if regime in compta.PAR_RUBRIQUE else None)[:12]:

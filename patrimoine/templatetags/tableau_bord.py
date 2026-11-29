@@ -736,6 +736,16 @@ def page_d_origine(context):
     return (_page_d_origine(request) if request is not None else None) or ""
 
 
+@register.simple_tag
+def libelle_origine(origine):
+    """Texte du bouton qui ramène à la page d'origine : « Retour aux contrôles » quand on vient de la page Contrôles."""
+    from django.urls import reverse
+
+    if origine and origine.startswith(reverse("controles")):
+        return "Retour aux contrôles"
+    return "Retour à la page précédente"
+
+
 @register.filter
 def signe_retranche(valeur):
     """Montant retranché affiché avec son signe : 371,03 → « − 371,03 », un avoir de −30 → « + 30,00 »."""

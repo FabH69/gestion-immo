@@ -7,7 +7,9 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
 
 {% block content_title %}{% if fiche %}
 <div class="entete-fiche">
-  <a class="retour-fiche" href="{% url opts|admin_urlname:'changelist' %}">‹ {{ opts.verbose_name_plural|capfirst }}</a>
+  {% page_d_origine as origine %}
+  {% if origine %}<a class="retour-fiche" href="{{ origine }}">‹ {% libelle_origine origine %}</a>
+  {% else %}<a class="retour-fiche" href="{% url opts|admin_urlname:'changelist' %}">‹ {{ opts.verbose_name_plural|capfirst }}</a>{% endif %}
   <h1>{{ fiche.titre }}</h1>
   {% if fiche.badges %}<span class="badges-fiche">{% for b in fiche.badges %}{% if b.url %}<a class="pill {{ b.classe }}" href="{{ b.url }}">{{ b.texte }}</a>{% else %}<span class="pill {{ b.classe }}">{{ b.texte }}</span>{% endif %}{% endfor %}</span>{% endif %}
   {% if fiche.sous_titre %}<p class="sous-titre-fiche">{% for s in fiche.sous_titre %}<span>{{ s }}</span>{% endfor %}</p>{% endif %}
@@ -58,12 +60,15 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
 {% block submit_buttons_bottom %}{% if is_popup %}{{ block.super }}{% else %}
 <div class="submit-row barre-enregistrer">
   <span class="etat-modif" aria-live="polite"></span>
+  {% comment %}Fiche ouverte depuis une autre page (?next=, ex. Contrôles) : « Enregistrer » y ramène, « Annuler » aussi.
+  Sinon « Enregistrer » revient à la liste (baux : enregistrer_vers_liste) ou reste sur la fiche.{% endcomment %}
+  {% page_d_origine as origine %}
   {% url opts|admin_urlname:'changelist' as changelist_url %}
   {% if add and has_add_permission or change and has_change_permission %}
-  <a href="{% add_preserved_filters changelist_url %}" class="annuler" title="Quitter sans enregistrer">Annuler</a>
-  <input type="submit" value="Enregistrer" class="default" name="_continue">
+  <a href="{% if origine %}{{ origine }}{% else %}{% add_preserved_filters changelist_url %}{% endif %}" class="annuler" title="Quitter sans enregistrer">Annuler</a>
+  <input type="submit" value="Enregistrer" class="default" name="{% if origine or enregistrer_vers_liste %}_save{% else %}_continue{% endif %}"{% if origine %} title="Enregistre et revient à la page d'origine"{% elif enregistrer_vers_liste %} title="Enregistre et revient à la liste"{% endif %}>
   {% else %}
-  <a href="{% add_preserved_filters changelist_url %}" class="annuler">Fermer</a>
+  <a href="{% if origine %}{{ origine }}{% else %}{% add_preserved_filters changelist_url %}{% endif %}" class="annuler">Fermer</a>
   {% endif %}
 </div>
 {% endif %}{% endblock %}

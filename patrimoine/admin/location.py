@@ -362,6 +362,7 @@ def refaire_repartition_historique(modeladmin, request, lots):
 
 @admin.register(Bail)
 class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
+    enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
     form = BailForm
     actions = ["refaire_historique"]
 

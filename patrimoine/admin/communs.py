@@ -89,6 +89,18 @@ def _page_d_origine(request):
     return None
 
 
+def garder_origine(request, url):
+    """`url` complétée de la page d'origine de la requête (?next=, ex. Contrôles), avant l'ancre éventuelle : la page
+    suivante (rapport, import…) garde son bouton « Retour »."""
+    from urllib.parse import quote
+
+    suite = _page_d_origine(request)
+    if not suite:
+        return url
+    adresse, diese, ancre = url.partition("#")
+    return f"{adresse}{'&' if '?' in adresse else '?'}next={quote(suite, safe='/')}{diese}{ancre}"
+
+
 def _avec_retour(methode):
     def response(self, request, *args, **kwargs):
         reponse = methode(self, request, *args, **kwargs)
