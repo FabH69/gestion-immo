@@ -7,7 +7,8 @@ Ordre des règles :
 3 bis. nom d'une agence de gestion d'un bien du propriétaire : acompte mensuel ou solde du récap annuel (trésorerie,
    jamais un loyer : les loyers de ces biens sont déjà encaissés par l'agence) ;
 4. argent reçu : loyer (nom du locataire dans le libellé + montant), part CAF, paiement déjà saisi à relier ;
-   argent sorti : rejet d'un paiement de loyer, échéance de prêt, facture du même montant, frais bancaires.
+   argent sorti : rejet d'un paiement de loyer, échéance de prêt, facture du même montant, frais bancaires ;
+   « caution » ou « dépôt de garantie » dans le libellé : dépôt encaissé ou rendu (avant le loyer : jamais un loyer).
 Certitude : « sûre » (validable en lot), « à vérifier » (un clic après lecture), « aucune » (choisir à la main).
 Rien n'est enregistré sans validation ; une ligne validée peut être dérapprochée."""
 from dataclasses import dataclass, field
@@ -17,8 +18,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Prefetch, Q, prefetch_related_objects
 
-from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, ModePaiement, PieceComptable, Pret,
-                     RecapAgence, RegleRapprochement, Versement, normaliser)
+from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, ModePaiement, MouvementDepot, PieceComptable,
+                     Pret, RecapAgence, RegleRapprochement, Versement, normaliser)
 
 SURE, VERIFIER, AUCUNE = "sure", "verifier", "aucune"
 MOTS_VIDES = {"MME", "MR", "MLLE", "MONSIEUR", "MADAME", "M", "OU", "ET", "LES", "DES", "DE", "DU", "LA", "LE", "SCI", "SARL",
@@ -119,7 +120,7 @@ def proposer(ligne, ctx):
             p = _depuis_regle(ligne, regle, ctx)
             if p:
                 return p
-    p = _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx)
+    p = _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx)
     if p:
         return p
     if ligne.montant > 0:
@@ -142,6 +143,8 @@ def _depuis_regle(ligne, regle, ctx):
                            bien=regle.bien, rubrique=regle.rubrique, fournisseur=regle.fournisseur, regle=regle)
     if regle.action == A.PRET and regle.pret:
         return Proposition("pret", SURE, f"Échéance du prêt {regle.pret}", pourquoi, pret=regle.pret, regle=regle)
+    if regle.action == A.DEPOT and regle.bail:
+        return depot_du_bail(ligne, ctx.bail(regle.bail_id) or regle.bail, SURE, pourquoi)
     if regle.action == A.IGNORER:
         return Proposition("ignore", SURE, "Ignorer (hors gestion)", pourquoi, regle=regle)
     return None
@@ -182,6 +185,40 @@ def _agence(ligne, ctx):
         return Proposition("agence", VERIFIER, f"Versement à l'agence {agence}",
                            "nom de l'agence ; si c'est une facture à part, choisissez « une facture déjà saisie »", agence=agence)
     return None
+
+
+MOTS_DEPOT = {"CAUTION", "CAUTIONNEMENT", "DG"}
+
+
+def _parle_de_depot(ligne):
+    t = ligne.texte
+    return bool(MOTS_DEPOT & set(t.split())) or "DEPOT DE GARANTIE" in t or "DEPOT GARANTIE" in t
+
+
+def depot_du_bail(ligne, bail, certitude=VERIFIER, pourquoi=""):
+    """Dépôt de garantie encaissé (argent reçu) ou rendu au locataire (argent sorti) : suivi des dépôts, hors loyers."""
+    qui = f"{', '.join(str(l) for l in bail.locataires.all())} – {bail.lot}"
+    sens = "encaissé" if ligne.montant > 0 else "rendu"
+    return Proposition("depot", certitude, f"Dépôt de garantie {sens} : {qui}", pourquoi, bail=bail)
+
+
+def _depot(ligne, ctx):
+    if not _parle_de_depot(ligne):
+        return None
+    m = abs(ligne.montant)
+    nommes = _baux_nommes(ligne, ctx)
+    if len(nommes) > 1:
+        nommes = [b for b in nommes if b.depot_garantie == m] or nommes
+    if len(nommes) == 1:
+        b = nommes[0]
+        exact = b.depot_garantie == m
+        return depot_du_bail(ligne, b, SURE if exact else VERIFIER,
+                             "« caution » dans le libellé + nom reconnu" + (" + montant du dépôt du bail" if exact else ""))
+    memes = [b for b in (nommes or ctx.baux) if b.depot_garantie == m]
+    if len(memes) == 1:
+        return depot_du_bail(ligne, memes[0], VERIFIER, "« caution » dans le libellé + montant du dépôt du bail")
+    return Proposition("depot", VERIFIER, "Dépôt de garantie", "« caution » dans le libellé : choisissez le bail",
+                       choix=memes or nommes or ctx.baux)
 
 
 def _baux_nommes(ligne, ctx):
@@ -353,6 +390,41 @@ def _frais(ligne, ctx):
 
 
 # --- application -----------------------------------------------------------------------------------------------------
+def _courantes_d_abord(choix, courantes):
+    """Les dépenses les plus fréquentes en tête, avec un libellé parlant ; les autres ensuite, dans l'ordre habituel."""
+    return [(c, courantes[c]) for c in courantes] + [(c, l) for c, l in choix if c not in courantes]
+
+
+FAMILLES_DEPENSE = {
+    "foncier": ("Location nue : ligne de la 2044 / 2072", _courantes_d_abord(
+        [c for c in PieceComptable.Ligne.choices if c[0] != "3"],
+        {"13": "Charges de copropriété (ligne 13)", "8": "Assurance PNO (ligne 8)",
+         "6": "Expertise comptable, syndic, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
+         "9": "Travaux, réparations, entretien (ligne 9)"}), "6"),
+    "rubrique": ("LMNP, société : rubrique comptable", _courantes_d_abord(
+        list(PieceComptable.LIBELLES_RUBRIQUES.items()),
+        {"copro": "Charges de copropriété", "pno": "Assurance PNO", "comptable": "Expertise comptable",
+         "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
+         "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
+         "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
+         "impots_taxes": "Impôts et taxes (CFE)"}), "autre"),
+    "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
+}
+
+
+def famille_depense(bien):
+    """Liste de catégories qui vaut pour ce bien (mêmes listes que la saisie des factures)."""
+    if bien.comptabilite in ("lmnp", "societe"):
+        return "rubrique"
+    return "maison" if bien.est_maison else "foncier"
+
+
+def categories_depense(biens):
+    """[(famille, titre, [(code, libellé)])] pour les familles présentes parmi ces biens."""
+    presentes = {famille_depense(b) for b in biens}
+    return [(f, t, choix) for f, (t, choix, _) in FAMILLES_DEPENSE.items() if f in presentes]
+
+
 def rubrique_depense(bien, rubrique=""):
     """Codification d'une dépense créée depuis le relevé : rubrique (LMNP, société) ou ligne 2072/2044."""
     if bien.comptabilite in ("lmnp", "societe"):
@@ -410,6 +482,18 @@ def appliquer(ligne, p):
                 piece.save(update_fields=["date_paiement"])
         ligne.bien = p.bien
         ligne.note = vente.texte_ventilation(p.ventilation)[:255]
+    elif p.nature == "depot":
+        T = MouvementDepot.Type
+        type_ = T.ENCAISSEMENT if ligne.montant > 0 else T.RESTITUTION
+        deja = (MouvementDepot.objects.filter(bail=p.bail, type=type_, montant=abs(ligne.montant), lignes_releve=None,
+                                              date__range=(ligne.date - timedelta(days=31), ligne.date + timedelta(days=31)))
+                .order_by("date").first())
+        if deja:  # déjà saisi dans le suivi des dépôts : on le relie, sans doublon
+            ligne.mouvement_depot, ligne.cree = deja, False
+        else:
+            ligne.mouvement_depot = MouvementDepot.objects.create(bail=p.bail, type=type_, date=ligne.date, montant=abs(ligne.montant),
+                                                                  mode=p.mode, justification=f"Relevé : {ligne.libelle}"[:255])
+            ligne.cree = True
     elif p.nature == "ignore":
         ligne.statut = LigneReleve.Statut.IGNOREE
     ligne.save()
@@ -433,6 +517,8 @@ def derapprocher(ligne):
             if piece.date_paiement == ligne.date and not piece.est_verrouillee():
                 piece.date_paiement = None
                 piece.save(update_fields=["date_paiement"])
+    if ligne.mouvement_depot_id and ligne.cree:
+        ligne.mouvement_depot.delete()
     if ligne.piece_id:
         if ligne.cree:
             ligne.piece.delete()
@@ -441,7 +527,8 @@ def derapprocher(ligne):
             ligne.piece.save(update_fields=["date_paiement"])
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
-                                                   bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None)
+                                                   bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None,
+                                                   mouvement_depot=None)
 
 
 class PieceRefusee(Exception):

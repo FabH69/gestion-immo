@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from . import rapprochement, releves
-from .models import (Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, PieceComptable, Pret,
+from .models import (Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, PieceComptable, Pret,
                      Proprietaire, RegleRapprochement, Versement)
 
 D = Decimal
@@ -704,3 +704,113 @@ class ModesSurAccueilCompta(Base):
         self.assertEqual(r.status_code, 403)
         self.compte.refresh_from_db()
         self.assertEqual(self.compte.mode, "releve")
+
+
+class DepotGarantieTests(Base):
+    """Dépôt de garantie encaissé ou rendu : relié au suivi des dépôts du bail, jamais compté comme loyer ni charge."""
+
+    def setUp(self):
+        super().setUp()
+        self.bail.depot_garantie = D("800")
+        self.bail.save()
+
+    def test_remboursement_de_caution_propose_et_valide(self):
+        l = self.ligne("VIR INST RBT CAUTION DURAND APT", "-800.00")
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.certitude, p.bail), ("depot", rapprochement.SURE, self.bail))
+        self.assertIn("rendu", p.titre)
+        rapprochement.appliquer(l, p)
+        m = MouvementDepot.objects.get()
+        self.assertEqual((m.bail, m.type, m.montant, m.date), (self.bail, MouvementDepot.Type.RESTITUTION, D("800.00"), l.date))
+        self.assertFalse(Versement.objects.exists())
+        self.assertFalse(PieceComptable.objects.exists())  # ni loyer, ni dépense : hors déclarations
+        rapprochement.derapprocher(l)
+        self.assertFalse(MouvementDepot.objects.exists())
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature, l.mouvement_depot), (LigneReleve.Statut.A_TRAITER, "", None))
+
+    def test_encaissement_de_depot_pas_un_loyer(self):
+        l = self.ligne("VIR DURAND DEPOT DE GARANTIE", "800.00")
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.bail), ("depot", self.bail))
+        rapprochement.appliquer(l, p)
+        self.assertEqual(MouvementDepot.objects.get().type, MouvementDepot.Type.ENCAISSEMENT)
+        self.assertFalse(Versement.objects.exists())
+
+    def test_depot_deja_saisi_relie_sans_doublon(self):
+        deja = MouvementDepot.objects.create(bail=self.bail, date=date(2026, 11, 2), montant=D("800"))
+        l = self.ligne("VIR CAUTION DURAND", "800.00")
+        rapprochement.appliquer(l, self.proposer(l))
+        self.assertEqual(MouvementDepot.objects.count(), 1)
+        l.refresh_from_db()
+        self.assertEqual((l.mouvement_depot, l.cree), (deja, False))
+        rapprochement.derapprocher(l)
+        self.assertTrue(MouvementDepot.objects.filter(pk=deja.pk).exists())  # saisi à la main : gardé
+
+    def test_choix_manuel_et_regle_retenue(self):
+        l = self.ligne("VIR INST RBT VH5", "-120.00")
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "choisir", "ligne": l.pk, "nature": "depot", "bail": self.garage.pk, "retenir": "1", "motif": "RBT VH5"},
+                             follow=True)
+        self.assertEqual(r.status_code, 200)
+        m = MouvementDepot.objects.get()
+        self.assertEqual((m.bail, m.type), (self.garage, MouvementDepot.Type.RESTITUTION))
+        regle = RegleRapprochement.objects.get()
+        self.assertEqual((regle.action, regle.bail), (RegleRapprochement.Action.DEPOT, self.garage))
+        autre = self.ligne("VIR INST RBT VH5 SOLDE", "-30.00", jour=date(2026, 11, 20))
+        p = self.proposer(autre)
+        self.assertEqual((p.nature, p.bail, p.certitude), ("depot", self.garage, rapprochement.SURE))
+
+    def test_option_dans_le_choix(self):
+        self.ligne("VIR INST RBT XYZ", "-700.00")
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
+        self.assertContains(r, "un dépôt de garantie rendu au locataire")
+
+
+class CategorieDepenseTests(Base):
+    """« Une dépense à créer » : catégorie comptable choisie (lignes 2044/2072 ou rubriques LMNP), retenue par la règle."""
+
+    def test_liste_des_categories_dans_le_choix(self):
+        self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
+        self.assertContains(r, "Dépense : catégorie")
+        self.assertContains(r, "Assurance PNO (ligne 8)")
+        self.assertContains(r, "Charges de copropriété (ligne 13)")
+
+    def test_depense_creee_dans_la_categorie_choisie_et_regle(self):
+        l = self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "8",
+                          "fournisseur": "Assureur", "retenir": "1", "motif": "ASSURANCE PNO"})
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.ligne, piece.montant, piece.bien), ("8", D("45.10"), self.bien))
+        self.assertEqual(RegleRapprochement.objects.get().rubrique, "8")
+        suivante = self.ligne("PRLV SEPA ASSURANCE PNO XYZ DEC", "-45.10", jour=date(2026, 12, 8))
+        p = self.proposer(suivante)
+        self.assertEqual((p.nature, p.rubrique, p.certitude), ("depense", "8", rapprochement.SURE))
+
+    def test_lmnp_rubrique(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")  # bien LMNP (sans passer par le régime de la SCI)
+        l = self.ligne("PRLV EDF CLIENT", "-62.40")
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "electricite"})
+        self.assertEqual(PieceComptable.objects.get().rubrique, "electricite")
+
+    def test_categories_courantes_en_tete(self):
+        noms = [l for _, l in rapprochement.FAMILLES_DEPENSE["foncier"][1][:3]]
+        self.assertEqual(noms, ["Charges de copropriété (ligne 13)", "Assurance PNO (ligne 8)",
+                                "Expertise comptable, syndic, frais de gestion (ligne 6)"])
+        self.assertEqual([c for c, _ in rapprochement.FAMILLES_DEPENSE["rubrique"][1][:3]], ["copro", "pno", "comptable"])
+        lmnp = dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1])  # dépenses suivies d'un meublé de courte durée
+        for code in ("commission", "menage", "consommables", "electricite", "eau", "fibre", "taxe_fonciere"):
+            self.assertIn(code, lmnp)
+        self.assertEqual(lmnp["commission"], "Conciergerie, commissions (Airbnb, Booking)")
+        self.assertEqual(len(lmnp), len(PieceComptable.LIBELLES_RUBRIQUES))  # aucune rubrique perdue
+
+    def test_depense_a_repartir_ouvre_la_page_scinder(self):
+        l = self.ligne("PRLV SYNDIC COPRO IMMEUBLE", "-300.00")
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
+                              "repartir": "1"})
+        piece = PieceComptable.objects.get()
+        self.assertRedirects(r, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/", fetch_redirect_response=False)

@@ -142,6 +142,10 @@ def _choix_manuel(request, ligne, ctx):
         agence = next((a for a in ctx.agences if str(a.pk) == request.POST.get("agence")), None)
         if agence:
             return P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence)
+    if nature == "depot":
+        bail = next((b for b in ctx.baux if str(b.pk) == request.POST.get("bail")), None)
+        if bail:
+            return rapprochement.depot_du_bail(ligne, bail)
     if nature == "ignore":
         return P("ignore", rapprochement.VERIFIER, "Ignorer")
     return None
@@ -152,10 +156,10 @@ def _retenir(request, ligne, p):
     if not request.POST.get("retenir") or not motif:
         return
     A = RegleRapprochement.Action
-    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "ignore": A.IGNORER}.get(p.nature)
+    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER}.get(p.nature)
     if action:
         RegleRapprochement.objects.update_or_create(compte=ligne.compte, motif=motif, defaults={
-            "action": action, "bail": p.bail if action == A.LOYER else None, "bien": p.bien if action == A.DEPENSE else None,
+            "action": action, "bail": p.bail if action in (A.LOYER, A.DEPOT) else None, "bien": p.bien if action == A.DEPENSE else None,
             "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur})
 
 
@@ -217,9 +221,14 @@ def releve(request):
                 rapprochement.appliquer(ligne, p)
                 _retenir(request, ligne, p)
                 messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} rapprochée : {p.titre}.")
+                if p.nature == "depense" and request.POST.get("repartir") and ligne.piece_id:
+                    # dépense à partager entre plusieurs biens ou catégories : page « Scinder la facture »
+                    return redirect("admin:patrimoine_piececomptable_scinder", ligne.piece_id)
         return redirect(retour)
     ctx = rapprochement.Contexte(compte)
-    toutes = list(compte.lignes.select_related("versement__bail__lot", "piece__bien", "pret", "bien").order_by("-date", "-pk"))
+    for b in ctx.biens:
+        b.famille_depense = rapprochement.famille_depense(b)
+    toutes = list(compte.lignes.select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
@@ -240,6 +249,7 @@ def releve(request):
         "nb_sures": len(compte_onglets["sures"]), "sans_justificatif": sans_justificatif, "imports": compte.imports.all()[:5],
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
+        "categories_depense": rapprochement.categories_depense(ctx.biens),
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
