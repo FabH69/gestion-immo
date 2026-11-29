@@ -152,6 +152,65 @@ SOLDE CREDITEUR AU 31/01/2026   + 2 001,00
         self.assertIn("Prelevement fournisseur energie", r.lignes[1].detail)
         self.assertEqual(r.controle[0], True)
 
+    def test_pdf_colonnes_debit_credit_credit_mutuel(self):
+        """Montants sans signe : le sens vient de la colonne (Débit ou Crédit) sous laquelle ils sont écrits."""
+        from weasyprint import HTML
+
+        html = """<pre style="font-size:8px">
+C/C EUROCOMPTE PRO SCI LES LILAS   N° 00012345601
+Date        Date valeur   Opération                                    Débit EUROS     Crédit EUROS
+                          SOLDE CREDITEUR AU 31/12/2025                                    1 500,00
+02/01/2026  02/01/2026    PRLV SEPA FOURNISSEUR ENERGIE                       62,40
+                          REF 123456 MANDAT ABC
+05/01/2026  05/01/2026    VIR DURAND LOYER JANVIER                                           840,00
+05/01/2026  05/01/2026    ECHEANCE PRET 00012345602                         1 234,56
+                          Total des mouvements                              1 296,96         840,00
+                          SOLDE CREDITEUR AU 31/01/2026                                    1 043,04
+</pre>"""
+        r = releves.lire("r.pdf", HTML(string=html).write_pdf())
+        self.assertEqual([(l.date, l.montant, l.libelle) for l in r.lignes], [
+            (date(2026, 1, 2), D("-62.40"), "PRLV SEPA FOURNISSEUR ENERGIE"),
+            (date(2026, 1, 5), D("840.00"), "VIR DURAND LOYER JANVIER"),
+            (date(2026, 1, 5), D("-1234.56"), "ECHEANCE PRET 00012345602")])
+        self.assertEqual(r.lignes[0].detail, "REF 123456 MANDAT ABC")
+        self.assertEqual((r.solde_debut, r.solde_fin, r.controle[0]), (D("1500.00"), D("1043.04"), True))
+
+    def test_pdf_colonnes_dates_courtes_et_valeur_apres_le_libelle(self):
+        """Dates « jj.mm » sans année (prise à la fin du relevé, décembre = année d'avant), date de valeur après le libellé."""
+        from weasyprint import HTML
+
+        html = """<pre style="font-size:8px">
+Date     Nature des opérations                       Valeur      Débit        Crédit
+         SOLDE CREDITEUR AU 15.12.2025                                          200,00
+29.12    FRAIS TENUE DE COMPTE                        31.12       3,00
+03.01    VIR SEPA RECU /DE MARTIN PAUL                03.01                     650,00
+12.01    PRLV SEPA ASSURANCE PNO                      12.01      45,10
+         TOTAL DES OPERATIONS                                    48,10         650,00
+         SOLDE CREDITEUR AU 15.01.2026                                          801,90
+</pre>"""
+        r = releves.lire("r.pdf", HTML(string=html).write_pdf())
+        self.assertEqual([(l.date, l.montant, l.libelle) for l in r.lignes], [
+            (date(2025, 12, 29), D("-3.00"), "FRAIS TENUE DE COMPTE"),
+            (date(2026, 1, 3), D("650.00"), "VIR SEPA RECU /DE MARTIN PAUL"),
+            (date(2026, 1, 12), D("-45.10"), "PRLV SEPA ASSURANCE PNO")])
+        self.assertEqual(r.controle[0], True)
+
+    def test_pdf_deux_comptes_iban_qui_ne_correspond_pas(self):
+        from weasyprint import HTML
+
+        html = """<pre style="font-size:9px">
+COMPTE COURANT N° 11112222333 44
+SOLDE CREDITEUR AU 31/12/2025  + 500,00
+10/01/2026 10/01/2026 VIR DURAND LOYER + 840,00
+SOLDE CREDITEUR AU 31/01/2026   + 1 340,00
+COMPTE COURANT N° 55556666777 88
+SOLDE CREDITEUR AU 31/12/2025  + 2 000,00
++ 1,0002/01/2026 01/01/2026 INTERETS CREDITEURS
+SOLDE CREDITEUR AU 31/01/2026   + 2 001,00
+</pre>"""
+        with self.assertRaisesMessage(releves.ReleveIllisible, "aucun ne correspond à l'IBAN"):
+            releves.lire("r.pdf", HTML(string=html).write_pdf(), "76000012345678901234")
+
     def test_pdf_sans_texte(self):
         from weasyprint import HTML
 
