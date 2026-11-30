@@ -460,6 +460,86 @@ class JustificatifTests(Base):
         self.assertFalse(PieceComptable.objects.exists())
 
 
+class ConciergerieJointeTests(TestCase):
+    """📎 Une facture de conciergerie jointe à une sortie du relevé est éclatée d'après la facture."""
+    URL = "/loyers/releve-de-banque/"
+
+    def setUp(self):
+        import tempfile
+
+        from django.test import override_settings
+
+        from .models import ParametresLCD, ReservationLCD
+
+        self._dossier = tempfile.TemporaryDirectory()
+        self._reglage = override_settings(PRIVE_ROOT=self._dossier.name)
+        self._reglage.enable()
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        self.proprio = Proprietaire.objects.create(nom="Martin", type=Proprietaire.Type.NOM_PROPRE)
+        self.bien = Bien.objects.create(proprietaire=self.proprio, nom="Studio du lac", adresse="1 rue", code_postal="69000", ville="Lyon",
+                                        comptabilite="lmnp")
+        self.lot = Lot.objects.create(bien=self.bien, designation="Studio", meuble=True, exploitation="courte")
+        ParametresLCD.objects.create(lot=self.lot, menage_par_sejour=28, consommables_par_sejour=2, commission_gestion=20)
+        ReservationLCD.objects.create(lot=self.lot, plateforme="airbnb", reference="HM1", arrivee=date(2026, 9, 4),
+                                      depart=date(2026, 9, 6), montant_brut=D("113.14"))
+        self.compte = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte LMNP", banque="Banque fictive",
+                                                    mode=CompteBancaire.Mode.RELEVE)
+
+    def tearDown(self):
+        self._reglage.disable()
+        self._dossier.cleanup()
+
+    def ligne(self, montant, jour=date(2026, 10, 8)):
+        return LigneReleve.objects.create(compte=self.compte, date=jour, libelle="PRLV CONCIERGERIE EXEMPLE", montant=D(montant),
+                                          empreinte=LigneReleve.calculer_empreinte(self.compte.pk, jour, D(montant), "x", 0))
+
+    def joindre(self, ligne, texte):
+        from .tests import FACTURE_CONCIERGERIE
+
+        with mock.patch("patrimoine.lecture_factures.texte_pdf", return_value=texte or FACTURE_CONCIERGERIE):
+            return self.client.post(f"{self.URL}?compte={self.compte.pk}",
+                                    {"action": "joindre", "ligne": ligne.pk,
+                                     "piece": SimpleUploadedFile("facture.pdf", b"%PDF-1.4 conciergerie fictive", content_type="application/pdf")})
+
+    def test_facture_lue_eclatee_en_commission_menage_consommables(self):
+        l = self.ligne("-180.43")
+        r = self.joindre(l, None)
+        piece = PieceComptable.objects.get(piece_mere__isnull=True)
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r.url.startswith(f"/comptabilite/conciergerie/{piece.pk}/"), r.url)  # rapport de contrôle
+        self.assertEqual((piece.rubrique, piece.montant, piece.date, piece.mois_concerne), ("commission", D("90.43"), date(2026, 10, 5), date(2026, 9, 1)))
+        self.assertEqual(piece.fournisseur, "Conciergerie Exemple")
+        self.assertTrue(piece.fichier)
+        parts = {p.rubrique: p.montant for p in piece.parts.all()}
+        self.assertEqual(parts, {"menage": D("84.00"), "consommables": D("6.00")})
+        self.assertEqual(sum(p.montant for p in piece.facture_complete), D("180.43"))  # = la sortie du relevé
+        self.assertTrue(all(p.date_paiement == date(2026, 10, 8) for p in piece.facture_complete))
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.piece), ("rapprochee", piece))
+        from .tests import FACTURE_CONCIERGERIE
+
+        with mock.patch("patrimoine.lecture_factures.texte_pdf", return_value=FACTURE_CONCIERGERIE):
+            controle = self.client.get(r.url)
+        self.assertContains(controle, "Ménage : 84,00")
+        rapprochement.derapprocher(l)  # remettre la ligne à traiter supprime la dépense et ses parts
+        self.assertFalse(PieceComptable.objects.exists())
+
+    def test_total_different_de_la_sortie_laisse_a_repartir(self):
+        l = self.ligne("-200.00")
+        r = self.joindre(l, None)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.rubrique, piece.montant, piece.preremplie), ("commission", D("200.00"), True))
+        self.assertTrue(r.url.startswith(f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/"), r.url)
+        page = self.client.get(r.url)
+        self.assertContains(page, "Proposition pour septembre 2026")  # estimation d'après les paramètres du logement
+
+    def test_autre_facture_reste_une_seule_depense(self):
+        l = self.ligne("-154.00")
+        r = self.joindre(l, FACTURE_FICTIVE)
+        self.assertEqual(PieceComptable.objects.count(), 1)
+        self.assertTrue(r.url.startswith(f"{self.URL}?compte={self.compte.pk}"), r.url)  # retour au relevé, pas de contrôle
+
+
 class TresorerieTests(Base):
     def test_apport_et_remboursement_associe_aller_retour(self):
         a = self.ligne("VIR M MARTIN PAUL RENFLOUEMENT", "1000", date(2026, 11, 2))

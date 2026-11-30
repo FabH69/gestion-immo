@@ -319,6 +319,17 @@ def releve(request):
                 except rapprochement.PieceRefusee as e:
                     messages.error(request, f"Pièce non jointe : {e}.")
                 else:
+                    ici = quote(retour + "#ligne-" + str(ligne.pk), safe="/")
+                    if getattr(piece, "conciergerie", None) == "eclatee":
+                        # facture de conciergerie éclatée d'après le PDF : on montre son contrôle avec les réservations
+                        messages.success(request, f"Facture de conciergerie jointe à la ligne du {ligne.date:%d/%m/%Y} et répartie "
+                                                  "en commission, ménage et consommables d'après la facture.")
+                        return redirect(f"{reverse('controle_conciergerie', args=[piece.pk])}?next={ici}")
+                    if getattr(piece, "conciergerie", None) == "a_repartir":
+                        messages.warning(request, f"Facture de conciergerie jointe à la ligne du {ligne.date:%d/%m/%Y}, mais elle n'a "
+                                                  "pas pu être lue en entier ou son total diffère de la sortie : vérifiez la répartition "
+                                                  "proposée et corrigez-la selon la facture.")
+                        return redirect(f"{reverse('admin:patrimoine_piececomptable_scinder', args=[piece.pk])}?next={ici}")
                     messages.success(request, f"Justificatif joint à la ligne du {ligne.date:%d/%m/%Y} : {piece}.")
         elif action in ("valider", "choisir") and ligne.statut == LigneReleve.Statut.A_TRAITER:
             if action == "valider":

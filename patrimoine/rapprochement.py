@@ -795,17 +795,81 @@ def peut_joindre(ligne):
     return bool(ligne.piece_id) if ligne.statut == LigneReleve.Statut.RAPPROCHEE else ligne.statut == LigneReleve.Statut.A_TRAITER
 
 
-def _lire_justificatif(fichier, bien):
-    """Fournisseur et codification lus dans le PDF (comme l'import des factures) ; {} pour une photo ou un PDF scanné."""
-    from . import compta
-    from .lecture_factures import analyser, texte_pdf
+def _texte_justificatif(fichier):
+    """Texte du PDF joint ; "" pour une photo ou un PDF scanné."""
+    from . import lecture_factures
 
     if not fichier.name.lower().endswith(".pdf"):
+        return ""
+    return lecture_factures.texte_pdf(fichier) or ""
+
+
+def _lire_justificatif(texte, bien):
+    """Fournisseur et codification lus dans le PDF (comme l'import des factures) ; {} pour une photo ou un PDF scanné."""
+    from . import compta
+    from .lecture_factures import analyser
+
+    if not texte:
         return {}
     par_rubrique = bien.comptabilite in compta.PAR_RUBRIQUE
-    lu = analyser(texte_pdf(fichier), par_rubrique=par_rubrique)
+    lu = analyser(texte, par_rubrique=par_rubrique)
     lu.update(compta.code_du_fournisseur(lu.get("fournisseur"), par_rubrique))
     return lu
+
+
+def _eclater_conciergerie(piece, texte, ligne):
+    """Facture de conciergerie jointe à une sortie du relevé (logement en courte durée, comptabilité par rubrique) :
+    - lue en entier et son total égal à la sortie : la dépense est éclatée en Commission (pièce qui porte le PDF), Ménage
+      et Consommables, aux montants de la facture, dans le mois des séjours → "eclatee" ;
+    - reconnue mais lue partiellement ou d'un autre montant : une seule dépense en Commission, que « Scinder » propose de
+      répartir d'après les paramètres du logement → "a_repartir" ;
+    - pas une facture de conciergerie (ou dépense déjà répartie) : None, rien ne change."""
+    from . import compta, conciergerie
+
+    if not texte or not piece.bien_id or piece.piece_mere_id or piece.parts.exists():
+        return None
+    bien = piece.bien
+    if bien.comptabilite not in compta.PAR_RUBRIQUE:
+        return None
+    lot = next((l for l in bien.lots.all() if l.exploitation == "courte"), None)
+    if not lot or not conciergerie.est_une_facture(texte):
+        return None
+    facture = conciergerie.lire(texte)
+    resultat = conciergerie.controler(lot, facture)
+    t, mois = resultat["totaux"], resultat["mois"]
+    titre = f"Facture {facture['numero'] or ''}".strip() + (f" – séjours de {MOIS_FR[mois.month - 1]} {mois.year}" if mois else "")
+    piece.mois_concerne = mois or piece.mois_concerne
+    if facture["fournisseur"]:
+        piece.fournisseur = facture["fournisseur"][:150]
+    d = facture["date"]
+    if d and ligne.date - timedelta(days=366) <= d <= ligne.date:
+        piece.date = d
+    lue = facture["total_ttc"] is None or abs(facture["total_ttc"] - t["ttc"]) <= Decimal("0.02")
+    ecart = (piece.montant or Decimal(0)) - t["ttc"]
+    if not lue or abs(ecart) > Decimal("0.02") or not t["honoraire"]:
+        piece.rubrique = "commission"
+        piece.libelle = titre[:200]
+        piece.preremplie = True
+        piece.notes = (f"Facture de conciergerie de {conciergerie._e(facture['total_ttc'] if facture['total_ttc'] is not None else t['ttc'])} "
+                       f"pour une sortie de {conciergerie._e(piece.montant)} : répartissez-la (bouton « répartir »).")
+        piece.save()
+        return "a_repartir"
+    # quelques centimes d'arrondi entre la facture et le relevé : pris sur la commission (la somme reste celle du relevé)
+    piece.rubrique, piece.preremplie = "commission", False
+    piece.montant = t["honoraire"] + ecart
+    piece.libelle = f"{titre} (honoraires)"[:200]
+    piece.notes = (f"Total de la facture : {conciergerie._e(t['ttc'])} TTC, réparti en honoraires, ménage et consommables "
+                   f"(joint depuis le relevé de banque).")
+    piece.save()
+    for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables")):
+        if montant:
+            PieceComptable.objects.create(piece_mere=piece, bien=bien, date=piece.date, date_paiement=piece.date_paiement,
+                                          fournisseur=piece.fournisseur, mois_concerne=piece.mois_concerne, montant=montant,
+                                          rubrique=rubrique, libelle=f"{titre} ({quoi})"[:200])
+    return "eclatee"
+
+
+MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
 
 @transaction.atomic
@@ -813,12 +877,15 @@ def joindre_piece(ligne, fichier, bien=None):
     """📎 Joint le justificatif à une sortie d'argent du relevé et renvoie la facture.
     - ligne déjà rapprochée d'une facture ou d'une dépense : le fichier va dans cette facture ;
     - ligne à traiter : si la proposition est une facture déjà saisie, elle est rapprochée ; sinon la dépense est créée
-      (montant et date du relevé, fournisseur et codification lus dans le PDF), avec le fichier joint.
+      (montant et date du relevé, fournisseur et codification lus dans le PDF), avec le fichier joint ;
+    - facture de conciergerie d'un logement en courte durée : la dépense est éclatée en commission, ménage et consommables
+      d'après la facture (piece.conciergerie = "eclatee"), ou laissée à répartir si elle est mal lue ("a_repartir").
     Le même fichier déjà enregistré comme facture non reliée : la ligne est rapprochée de cette facture."""
     if not peut_joindre(ligne):
         raise PieceRefusee("on ne joint une pièce qu'à une sortie d'argent reliée à une facture ou encore à traiter, "
                            "ou à un avoir déjà enregistré")
     empreinte = PieceComptable.calculer_empreinte(fichier)
+    texte = _texte_justificatif(fichier)
     proprietaire = ligne.compte.proprietaire
     if ligne.statut == LigneReleve.Statut.RAPPROCHEE:
         piece = ligne.piece
@@ -838,7 +905,7 @@ def joindre_piece(ligne, fichier, bien=None):
             bien = bien or p.bien or (ctx.biens[0] if len(ctx.biens) == 1 else None)
             if bien is None:
                 raise PieceRefusee("choisissez le bien de cette dépense")
-            lu = _lire_justificatif(fichier, bien)
+            lu = _lire_justificatif(texte, bien)
             regle = p.regle if p.nature == "depense" else None
             appliquer(ligne, Proposition("depense", VERIFIER, "Dépense", bien=bien,
                                          fournisseur=(regle and p.fournisseur) or lu.get("fournisseur") or p.fournisseur,
@@ -851,6 +918,7 @@ def joindre_piece(ligne, fichier, bien=None):
         raise PieceRefusee(f"la facture {piece} a déjà son justificatif")
     piece.fichier, piece.empreinte = fichier, empreinte
     piece.save(update_fields=["fichier", "empreinte", "date"])
+    piece.conciergerie = _eclater_conciergerie(piece, texte, ligne)
     return piece
 
 
