@@ -559,14 +559,18 @@ class PieceComptable(models.Model):
     RUBRIQUES = [
         ("Exploitation", [("commission", "Commission"), ("menage", "Ménage"), ("consommables", "Consommables")]),
         ("Charges du logement", [("electricite", "Électricité"), ("eau", "Eau"), ("fibre", "Fibre"), ("pno", "PNO"),
-                                 ("copro", "Charges copro"), ("comptable", "Comptable"), ("taxe_fonciere", "Taxe foncière"),
-                                 ("impots_taxes", "Impôts et taxes (CFE)"), ("entretien", "Réparation / entretien")]),
+                                 ("copro", "Charges copro"), ("comptable", "Comptable"), ("entretien", "Réparation / entretien")]),
+        ("Impôts et taxes", [("taxe_fonciere", "Taxe foncière"), ("impots_taxes", "CFE")]),
         ("Prêt", [("pret", "Rbt prêt (capital)"), ("interets_pret", "Intérêts d'emprunt"),
                   ("assurance_pret", "Assurance et frais de prêt")]),
+        ("Charges financières", [("interets_debit", "Intérêts débiteurs")]),
+        ("Produits financiers", [("produits_fin", "Produits financiers")]),
         ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
         ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)")]),
     ]
     LIBELLES_RUBRIQUES = {code: libelle for _, rubriques in RUBRIQUES for code, libelle in rubriques}
+    # rubriques de produits (intérêts reçus) : saisies en positif, elles viennent en déduction des charges du récapitulatif
+    PRODUITS = {"produits_fin"}
 
     # catégories des dépenses de la maison (résidence principale, hors comptabilité locative) : page « Ma maison »
     RUBRIQUES_MAISON = [("electricite", "Électricité"), ("chauffage", "Chauffage (gaz, fioul, bois)"), ("eau", "Eau et assainissement"),

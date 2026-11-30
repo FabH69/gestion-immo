@@ -898,6 +898,39 @@ class DepotGarantieTests(Base):
         self.assertContains(r, "un dépôt de garantie rendu au locataire")
 
 
+class RubriquesFinancieresTests(Base):
+    """Rubriques « Intérêts débiteurs » (charges financières) et « Produits financiers » (intérêts reçus)."""
+
+    def setUp(self):
+        super().setUp()
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+
+    def test_agios_et_interets_recus_sur_le_releve(self):
+        from . import compta
+
+        agios = self.ligne("INTERETS DEBITEURS 3EME TRIM", "-18.40", date(2026, 10, 1))
+        p = self.proposer(agios)
+        self.assertEqual((p.nature, p.rubrique, p.bien), ("depense", "interets_debit", self.bien))
+        rapprochement.appliquer(agios, p)
+        self.assertEqual(PieceComptable.objects.get().get_rubrique_display(), "Intérêts débiteurs")
+        recus = self.ligne("INTERETS CREDITEURS 2026", "12.30", date(2026, 10, 2))
+        p = self.proposer(recus)
+        self.assertEqual((p.nature, p.rubrique), ("avoir", "produits_fin"))
+        rapprochement.appliquer(recus, p)
+        produit = PieceComptable.objects.get(rubrique="produits_fin")
+        self.assertEqual((produit.montant, produit.get_rubrique_display()), (D("12.30"), "Produits financiers"))
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["produits_fin"][10]["montant"], D("-12.30"))  # vient en déduction des charges
+        self.assertEqual(d["interets_debit"][10]["montant"], D("18.40"))
+        self.assertIn("Charges financières", [g for g, _ in PieceComptable.RUBRIQUES])
+        self.assertIn("Produits financiers", [g for g, _ in PieceComptable.RUBRIQUES])
+
+    def test_compte_en_revenus_fonciers_interets_ignores(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="foncier")
+        self.assertEqual(self.proposer(self.ligne("INTERETS CREDITEURS 2026", "12.30")).nature, "ignore")
+
+
 class CategorieDepenseTests(Base):
     """« Une dépense à créer » : catégorie comptable choisie (lignes 2044/2072 ou rubriques LMNP), retenue par la règle."""
 

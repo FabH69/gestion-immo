@@ -149,8 +149,9 @@ def proposer(ligne, ctx):
     if p:
         return p
     if ligne.montant > 0:
-        return _vente(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne) or Proposition()
-    return _rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _frais(ligne, ctx) or Proposition()
+        return _vente(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne, ctx) or Proposition()
+    return (_rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _interets_debit(ligne, ctx) or _frais(ligne, ctx)
+            or Proposition())
 
 
 def _depuis_regle(ligne, regle, ctx):
@@ -486,10 +487,26 @@ def _loyer(ligne, ctx):
     return None
 
 
-def _interets(ligne):
-    if {"INTERETS", "INTERET", "REMUNERATION"} & set(ligne.texte.split()):
-        return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
-    return None
+def _interets(ligne, ctx):
+    """Intérêts reçus sur le compte : produit financier d'une société ou d'un LMNP (rubrique « Produits financiers ») ;
+    pour un compte en revenus fonciers, à ignorer (hors annexe 2072 / 2044)."""
+    if not {"INTERETS", "INTERET", "REMUNERATION"} & set(ligne.texte.split()):
+        return None
+    bien = ctx.biens[0] if len(ctx.biens) == 1 else None
+    if bien and bien.comptabilite in ("lmnp", "societe"):
+        return Proposition("avoir", VERIFIER, f"Intérêts du compte : produit financier – {bien}", "intérêts reçus",
+                           bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="produits_fin")
+    return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
+
+
+def _interets_debit(ligne, ctx):
+    """Agios, intérêts débiteurs du découvert : charge financière (rubrique « Intérêts débiteurs »)."""
+    mots = set(ligne.texte.split())
+    if not ("AGIOS" in mots or ({"INTERETS", "INTERET"} & mots and any(m.startswith("DEBIT") for m in mots))):
+        return None
+    bien = ctx.biens[0] if len(ctx.biens) == 1 else None
+    return Proposition("depense", VERIFIER if bien else AUCUNE, "Intérêts débiteurs : créer une dépense" + (f" – {bien}" if bien else " (choisir le bien)"),
+                       "agios, intérêts débiteurs", bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="interets_debit")
 
 
 def vente_du_bien(ligne, bien, certitude=VERIFIER, pourquoi=""):
@@ -613,8 +630,9 @@ FAMILLES_DEPENSE = {
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
          "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
-         "impots_taxes": "Impôts et taxes (CFE)", "frais_bancaires": "Frais bancaires",
-         "entretien": "Réparation, entretien (plombier, électricien…)"}), "autre"),
+         "impots_taxes": "CFE (cotisation foncière des entreprises)", "frais_bancaires": "Frais bancaires",
+         "entretien": "Réparation, entretien (plombier, électricien…)", "interets_debit": "Intérêts débiteurs, agios",
+         "produits_fin": "Produits financiers (intérêts reçus)"}), "autre"),
     "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
 }
 
@@ -726,9 +744,11 @@ def appliquer(ligne, p):
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
+        produit = p.rubrique in PieceComptable.PRODUITS and p.bien and p.bien.comptabilite in ("lmnp", "societe")
         piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date,
                                               fournisseur=(p.fournisseur or ligne.libelle)[:150],
-                                              libelle=f"Avoir : {ligne.libelle}"[:200], montant=-ligne.montant,
+                                              libelle=(f"Intérêts reçus : {ligne.libelle}" if produit else f"Avoir : {ligne.libelle}")[:200],
+                                              montant=ligne.montant if produit else -ligne.montant,
                                               notes=f"Remboursement reçu sur le relevé de banque{origine}",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
