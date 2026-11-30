@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -85,8 +86,10 @@ def _lot_de_la_piece(piece):
 
 
 def _pieces_liees(principale):
-    """Pièces Ménage et Consommables créées avec la facture (elles renvoient à la pièce qui porte le PDF)."""
-    return list(PieceComptable.objects.filter(bien=principale.bien, notes__contains=f"pièce n° {principale.pk} (PDF").order_by("rubrique"))
+    """Pièces Ménage et Consommables créées avec la facture (elles renvoient à la pièce qui porte le PDF, ou en sont les parts
+    quand la facture a été jointe à une sortie du relevé de banque)."""
+    return list(PieceComptable.objects.filter(Q(bien=principale.bien, notes__contains=f"pièce n° {principale.pk} (PDF")
+                                              | Q(piece_mere=principale)).order_by("rubrique"))
 
 
 def factures_conciergerie(regime=None):
