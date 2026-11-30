@@ -774,7 +774,7 @@ class CandidatureEtGarantTests(TestCase):
         self.client.post("/admin/patrimoine/candidature/", {"action": "delete_selected", "post": "yes", "_selected_action": [c.pk]})
         self.assertFalse(Candidature.objects.filter(pk=c.pk).exists())
 
-    def test_retenir_et_preparer_le_bail(self):
+    def test_retenir_puis_creer_le_bail(self):
         from urllib.parse import parse_qs, urlparse
 
         from .models import Candidature, ChangementLocataire, PieceCandidature
@@ -788,63 +788,140 @@ class CandidatureEtGarantTests(TestCase):
         autre = Candidature.objects.create(lot=self.lot, statut="recue", nom="Martin")
         changement = ChangementLocataire.objects.create(lot=self.lot, date_arrivee=date(2026, 12, 1))
         self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
-        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Retenir et préparer le bail")
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Retenir ce candidat")
+        # 1. retenir : statut, autres candidatures, tâche ; pas encore de locataire
         r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/change/")
+        c.refresh_from_db()
+        autre.refresh_from_db()
+        self.assertEqual((c.statut, autre.statut), ("retenue", "refusee"))
+        self.assertFalse(Locataire.objects.filter(nom="Durand").exists())
+        self.assertTrue(changement.taches.get(libelle__startswith="Étudier les dossiers").faite)
+        fiche = self.client.get(r["Location"]).content.decode()
+        self.assertIn(f"/candidature/{c.jeton}/bail/", fiche)
+        self.assertIn("Créer le bail sans attendre", fiche)
+        # 2. le candidat complète la 2e étape (l'ancien lien y mène)
+        self.client.logout()
+        self.assertRedirects(self.client.get(f"/candidature/{c.jeton}/"), f"/candidature/{c.jeton}/bail/")
+        page = self.client.get(f"/candidature/{c.jeton}/bail/").content.decode()
+        self.assertIn("votre candidature est retenue", page)
+        self.assertIn('name="piece-visa"', page)
+        self.assertNotIn("garants-TOTAL_FORMS", page)  # Visale : pas de garant
+        donnees = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                   "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+                   "cotitulaires-0-prenom": "Tom", "cotitulaires-0-nom": "Durand", "cotitulaires-0-date_naissance": "1994-01-02",
+                   "cotitulaires-0-lieu_naissance": "Lyon"}
+        self.assertContains(self.client.post(f"/candidature/{c.jeton}/bail/", donnees), "dossier de bail")
+        self.client.post(f"/candidature/{c.jeton}/bail/", donnees)  # envoyé 2 fois : pas de doublon
+        self.assertEqual(c.cotitulaires.count(), 1)
+        c.refresh_from_db()
+        self.assertTrue(c.complete_le)
+        # 3. créer le bail : locataire + autre titulaire, bail pré-rempli
+        self.client.force_login(User.objects.get(username="admin"))
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), ">Créer le bail</button>")
+        r = self.client.post(f"/candidatures/{c.pk}/creer-bail/")
         url = urlparse(r["Location"])
         self.assertEqual(url.path, "/admin/patrimoine/bail/add/")
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
-        locataire = Locataire.objects.get(nom="Durand")
-        self.assertEqual((q["lot"], q["locataires"], q["type"], q["date_debut"]), (str(self.lot.pk), str(locataire.pk), "meuble", "01/12/2026"))
+        lea, tom = Locataire.objects.get(prenom="Léa"), Locataire.objects.get(prenom="Tom")
+        self.assertEqual((q["lot"], q["locataires"], q["type"], q["date_debut"]),
+                         (str(self.lot.pk), f"{lea.pk},{tom.pk}", "meuble", "01/12/2026"))
         self.assertEqual((Decimal(q["loyer_hc"]), Decimal(q["depot_garantie"]), q["type_garantie"]), (Decimal("600"), Decimal("1200"), "visale"))
-        self.assertEqual(sorted(locataire.documents.values_list("type", flat=True)), ["identite", "justificatif"])
-        autre.refresh_from_db()
-        self.assertEqual(autre.statut, "refusee")
-        self.assertTrue(changement.taches.get(libelle__startswith="Étudier les dossiers").faite)
-        page = self.client.get(r["Location"]).content.decode()
-        self.assertIn('value="600', page)
+        self.assertEqual(lea.adresse_actuelle, "3 rue Neuve\n69003 Lyon")
+        self.assertEqual(sorted(lea.documents.values_list("type", flat=True)), ["identite", "justificatif"])
+        self.assertIn('value="600', self.client.get(r["Location"]).content.decode())
+        # second clic : même locataire, pas de doublon
+        self.client.post(f"/candidatures/{c.pk}/creer-bail/")
+        self.assertEqual(Locataire.objects.filter(nom="Durand").count(), 2)
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Rouvrir le bail pré-rempli")
+        self.client.logout()
+        self.assertContains(self.client.get(f"/candidature/{c.jeton}/bail/"), "Votre dossier est complet")
 
-    def test_formulaire_public_puis_creation_du_locataire(self):
+    def test_deux_etapes_avec_garant_et_double_envoi(self):
         import tempfile
 
+        from django.core import mail
         from django.core.files.uploadedfile import SimpleUploadedFile
         from django.test import override_settings
 
-        from .models import Candidature
+        from .models import Candidature, ParametresMail
 
-        c = Candidature.objects.create(lot=self.lot, type_garantie="garant")  # type de caution choisi avant l'envoi
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien")
+        c = Candidature.objects.create(lot=self.lot, type_garantie="garant", email="lea@example.com")
         url = f"/candidature/{c.jeton}/"
-        page = self.client.get(url)  # sans connexion
-        self.assertContains(page, "Second garant")
-        self.assertContains(page, 'name="adresse_code_postal"')
-        base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000", "adresse_rue": "3 rue Neuve",
-                "adresse_code_postal": "69003", "adresse_ville": "Lyon", "situation": "cdi", "revenus_mensuels": "2400",
-                "consentement": "on", "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0", "garants-MIN_NUM_FORMS": "0",
-                "garants-MAX_NUM_FORMS": "2"}
+        page = self.client.get(url).content.decode()  # sans connexion
+        self.assertIn('name="garant_lien"', page)
+        self.assertNotIn('name="date_naissance"', page)  # état civil complet : 2e étape
+        self.assertNotIn('name="adresse_rue"', page)
+        self.assertNotIn("Second garant", page)
+        base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000", "situation": "cdi",
+                "revenus_mensuels": "2400", "consentement": "on"}
         r = self.client.post(url, base)
-        self.assertContains(r, "Ce champ est obligatoire")  # le premier garant est demandé
-        garant = {"garants-0-prenom": "Paul", "garants-0-nom": "Durand", "garants-0-date_naissance": "1965-04-02",
-                  "garants-0-lieu_naissance": "Lyon", "garants-0-adresse_rue": "5 rue Haute", "garants-0-code_postal": "69005",
-                  "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345",
-                  "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF-1.4 test", content_type="application/pdf")}
-        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
-            r = self.client.post(url, {**base, "type_garantie": "visale", **garant})
+        self.assertContains(r, "Ce champ est obligatoire")  # lien, revenus et profession du garant
+        base.update(garant_lien="père", garant_revenus="3500", garant_profession="Comptable")
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive, ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            r = self.client.post(url, {**base, "type_garantie": "visale", "piece-salaires": [SimpleUploadedFile("b1.pdf", b"%PDF")]})
             self.assertContains(r, "Merci Léa")
+            # double clic : même envoi une seconde fois → rien en double, pas de second mail
+            self.client.post(url, {**base, "piece-salaires": [SimpleUploadedFile("b1.pdf", b"%PDF")]})
             c.refresh_from_db()
-            self.assertEqual((c.statut, c.type_garantie), ("recue", "garant"))  # le choix du propriétaire ne change pas
-            self.assertEqual(c.adresse_complete, "3 rue Neuve\n69003 Lyon")
-            self.assertEqual(c.taux_effort(Decimal("800")), 33)
-            locataire = c.creer_locataire()
-            self.assertEqual(locataire.adresse_actuelle, "3 rue Neuve\n69003 Lyon")
-            g = locataire.garants.get()
-            self.assertEqual((g.prenom, g.nom, g.lien, g.piece_identite_numero), ("Paul", "Durand", "père", "X12345"))
-            self.assertEqual(g.adresse, "5 rue Haute\n69005 Lyon")
-            fichier = g.piece_identite_fichier.url
-            self.assertTrue(fichier.startswith("/prive/pieces-identite/"))
-            self.assertEqual(self.client.get(fichier).status_code, 302)  # pas connecté : vers la connexion
+            self.assertEqual((c.statut, c.type_garantie, c.garant_lien), ("recue", "garant", "père"))
+            self.assertEqual(c.pieces.filter(type="salaires").count(), 1)
+            self.assertEqual(len([m for m in mail.outbox if m.to == ["proprio@gmail.com"]]), 1)
+            # correction plus tard : la dernière version est gardée, pièces d'un autre type conservées
+            Candidature.objects.filter(pk=c.pk).update(recue_le=c.recue_le - __import__("datetime").timedelta(hours=1))
+            self.assertContains(self.client.get(url), "Dossier déjà envoyé")
+            self.client.post(url, {**base, "revenus_mensuels": "2600", "piece-impots": [SimpleUploadedFile("avis.pdf", b"%PDF")]})
+            c.refresh_from_db()
+            self.assertEqual(c.revenus_mensuels, 2600)
+            self.assertEqual(sorted(c.pieces.values_list("type", flat=True)), ["impots", "salaires"])
+            self.assertTrue(mail.outbox[-1].subject.startswith("Dossier mis à jour"))
+            # retenu : 2e lien envoyé automatiquement
             self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
-            self.assertEqual(b"".join(self.client.get(fichier).streaming_content), b"%PDF-1.4 test")
-            self.assertEqual(self.client.get("/prive/../config/settings.py").status_code, 404)
+            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+            self.assertEqual(mail.outbox[-1].to, ["lea@example.com"])
+            self.assertIn(f"/candidature/{c.jeton}/bail/", mail.outbox[-1].body)
+            self.assertIn("Compléter mon dossier de bail", mail.outbox[-1].alternatives[0][0])
             self.client.logout()
+            bail_url = f"{url}bail/"
+            page = self.client.get(bail_url).content.decode()
+            self.assertIn('value="père"', page)  # résumé de la 1re étape repris
+            self.assertIn("Second garant", page)
+            self.assertIn('name="piece-assurance"', page)
+            self.assertIn('name="piece-rib"', page)
+            etape2 = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                      "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+                      "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
+            r = self.client.post(bail_url, etape2)
+            self.assertContains(r, "Ce champ est obligatoire")  # le garant détaillé est demandé
+            garant = {"garants-0-prenom": "Paul", "garants-0-nom": "Durand", "garants-0-date_naissance": "1965-04-02",
+                      "garants-0-lieu_naissance": "Lyon", "garants-0-adresse_rue": "5 rue Haute", "garants-0-code_postal": "69005",
+                      "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345"}
+            r = self.client.post(bail_url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF-1.4 test"),
+                                            "piece-assurance": [SimpleUploadedFile("assur.pdf", b"%PDF")]})
+            self.assertContains(r, "Merci Léa")
+            # renvoyé (sans refaire la copie de la pièce d'identité) : un seul garant, copie gardée
+            self.client.post(bail_url, {**etape2, **garant, "garants-0-piece_identite_numero": "Y999"})
+            c.refresh_from_db()
+            g = c.garants.get()
+            self.assertEqual(g.piece_identite_numero, "Y999")
+            self.assertTrue(g.piece_identite_fichier.name)
+            self.assertEqual(c.adresse_complete, "3 rue Neuve\n69003 Lyon")
+            self.assertTrue(any(m.subject.startswith("Dossier de bail complété") for m in mail.outbox))
+            # création du locataire : garant détaillé, assurance rangée, date d'attestation pré-remplie
+            self.client.force_login(User.objects.get(username="admin"))
+            r = self.client.post(f"/candidatures/{c.pk}/creer-bail/")
+            self.assertIn("date_attestation_assurance=", r["Location"])
+            locataire = Locataire.objects.get(prenom="Léa")
+            lg = locataire.garants.get()
+            self.assertEqual((lg.prenom, lg.lien, lg.adresse), ("Paul", "père", "5 rue Haute\n69005 Lyon"))
+            self.assertIn("assurance", locataire.documents.values_list("type", flat=True))
+            fichier = lg.piece_identite_fichier.url
+            self.assertEqual(b"".join(self.client.get(fichier).streaming_content), b"%PDF-1.4 test")
+            self.client.logout()
+            self.assertEqual(self.client.get(fichier).status_code, 302)  # pas connecté : vers la connexion
+        c.statut = "refusee"
+        c.save()
         self.assertContains(self.client.get(url), "clôturé")
         self.assertEqual(self.client.get("/candidature/inconnu/").status_code, 404)
 

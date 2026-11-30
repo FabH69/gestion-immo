@@ -11,17 +11,21 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
-from ..forms import CandidatureForm
 from ..models import PieceCandidature, Candidature, Lot
 from .communs import _pdf
 
 
-def _verifier_pieces(request):
+PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "visale", "caf", "autre"]
+PIECES_BAIL = ["visa", "assurance", "rib"]
+DOUBLE_CLIC = 120  # secondes : un second envoi aussi rapproché ne redéclenche pas de mail
+
+
+def _verifier_pieces(request, types=None):
     """Justificatifs : 10 Mo maximum par fichier, PDF ou photo ; renvoie les erreurs par type de pièce."""
     from ..forms import EXTENSIONS_PIECE, TAILLE_MAX_PIECE
 
     erreurs = {}
-    for type_piece, _ in PieceCandidature.Type.choices:
+    for type_piece in types or PieceCandidature.Type.values:
         for f in request.FILES.getlist(f"piece-{type_piece}"):
             if f.size > TAILLE_MAX_PIECE:
                 erreurs[type_piece] = f"« {f.name} » est trop lourd : 10 Mo maximum par fichier."
@@ -30,45 +34,158 @@ def _verifier_pieces(request):
     return erreurs
 
 
+def _remplacer_pieces(request, candidature, types):
+    """Dernier envoi retenu : les fichiers redéposés pour un type remplacent les précédents de ce type ; les autres restent."""
+    for type_piece in types:
+        fichiers = request.FILES.getlist(f"piece-{type_piece}")
+        if fichiers:
+            candidature.pieces.filter(type=type_piece).delete()
+            for f in fichiers:
+                PieceCandidature.objects.create(candidature=candidature, type=type_piece, fichier=f)
+
+
+def _types_pieces(candidature, types, erreurs):
+    libelles = dict(PieceCandidature.Type.choices)
+    return [{"code": c, "libelle": libelles[c], "erreur": erreurs.get(c), "deja": candidature.pieces.filter(type=c).count()}
+            for c in types]
+
+
+def _remplacer(formset, anciens, garder_fichier=None):
+    """Remplace les lignes déjà reçues (garants, cotitulaires) par celles du dernier envoi, sans doublon.
+    Un fichier non redéposé est repris de la ligne de même rang."""
+    nouveaux = [f.save(commit=False) for f in formset.forms if f.has_changed() and f.is_valid() and f.cleaned_data]
+    for i, obj in enumerate(nouveaux):
+        if garder_fichier and not getattr(obj, garder_fichier) and i < len(anciens) and getattr(anciens[i], garder_fichier):
+            setattr(obj, garder_fichier, getattr(anciens[i], garder_fichier).name)
+    for a in anciens:
+        a.delete()
+    for obj in nouveaux:
+        obj.pk = None
+        obj.candidature = formset.instance
+        obj.save()
+
+
+def _initial(objets, champs):
+    return [{c: getattr(o, c) for c in champs} for o in objets]
+
+
 def candidature_publique(request, jeton):
-    """Formulaire envoyé au futur locataire : accessible sans compte, via un lien personnel."""
-    from ..forms import GarantsFormSet
+    """1re étape, envoyée au futur locataire : accessible sans compte, via un lien personnel.
+    Un nouvel envoi remplace le précédent (réponses, garants, justificatifs du même type)."""
+    from ..forms import CandidatureForm
 
     candidature = get_object_or_404(Candidature.objects.select_related("lot__bien"), jeton=jeton)
+    if candidature.statut == Candidature.Statut.RETENUE:
+        return redirect("candidature_bail", jeton=jeton)
     lot = candidature.lot
-    ferme = candidature.statut in (Candidature.Statut.RETENUE, Candidature.Statut.REFUSEE)
+    ferme = candidature.statut == Candidature.Statut.REFUSEE
+    deja = candidature.recue_le
     if request.method == "POST" and not ferme:
         form = CandidatureForm(request.POST, instance=candidature)
-        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants")
-        avec_garant = (candidature.type_garantie or request.POST.get("type_garantie")) == "garant"
-        if avec_garant:
-            garants.forms[0].empty_permitted = False
-        erreurs_pieces = _verifier_pieces(request)
-        if form.is_valid() and (not avec_garant or garants.is_valid()) and not erreurs_pieces:
+        erreurs_pieces = _verifier_pieces(request, PIECES_SELECTION)
+        if form.is_valid() and not erreurs_pieces:
             candidature = form.save(commit=False)
             candidature.statut = Candidature.Statut.RECUE
             candidature.recue_le = timezone.now()
+            if candidature.type_garantie != "garant":
+                candidature.garant_lien = candidature.garant_profession = ""
+                candidature.garant_revenus = None
             candidature.save()
-            if avec_garant:
-                garants.instance = candidature
-                garants.save()
-            for type_piece, _ in PieceCandidature.Type.choices:
-                for f in request.FILES.getlist(f"piece-{type_piece}"):
-                    PieceCandidature.objects.create(candidature=candidature, type=type_piece, fichier=f)
+            _remplacer_pieces(request, candidature, PIECES_SELECTION)
             from .. import mails
 
-            mails.dossier_recu(candidature, request)
-            return render(request, "patrimoine/candidature_merci.html", {"candidature": candidature, "lot": lot})
+            if not deja or (candidature.recue_le - deja).total_seconds() > DOUBLE_CLIC:
+                mails.dossier_recu(candidature, request, mise_a_jour=bool(deja))
+            return render(request, "patrimoine/candidature_merci.html", {"candidature": candidature, "lot": lot, "mise_a_jour": bool(deja)})
     else:
         form = CandidatureForm(instance=candidature)
-        garants = GarantsFormSet(instance=candidature, prefix="garants")
         erreurs_pieces = {}
-    types_pieces = [{"code": c, "libelle": l, "erreur": erreurs_pieces.get(c), "deja": candidature.pieces.filter(type=c).count()}
-                    for c, l in PieceCandidature.Type.choices]
     return render(request, "patrimoine/candidature_formulaire.html", {
-        "form": form, "garants": garants, "types_pieces": types_pieces, "candidature": candidature, "lot": lot, "bien": lot.bien, "ferme": ferme,
-        "loyer_indicatif": candidature.loyer_affiche,
+        "form": form, "types_pieces": _types_pieces(candidature, PIECES_SELECTION, erreurs_pieces), "candidature": candidature,
+        "lot": lot, "bien": lot.bien, "ferme": ferme, "deja": deja, "loyer_indicatif": candidature.loyer_affiche,
     })
+
+
+def candidature_bail(request, jeton):
+    """2e étape, pour le candidat retenu : état civil, adresse, autres titulaires, garants détaillés, Visale, assurance, RIB.
+    Comme la 1re étape, un nouvel envoi remplace le précédent."""
+    from ..forms import CandidatureBailForm, CotitulairesFormSet, GarantsFormSet
+
+    candidature = get_object_or_404(Candidature.objects.select_related("lot__bien"), jeton=jeton)
+    if candidature.statut != Candidature.Statut.RETENUE:
+        return redirect("candidature_publique", jeton=jeton)
+    lot = candidature.lot
+    ferme = bool(candidature.locataire_id)
+    deja = candidature.complete_le
+    avec_garant = candidature.type_garantie == "garant"
+    garants_existants = list(candidature.garants.all())
+    cotitulaires_existants = list(candidature.cotitulaires.all())
+    vides = {"queryset": candidature.garants.none()}
+    if request.method == "POST" and not ferme:
+        form = CandidatureBailForm(request.POST, instance=candidature)
+        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants", **vides)
+        cotitulaires = CotitulairesFormSet(request.POST, instance=candidature, prefix="cotitulaires",
+                                           queryset=candidature.cotitulaires.none())
+        if avec_garant:
+            garants.forms[0].empty_permitted = False
+        erreurs_pieces = _verifier_pieces(request, PIECES_BAIL)
+        if form.is_valid() and (not avec_garant or garants.is_valid()) and cotitulaires.is_valid() and not erreurs_pieces:
+            candidature = form.save(commit=False)
+            candidature.complete_le = timezone.now()
+            candidature.save()
+            if avec_garant:
+                _remplacer(garants, garants_existants, "piece_identite_fichier")
+            _remplacer(cotitulaires, cotitulaires_existants)
+            _remplacer_pieces(request, candidature, PIECES_BAIL)
+            from .. import mails
+
+            if not deja or (candidature.complete_le - deja).total_seconds() > DOUBLE_CLIC:
+                mails.dossier_bail_complete(candidature, request, mise_a_jour=bool(deja))
+            return render(request, "patrimoine/candidature_merci.html", {"candidature": candidature, "lot": lot, "bail": True,
+                                                                           "mise_a_jour": bool(deja)})
+    else:
+        form = CandidatureBailForm(instance=candidature)
+        champs_g = ["civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "adresse_rue", "code_postal", "ville",
+                    "email", "telephone", "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
+        if garants_existants:
+            initial = _initial(garants_existants, champs_g)
+        elif candidature.garant_lien or candidature.garant_revenus:
+            initial = [{"lien": candidature.garant_lien, "profession": candidature.garant_profession,
+                        "revenus_mensuels": candidature.garant_revenus}]
+        else:
+            initial = []
+        garants = GarantsFormSet(instance=candidature, prefix="garants", initial=initial, **vides)
+        cotitulaires = CotitulairesFormSet(instance=candidature, prefix="cotitulaires", queryset=candidature.cotitulaires.none(),
+                                           initial=_initial(cotitulaires_existants, ["civilite", "prenom", "nom", "date_naissance",
+                                                                                     "lieu_naissance", "email", "telephone"]))
+        erreurs_pieces = {}
+    fichiers_garants = [bool(g.piece_identite_fichier) for g in garants_existants]
+    return render(request, "patrimoine/candidature_bail.html", {
+        "form": form, "garants": garants, "cotitulaires": cotitulaires, "avec_garant": avec_garant, "fichiers_garants": fichiers_garants,
+        "types_pieces": _types_pieces(candidature, PIECES_BAIL, erreurs_pieces), "candidature": candidature, "lot": lot,
+        "bien": lot.bien, "ferme": ferme, "deja": deja,
+    })
+
+
+@staff_member_required
+@require_POST
+def creer_bail_candidature(request, pk):
+    """Candidat retenu : crée le locataire (avec garants, pièces et autres titulaires), puis ouvre un bail pré-rempli.
+    Une seule création : un second clic rouvre le bail pré-rempli avec le même locataire."""
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    c = get_object_or_404(Candidature.objects.select_related("lot__bien"), pk=pk)
+    if c.statut != Candidature.Statut.RETENUE:
+        messages.warning(request, "Retenez d'abord ce candidat.")
+        return redirect("admin:patrimoine_candidature_change", pk)
+    nouveau = not c.locataire_id
+    locataire = c.creer_locataire()
+    autres = c.creer_cotitulaires() if nouveau else []
+    if nouveau:
+        messages.success(request, f"Locataire {locataire} créé avec ses garants et ses pièces. Vérifiez le bail pré-rempli puis enregistrez.")
+    return redirect(reverse("admin:patrimoine_bail_add") + "?" + urlencode(c.valeurs_bail(locataire, autres)))
 
 
 @staff_member_required
@@ -98,7 +215,7 @@ def preparer_mail_candidature(request, pk):
     c = get_object_or_404(Candidature.objects.select_related("lot__bien"), pk=pk)
     lien = mails.lien_candidature(c, request)
     brouillon = Brouillon(policy=SMTP)
-    brouillon["Subject"] = f"Votre dossier de location – {c.lot.designation}"
+    brouillon["Subject"] = mails.objet_invitation(c)
     if c.email:
         brouillon["To"] = c.email
     brouillon["X-Unsent"] = "1"
@@ -121,7 +238,7 @@ def envoyer_lien_candidature(request, pk):
         c.save(update_fields=["email"])
     if not email:
         messages.error(request, "Renseignez d'abord l'e-mail du candidat.")
-    elif mails.envoyer([email], f"Votre dossier de location – {c.lot.designation}",
+    elif mails.envoyer([email], mails.objet_invitation(c),
                        mails.texte_invitation(c, lien := mails.lien_candidature(c, request)),
                        html=mails.html_invitation(c, lien)):
         messages.success(request, f"Lien envoyé à {email}.")

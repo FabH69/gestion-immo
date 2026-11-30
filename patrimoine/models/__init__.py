@@ -21,6 +21,7 @@ from .relocation import (  # noqa: F401
     Annonce,
     Candidature,
     ChangementLocataire,
+    CotitulaireCandidature,
     GarantCandidature,
     ModeleAnnonce,
     PieceCandidature,

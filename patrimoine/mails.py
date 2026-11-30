@@ -45,7 +45,24 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
 def lien_candidature(candidature, request):
     from django.urls import reverse
 
-    return request.build_absolute_uri(reverse("candidature_publique", args=[candidature.jeton]))
+    nom = "candidature_bail" if candidature.statut == "retenue" else "candidature_publique"
+    return request.build_absolute_uri(reverse(nom, args=[candidature.jeton]))
+
+
+def objet_invitation(candidature):
+    if candidature.statut == "retenue":
+        return f"Votre dossier est retenu – {candidature.lot.designation}"
+    return f"Votre dossier de location – {candidature.lot.designation}"
+
+
+def _paragraphes_invitation(candidature):
+    """Texte du mail selon l'étape : 1re (étude du dossier) ou 2e (candidat retenu, éléments du bail)."""
+    if candidature.statut == "retenue":
+        return ("Bonne nouvelle : votre candidature est retenue. Pour préparer le bail, je vous invite à compléter votre dossier "
+                "en ligne (date et lieu de naissance, adresse actuelle, autres titulaires du bail, garants, attestation d'assurance, RIB) :",
+                "Compléter mon dossier de bail")
+    return ("Afin d'étudier votre candidature, je vous invite à compléter votre dossier en ligne "
+            "et à y déposer vos justificatifs (pièce d'identité, justificatifs de revenus, etc.) :", "Compléter mon dossier")
 
 
 def _signature():
@@ -59,11 +76,11 @@ def texte_invitation(candidature, url):
     bonjour = f"Bonjour {candidature.prenom}," if candidature.prenom else "Bonjour,"
     adresse = ", ".join(x for x in [lot.bien.adresse, lot.bien.ville] if x)
     signature = _signature()
+    texte, _ = _paragraphes_invitation(candidature)
     return (f"{bonjour}\n\n"
             f"Merci pour l'intérêt que vous portez au logement {lot.designation}"
             f"{f' situé {adresse}' if adresse else ''}.\n\n"
-            "Afin d'étudier votre candidature, je vous invite à compléter votre dossier en ligne "
-            "et à y déposer vos justificatifs (pièce d'identité, justificatifs de revenus, etc.) :\n\n"
+            f"{texte}\n\n"
             f"{url}\n\n"
             "Ce lien vous est personnel. Si vous avez la moindre question, il vous suffit de répondre à ce message.\n\n"
             f"Bien cordialement,\n{signature}").rstrip()
@@ -77,12 +94,13 @@ def html_invitation(candidature, url):
     situe = f" situé {escape(adresse)}" if adresse else ""
     signature = escape(_signature())
     lien = escape(url)
+    texte, bouton = _paragraphes_invitation(candidature)
+    texte = escape(texte.rstrip(" :"))
     return f"""<!doctype html><html lang="fr"><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#222;line-height:1.5">
 <p>{bonjour}</p>
 <p>Merci pour l'intérêt que vous portez au logement <strong>{escape(lot.designation)}</strong>{situe}.</p>
-<p>Afin d'étudier votre candidature, je vous invite à compléter votre dossier en ligne et à y déposer vos justificatifs
-(pièce d'identité, justificatifs de revenus, etc.).</p>
-<p style="margin:24px 0"><a href="{lien}" style="background:#1f5f5b;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Compléter mon dossier</a></p>
+<p>{texte}.</p>
+<p style="margin:24px 0"><a href="{lien}" style="background:#1f5f5b;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">{bouton}</a></p>
 <p style="font-size:13px;color:#555">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br><a href="{lien}">{lien}</a></p>
 <p>Ce lien vous est personnel. Si vous avez la moindre question, il vous suffit de répondre à ce message.</p>
 <p>Bien cordialement,<br>{signature}</p>
@@ -125,8 +143,9 @@ def html_quittance(echeance, locataires, mois, est_quittance=True):
 </body></html>"""
 
 
-def dossier_recu(candidature, request):
-    """Après l'envoi du formulaire : alerte au propriétaire et accusé de réception au candidat."""
+def dossier_recu(candidature, request, mise_a_jour=False):
+    """Après l'envoi du formulaire : alerte au propriétaire et accusé de réception au candidat.
+    Un nouvel envoi (dossier corrigé) prévient seulement le propriétaire, avec « Dossier mis à jour »."""
     from django.urls import reverse
 
     r = reglage()
@@ -136,12 +155,27 @@ def dossier_recu(candidature, request):
     qui = f"{candidature.prenom} {candidature.nom}".strip()
     if r.alerte_nouveau_dossier:
         url = request.build_absolute_uri(reverse("admin:patrimoine_candidature_change", args=[candidature.pk]))
-        envoyer([r.adresse], f"Nouveau dossier de candidature – {lot.designation} – {qui}",
-                f"{qui} a rempli le dossier de candidature pour {lot.designation} ({lot.bien.ville}).\n"
+        envoyer([r.adresse], f"{'Dossier mis à jour' if mise_a_jour else 'Nouveau dossier de candidature'} – {lot.designation} – {qui}",
+                f"{qui} a {'corrigé' if mise_a_jour else 'rempli'} le dossier de candidature pour {lot.designation} ({lot.bien.ville}).\n"
                 f"Revenus nets : {candidature.revenus_mensuels or '–'} € / mois. "
                 + (f"Aides au logement : {candidature.aides_logement} € / mois. " if candidature.aides_logement else "") +
                 f"Justificatifs déposés : {candidature.pieces.count()}.\n\nVoir le dossier : {url}", r)
-    if r.accuse_au_candidat and candidature.email:
+    if r.accuse_au_candidat and candidature.email and not mise_a_jour:
         envoyer([candidature.email], f"Votre dossier de candidature – {lot.designation}",
                 f"Bonjour {candidature.prenom},\n\nNous avons bien reçu votre dossier de candidature pour le logement "
                 f"{lot.designation} ({lot.bien.ville}). Nous revenons vers vous rapidement.\n\nCordialement\n{r.nom_expediteur}".rstrip(), r)
+
+
+def dossier_bail_complete(candidature, request, mise_a_jour=False):
+    """2e étape remplie par le candidat retenu : alerte au propriétaire (le bail peut être créé)."""
+    from django.urls import reverse
+
+    r = reglage()
+    if not r or not r.alerte_nouveau_dossier:
+        return
+    lot = candidature.lot
+    qui = f"{candidature.prenom} {candidature.nom}".strip()
+    url = request.build_absolute_uri(reverse("admin:patrimoine_candidature_change", args=[candidature.pk]))
+    envoyer([r.adresse], f"{'Dossier de bail mis à jour' if mise_a_jour else 'Dossier de bail complété'} – {lot.designation} – {qui}",
+            f"{qui} a {'corrigé' if mise_a_jour else 'complété'} son dossier pour le bail de {lot.designation} ({lot.bien.ville}).\n"
+            f"Vous pouvez créer le bail depuis la candidature : {url}", r)

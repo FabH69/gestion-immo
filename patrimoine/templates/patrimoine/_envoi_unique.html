@@ -1,0 +1,7 @@
+<script>
+  // un seul envoi : le bouton se grise au premier clic (évite le double-clic et les fichiers en double)
+  document.querySelectorAll("form.envoi-unique").forEach(f => f.addEventListener("submit", () => {
+    const b = f.querySelector("button[type=submit]");
+    if (b) { setTimeout(() => { b.disabled = true; b.textContent = "Envoi en cours…"; }, 0); }
+  }));
+</script>
