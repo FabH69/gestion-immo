@@ -124,11 +124,16 @@ def analyser(texte, par_rubrique=False):
     if d:
         resultat["date"] = d
 
+    lignes_texte = texte.splitlines()
     for motif in MOTS_TOTAL:
         trouve = None
-        for ligne in texte.splitlines():
+        for i, ligne in enumerate(lignes_texte):
             if re.search(motif, ligne, re.IGNORECASE) and not re.search(r"\bht\b|hors\s+taxe", ligne, re.IGNORECASE):
                 montants = [m for m in (_montant(x) for x in re.findall(MONTANT, ligne)) if m is not None and m > 0]
+                if not montants and i + 1 < len(lignes_texte):
+                    # « Total TTC à régler » seul sur sa ligne, le montant sur la suivante (PDF en colonnes)
+                    seul = re.fullmatch(r"\s*" + MONTANT + r"\s*(?:€|eur)?\s*", lignes_texte[i + 1], re.IGNORECASE)
+                    montants = [m for m in (_montant(seul[1]),) if m is not None and m > 0] if seul else []
                 if montants:
                     trouve = montants[-1]
         if trouve is not None:
@@ -139,8 +144,12 @@ def analyser(texte, par_rubrique=False):
         if montants:
             resultat["montant"] = max(montants)
 
+    # pied de page « paiement par virement : IBAN …, Caisse d'Épargne » : la banque du fournisseur n'est pas le fournisseur
+    bas_sans_paiement = "\n".join(l for i, l in enumerate(bas.splitlines())
+                                   if not any(re.search(r"\biban\b|\bbic\b|\brib\b|\bfr\d{2}\s?\d{4}", x)
+                                              for x in bas.splitlines()[max(0, i - 2):i + 1]))
     for cle, nom in FOURNISSEURS:
-        if nom and re.search(r"(?<![a-zà-ü])" + re.escape(cle) + r"(?![a-zà-ü])", bas):
+        if nom and re.search(r"(?<![a-zà-ü])" + re.escape(cle) + r"(?![a-zà-ü])", bas_sans_paiement):
             resultat["fournisseur"] = nom
             break
     if "fournisseur" not in resultat:

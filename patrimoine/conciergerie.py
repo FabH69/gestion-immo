@@ -5,6 +5,11 @@ La facture liste chaque séjour : « Réservation du 4 au 6 septembre Airbnb »,
 réservations du logement, recalcule la base (net versé par la plateforme, moins le ménage), l'honoraire, le ménage et
 les consommables, et signale les écarts. La facture est enregistrée en comptabilité, répartie en trois rubriques
 (Commission, Ménage, Consommables) dans le mois des séjours.
+
+Second modèle, « facture du mois » : une ligne par poste (« Commission 20 % – Revenu total encaissé sur le mois : 910,07 € »,
+« Commission pour la réservation annulée … », « Frais divers facturés au propriétaire », « Frais de ménage »), chacune avec
+sa quantité, son prix unitaire TTC, son taux de TVA et son total HT, puis « Total TTC à régler ». Les postes sont contrôlés
+avec le mois des réservations (revenu net, nombre de séjours, ménage et consommables prévus) et répartis de la même façon.
 """
 import re
 from collections import Counter
@@ -48,13 +53,67 @@ def _nombre(texte):
         return None
 
 
+# second modèle : « <description> \n 7 \n unité \n 28,00 \n € TTC \n 20 \n % \n 163,33 \n € » (une ligne par poste)
+_POSTE = re.compile(r"\n\s*(\d+(?:[.,]\d+)?)\s*\n\s*unit[ée]s?\s*\n\s*(\d[\d\s]*[.,]\d{2})\s*€?\s*\n?\s*€?\s*TTC"
+                    r"(?:\s*\n\s*[\d.,]+\s*\n?\s*%\s*\n\s*(\d[\d\s]*[.,]\d{2})\s*\n?\s*€)?", re.I)
+_REVENU = re.compile(r"Revenu\s+total\s+encaiss[ée]+\s+sur\s+le\s+mois\s*:?\s*(\d[\d\s]*(?:[.,]\d+)?)", re.I)
+_TAUX = re.compile(r"Commission\s+([\d.,]+)\s*%", re.I)
+_PRESTATION = re.compile(r"Prestation\s+([a-zéèêûôà]+)\s+(\d{4})", re.I)
+
+
+def _sans_accent(texte):
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _rubrique_du_poste(description):
+    """Commission (même sur une réservation annulée), ménage, consommables (« frais divers » : kit d'accueil par séjour)
+    ou autre."""
+    d = _sans_accent(description)
+    if "commission" in d or "honoraire" in d:
+        return "commission"
+    if "menage" in d:
+        return "menage"
+    if "consommable" in d or "frais divers" in d:
+        return "consommables"
+    return "autre"
+
+
+def _postes(texte):
+    """Postes du second modèle : [{description, quantite, prix, montant, ht, rubrique}] ; [] si le texte n'en a pas."""
+    trouves = list(_POSTE.finditer(texte))
+    if not trouves:
+        return []
+    entete = None
+    for m in re.finditer(r"TOTAL\s+HT\s*\n", texte[:trouves[0].start()], re.I):
+        entete = m
+    debut = entete.end() if entete else 0
+    postes = []
+    for m in trouves:
+        description = " ".join(texte[debut:m.start()].split())
+        debut = m.end()
+        quantite, prix = _nombre(m[1]), _nombre(m[2])
+        if quantite is None or prix is None:
+            continue
+        postes.append({"description": description, "quantite": quantite, "prix": prix,
+                       "montant": (quantite * prix).quantize(CENTIME, ROUND_HALF_UP), "ht": _nombre(m[3]) if m[3] else None,
+                       "rubrique": _rubrique_du_poste(description)})
+    return postes
+
+
 def est_une_facture(texte):
-    """Vrai si le texte ressemble à une facture de conciergerie (au moins un séjour avec son honoraire)."""
-    return bool(texte) and bool(_SEJOUR.search(texte)) and bool(_HONORAIRE.search(texte))
+    """Vrai si le texte ressemble à une facture de conciergerie : au moins un séjour avec son honoraire (premier modèle),
+    ou des postes dont une commission sur une facture de conciergerie (second modèle, facture du mois)."""
+    if not texte:
+        return False
+    if _SEJOUR.search(texte) and _HONORAIRE.search(texte):
+        return True
+    return "concierg" in texte.lower() and any(p["rubrique"] == "commission" for p in _postes(texte))
 
 
 def lire(texte):
-    """Numéro, date, totaux et lignes de séjour de la facture."""
+    """Numéro, date, totaux et lignes de séjour de la facture (ou ses postes, pour le second modèle)."""
     numero = re.search(r"Facture\s+n[°o]\s*([\w-]+)", texte, re.I)
     emise = re.search(r"Date\s+de\s+facturation\s*:?\s*(\d{2})/(\d{2})/(\d{4})", texte, re.I)
     emise = date(int(emise[3]), int(emise[2]), int(emise[1])) if emise else None
@@ -81,8 +140,16 @@ def lire(texte):
             "menage": _nombre(menage[1]) if menage else Decimal("0.00"), "consommables": _nombre(conso[1]) if conso else Decimal("0.00"),
             "ttc": _nombre(ttc[1]) if ttc else None,
         })
-    return {"numero": numero[1] if numero else "", "date": emise, "fournisseur": fournisseur[1].strip() if fournisseur else "Conciergerie",
-            "total_ttc": _nombre(total[1]) if total else None, "lignes": lignes}
+    resultat = {"numero": numero[1] if numero else "", "date": emise, "fournisseur": fournisseur[1].strip() if fournisseur else "Conciergerie",
+                "total_ttc": _nombre(total[1]) if total else None, "lignes": lignes, "postes": []}
+    if not lignes:  # second modèle : facture du mois, un poste par ligne
+        resultat["postes"] = _postes(texte)
+        revenu, taux, prestation = _REVENU.search(texte), _TAUX.search(texte), _PRESTATION.search(texte)
+        resultat["revenu"] = _nombre(revenu[1]) if revenu else None
+        resultat["taux"] = _nombre(taux[1]) if taux else None
+        mois = MOIS.get(prestation[1].lower()) if prestation else None
+        resultat["mois"] = date(int(prestation[2]), mois, 1) if mois else None
+    return resultat
 
 
 def _annee(mois, emise):
@@ -92,8 +159,63 @@ def _annee(mois, emise):
     return emise.year - 1 if mois > emise.month + 1 else emise.year
 
 
+def _controler_postes(lot, facture):
+    """Second modèle (facture du mois) : chaque poste est comparé au mois des réservations du logement."""
+    from datetime import timedelta
+
+    from .lcd import suivi_annuel
+
+    parametres = getattr(lot, "parametres_lcd", None)
+    mois = facture.get("mois")
+    if not mois and facture["date"]:
+        mois = (facture["date"].replace(day=1) - timedelta(days=1)).replace(day=1)
+    m = suivi_annuel(lot, mois.year)[mois.month - 1] if mois else None
+    anomalies, postes, principale = [], [], True
+    for p in facture["postes"]:
+        notes, d = [], _sans_accent(p["description"])
+        if p["rubrique"] == "commission" and "annul" in d:
+            notes.append(("info", "Commission sur une réservation annulée : vérifiez qu'elle est prévue au contrat de la conciergerie."))
+        elif p["rubrique"] == "commission" and principale:
+            principale = False
+            revenu, taux = facture.get("revenu"), facture.get("taux")
+            if revenu is not None and taux is not None:
+                calcule = (revenu * taux / 100).quantize(CENTIME, ROUND_HALF_UP)
+                ecart = p["montant"] - calcule
+                if abs(ecart) > Decimal("0.05"):
+                    notes.append(("alerte", f"Commission : {_e(p['montant'])} facturés pour {_e(revenu)} × {_t(taux)} = {_e(calcule)}."))
+                elif ecart:
+                    notes.append(("info", f"Arrondi : {_e(p['montant'])} au lieu de {_e(calcule)} ({'+' if ecart > 0 else ''}{_e(ecart)})."))
+            if taux is not None and parametres and parametres.commission_gestion is not None and taux != parametres.commission_gestion:
+                notes.append(("alerte", f"Taux : {_t(taux)} facturés, {_t(parametres.commission_gestion)} prévus dans les frais de gestion du logement."))
+            if revenu is not None and m is not None and abs(revenu - m["net"]) > Decimal("1.00"):
+                notes.append(("alerte", f"Revenu du mois : {_e(revenu)} sur la facture, {_e(m['net'])} d'après les réservations "
+                                        f"(importez les exports Airbnb et Booking du mois)."))
+        elif p["rubrique"] == "menage":
+            if parametres and parametres.menage_par_sejour is not None and p["prix"] != parametres.menage_par_sejour:
+                notes.append(("alerte", f"Ménage : {_e(p['prix'])} par séjour facturés, {_e(parametres.menage_par_sejour)} prévus."))
+            if m is not None and p["quantite"] != m["sejours"]:
+                notes.append(("alerte", f"Ménages : {p['quantite'].normalize():f} facturés, {m['sejours']} séjour(s) dans les réservations du mois."))
+        elif p["rubrique"] == "consommables":
+            if parametres and parametres.consommables_par_sejour is not None and p["prix"] != parametres.consommables_par_sejour:
+                notes.append(("alerte", f"Consommables : {_e(p['prix'])} par séjour facturés, {_e(parametres.consommables_par_sejour)} prévus."))
+            if m is not None and p["quantite"] != m["sejours"]:
+                notes.append(("alerte", f"Consommables : {p['quantite'].normalize():f} facturés, {m['sejours']} séjour(s) dans les réservations du mois."))
+        postes.append({**p, "notes": notes, "etat": "alerte" if any(n[0] == "alerte" for n in notes) else ("info" if notes else "ok")})
+        anomalies += [n for n in notes if n[0] == "alerte"]
+    totaux = {"honoraire": Decimal("0.00"), "menage": Decimal("0.00"), "consommables": Decimal("0.00"), "autre": Decimal("0.00")}
+    for p in postes:
+        totaux["honoraire" if p["rubrique"] == "commission" else p["rubrique"]] += p["montant"]
+    totaux["ttc"] = sum(totaux.values(), Decimal("0.00"))
+    if facture["total_ttc"] is not None and abs(facture["total_ttc"] - totaux["ttc"]) > Decimal("0.02"):
+        anomalies.append(("alerte", f"Total de la facture : {_e(facture['total_ttc'])} au lieu de {_e(totaux['ttc'])} (somme des postes)."))
+    return {"lignes": [], "postes": postes, "anomalies": anomalies, "non_facturees": [], "totaux": totaux, "mois": mois,
+            "infos": sum(1 for x in postes for n in x["notes"] if n[0] == "info")}
+
+
 def controler(lot, facture):
     """Rapproche chaque ligne de la facture d'une réservation du logement ; renvoie les lignes annotées et les anomalies."""
+    if facture.get("postes"):
+        return _controler_postes(lot, facture)
     parametres = getattr(lot, "parametres_lcd", None)
     menage_prevu = parametres.menage_par_sejour if parametres else None
     conso_prevu = parametres.consommables_par_sejour if parametres else None
@@ -157,34 +279,75 @@ def controler(lot, facture):
             "infos": sum(1 for x in lignes for n in x["notes"] if n[0] == "info")}
 
 
-def enregistrer(lot, fichier, texte):
-    """Enregistre la facture en comptabilité, répartie en Commission (avec le PDF), Ménage et Consommables, dans le mois des
-    séjours. Renvoie la pièce principale (celle qui porte le PDF)."""
+def lot_de_la_facture(bien):
+    """Logement contrôlé avec la facture de conciergerie d'un bien : le lot en courte durée, sinon celui qui a des paramètres
+    courte durée, sinon le lot unique du bien (None si on ne sait pas lequel)."""
+    if not bien:
+        return None
+    lots = list(bien.lots.all())
+    return (next((l for l in lots if l.exploitation == "courte"), None)
+            or next((l for l in lots if hasattr(l, "parametres_lcd")), None)
+            or (lots[0] if len(lots) == 1 else None))
+
+
+MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+
+def enregistrer(lot, fichier, texte, principale=None):
+    """Enregistre la facture en comptabilité, répartie en Commission (avec le PDF), Ménage, Consommables et autres frais,
+    dans le mois des séjours. Renvoie la pièce principale (celle qui porte le PDF).
+    principale : pièce déjà enregistrée avec ce PDF (facture importée avant que son modèle soit reconnu) ; elle est relue
+    et devient la pièce Commission, sans recopier le fichier."""
     facture = lire(texte)
     resultat = controler(lot, facture)
     t = resultat["totaux"]
     mois = resultat["mois"]
-    titre = f"Facture {facture['numero']}".strip() + (f" – séjours de {['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][mois.month - 1]} {mois.year}" if mois else "")
+    titre = f"Facture {facture['numero']}".strip() + (f" – séjours de {MOIS_NOMS[mois.month - 1]} {mois.year}" if mois else "")
     coherent = facture["total_ttc"] is None or abs(facture["total_ttc"] - t["ttc"]) <= Decimal("0.02")
-    commun = {"bien": lot.bien, "date": facture["date"], "fournisseur": facture["fournisseur"][:150], "mois_concerne": mois}
+    commun = {"bien": lot.bien, "date": facture["date"] or (principale.date if principale else None),
+              "fournisseur": facture["fournisseur"][:150], "mois_concerne": mois}
+    if principale is None:
+        principale = PieceComptable()
+        fichier.seek(0)
+        principale.fichier.save(getattr(fichier, "name", "conciergerie.pdf").rsplit("/", 1)[-1], ContentFile(fichier.read()), save=False)
+    for champ, valeur in commun.items():
+        setattr(principale, champ, valeur)
+    principale.rubrique, principale.ligne = "commission", ""
     if not coherent:
         # lecture incomplète : une seule pièce au total de la facture, à répartir à la main
-        fichier.seek(0)
-        principale = PieceComptable(**commun, libelle=titre[:200], montant=facture["total_ttc"], rubrique="commission", preremplie=True,
-                                    notes="Facture de conciergerie lue partiellement : répartissez-la entre Commission, Ménage et Consommables.")
-        principale.fichier.save(getattr(fichier, "name", "conciergerie.pdf").rsplit("/", 1)[-1], ContentFile(fichier.read()), save=False)
+        principale.libelle, principale.montant, principale.preremplie = titre[:200], facture["total_ttc"], True
+        principale.notes = "Facture de conciergerie lue partiellement : répartissez-la entre Commission, Ménage et Consommables."
         principale.save()
         return principale
-    fichier.seek(0)
-    principale = PieceComptable(**commun, libelle=f"{titre} (honoraires)"[:200], montant=t["honoraire"], rubrique="commission",
-                                notes=f"Total de la facture : {_e(t['ttc'])} TTC, réparti en honoraires, ménage et consommables.")
-    principale.fichier.save(getattr(fichier, "name", "conciergerie.pdf").rsplit("/", 1)[-1], ContentFile(fichier.read()), save=False)
+    principale.libelle, principale.montant, principale.preremplie = f"{titre} (honoraires)"[:200], t["honoraire"], False
+    principale.notes = f"Total de la facture : {_e(t['ttc'])} TTC, réparti en honoraires, ménage, consommables et autres frais."
     principale.save()
-    for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables")):
+    for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables"),
+                                    ("autre", t.get("autre"), "autres frais")):
         if montant:
             PieceComptable.objects.create(**commun, libelle=f"{titre} ({quoi})"[:200], montant=montant, rubrique=rubrique,
                                           notes=f"Même facture que la pièce n° {principale.pk} (PDF joint à celle-ci).")
     return principale
+
+
+def relire(piece):
+    """Relit une facture déjà importée (onglet À classer) : si son PDF est une facture de conciergerie, elle est répartie
+    comme à l'import. Renvoie la pièce principale, ou None si ce n'est pas une facture de conciergerie lisible."""
+    from .lecture_factures import texte_pdf
+
+    if not piece.fichier or piece.piece_mere_id or piece.parts.exists() or piece.lignes_releve.exists():
+        return None
+    lot = lot_de_la_facture(piece.bien)
+    if not lot:
+        return None
+    try:
+        with piece.fichier.open("rb") as f:
+            texte = texte_pdf(f)
+    except (FileNotFoundError, OSError):
+        return None
+    if not est_une_facture(texte):
+        return None
+    return enregistrer(lot, None, texte, principale=piece)
 
 
 def repartition_proposee(piece):

@@ -912,7 +912,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                     continue
                 texte = texte_pdf(f) if f.name.lower().endswith(".pdf") else ""
                 # facture de conciergerie d'un logement en courte durée : contrôlée et répartie en rubriques
-                lot_courte = next((l for l in bien.lots.all() if l.exploitation == "courte"), None) if bien.comptabilite in compta.PAR_RUBRIQUE else None
+                lot_courte = conciergerie.lot_de_la_facture(bien) if bien.comptabilite in compta.PAR_RUBRIQUE else None
                 if lot_courte and conciergerie.est_une_facture(texte):
                     principale = conciergerie.enregistrer(lot_courte, f, texte)
                     controles.append(principale)
@@ -983,7 +983,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                        "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + (
                            f"?dossier={dossier['code']}" if dossier else f"?compta={regime}" if regime else "")})
 
-    actions = ["valider_preremplies"]
+    actions = ["valider_preremplies", "relire_conciergerie"]
 
     def response_action(self, request, queryset):
         """Tableau « À codifier » : les saisies faites dans le tableau sont enregistrées avant de lancer l'action
@@ -1029,6 +1029,35 @@ class PieceComptableAdmin(admin.ModelAdmin):
                                       "à la main, puis « Enregistrer ma saisie ».")
         elif not n:
             messages.info(request, "Aucune des pièces sélectionnées n'avait de champs lus automatiquement.")
+
+    @admin.action(description="Relire comme facture de conciergerie (pièces sélectionnées)")
+    def relire_conciergerie(self, request, queryset):
+        """Factures de conciergerie importées avant que leur modèle soit reconnu (rubrique Ménage, fournisseur lu dans le
+        pied de page) : relues et réparties en commission, ménage, consommables et autres frais."""
+        from .. import conciergerie
+
+        fermees, declares = AnneeCloturee.annees(), DeclarationFaite.verrous()
+        relues, autres, bloquees = [], 0, 0
+        for piece in queryset.select_related("bien"):
+            if piece.est_verrouillee(fermees, declares):
+                bloquees += 1
+                continue
+            principale = conciergerie.relire(piece)
+            if principale:
+                relues.append(principale)
+            else:
+                autres += 1
+        if relues:
+            messages.success(request, f"{len(relues)} facture{'s' if len(relues) > 1 else ''} de conciergerie relue{'s' if len(relues) > 1 else ''} "
+                                      "et répartie{} en commission, ménage, consommables et autres frais.".format("s" if len(relues) > 1 else ""))
+            a_repartir = sum(1 for p in relues if p.preremplie)
+            if a_repartir:
+                messages.warning(request, f"{a_repartir} n'a pas pu être lue en entier : elle reste en Commission, à répartir avec « Scinder ».")
+        if autres:
+            messages.info(request, f"{autres} pièce{'s' if autres > 1 else ''} non reconnue{'s' if autres > 1 else ''} comme facture de conciergerie "
+                                   "(pas de PDF lisible, pas de logement, déjà répartie ou rapprochée du relevé) : inchangée{}.".format("s" if autres > 1 else ""))
+        if bloquees:
+            messages.warning(request, f"{bloquees} pièce(s) d'une année verrouillée non relue(s).")
 
     @admin.display(description="")
     def etat_lecture(self, obj):

@@ -2706,6 +2706,72 @@ Total TTC à régler
 €"""
 
 
+# Second modèle (facture du mois) : un poste par ligne, quantité, prix unitaire TTC, TVA, total HT ; pied de page bancaire
+FACTURE_CONCIERGERIE_MOIS = """Facture n° 2026-11-FAC169
+Date de facturation : 30/11/2026
+Date d'échéance : 15/12/2026
+Prestation novembre 2026
+Logement: Studio
+DESCRIPTION
+QUANTITÉ
+UNITÉ
+PRIX UNITAIRE
+TAUX TVA
+TOTAL HT
+Commission 20%
+Revenu total encaissé sur le mois : 910,07 €
+1
+unité
+182,00
+€ TTC
+20
+%
+151,67
+€
+Commission pour la réservation annulée du 20 au 22
+Payement voyageur 175 € - 30 € Frais de ménage =145 €
+Commission 145 € * 20 % = 29 €
+1
+unité
+29,00
+€ TTC
+20
+%
+24,17
+€
+Frais divers facturés au propriétaire, hors débours.
+7
+unité
+2,00
+€ TTC
+20
+%
+11,67
+€
+Frais de ménage
+7
+unité
+28,00
+€ TTC
+20
+%
+163,33
+€
+Total HT
+350,83 €
+Total TVA
+70,17 €
+Total TTC à régler
+421,00
+€
+Merci pour votre confiance !
+Pas d'escompte en cas de paiement anticipé.
+FR76 0000 0000 0000 0000 0000 000
+Caisse d'Epargne
+Conciergerie Exemple
+Siège social : 1 rue de l'Exemple, 01000 Ville"""
+
+
 class ComptaEtConciergerieTests(TestCase):
     """Comptabilité par régime (menu, récapitulatif par rubrique) et contrôle de la facture de la conciergerie."""
 
@@ -2785,6 +2851,56 @@ class ComptaEtConciergerieTests(TestCase):
         menage = next(l for g in rec["groupes"] for l in g["lignes"] if l["code"] == "menage")
         self.assertEqual(menage["cases"][8]["montant"], Decimal("84.00"))
         self.assertEqual(menage["cases"][8]["sources"], ["F"])
+
+    def test_second_modele_facture_du_mois(self):
+        from . import conciergerie
+        from .lecture_factures import analyser
+
+        self.assertTrue(conciergerie.est_une_facture(FACTURE_CONCIERGERIE_MOIS))
+        f = conciergerie.lire(FACTURE_CONCIERGERIE_MOIS)
+        self.assertEqual((f["numero"], f["date"], f["total_ttc"], f["fournisseur"]), ("2026-11-FAC169", date(2026, 11, 30), Decimal("421.00"), "Conciergerie Exemple"))
+        self.assertEqual([(p["rubrique"], p["montant"]) for p in f["postes"]],
+                         [("commission", Decimal("182.00")), ("commission", Decimal("29.00")), ("consommables", Decimal("14.00")), ("menage", Decimal("196.00"))])
+        self.assertEqual((f["revenu"], f["taux"], f["mois"]), (Decimal("910.07"), Decimal("20.00"), date(2026, 11, 1)))
+        r = conciergerie.controler(self.lot, f)
+        self.assertEqual(r["totaux"], {"honoraire": Decimal("211.00"), "menage": Decimal("196.00"), "consommables": Decimal("14.00"),
+                                       "autre": Decimal("0.00"), "ttc": Decimal("421.00")})
+        notes = [n[1] for p in r["postes"] for n in p["notes"]]
+        self.assertIn("Arrondi : 182,00 € au lieu de 182,01 € (−0,01 €).", notes)
+        self.assertTrue(any("réservation annulée" in n for n in notes))
+        self.assertTrue(any(n.startswith("Ménages : 7 facturés, 0 séjour") for n in notes))  # aucune réservation en novembre
+        # lecture générale : le total à régler (montant sur la ligne suivante), pas le revenu du mois ni la banque du pied de page
+        lu = analyser(FACTURE_CONCIERGERIE_MOIS, par_rubrique=True)
+        self.assertEqual(lu["montant"], Decimal("421.00"))
+        self.assertNotEqual(lu.get("fournisseur"), "Caisse d'Épargne")
+
+    def test_second_modele_import_et_relecture(self):
+        from .models import PieceComptable
+
+        r = self.client.post("/admin/patrimoine/piececomptable/import/",
+                             {"compta": "lmnp", "bien": self.bien.pk, "fichiers": [self.pdf(FACTURE_CONCIERGERIE_MOIS, "facture-169.pdf")]})
+        principale = PieceComptable.objects.get(rubrique="commission")
+        self.assertRedirects(r, f"/comptabilite/conciergerie/{principale.pk}/")
+        attendu = {"commission": Decimal("211.00"), "menage": Decimal("196.00"), "consommables": Decimal("14.00")}
+        self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.all()}, attendu)
+        self.assertEqual({p.fournisseur for p in PieceComptable.objects.all()}, {"Conciergerie Exemple"})
+        rapport = self.client.get(r["Location"]).content.decode()
+        self.assertIn("prestation de novembre 2026", rapport)
+        self.assertIn("Frais divers facturés au propriétaire", rapport)
+        # facture importée avant ce correctif (rubrique Ménage, banque du pied de page, revenu du mois en montant) : relue
+        PieceComptable.objects.all().delete()
+        ancienne = PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 11-26", montant=Decimal("910.07"), rubrique="menage",
+                                                 fournisseur="Caisse d'Épargne", preremplie=True, fichier=self.pdf(FACTURE_CONCIERGERIE_MOIS, "f169.pdf"))
+        autre = PieceComptable.objects.create(bien=self.bien, libelle="Plombier", montant=Decimal("80"), rubrique="entretien", date=date(2026, 11, 2))
+        r = self.client.post("/admin/patrimoine/piececomptable/", {"action": "relire_conciergerie", "_selected_action": [ancienne.pk, autre.pk]}, follow=True)
+        textes = [str(m) for m in r.context["messages"]]
+        self.assertTrue(any(t.startswith("1 facture de conciergerie relue") for t in textes), textes)
+        ancienne.refresh_from_db()
+        self.assertEqual((ancienne.rubrique, ancienne.montant, ancienne.fournisseur, ancienne.date, ancienne.preremplie),
+                         ("commission", Decimal("211.00"), "Conciergerie Exemple", date(2026, 11, 30), False))
+        self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.exclude(pk=autre.pk)}, attendu)
+        autre.refresh_from_db()
+        self.assertEqual((autre.rubrique, autre.montant), ("entretien", Decimal("80.00")))
 
     def test_import_general_reconnait_la_conciergerie(self):
         from .models import PieceComptable

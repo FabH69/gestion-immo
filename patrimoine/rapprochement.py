@@ -831,7 +831,7 @@ def _eclater_conciergerie(piece, texte, ligne):
     bien = piece.bien
     if bien.comptabilite not in compta.PAR_RUBRIQUE:
         return None
-    lot = next((l for l in bien.lots.all() if l.exploitation == "courte"), None)
+    lot = conciergerie.lot_de_la_facture(bien)
     if not lot or not conciergerie.est_une_facture(texte):
         return None
     facture = conciergerie.lire(texte)
@@ -861,7 +861,8 @@ def _eclater_conciergerie(piece, texte, ligne):
     piece.notes = (f"Total de la facture : {conciergerie._e(t['ttc'])} TTC, réparti en honoraires, ménage et consommables "
                    f"(joint depuis le relevé de banque).")
     piece.save()
-    for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables")):
+    for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables"),
+                                    ("autre", t.get("autre"), "autres frais")):
         if montant:
             PieceComptable.objects.create(piece_mere=piece, bien=bien, date=piece.date, date_paiement=piece.date_paiement,
                                           fournisseur=piece.fournisseur, mois_concerne=piece.mois_concerne, montant=montant,

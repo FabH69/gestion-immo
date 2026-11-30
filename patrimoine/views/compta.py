@@ -82,7 +82,7 @@ def recap_2044(request):
 
 
 def _lot_de_la_piece(piece):
-    return next((l for l in piece.bien.lots.all() if l.exploitation == "courte"), None) if piece.bien_id else None
+    return conciergerie.lot_de_la_facture(piece.bien) if piece.bien_id else None
 
 
 def _pieces_liees(principale):
