@@ -1,0 +1,61 @@
+{% extends "patrimoine/_public_base.html" %}
+{% block titre %}Dossier de bail – {{ lot.designation }}{% endblock %}
+{% block entete %}Dossier de bail – {{ lot.get_type_display }} {{ lot.designation }}{% endblock %}
+{% block contenu %}
+{% if ferme %}
+<div class="carte"><h2>Votre dossier est complet</h2><p>Merci {{ candidature.prenom }}. Le propriétaire prépare le bail et revient vers vous pour la signature.</p></div>
+{% else %}
+<div class="carte">
+  <h2>Bonne nouvelle {{ candidature.prenom }}, votre candidature est retenue</h2>
+  {% if deja %}
+  <p class="aide" style="margin-bottom:0"><strong>Dossier déjà envoyé le {{ deja|date:"d/m/Y à H:i" }}.</strong> Vous pouvez le corriger ci-dessous : le nouvel envoi remplace le précédent. Les fichiers que vous redéposez remplacent ceux du même type ; les autres sont gardés.</p>
+  {% else %}
+  <p class="aide" style="margin-bottom:0">Pour rédiger le bail, complétez ces informations. Elles ne servent qu'à la préparation du bail.</p>
+  {% endif %}
+</div>
+<form method="post" enctype="multipart/form-data" novalidate class="envoi-unique">{% csrf_token %}
+  {% if form.non_field_errors %}<div class="carte erreur">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="carte"><h2>Votre état civil et votre adresse actuelle</h2><div class="grille">
+    {% for f in form %}
+    <div class="{% if f.name == 'adresse_rue' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    {% endfor %}
+  </div></div>
+  {{ cotitulaires.management_form }}
+  {% for c in cotitulaires %}
+  <div class="carte"><h2>{% if forloop.first %}Autre titulaire du bail{% else %}Deuxième autre titulaire{% endif %} <span class="aide">(facultatif)</span></h2>
+    {% if forloop.first %}<p class="aide">Conjoint, partenaire ou colocataire qui signera aussi le bail.</p>{% endif %}
+    {% for e in c.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
+    {% for h in c.hidden_fields %}{{ h }}{% endfor %}
+    <div class="grille">{% for f in c.visible_fields %}
+      <div>{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    {% endfor %}</div>
+  </div>
+  {% endfor %}
+  {% if avec_garant %}
+  {{ garants.management_form }}
+  {% for g in garants %}
+  <div class="carte"><h2>{% if forloop.first %}Garant{% else %}Second garant <span class="aide">(facultatif)</span>{% endif %}</h2>
+    {% if forloop.first %}<p class="aide">La personne qui se porte caution solidaire. S'il y a deux garants (par exemple vos deux parents), remplissez aussi le second bloc.</p>{% endif %}
+    {% for e in g.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
+    {% for h in g.hidden_fields %}{{ h }}{% endfor %}
+    <div class="grille">
+    {% for f in g.visible_fields %}
+      <div class="{% if f.name in 'adresse_rue piece_identite_fichier' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% if f.name == 'piece_identite_fichier' %}{% for a in fichiers_garants %}{% if forloop.counter0 == forloop.parentloop.parentloop.counter0 and a %}<div class="aide">Copie déjà reçue : inutile de la redéposer.</div>{% endif %}{% endfor %}{% endif %}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% endif %}
+  <div class="carte"><h2>Documents pour le bail</h2>
+    <p class="aide">PDF ou photo, 10 Mo maximum par fichier.</p>
+    {% for p in types_pieces %}{% if p.code != "visa" or candidature.type_garantie == "visale" %}
+    <div style="margin-top:12px"><label for="piece-{{ p.code }}">{{ p.libelle }}{% if p.deja %} <span class="aide">– {{ p.deja }} fichier{{ p.deja|pluralize }} déjà reçu{{ p.deja|pluralize }}</span>{% endif %}</label>
+      <input type="file" id="piece-{{ p.code }}" name="piece-{{ p.code }}" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp,image/*">
+      {% if p.erreur %}<div class="erreur">{{ p.erreur }}</div>{% endif %}</div>
+    {% endif %}{% endfor %}
+  </div>
+  <div class="carte"><button type="submit">{% if deja %}Envoyer mon dossier corrigé{% else %}Envoyer mon dossier de bail{% endif %}</button></div>
+</form>
+{% include "patrimoine/_envoi_unique.html" %}
+{% endif %}
+{% endblock %}

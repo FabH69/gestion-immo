@@ -39,7 +39,9 @@ from .documents import (  # noqa: F401
 from .relocation import (  # noqa: F401
     _verifier_pieces,
     annonce_pdf,
+    candidature_bail,
     candidature_publique,
+    creer_bail_candidature,
     envoyer_lien_candidature,
     lot_dpe_ademe,
     photos_zip,

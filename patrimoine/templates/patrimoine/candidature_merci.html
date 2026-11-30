@@ -3,6 +3,11 @@
 {% block entete %}Dossier envoyé{% endblock %}
 {% block contenu %}
 <div class="carte"><h2>Merci {{ candidature.prenom }} !</h2>
-<p>Votre dossier pour le logement {{ lot.designation }} a bien été transmis au propriétaire. Il reviendra vers vous rapidement, par e-mail ou par téléphone.</p>
-<p class="aide">Vous pouvez encore corriger vos réponses en rouvrant le même lien tant que le dossier n'a pas été traité.</p></div>
+{% if bail %}
+<p>Votre dossier de bail pour le logement {{ lot.designation }} a bien été {% if mise_a_jour %}mis à jour{% else %}transmis{% endif %}. Le propriétaire prépare le bail et revient vers vous pour la signature.</p>
+<p class="aide">Vous pouvez encore corriger vos réponses en rouvrant le même lien tant que le bail n'est pas préparé : le dernier envoi remplace le précédent.</p>
+{% else %}
+<p>Votre dossier pour le logement {{ lot.designation }} a bien été {% if mise_a_jour %}mis à jour{% else %}transmis au propriétaire{% endif %}. Il reviendra vers vous rapidement, par e-mail ou par téléphone.</p>
+<p class="aide">Vous pouvez encore corriger vos réponses en rouvrant le même lien tant que le dossier n'a pas été traité : le dernier envoi remplace le précédent.</p>
+{% endif %}</div>
 {% endblock %}
