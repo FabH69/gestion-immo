@@ -307,6 +307,32 @@ class RapprochementLoyersTests(Base):
         self.assertContains(r, "1 ligne(s) sûre(s) validée(s)")
         self.assertEqual(LigneReleve.objects.filter(statut="rapprochee").count(), 1)
 
+    def test_valider_seulement_les_lignes_sures_cochees(self):
+        a = self.ligne("VIR DURAND", "840")
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures")
+        self.assertContains(r, f'name="sures" value="{a.pk}" form="form-sures" checked')
+        self.assertContains(r, 'name="choix" value="1"')
+        # case décochée : rien n'est validé
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures", {"action": "valider_sures", "choix": "1"}, follow=True)
+        self.assertContains(r, "Aucune ligne cochée")
+        self.assertFalse(LigneReleve.objects.filter(statut="rapprochee").exists())
+        # case cochée : seule cette ligne est validée
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures",
+                             {"action": "valider_sures", "choix": "1", "sures": [str(a.pk)]}, follow=True)
+        self.assertContains(r, "1 ligne(s) sûre(s) validée(s)")
+        self.assertEqual(LigneReleve.objects.get(pk=a.pk).statut, "rapprochee")
+
+    def test_ligne_sure_non_cochee_reste_a_traiter(self):
+        a = self.ligne("VIR DURAND", "840")
+        Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P123XY", montant=D("10000"),
+                            taux=D("2"), duree_mois=120, date_premiere_echeance=date(2026, 1, 5))
+        b = self.ligne("ECH PRET P123XY DU 05/11/26", "-92.01")
+        self.assertEqual((self.proposer(a).certitude, self.proposer(b).certitude), (rapprochement.SURE, rapprochement.SURE))
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures",
+                             {"action": "valider_sures", "choix": "1", "sures": [str(b.pk)]}, follow=True)
+        self.assertContains(r, "1 ligne(s) sûre(s) validée(s)")
+        self.assertEqual(LigneReleve.objects.get(pk=a.pk).statut, "a_traiter")
+
     def test_page_affiche_les_propositions(self):
         self.ligne("VIR JOHANNEL", "130")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier")
