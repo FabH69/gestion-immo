@@ -17,7 +17,7 @@ class CandidatureForm(forms.ModelForm):
         fields = [
             "civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "email", "telephone",
             "adresse_rue", "adresse_code_postal", "adresse_ville",
-            "situation", "employeur", "revenus_mensuels", "nb_occupants", "date_entree_souhaitee",
+            "situation", "employeur", "revenus_mensuels", "aides_logement", "nb_occupants", "date_entree_souhaitee",
             "type_garantie", "message", "consentement",
         ]
         widgets = {

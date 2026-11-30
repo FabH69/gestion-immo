@@ -22,7 +22,7 @@
     {% endif %}{% endfor %}
   </div></div>
   <div class="carte"><h2>Situation et projet</h2><div class="grille">
-    {% for f in form %}{% if f.name in "situation employeur revenus_mensuels nb_occupants date_entree_souhaitee" %}
+    {% for f in form %}{% if f.name in "situation employeur revenus_mensuels aides_logement nb_occupants date_entree_souhaitee" %}
     <div>{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endif %}{% endfor %}
   </div></div>

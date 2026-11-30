@@ -254,6 +254,8 @@ class Candidature(models.Model):
     ])
     employeur = models.CharField(max_length=150, blank=True)
     revenus_mensuels = models.DecimalField("revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    aides_logement = models.DecimalField("aides au logement (€ par mois)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                         help_text="APL ou ALS versée par la CAF, si vous en touchez (ou montant estimé par le simulateur CAF)")
     nb_occupants = models.PositiveSmallIntegerField("nombre d'occupants", null=True, blank=True)
     date_entree_souhaitee = models.DateField("date d'entrée souhaitée", null=True, blank=True)
     type_garantie = models.CharField("garantie", max_length=20, blank=True, choices=TYPES_GARANTIE,
@@ -288,10 +290,10 @@ class Candidature(models.Model):
         return self.loyer_cc or self.lot.loyer_reference
 
     def taux_effort(self, loyer_cc):
-        """Part du loyer dans les revenus du candidat (en %)."""
+        """Part du loyer, aides au logement déduites, dans les revenus du candidat (en %)."""
         if not self.revenus_mensuels or not loyer_cc:
             return None
-        return round(loyer_cc / self.revenus_mensuels * 100)
+        return round(max(loyer_cc - (self.aides_logement or 0), 0) / self.revenus_mensuels * 100)
 
     @property
     def adresse_complete(self):

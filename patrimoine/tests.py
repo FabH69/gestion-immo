@@ -724,6 +724,10 @@ class CandidatureEtGarantTests(TestCase):
         c.loyer_cc = 700
         c.save()
         self.assertEqual(c.taux_effort(c.loyer_affiche), 35)
+        c.aides_logement = 200
+        c.save()
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 25)
+        self.assertIn('name="aides_logement"', self.client.get(f"/candidature/{c.jeton}/").content.decode())
         fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn('name="loyer_cc"', fiche)
 
