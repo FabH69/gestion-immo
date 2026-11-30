@@ -11,6 +11,7 @@ Ordre des règles :
    « caution » ou « dépôt de garantie » dans le libellé : dépôt encaissé ou rendu (avant le loyer : jamais un loyer).
 Certitude : « sûre » (validable en lot), « à vérifier » (un clic après lecture), « aucune » (choisir à la main).
 Rien n'est enregistré sans validation ; une ligne validée peut être dérapprochée."""
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
@@ -100,6 +101,17 @@ class Contexte:
         pieces_reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
         self.pieces = list(PieceComptable.objects.filter(bien__in=biens, montant__isnull=False, piece_mere=None)
                            .exclude(pk__in=pieces_reliees).select_related("bien"))
+        # facture répartie (Scinder, conciergerie) : payée en un seul virement, on la cherche à son total
+        soeurs = {}
+        for x in self.pieces:
+            mere = _mere_par_note(x)
+            if mere:
+                soeurs.setdefault(mere, []).append(x)
+        self.pieces = [x for x in self.pieces if not _mere_par_note(x) or _mere_par_note(x) not in {y.pk for y in self.pieces}]
+        parts = dict(PieceComptable.objects.filter(piece_mere__in=[x.pk for x in self.pieces]).values("piece_mere")
+                     .annotate(s=Sum("montant")).values_list("piece_mere", "s"))
+        for x in self.pieces:
+            x.total = x.montant + (parts.get(x.pk) or Decimal(0)) + sum((y.montant for y in soeurs.get(x.pk, [])), Decimal(0))
         prets = Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p))
         if not self.tous_les_biens:  # prêt d'un autre bien : sur un autre compte ; prêt sans bien : gardé
             prets = prets.filter(Q(bien__in=biens) | Q(bien=None))
@@ -538,17 +550,39 @@ def _pret(ligne, ctx):
     return None
 
 
+_NOTE_SOEUR = re.compile(r"Même facture que la pièce n° (\d+) \(PDF")
+
+
+def _mere_par_note(piece):
+    """Pièce Ménage ou Consommables d'une facture de conciergerie enregistrée avant le lien piece_mere : n° de sa pièce
+    principale (celle qui porte le PDF), lu dans sa note."""
+    m = _NOTE_SOEUR.search(piece.notes or "")
+    return int(m[1]) if m else None
+
+
+def lignes_de_la_facture(piece):
+    """Toutes les pièces d'une même facture : la pièce, ses parts (Scinder) et, pour une facture de conciergerie
+    enregistrée avant le lien piece_mere, les pièces qui la citent dans leur note."""
+    mere = piece.piece_mere or piece
+    return [mere] + list(mere.parts.all()) + list(PieceComptable.objects.filter(
+        bien_id=mere.bien_id, piece_mere=None, notes__contains=f"Même facture que la pièce n° {mere.pk} (PDF"))
+
+
+def total_de_la_facture(piece):
+    return sum((p.montant or Decimal(0) for p in lignes_de_la_facture(piece)), Decimal(0))
+
+
 def _facture(ligne, ctx):
     m = -ligne.montant
     mots = set(ligne.texte.split())
-    candidates = [p for p in ctx.pieces if p.montant == m and (p.date is None or ligne.date - timedelta(days=150) <= p.date <= ligne.date + timedelta(days=15))
+    candidates = [p for p in ctx.pieces if getattr(p, "total", p.montant) == m and (p.date is None or ligne.date - timedelta(days=150) <= p.date <= ligne.date + timedelta(days=15))
                   and (p.date_paiement is None or p.date_paiement == ligne.date or p.date_paiement == p.date)]
     if not candidates:
         return None
     nommees = [p for p in candidates if {w for w in _mots(p.fournisseur) if len(w) >= 3 and w not in MOTS_VIDES} & mots]
     p = (nommees or candidates)[0]
     return Proposition("facture", SURE if len(nommees) == 1 else VERIFIER,
-                       f"Facture {p.fournisseur or p.libelle} {_e(p.montant)}" + (f" du {p.date:%d/%m/%Y}" if p.date else "") + f" – {p.bien}",
+                       f"Facture {p.fournisseur or p.libelle} {_e(getattr(p, 'total', p.montant))}" + (f" du {p.date:%d/%m/%Y}" if p.date else "") + f" – {p.bien}",
                        "fournisseur + montant" if nommees else "même montant, fournisseur absent du libellé", piece=p)
 
 
@@ -579,7 +613,8 @@ FAMILLES_DEPENSE = {
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
          "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
-         "impots_taxes": "Impôts et taxes (CFE)", "frais_bancaires": "Frais bancaires"}), "autre"),
+         "impots_taxes": "Impôts et taxes (CFE)", "frais_bancaires": "Frais bancaires",
+         "entretien": "Réparation, entretien (plombier, électricien…)"}), "autre"),
     "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
 }
 
@@ -619,8 +654,9 @@ def controles(ligne, p, ctx):
     """Contrôles de cohérence avant d'enregistrer un choix : ce qui mérite un second regard (n'empêche pas l'enregistrement)."""
     alertes, m = [], abs(ligne.montant)
     if p.nature == "facture" and p.piece and p.piece.montant is not None:
-        if p.piece.montant != m:
-            alertes.append(f"la facture fait {_e(p.piece.montant)} mais la ligne {_e(m)} (paiement partiel, ou une autre facture ?).")
+        total = total_de_la_facture(p.piece)
+        if total != m:
+            alertes.append(f"la facture fait {_e(total)} mais la ligne {_e(m)} (paiement partiel, ou une autre facture ?).")
         if p.piece.date and abs((ligne.date - p.piece.date).days) > 120:
             alertes.append(f"la facture date du {p.piece.date:%d/%m/%Y}, plus de 4 mois avant ou après le paiement.")
         if p.piece.date_paiement and p.piece.date_paiement != ligne.date:
@@ -678,8 +714,9 @@ def appliquer(ligne, p):
     elif p.nature == "facture":
         ligne.piece, ligne.cree = p.piece, False
         ligne.date_paiement_avant = p.piece.date_paiement
-        p.piece.date_paiement = ligne.date
-        p.piece.save(update_fields=["date_paiement"])
+        for x in lignes_de_la_facture(p.piece):  # facture répartie : toutes ses lignes sont payées par ce virement
+            x.date_paiement = ligne.date
+            x.save(update_fields=["date_paiement"])
     elif p.nature == "depense":
         piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date,
                                               fournisseur=(p.fournisseur or ligne.libelle)[:150], libelle=ligne.libelle[:200],
@@ -770,8 +807,9 @@ def derapprocher(ligne):
         if ligne.cree:
             ligne.piece.delete()
         else:
-            ligne.piece.date_paiement = ligne.date_paiement_avant
-            ligne.piece.save(update_fields=["date_paiement"])
+            for x in lignes_de_la_facture(ligne.piece):
+                x.date_paiement = ligne.date_paiement_avant
+                x.save(update_fields=["date_paiement"])
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
                                                    bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None,
@@ -862,7 +900,7 @@ def _eclater_conciergerie(piece, texte, ligne):
                    f"(joint depuis le relevé de banque).")
     piece.save()
     for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables"),
-                                    ("autre", t.get("autre"), "autres frais")):
+                                    ("entretien", t.get("entretien"), "réparation / entretien"), ("autre", t.get("autre"), "autres frais")):
         if montant:
             PieceComptable.objects.create(piece_mere=piece, bien=bien, date=piece.date, date_paiement=piece.date_paiement,
                                           fournisseur=piece.fournisseur, mois_concerne=piece.mois_concerne, montant=montant,

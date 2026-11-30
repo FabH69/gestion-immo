@@ -23,7 +23,7 @@ NATURES = [
     ("gestion", "Gestion, honoraires, commissions", {"6", "7"}, {"commission", "comptable", "frais_bancaires"}),
     ("menage", "Ménage et consommables", set(), {"menage", "consommables"}),
     ("assurance", "Assurance propriétaire (PNO)", {"8"}, {"pno"}),
-    ("travaux", "Travaux, réparations, entretien", {"9"}, set()),
+    ("travaux", "Travaux, réparations, entretien", {"9"}, {"entretien"}),
     ("energie", "Énergie, eau, internet", set(), {"electricite", "eau", "fibre"}),
     ("copro", "Charges de copropriété", {"13", "14"}, {"copro"}),
     ("taxes", "Taxe foncière et impôts", {"12"}, {"taxe_fonciere", "impots_taxes"}),

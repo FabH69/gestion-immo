@@ -221,11 +221,12 @@ MOTS_RUBRIQUES = [  # (mots du libellé du compte, rubrique) : le premier trouv�
     (("electric", "edf", "engie", "gaz", "energie"), "electricite"),
     (("eau ", "eau,", "eaux"), "eau"),
     (("assurance", "pno"), "pno"),
+    (("entretien", "reparation", "maintenance", "depannage"), "entretien"),
     (("fourniture", "petit equipement", "consommable", "produits d'accueil"), "consommables"),
 ]
 COMPTES_RUBRIQUES = [  # (début du numéro de compte, rubrique)
     ("6061", "electricite"), ("601", "consommables"), ("602", "consommables"), ("606", "consommables"), ("614", "copro"),
-    ("616", "pno"), ("6226", "comptable"), ("6222", "commission"), ("626", "fibre"), ("63512", "taxe_fonciere"),
+    ("615", "entretien"), ("616", "pno"), ("6226", "comptable"), ("6222", "commission"), ("626", "fibre"), ("63512", "taxe_fonciere"),
     ("6351", "impots_taxes"), ("635", "impots_taxes"), ("637", "impots_taxes"), ("661", "interets_pret"),
 ]
 COMPTES_LIGNES = [  # SCI à l'IR : (début du numéro de compte, ligne de l'annexe 2072)

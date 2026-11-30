@@ -524,6 +524,29 @@ class ConciergerieJointeTests(TestCase):
         rapprochement.derapprocher(l)  # remettre la ligne à traiter supprime la dépense et ses parts
         self.assertFalse(PieceComptable.objects.exists())
 
+    def test_facture_deja_importee_reconnue_a_son_total(self):
+        """La facture importée et répartie (commission + ménage + consommables) est proposée pour le virement de son total."""
+        from . import conciergerie
+        from .tests import FACTURE_CONCIERGERIE
+
+        principale = conciergerie.enregistrer(self.lot, SimpleUploadedFile("f.pdf", b"%PDF-1.4 x"), FACTURE_CONCIERGERIE)
+        self.assertEqual(principale.parts.count(), 2)
+        l = self.ligne("-180.43")
+        p = rapprochement.proposer(l, rapprochement.Contexte(self.compte))
+        self.assertEqual((p.nature, p.piece, p.certitude), ("facture", principale, rapprochement.SURE))  # « CONCIERGERIE » dans le libellé
+        self.assertIn("180,43", p.titre)
+        self.assertEqual(rapprochement.controles(l, p, rapprochement.Contexte(self.compte)), [])
+        rapprochement.appliquer(l, p)
+        self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {date(2026, 10, 8)})
+        rapprochement.derapprocher(LigneReleve.objects.get())
+        self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {None})
+        # facture enregistrée avant le lien piece_mere : ménage et consommables reliés par leur note seulement
+        PieceComptable.objects.filter(piece_mere=principale).update(piece_mere=None)
+        p = rapprochement.proposer(l, rapprochement.Contexte(self.compte))
+        self.assertEqual((p.nature, p.piece), ("facture", principale))
+        rapprochement.appliquer(l, p)
+        self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {date(2026, 10, 8)})
+
     def test_total_different_de_la_sortie_laisse_a_repartir(self):
         l = self.ligne("-200.00")
         r = self.joindre(l, None)
