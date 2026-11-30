@@ -93,7 +93,7 @@
                   <label>Frais de service (€) <input type="text" inputmode="decimal" name="frais" size="7"></label>
                   <label>Taxe de séjour (€) <input type="text" inputmode="decimal" name="taxe" size="7"></label>
                 </div></details></div>{% endif %}
-            <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label><input type="text" name="associe" value="{{ l.prop.associe }}" placeholder="nom de l'associé" list="associes-{{ compte.pk }}" data-requis></div>
+            <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label>{% if associes %}<select name="associe" class="bq-associe" data-requis><option value="">–</option>{% for a in associes %}<option value="{{ a }}"{% if a == l.prop.associe or associes|length == 1 and not l.prop.associe %} selected{% endif %}>{{ a }}</option>{% endfor %}{% if l.prop.associe and l.prop.associe not in associes %}<option value="{{ l.prop.associe }}" selected>{{ l.prop.associe }}</option>{% endif %}<option value="__autre">Autre (virement interne…)</option></select> <input type="text" name="associe_autre" class="bq-associe-autre" placeholder="préciser" hidden>{% else %}<input type="text" name="associe" value="{{ l.prop.associe }}" placeholder="nom de l'associé" data-requis> <small class="pourquoi">Créez les associés sur <a href="{% url 'admin:patrimoine_proprietaire_change' compte.proprietaire_id %}">la fiche du propriétaire</a> : ils seront proposés en liste.</small>{% endif %}</div>
             {% if l.montant < 0 %}<div data-pour="depense"><label><input type="checkbox" name="repartir" value="1"> Dépense à répartir ensuite</label><small class="pourquoi">entre plusieurs biens ou catégories (ex. charges de copropriété d'un immeuble)</small></div>{% endif %}
             <div><label><input type="checkbox" name="retenir" value="1"> Retenir : si le libellé contient</label><input type="text" name="motif" value="{{ l.libelle|truncatechars:30 }}"></div>
           </div>
@@ -122,9 +122,12 @@
 <p><b>Loyers à recevoir (créances) : {{ fin_exercice.total_creances|euros:2 }}</b>{% for e, r in fin_exercice.creances %}{% if forloop.first %}<br>{% endif %}<span class="bq-regle">{{ e.bail.lot }} {{ e.periode|date:"m/Y" }} : {{ r|euros:2 }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
 <p><b>Factures de l'année payées après le 31/12 (dettes) : {{ fin_exercice.total_dettes|euros:2 }}</b>{% for p in fin_exercice.dettes %}{% if forloop.first %}<br>{% endif %}<span class="bq-regle">{{ p }} (payée le {{ p.date_paiement|date:"d/m/Y" }})</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p></div>{% endif %}
 {% endif %}
-<datalist id="associes-{{ compte.pk }}">{% for a in associes %}<option value="{{ a }}">{% endfor %}</datalist>
 <style>.bq-changer .oblig{color:#b42318}.bq-changer [data-pour][hidden]{display:none}</style>
 <script>
+document.querySelectorAll(".bq-associe").forEach(function (s) {  // « Autre » : un champ libre apparaît
+  var autre = s.parentNode.querySelector(".bq-associe-autre");
+  s.addEventListener("change", function () { autre.hidden = s.value !== "__autre"; autre.required = !autre.hidden; if (!autre.hidden) autre.focus(); });
+});
 /* « C'est… » : seuls les champs utiles à ce choix ; ceux marqués * sont obligatoires */
 document.querySelectorAll(".bq-changer form").forEach(function (f) {
   var nature = f.querySelector("select[name=nature]");

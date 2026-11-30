@@ -51,6 +51,23 @@ class Proprietaire(models.Model):
         return "\n".join(filter(None, [self.adresse, f"{self.code_postal} {self.ville}".strip()]))
 
 
+class Associe(models.Model):
+    """Associé d'une SCI ou d'une société propriétaire : créé sur la fiche du propriétaire, puis proposé en liste dans la
+    partie Banque (associés d'un compte, apports et remboursements en compte courant)."""
+    proprietaire = models.ForeignKey(Proprietaire, on_delete=models.CASCADE, related_name="associes", verbose_name="propriétaire")
+    nom = models.CharField("nom et prénom", max_length=120,
+                           help_text="Tel qu'il apparaît dans les libellés de la banque, ex. « Martin Paul »")
+    parts = models.DecimalField("% des parts", max_digits=5, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        verbose_name = "associé"
+        ordering = ["nom"]
+        constraints = [models.UniqueConstraint(fields=["proprietaire", "nom"], name="associe_unique_par_proprietaire")]
+
+    def __str__(self):
+        return self.nom
+
+
 def aligner_biens_sur_proprietaire(proprietaire):
     """Réenregistre les biens dont le régime ou l'option ne suit pas celui imposé par leur SCI. Renvoie leur nombre."""
     regime = Bien.REGIME_DU_PROPRIETAIRE.get(proprietaire.type)

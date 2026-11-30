@@ -172,6 +172,8 @@ def _choix_manuel(request, ligne, ctx):
         return (rapprochement.vente_du_bien(ligne, bien), None) if bien else (None, "Choisissez le bien vendu.")
     if nature == "tresorerie":
         associe = post.get("associe", "").strip()
+        if associe == "__autre":
+            associe = post.get("associe_autre", "").strip()
         if not associe:
             return None, "Mouvement de trésorerie : indiquez le nom de l'associé."
         return P("tresorerie", rapprochement.VERIFIER, "Mouvement de trésorerie", associe=associe), None
@@ -380,7 +382,7 @@ def releve(request):
         "lots_lcd": ctx.lots_lcd, "reservations_lcd": sorted(ctx.reservations, key=lambda r: r.arrivee, reverse=True)[:100],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
-        "associes": [n.strip() for n in (compte.associes or "").split(",") if n.strip()],
+        "associes": compte.noms_associes,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,

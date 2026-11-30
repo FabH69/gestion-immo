@@ -802,6 +802,15 @@ class RegleRapprochementInline(admin.TabularInline):
     fields = ["motif", "action", "bail", "bien", "pret", "associe", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
+    def get_formset(self, request, obj=None, **kwargs):
+        """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire)."""
+        formset = super().get_formset(request, obj, **kwargs)
+        noms = list(obj.noms_associes) if obj else []
+        deja = list(obj.regles.exclude(associe="").values_list("associe", flat=True)) if obj else []
+        choix = [("", "–")] + [(n, n) for n in dict.fromkeys(noms + deja)]
+        formset.form.base_fields["associe"].widget = forms.Select(choices=choix)
+        return formset
+
 
 class BiensParProprietaireWidget(forms.CheckboxSelectMultiple):
     """Cases à cocher compactes : un bloc par propriétaire, biens en colonnes, ville en petit si elle diffère du nom.
@@ -862,6 +871,21 @@ class CompteBancaireForm(forms.ModelForm):
         if self.instance.pk:  # seulement les biens du titulaire (un autre titulaire choisi : contrôlé à l'enregistrement)
             qs = qs.filter(proprietaire_id=self.instance.proprietaire_id) | qs.filter(pk__in=self.instance.biens.values("pk"))
         self.fields["biens"].queryset = qs
+        from ..models import Associe
+        assoc = Associe.objects.select_related("proprietaire").order_by("proprietaire__nom", "nom")
+        if self.instance.pk:  # seulement les associés du titulaire
+            assoc = assoc.filter(proprietaire_id=self.instance.proprietaire_id) | assoc.filter(pk__in=self.instance.associes.values("pk"))
+            self.fields["associes"].label_from_instance = lambda a: a.nom
+        else:
+            self.fields["associes"].label_from_instance = lambda a: f"{a.nom} ({a.proprietaire})"
+        self.fields["associes"].widget = forms.CheckboxSelectMultiple()
+        self.fields["associes"].queryset = assoc  # (après le widget : ses choix suivent la liste)
+        if not assoc.exists():
+            lien = (reverse("admin:patrimoine_proprietaire_change", args=[self.instance.proprietaire_id]) if self.instance.pk
+                    else reverse("admin:patrimoine_proprietaire_changelist"))
+            self.fields["associes"].help_text = format_html(
+                'Aucun associé pour l\'instant : ajoutez-les sur <a href="{}">la fiche du propriétaire</a> (bloc « Associés »), '
+                'ils seront proposés ici et dans le relevé.', lien)
 
     def clean(self):
         donnees = super().clean()
@@ -871,6 +895,12 @@ class CompteBancaireForm(forms.ModelForm):
             if autres:
                 self.add_error("biens", f"Ces biens n'appartiennent pas à {titulaire} : {', '.join(autres)}. "
                                         "Cochez seulement des biens du titulaire du compte.")
+        associes = donnees.get("associes")
+        if titulaire and associes:
+            autres = [a.nom for a in associes if a.proprietaire_id != titulaire.pk]
+            if autres:
+                self.add_error("associes", f"Ces associés ne sont pas associés de {titulaire} : {', '.join(autres)}. "
+                                           "Cochez seulement des associés du titulaire du compte.")
         return donnees
 
 

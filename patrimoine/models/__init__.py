@@ -2,7 +2,7 @@
 
 Rangé par métier : communs.py, biens.py, location.py, loyers.py, relocation.py, courte_duree.py, finances.py, outils.py."""
 from .communs import _ajouter_mois, _chemin_piece, stockage_prive  # noqa: F401
-from .biens import _chemin_photo, AgenceGestion, Bien, Lot, PhotoLot, Proprietaire, Syndic  # noqa: F401
+from .biens import _chemin_photo, AgenceGestion, Associe, Bien, Lot, PhotoLot, Proprietaire, Syndic  # noqa: F401
 from .location import (  # noqa: F401
     Bail,
     DocumentLocataire,

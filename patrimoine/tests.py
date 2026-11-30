@@ -3669,7 +3669,7 @@ class ModeTestTests(TransactionTestCase):
         self.assertIn("bandeau-test", page)  # bandeau et couleurs orange
         self.assertIn("#9a3412", page)
         self.assertNotIn("Vraie SCI", page)  # vierge : aucune vraie donnée visible
-        self.client.post("/admin/patrimoine/proprietaire/add/", {"nom": "SCI d'essai", "type": "sci_ir", "pourcentage_detention": "100", "biens-TOTAL_FORMS": "0", "biens-INITIAL_FORMS": "0"})
+        self.client.post("/admin/patrimoine/proprietaire/add/", {"nom": "SCI d'essai", "type": "sci_ir", "pourcentage_detention": "100", "biens-TOTAL_FORMS": "0", "biens-INITIAL_FORMS": "0", "associes-TOTAL_FORMS": "0", "associes-INITIAL_FORMS": "0"})
         self.assertEqual(list(Proprietaire.objects.using("essai").values_list("nom", flat=True)), ["SCI d'essai"])
         self.assertEqual(list(Proprietaire.objects.using("default").values_list("nom", flat=True)), ["Vraie SCI"])
         self.assertFalse(Echeance.objects.using("default").exists())
@@ -3683,7 +3683,7 @@ class ModeTestTests(TransactionTestCase):
 
     def test_remise_a_zero_et_demo(self):
         self._entrer()
-        self.client.post("/admin/patrimoine/proprietaire/add/", {"nom": "SCI d'essai", "type": "sci_ir", "pourcentage_detention": "100", "biens-TOTAL_FORMS": "0", "biens-INITIAL_FORMS": "0"})
+        self.client.post("/admin/patrimoine/proprietaire/add/", {"nom": "SCI d'essai", "type": "sci_ir", "pourcentage_detention": "100", "biens-TOTAL_FORMS": "0", "biens-INITIAL_FORMS": "0", "associes-TOTAL_FORMS": "0", "associes-INITIAL_FORMS": "0"})
         self.client.post("/mode-test/remettre-a-zero/")
         self.assertFalse(Proprietaire.objects.using("essai").exists())
         self.assertEqual(Proprietaire.objects.using("default").count(), 1)

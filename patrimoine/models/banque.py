@@ -8,10 +8,11 @@ Deux façons de suivre l'argent, compte par compte :
 import hashlib
 import re
 import unicodedata
+from functools import cached_property
 
 from django.db import models
 
-from .biens import AgenceGestion, Bien, Proprietaire
+from .biens import AgenceGestion, Associe, Bien, Proprietaire
 from .finances import PieceComptable, Pret
 from .location import Bail
 from .loyers import MouvementDepot, Versement
@@ -42,10 +43,11 @@ class CompteBancaire(models.Model):
                   "Relevé de banque : vous importez le relevé téléchargé sur le site de la banque (OFX, CSV, CAMT ou PDF) ; "
                   "l'appli propose loyers, factures, prêts et frais, vous validez. On peut changer à tout moment : "
                   "un paiement déjà saisi est retrouvé dans le relevé, sans doublon.")
-    associes = models.CharField(
-        "noms des associés", max_length=255, blank=True,
-        help_text="Séparés par des virgules. Un virement de ou vers ces noms est proposé comme apport ou remboursement "
-                  "en compte courant d'associé (jamais une recette ni une charge).")
+    associes = models.ManyToManyField(
+        Associe, blank=True, related_name="comptes_bancaires", verbose_name="associés du compte",
+        help_text="Les associés se créent sur la fiche du propriétaire. Un virement de ou vers ces noms est proposé comme "
+                  "apport ou remboursement en compte courant d'associé (jamais une recette ni une charge). "
+                  "Rien de coché : tous les associés du titulaire.")
     biens = models.ManyToManyField(
         Bien, blank=True, related_name="comptes_bancaires", verbose_name="biens gérés sur ce compte",
         help_text="Cochez les biens dont les loyers, factures et prêts passent par ce compte : le relevé ne propose que "
@@ -75,9 +77,18 @@ class CompteBancaire(models.Model):
     def tous_les_biens(self):
         return not (self.pk and self.biens.filter(proprietaire_id=self.proprietaire_id).exists())
 
+    def associes_geres(self):
+        """Associés suivis sur ce compte : ceux cochés, sinon tous ceux du titulaire."""
+        coches = self.associes.filter(proprietaire_id=self.proprietaire_id) if self.pk else Associe.objects.none()
+        return coches if coches.exists() else self.proprietaire.associes.all()
+
+    @cached_property
+    def noms_associes(self):
+        return [a.nom for a in self.associes_geres()]
+
     @property
     def liste_associes(self):
-        return [normaliser(n) for n in (self.associes or "").split(",") if normaliser(n)]
+        return [normaliser(n) for n in self.noms_associes if normaliser(n)]
 
     # --- règle fiscale -------------------------------------------------------------------------------------------
     TRESORERIE_2044, TRESORERIE_2072, ENGAGEMENT_IS, ENGAGEMENT_BIC = "tresorerie_2044", "tresorerie_2072", "engagement_is", "engagement_bic"
