@@ -340,6 +340,31 @@ class RapprochementLoyersTests(Base):
         self.assertContains(r, "Loyers 10/2026 + 11/2026")
         self.assertContains(r, "Trésorerie (2072)")
 
+    def test_virement_avant_le_bail_pas_une_avance(self):
+        """Locataire entré en 2026 sur un lot : ses virements de 2025 (autre logement) ne sont pas des avances sur ce bail."""
+        b = self._bail("T1 bis", "Malguid-Auriel", D("700"), D("70"), 5)
+        b.date_debut = date(2026, 3, 20)
+        b.save()
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertNotIn("Avance", p.titre)
+        self.assertIn("Hors bail", p.titre)
+        self.assertIn("ne commence que le 20/03/2026", p.pourquoi)
+        self.assertEqual(p.parts, [])
+        self.assertFalse(p.validable)  # on fait choisir le bail, rien n'est validé tel quel
+
+    def test_ancien_bail_du_meme_locataire_prefere_a_son_bail_actif(self):
+        """Le locataire a changé de logement : un virement d'avant le déménagement va sur l'ancien bail (terminé), pas le nouveau."""
+        ancien = self._bail("Studio", "Malguid", D("640"), D("40"), 5)
+        ancien.date_debut, ancien.date_fin, ancien.actif = date(2025, 1, 1), date(2026, 3, 19), False
+        ancien.save()
+        nouveau = Bail.objects.create(lot=Lot.objects.create(bien=self.bien, designation="T1 bis"), type=Bail.Type.NU,
+                                      date_debut=date(2026, 3, 20), loyer_hc=D("700"), charges=D("70"), jour_echeance=5)
+        nouveau.locataires.add(ancien.locataires.get())
+        Echeance.generer_pour_mois(date(2025, 10, 1))
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertEqual(p.bail, ancien)
+        self.assertTrue(p.titre.startswith("Loyer 10/2025 :") and p.titre.endswith("Studio"), p.titre)
+
 
 class RapprochementDepensesTests(Base):
     def test_echeance_de_pret(self):
