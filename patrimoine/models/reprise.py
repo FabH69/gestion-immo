@@ -98,6 +98,8 @@ class LigneBilanOuverture(models.Model):
     compte_bancaire = models.ForeignKey("CompteBancaire", on_delete=models.SET_NULL, null=True, blank=True,
                                         related_name="lignes_bilan_ouverture", verbose_name="compte bancaire")
     compte_fec = models.CharField("compte du FEC", max_length=20, blank=True)
+    bien = models.ForeignKey("Bien", on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_bilan_ouverture",
+                             help_text="Bien financé par cet emprunt (ou concerné par ce dépôt) : ventilation du bilan par bien")
     import_fec = models.ForeignKey(ImportFEC, on_delete=models.CASCADE, null=True, blank=True, related_name="lignes_bilan",
                                    verbose_name="repris du FEC")
 

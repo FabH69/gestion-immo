@@ -64,7 +64,7 @@ table.liste-d select { max-width: 260px; }
 
 {% if amortissable %}<section class="bloc-d" style="margin-bottom:16px">
   <h2>3. Immobilisations et amortissements</h2>
-  <p class="petit-d" style="margin-top:0">Une fiche par compte d'immobilisation (classe 2), avec le cumul des amortissements (comptes 28) au {{ s.fin|date:"d/m/Y" }}. La durée est déduite de la dotation de l'exercice quand c'est possible ; une date « estimée » est calculée d'après le cumul, corrigez-la si vous la connaissez. Vous pourrez ensuite scinder une fiche (par exemple un compte « Mobilier » qui regroupe plusieurs meubles).</p>
+  <p class="petit-d" style="margin-top:0">Une fiche par compte d'immobilisation (classe 2), avec le cumul des amortissements (comptes 28) au {{ s.fin|date:"d/m/Y" }}. La durée est déduite de la dotation de l'exercice (celle qui cite le compte, quand le libellé le fait). Quand un compte 28 couvre plusieurs biens, son cumul est partagé d'après la date de mise en service de chaque bien, retrouvée à partir des cumuls ; <b>choisissez d'abord le bien de chaque fiche</b> puis « Recalculer la simulation ». Une date « estimée » est calculée de la même façon, corrigez-la si vous la connaissez. Vous pouvez aussi corriger un cumul à la main. Vous pourrez ensuite scinder une fiche (par exemple un compte « Mobilier » qui regroupe plusieurs meubles).</p>
   <div class="defile-a"><table class="liste-d fec-immos"><thead><tr><th>Reprendre</th><th>Compte</th><th>Désignation</th><th>Catégorie</th><th>Bien</th><th>Mise en service</th><th class="m">Valeur</th><th>Durée</th><th class="m">Cumul amorti</th><th class="m">Dotation FEC</th><th class="m">Dotation {{ s.annee_reprise }}</th></tr></thead><tbody>
   {% for i in s.immos %}<tr{% if i.statut != "ok" %} class="fec-ignore"{% endif %}>
     <td><input type="checkbox" name="i_{{ i.compte }}_inclure"{% if i.inclure %} checked{% endif %}>{% if i.statut == "doublon" %} <span class="pill-d todo">déjà dans le registre</span>{% endif %}</td>
@@ -75,7 +75,7 @@ table.liste-d select { max-width: 260px; }
     <td><input type="date" name="i_{{ i.compte }}_mise_en_service" value="{{ i.mise_en_service }}">{% if i.mes_estimee %}<div class="petit-d">estimée</div>{% endif %}</td>
     <td class="m">{{ i.valeur|floatformat:"2g" }} €</td>
     <td><input name="i_{{ i.compte }}_duree" value="{{ i.duree }}" size="3" inputmode="numeric"> ans</td>
-    <td class="m">{{ i.cumul|floatformat:"2g" }} €</td><td class="m">{{ i.dotation_fec|floatformat:"2g" }} €</td><td class="m">{{ i.dotation_reprise|floatformat:"2g" }} €</td></tr>
+    <td class="m"><input name="i_{{ i.compte }}_cumul" value="{{ i.cumul|stringformat:'s' }}" size="9" inputmode="decimal" style="text-align:right" aria-label="Cumul amorti au {{ s.fin|date:'d/m/Y' }}"> €{% if i.cumul_saisi %}<div class="petit-d">saisi</div>{% elif i.c28 %}<div class="petit-d">{{ i.c28 }}</div>{% endif %}</td><td class="m">{{ i.dotation_fec|floatformat:"2g" }} €</td><td class="m">{{ i.dotation_reprise|floatformat:"2g" }} €</td></tr>
   {% empty %}<tr><td colspan="11" class="petit-d">Aucune immobilisation à l'actif dans ce fichier.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>{% endif %}

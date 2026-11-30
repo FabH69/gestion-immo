@@ -121,7 +121,7 @@ class RepriseFECTests(TestCase):
         d = {"charges": "on", "recettes": "on", "annee_reprise": "2026"}
         for compte, c in imp.correspondances.items():
             d[f"c_{compte}"], d[f"b_{compte}"] = c["cible"], c["bien"]
-        for compte, r in imp.reglages_immos.items():
+        for compte, r in fec.fiches(imp.reglages_immos).items():
             p = f"i_{compte}_"
             d.update({f"{p}designation": r["designation"], f"{p}categorie": r["categorie"], f"{p}bien": r["bien"],
                       f"{p}mise_en_service": r["mise_en_service"], f"{p}duree": str(r["duree"])})
@@ -150,7 +150,7 @@ class RepriseFECTests(TestCase):
 
     def test_immobilisations_proposees_avec_cumul_et_duree(self):
         _, imp = self._deposer()
-        i = imp.reglages_immos
+        i = fec.fiches(imp.reglages_immos)
         self.assertEqual(set(i), {"21100000", "21310000", "21840000"})
         self.assertEqual((i["21310000"]["categorie"], i["21310000"]["duree"], i["21310000"]["cumul"]), ("gros_oeuvre", 50, "9000.00"))
         self.assertEqual((i["21840000"]["categorie"], i["21840000"]["duree"], i["21840000"]["cumul"]), ("mobilier", 7, "3000.00"))

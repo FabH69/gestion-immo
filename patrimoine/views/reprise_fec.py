@@ -1,6 +1,7 @@
 """Reprise d'un FEC dans un dossier comptable : dépôt du fichier, correspondance des comptes, simulation, enregistrement
 et annulation. Le traitement est dans patrimoine/fec.py."""
 from datetime import date
+from decimal import Decimal
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -59,7 +60,7 @@ def _lire_formulaire(imp, dossier, post):
         if bien in valeurs_biens:
             c["bien"] = bien
     categories = {v for v, _ in Immobilisation.Categorie.choices}
-    for compte, r in imp.reglages_immos.items():
+    for compte, r in fec.fiches(imp.reglages_immos).items():
         p = f"i_{compte}_"
         if f"{p}designation" not in post:
             continue
@@ -80,6 +81,10 @@ def _lire_formulaire(imp, dossier, post):
             r["duree"] = int(duree)
         if r["categorie"] == "terrain":
             r["duree"] = 0
+        cumul = fec.montant_saisi(post.get(f"{p}cumul"))
+        if cumul is not None and cumul != Decimal(r.get("cumul") or 0):
+            r["cumul"], r["cumul_saisi"] = str(cumul), True
+    fec.repartir_cumuls(imp.reglages_immos, fec.groupes_28(imp.reglages_immos), imp.date_cloture or imp.fin)
     annee = post.get("annee_reprise", "")
     if annee.isdigit() and 2000 <= int(annee) <= 2100:
         imp.options["annee_reprise"] = int(annee)

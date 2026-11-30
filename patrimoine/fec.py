@@ -273,10 +273,32 @@ def choix_biens(dossier):
     return choix
 
 
+def _espaces(texte):
+    return re.sub(r"[^a-z0-9]+", " ", sans_accents(texte)).strip()
+
+
 def bien_du_libelle(texte, biens):
+    """Le bien cité par un libellé : son nom, sinon le début de son adresse (les logiciels comptables coupent les libellés :
+    « BATIMENT 24 PLACE DU VIEUX MAR »), sinon sa ville quand un seul bien du dossier y est."""
     t = sans_accents(texte)
-    return next((b for b in sorted(biens, key=lambda b: -len(b.nom)) if sans_accents(b.nom).strip() and sans_accents(b.nom) in t),
-                None)
+    b = next((b for b in sorted(biens, key=lambda b: -len(b.nom)) if sans_accents(b.nom).strip() and sans_accents(b.nom) in t), None)
+    if b:
+        return b
+    mots = f" {_espaces(texte)} "
+    meilleurs = []
+    for b in biens:
+        adresse = _espaces(getattr(b, "adresse", ""))
+        n = len(adresse)
+        while n >= 12 and f" {adresse[:n]}" not in mots:
+            n -= 1
+        if n >= 12 and (n == len(adresse) or adresse[n - 1] != " "):
+            meilleurs.append((n, b))
+    if meilleurs:
+        meilleurs.sort(key=lambda x: -x[0])
+        if len(meilleurs) == 1 or meilleurs[0][0] > meilleurs[1][0]:
+            return meilleurs[0][1]
+    villes = [b for b in biens if _espaces(getattr(b, "ville", "")) and f" {_espaces(b.ville)} " in mots]
+    return villes[0] if len(villes) == 1 else None
 
 
 def _bien_propose(libelle, biens):
@@ -309,36 +331,80 @@ def _categorie_immo(compte, libelle):
     return next((c for debut, c in COMPTES_IMMOS if compte.startswith(debut)), "autre")
 
 
-def proposer_immobilisations(a, biens, fin):
-    """Une fiche par compte d'immobilisation encore à l'actif : valeur à la clôture, cumul des comptes 28 correspondants
-    (partagé au prorata quand un compte 28 couvre plusieurs comptes), durée déduite de la dotation de l'exercice."""
+CITE = re.compile(r"(?<!\d)(2[01]\d{2,10})(?!\d)")
+
+
+def _cle_immo(compte):
+    return _racine(compte)[1:]
+
+
+def _cle_amort(compte):
+    return _racine(compte)[2:]
+
+
+def _compte_28_de(ci, amorts):
+    """Le compte 28 d'une immobilisation : celui dont la racine prolonge le mieux la sienne (2813110 pour 2131100,
+    2813100 pour 2131010), sinon un compte 28 plus détaillé que l'immobilisation."""
+    cle = _cle_immo(ci)
+    dessus = [(len(_cle_amort(c)), c) for c in amorts if _cle_amort(c) and cle.startswith(_cle_amort(c))]
+    if dessus:
+        return max(dessus)[1]
+    dessous = sorted(c for c in amorts if _cle_amort(c).startswith(cle))
+    return dessous[0] if dessous else None
+
+
+def _citations(ecritures, immos):
+    """Dotations de l'exercice dont le libellé cite le compte d'immobilisation (« Amortissements pour le compte 2131000000 »,
+    ISACOMPTA et d'autres) : {compte d'immobilisation: (compte 28, montant)}."""
+    par_cle = {_racine(c): c for c in immos}
+    res = {}
+    for e in ecritures or []:
+        if not e["compte"].startswith("28") or est_a_nouveau(e) or not e["credit"]:
+            continue
+        for m in CITE.findall(e["libelle"] or ""):
+            ci = immos.get(m) and m or par_cle.get(_racine(m))
+            if ci:
+                c28, montant = res.get(ci, (e["compte"], ZERO))
+                res[ci] = (c28, montant + e["credit"] - e["debit"])
+                break
+    return res
+
+
+def proposer_immobilisations(a, biens, fin, ecritures=None):
+    """Une fiche par compte d'immobilisation encore à l'actif : valeur à la clôture, dotation de l'exercice (celle qui cite
+    le compte quand le libellé le fait, sinon le compte 28 partagé au prorata des valeurs), durée qui s'en déduit, et cumul
+    des amortissements à la clôture. Le cumul d'ouverture d'un compte 28 commun à plusieurs fiches est partagé par
+    repartir_cumuls() d'après le bien de chaque fiche."""
     comptes = a["comptes"]
     immos = {c: x for c, x in comptes.items() if est_compte_immo(c) and x["debit"] - x["credit"] > 0}
     amorts = {c: x for c, x in comptes.items() if c.startswith("28")}
+    cites = _citations(ecritures, immos)
     rattache = defaultdict(list)  # compte 28 -> comptes d'immobilisation
-    for c28 in amorts:
-        cle = _racine(c28)[2:]
-        candidats = [(len(_racine(ci)[1:]), ci) for ci in immos
-                     if _racine(ci)[1:].startswith(cle) or cle.startswith(_racine(ci)[1:])]
-        if candidats:
-            meilleur = max(l for l, _ in candidats) if any(cle.startswith(_racine(ci)[1:]) for _, ci in candidats) else None
-            choisis = [ci for l, ci in candidats if meilleur is None or l == meilleur]
-            for ci in choisis:
-                rattache[c28].append(ci)
-    cumul, dot = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
+    for ci in immos:
+        c28 = cites[ci][0] if ci in cites else _compte_28_de(ci, amorts)
+        if c28:
+            rattache[c28].append(ci)
+    dot, groupe = defaultdict(lambda: ZERO), {}
+    groupes = {}
     for c28, liste in rattache.items():
         x = amorts[c28]
-        valeurs = {ci: immos[ci]["debit"] - immos[ci]["credit"] for ci in liste}
+        groupes[c28] = {"an": str(x["credit_an"] - x["debit_an"]), "total": str(x["credit"] - x["debit"]), "immos": sorted(liste)}
+        non_cites = [ci for ci in liste if ci not in cites]
+        reste = x["credit_exercice"] - sum((cites[ci][1] for ci in liste if ci in cites), ZERO)
+        valeurs = {ci: immos[ci]["debit"] - immos[ci]["credit"] for ci in non_cites}
         total = sum(valeurs.values(), ZERO)
         for ci in liste:
-            part = valeurs[ci] / total if total else Decimal(1) / len(liste)
-            cumul[ci] += ((x["credit"] - x["debit"]) * part).quantize(CENT)
-            dot[ci] += (x["credit_exercice"] * part).quantize(CENT)
+            groupe[ci] = c28
+            if ci in cites:
+                dot[ci] = cites[ci][1]
+            else:
+                part = valeurs[ci] / total if total else Decimal(1) / len(non_cites)
+                dot[ci] = (max(reste, ZERO) * part).quantize(CENT)
     lignes = {}
     for ci, x in immos.items():
         valeur = x["debit"] - x["credit"]
         categorie = _categorie_immo(ci, x["libelle"])
-        c, d = max(min(cumul[ci], valeur), ZERO), dot[ci]
+        d = dot[ci]
         entiere = x["debit_an"] > 0  # déjà là au début de l'exercice : la dotation couvre une année pleine
         if categorie == "terrain":
             duree = 0
@@ -346,19 +412,143 @@ def proposer_immobilisations(a, biens, fin):
             duree = max(1, min(100, int((valeur / d).to_integral_value(ROUND_HALF_UP))))
         else:
             duree = amortissements.duree_proposee(categorie)
-        estimee = False
         if x["debit_an"] == 0 and x["premiere_date"]:
-            mes = x["premiere_date"]
-        elif duree and c > 0:
-            annees = float(c / (valeur / duree))
-            jour = fin + timedelta(days=1) - timedelta(days=round(annees * 365.25))
-            mes, estimee = date(jour.year, jour.month, 1), True
+            mes, estimee = x["premiere_date"], False
         else:
             mes, estimee = a["debut"], True
         lignes[ci] = {"compte": ci, "inclure": True, "designation": (x["libelle"] or f"Compte {ci}")[:200], "categorie": categorie,
                       "bien": _bien_propose(x["libelle"], biens), "mise_en_service": mes.isoformat(), "mes_estimee": estimee,
-                      "valeur": str(valeur), "duree": duree, "cumul": str(c), "dotation_fec": str(d)}
+                      "valeur": str(valeur), "duree": duree, "cumul": "0.00", "dotation_fec": str(d), "c28": groupe.get(ci, ""),
+                      "entiere": entiere, "debut": a["debut"].isoformat()}
+    repartir_cumuls(lignes, groupes, fin)
+    if lignes:
+        lignes["_groupes28"] = groupes
     return lignes
+
+
+def montant_saisi(texte):
+    """Montant tapé dans un champ (1 234,56 ou 1234.56) ; None si vide ou illisible."""
+    t = re.sub(r"[\s\u00a0\u202f€]", "", texte or "").replace(",", ".")
+    try:
+        return Decimal(t).quantize(CENT) if t else None
+    except InvalidOperation:
+        return None
+
+
+def groupes_28(reglages):
+    return reglages.get("_groupes28") or {}
+
+
+def fiches(reglages):
+    return {c: r for c, r in reglages.items() if not c.startswith("_")}
+
+
+def _resoudre(matrice, second):
+    """Moindres carrés (équations normales, élimination de Gauss) ; None si le système est singulier."""
+    n = len(matrice[0]) if matrice else 0
+    ata = [[sum(l[i] * l[j] for l in matrice) for j in range(n)] for i in range(n)]
+    atb = [sum(l[i] * y for l, y in zip(matrice, second)) for i in range(n)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(ata[r][col]))
+        if abs(ata[piv][col]) < 1e-9:
+            return None
+        ata[col], ata[piv], atb[col], atb[piv] = ata[piv], ata[col], atb[piv], atb[col]
+        for r in range(n):
+            if r != col:
+                f = ata[r][col] / ata[col][col]
+                ata[r] = [v - f * w for v, w in zip(ata[r], ata[col])]
+                atb[r] -= f * atb[col]
+    return [atb[i] / ata[i][i] for i in range(n)]
+
+
+def _date_de_l_age(debut, age):
+    """Date de mise en service quand l'immobilisation a déjà « age » années de dotation au début de l'exercice
+    (année de 360 jours, comme le prorata du registre)."""
+    annees = int(age)
+    jours = round((1 - (age - annees)) * 360) if age - annees > 1e-6 else 0
+    if jours >= 360:
+        annees, jours = annees + 1, 0
+    annee = debut.year - annees - (1 if jours else 0)
+    return date(annee, min(12, jours // 30 + 1), min(28 if jours // 30 + 1 == 2 else 30, jours % 30 + 1))
+
+
+def repartir_cumuls(lignes, groupes, fin):
+    """Cumul d'ouverture de chaque compte 28 partagé entre ses fiches. Les immobilisations d'un même bien ont en général
+    la même date de mise en service : on cherche, bien par bien, l'âge (en années de dotation) qui explique le mieux les
+    cumuls de tous les comptes 28, puis chaque compte est ajusté au centime. Les cumuls saisis à la main sont gardés.
+    Met aussi à jour la date de mise en service estimée."""
+    vrais = fiches(lignes)
+    for r in vrais.values():
+        r.setdefault("c28", "")
+    biens = sorted({r["bien"] or "" for r in vrais.values() if r.get("entiere", True) and Decimal(r["dotation_fec"]) > 0})
+    lignes_eq = []
+    for c28, g in groupes.items():
+        membres = [vrais[c] for c in g["immos"] if c in vrais and vrais[c].get("entiere", True)]
+        if membres and Decimal(g["an"]) > 0:
+            lignes_eq.append(([float(sum((Decimal(r["dotation_fec"]) for r in membres if (r["bien"] or "") == b), ZERO))
+                               for b in biens], float(Decimal(g["an"]))))
+    # Les comptes 28 partagés entre biens datent les biens ; un compte d'un seul bien (travaux faits plus tard…) ne sert
+    # qu'aux biens qui n'ont aucun compte partagé.
+    partages = [(l, y) for l, y in lignes_eq if sum(1 for v in l if v) > 1]
+    dates = {i for l, _ in partages for i, v in enumerate(l) if v}
+    gardees = partages + [(l, y) for l, y in lignes_eq if sum(1 for v in l if v) == 1 and not any(v and i in dates for i, v in enumerate(l))]
+    colonnes = sorted({i for l, _ in gardees for i, v in enumerate(l) if v})
+    ages = None
+    if gardees and len(gardees) >= len(colonnes):
+        sol = _resoudre([[l[i] for i in colonnes] for l, _ in gardees], [y for _, y in gardees])
+        if sol and all(x >= 0 for x in sol):
+            ages = [None] * len(biens)
+            for i, x in zip(colonnes, sol):
+                ages[i] = round(x * 360) / 360  # au jour près : les cumuls tombent juste au centime
+    age_de = {b: x for b, x in zip(biens, ages or []) if x is not None}
+    for c28, g in groupes.items():
+        an = Decimal(g["an"])
+        membres = [c for c in g["immos"] if c in vrais]
+        libres = [c for c in membres if not vrais[c].get("cumul_saisi")]
+        a_partager = an - sum((Decimal(vrais[c]["cumul"]) - Decimal(vrais[c]["dotation_fec"]) for c in membres
+                               if vrais[c].get("cumul_saisi")), ZERO)
+        poids = {}
+        par_age = bool(age_de) and all((vrais[c]["bien"] or "") in age_de for c in libres if vrais[c].get("entiere", True))
+        for c in libres:
+            r = vrais[c]
+            if not r.get("entiere", True):
+                poids[c] = 0.0
+            elif par_age:
+                poids[c] = float(r["dotation_fec"]) * age_de.get(r["bien"] or "", 0.0)
+            else:
+                poids[c] = float(r["dotation_fec"]) or float(r["valeur"])
+        total = sum(poids.values())
+        reste = max(a_partager, ZERO)
+        if par_age and len(libres) > 1:
+            # chaque fiche reçoit son cumul théorique (dotation × âge de son bien) ; la plus grosse prend l'écart d'arrondi
+            ordre = sorted(libres, key=lambda c: poids[c])
+            theoriques = {c: (Decimal(vrais[c]["dotation_fec"]) * Decimal(round(age_de.get(vrais[c]["bien"] or "", 0) * 360)) / 360)
+                          .quantize(CENT, ROUND_HALF_UP) if vrais[c].get("entiere", True) else ZERO for c in ordre[:-1]}
+            if sum(theoriques.values(), ZERO) <= reste:
+                theoriques[ordre[-1]] = reste - sum(theoriques.values(), ZERO)
+                for c, part in theoriques.items():
+                    r = vrais[c]
+                    r["cumul"] = str(max(ZERO, min(part + Decimal(r["dotation_fec"]), Decimal(r["valeur"]))))
+                continue
+        for i, c in enumerate(sorted(libres, key=lambda c: poids[c])):
+            r = vrais[c]
+            if i == len(libres) - 1:
+                part = reste
+            else:
+                part = (max(a_partager, ZERO) * Decimal(str(poids[c] / total))).quantize(CENT) if total else ZERO
+                reste -= part
+            r["cumul"] = str(max(ZERO, min(part + Decimal(r["dotation_fec"]), Decimal(r["valeur"]))))
+    for r in vrais.values():
+        if not r.get("mes_estimee"):
+            continue
+        debut = date.fromisoformat(r.get("debut") or f"{fin.year}-01-01")
+        age, dot = age_de.get(r["bien"] or ""), Decimal(r["dotation_fec"])
+        if dot > 0 and r.get("entiere", True):
+            propre = float((Decimal(r["cumul"]) - dot) / dot)
+            if age is None or abs(propre - age) > 0.02:  # la fiche ne suit pas la date de son bien (travaux faits après…)
+                age = propre
+        if age is not None and age >= 0 and (dot > 0 or r["categorie"] == "terrain"):
+            r["mise_en_service"] = _date_de_l_age(debut, age).isoformat()
 
 
 # --- préparation d'un import ---------------------------------------------------------------------------------------------
@@ -389,7 +579,7 @@ def preparer(dossier, fichier):
     fichier.seek(0)
     imp = ImportFEC(dossier=dossier["code"], nom_fichier=fichier.name[:200], empreinte=empreinte, siren=lu["siren"],
                     debut=a["debut"], fin=a["fin"], date_cloture=lu["date_cloture"], nb_lignes=a["nb"], correspondances=corr,
-                    reglages_immos=proposer_immobilisations(a, biens, fin) if dossiers.amortissable(dossier) else {},
+                    reglages_immos=proposer_immobilisations(a, biens, fin, lu["ecritures"]) if dossiers.amortissable(dossier) else {},
                     options={"annee_reprise": fin.year + 1, "charges": True, "recettes": True})
     imp.fichier.save(fichier.name, fichier, save=False)
     imp.save()
@@ -505,7 +695,7 @@ def simuler(imp, dossier, lu=None, a=None):
     immos = []
     annee_reprise = int(imp.options.get("annee_reprise") or (a["fin"].year + 1))
     existantes_immo = set(Immobilisation.objects.filter(bien__in=biens).values_list("bien_id", "designation", "valeur"))
-    for compte, r in sorted(imp.reglages_immos.items()):
+    for compte, r in sorted(fiches(imp.reglages_immos).items()):
         bien, lot = _cible_bien(r.get("bien"), r.get("designation", ""), biens, lots, defaut)
         if r.get("bien") == "auto" and bien is None:
             bien = defaut
@@ -532,6 +722,15 @@ def simuler(imp, dossier, lu=None, a=None):
     prets = list(_prets(dossier, biens))
     emprunts_appli = sum((p.capital_restant_du(fin) for p in prets), ZERO)
 
+    for c28, g in sorted(groupes_28(imp.reglages_immos).items()):
+        dedans = [i for i in immos if i["compte"] in g["immos"] and i["statut"] in ("ok", "doublon")]
+        if len(dedans) < len(g["immos"]):
+            continue
+        somme = sum((i["cumul"] for i in dedans), ZERO)
+        attendu = Decimal(g["total"])
+        if somme != attendu:
+            alertes.append(f"Les cumuls des fiches rattachées au compte {c28} font {somme} € au lieu de {attendu} € dans le FEC "
+                           f"(écart {somme - attendu} €) : corrigez un cumul à la main.")
     if a["desequilibres"]:
         alertes.append(f"{len(a['desequilibres'])} écriture{'s' if len(a['desequilibres']) > 1 else ''} déséquilibrée"
                        f"{'s' if len(a['desequilibres']) > 1 else ''} (débit ≠ crédit) : le fichier est peut-être incomplet.")
