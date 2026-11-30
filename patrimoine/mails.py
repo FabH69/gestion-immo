@@ -139,6 +139,7 @@ def dossier_recu(candidature, request):
         envoyer([r.adresse], f"Nouveau dossier de candidature – {lot.designation} – {qui}",
                 f"{qui} a rempli le dossier de candidature pour {lot.designation} ({lot.bien.ville}).\n"
                 f"Revenus nets : {candidature.revenus_mensuels or '–'} € / mois. "
+                + (f"Aides au logement : {candidature.aides_logement} € / mois. " if candidature.aides_logement else "") +
                 f"Justificatifs déposés : {candidature.pieces.count()}.\n\nVoir le dossier : {url}", r)
     if r.accuse_au_candidat and candidature.email:
         envoyer([candidature.email], f"Votre dossier de candidature – {lot.designation}",

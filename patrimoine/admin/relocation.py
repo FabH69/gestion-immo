@@ -289,7 +289,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         if obj is None:
-            return [(None, {"fields": ["lot", "type_garantie", "email"],
+            return [(None, {"fields": ["lot", "loyer_cc", "type_garantie", "email"],
                             "description": "Choisissez le logement et le type de caution : un lien personnel sera créé pour le candidat. "
                                            "Avec « Garant », le formulaire lui demandera l'identité du ou des garants (adresse, date et lieu "
                                            "de naissance, n° de pièce d'identité et copie)."})]
@@ -297,9 +297,9 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         if not obj.garant_nom:
             anciens |= {f.name for f in Candidature._meta.fields if f.name.startswith("garant_")}
         reponses = [f.name for f in Candidature._meta.fields
-                    if f.name not in {"id", "lot", "jeton", "statut", "cree_le", "recue_le", "consentement", *anciens}]
+                    if f.name not in {"id", "lot", "loyer_cc", "jeton", "statut", "cree_le", "recue_le", "consentement", *anciens}]
         return [
-            (None, {"fields": ["lot", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]}),
+            (None, {"fields": ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]}),
             ("Réponses du candidat", {"fields": reponses}),
         ]
 
@@ -321,7 +321,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     @admin.display(description="taux d'effort")
     def taux_effort(self, obj):
-        taux = obj.taux_effort(obj.lot.loyer_reference)
+        taux = obj.taux_effort(obj.loyer_affiche)
         if taux is None:
             return "–"
         couleur = "#2e7d32" if taux <= 33 else "#ef6c00" if taux <= 40 else "#c62828"
@@ -347,6 +347,16 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             "Pour envoyer directement depuis l'appli, renseignez l'e-mail du candidat et les Paramètres › Mails.</p>",
             url, reverse("preparer_mail_candidature", args=[obj.pk]), mailto, envoi,
         )
+
+    def get_changeform_initial_data(self, request):
+        """Depuis un lot (?lot=), le loyer affiché au candidat est pré-rempli avec celui du lot, modifiable."""
+        initial = super().get_changeform_initial_data(request)
+        from ..models import Lot
+
+        lot = Lot.objects.filter(pk=initial.get("lot")).first() if str(initial.get("lot", "")).isdigit() else None
+        if lot and lot.loyer_reference and "loyer_cc" not in initial:
+            initial["loyer_cc"] = lot.loyer_reference
+        return initial
 
     def get_form(self, request, obj=None, **kwargs):
         self.request_courante = request

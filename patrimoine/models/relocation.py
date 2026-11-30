@@ -233,6 +233,9 @@ class Candidature(models.Model):
     statut = models.CharField(max_length=10, choices=Statut.choices, default=Statut.ENVOYEE)
     cree_le = models.DateTimeField("créée le", auto_now_add=True)
     recue_le = models.DateTimeField("reçue le", null=True, blank=True)
+    loyer_cc = models.DecimalField("loyer affiché au candidat (€ charges comprises)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                   help_text="Montant indiqué en haut du formulaire et utilisé pour le taux d'effort. "
+                                             "Vide : celui du lot (loyer proposé, sinon loyer du bail en cours).")
     # Réponses du candidat
     civilite = models.CharField("civilité", max_length=10, blank=True, choices=[("M.", "M."), ("Mme", "Mme")])
     nom = models.CharField(max_length=100, blank=True)
@@ -251,6 +254,8 @@ class Candidature(models.Model):
     ])
     employeur = models.CharField(max_length=150, blank=True)
     revenus_mensuels = models.DecimalField("revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    aides_logement = models.DecimalField("aides au logement (€ par mois)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                         help_text="APL ou ALS versée par la CAF, si vous en touchez (ou montant estimé par le simulateur CAF)")
     nb_occupants = models.PositiveSmallIntegerField("nombre d'occupants", null=True, blank=True)
     date_entree_souhaitee = models.DateField("date d'entrée souhaitée", null=True, blank=True)
     type_garantie = models.CharField("garantie", max_length=20, blank=True, choices=TYPES_GARANTIE,
@@ -279,11 +284,16 @@ class Candidature(models.Model):
             self.jeton = secrets.token_urlsafe(24)
         super().save(*args, **kwargs)
 
+    @property
+    def loyer_affiche(self):
+        """Loyer charges comprises montré au candidat : celui saisi sur la candidature, sinon celui du lot."""
+        return self.loyer_cc or self.lot.loyer_reference
+
     def taux_effort(self, loyer_cc):
-        """Part du loyer dans les revenus du candidat (en %)."""
+        """Part du loyer, aides au logement déduites, dans les revenus du candidat (en %)."""
         if not self.revenus_mensuels or not loyer_cc:
             return None
-        return round(loyer_cc / self.revenus_mensuels * 100)
+        return round(max(loyer_cc - (self.aides_logement or 0), 0) / self.revenus_mensuels * 100)
 
     @property
     def adresse_complete(self):
@@ -479,6 +489,8 @@ class PieceCandidature(models.Model):
         ACTIVITE = "activite", "Situation professionnelle (contrat de travail, attestation employeur, carte d'étudiant…)"
         SALAIRES = "salaires", "3 derniers bulletins de salaire (ou justificatifs de ressources)"
         IMPOTS = "impots", "Dernier avis d'imposition"
+        VISALE = "visale", "Attestation Visale (si le candidat a la garantie Visale)"
+        CAF = "caf", "Attestation ou simulation CAF (aide au logement)"
         AUTRE = "autre", "Autre ressource (bourse, pension, aides au logement…)"
 
     candidature = models.ForeignKey(Candidature, on_delete=models.CASCADE, related_name="pieces")
