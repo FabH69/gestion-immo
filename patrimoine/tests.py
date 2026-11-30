@@ -2864,7 +2864,7 @@ class ComptaEtConciergerieTests(TestCase):
         self.assertEqual((f["revenu"], f["taux"], f["mois"]), (Decimal("910.07"), Decimal("20.00"), date(2026, 11, 1)))
         r = conciergerie.controler(self.lot, f)
         self.assertEqual(r["totaux"], {"honoraire": Decimal("211.00"), "menage": Decimal("196.00"), "consommables": Decimal("14.00"),
-                                       "autre": Decimal("0.00"), "ttc": Decimal("421.00")})
+                                       "entretien": Decimal("0.00"), "autre": Decimal("0.00"), "ttc": Decimal("421.00")})
         notes = [n[1] for p in r["postes"] for n in p["notes"]]
         self.assertIn("Arrondi : 182,00 € au lieu de 182,01 € (−0,01 €).", notes)
         self.assertTrue(any("réservation annulée" in n for n in notes))
@@ -2901,6 +2901,20 @@ class ComptaEtConciergerieTests(TestCase):
         self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.exclude(pk=autre.pk)}, attendu)
         autre.refresh_from_db()
         self.assertEqual((autre.rubrique, autre.montant), ("entretien", Decimal("80.00")))
+
+    def test_rubrique_reparation_entretien(self):
+        from . import conciergerie
+        from .lecture_factures import analyser
+        from .models import PieceComptable
+
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["entretien"], "Réparation / entretien")
+        p = PieceComptable(bien=self.bien, rubrique="entretien")
+        self.assertEqual(p.get_rubrique_display(), "Réparation / entretien")
+        self.assertEqual(conciergerie._rubrique_du_poste("Réparation chasse d'eau (pièce + main d'œuvre)"), "entretien")
+        self.assertEqual(analyser("Plomberie Martin\nDépannage fuite sous évier\nTotal TTC 120,00 €", par_rubrique=True)["rubrique"], "entretien")
+        texte = FACTURE_CONCIERGERIE_MOIS.replace("Frais de ménage\n7", "Réparation chasse d'eau\n1\nunité\n45,00\n€ TTC\n20\n%\n37,50\n€\nFrais de ménage\n7").replace("421,00", "466,00")
+        r = conciergerie.controler(self.lot, conciergerie.lire(texte))
+        self.assertEqual((r["totaux"]["entretien"], r["totaux"]["ttc"]), (Decimal("45.00"), Decimal("466.00")))
 
     def test_import_general_reconnait_la_conciergerie(self):
         from .models import PieceComptable

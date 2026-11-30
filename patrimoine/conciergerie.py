@@ -77,6 +77,8 @@ def _rubrique_du_poste(description):
         return "menage"
     if "consommable" in d or "frais divers" in d:
         return "consommables"
+    if any(m in d for m in ("reparation", "entretien", "depannage", "intervention", "plomb", "serrur", "remplacement")):
+        return "entretien"
     return "autre"
 
 
@@ -202,7 +204,8 @@ def _controler_postes(lot, facture):
                 notes.append(("alerte", f"Consommables : {p['quantite'].normalize():f} facturés, {m['sejours']} séjour(s) dans les réservations du mois."))
         postes.append({**p, "notes": notes, "etat": "alerte" if any(n[0] == "alerte" for n in notes) else ("info" if notes else "ok")})
         anomalies += [n for n in notes if n[0] == "alerte"]
-    totaux = {"honoraire": Decimal("0.00"), "menage": Decimal("0.00"), "consommables": Decimal("0.00"), "autre": Decimal("0.00")}
+    totaux = {"honoraire": Decimal("0.00"), "menage": Decimal("0.00"), "consommables": Decimal("0.00"), "entretien": Decimal("0.00"),
+              "autre": Decimal("0.00")}
     for p in postes:
         totaux["honoraire" if p["rubrique"] == "commission" else p["rubrique"]] += p["montant"]
     totaux["ttc"] = sum(totaux.values(), Decimal("0.00"))
@@ -323,10 +326,10 @@ def enregistrer(lot, fichier, texte, principale=None):
     principale.notes = f"Total de la facture : {_e(t['ttc'])} TTC, réparti en honoraires, ménage, consommables et autres frais."
     principale.save()
     for rubrique, montant, quoi in (("menage", t["menage"], "ménage"), ("consommables", t["consommables"], "consommables"),
-                                    ("autre", t.get("autre"), "autres frais")):
+                                    ("entretien", t.get("entretien"), "réparation / entretien"), ("autre", t.get("autre"), "autres frais")):
         if montant:
-            PieceComptable.objects.create(**commun, libelle=f"{titre} ({quoi})"[:200], montant=montant, rubrique=rubrique,
-                                          notes=f"Même facture que la pièce n° {principale.pk} (PDF joint à celle-ci).")
+            PieceComptable.objects.create(**commun, piece_mere=principale, libelle=f"{titre} ({quoi})"[:200], montant=montant,
+                                          rubrique=rubrique, notes=f"Même facture que la pièce n° {principale.pk} (PDF joint à celle-ci).")
     return principale
 
 

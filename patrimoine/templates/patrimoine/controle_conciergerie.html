@@ -31,7 +31,7 @@
     {% for p in postes %}
       <tr class="etat-{{ p.etat }}">
         <td class="libelle">{{ p.description|truncatechars:90 }}</td>
-        <td class="libelle">{% if p.rubrique == "commission" %}Commission{% elif p.rubrique == "menage" %}Ménage{% elif p.rubrique == "consommables" %}Consommables{% else %}Autres frais{% endif %}</td>
+        <td class="libelle">{% if p.rubrique == "commission" %}Commission{% elif p.rubrique == "menage" %}Ménage{% elif p.rubrique == "consommables" %}Consommables{% elif p.rubrique == "entretien" %}Réparation / entretien{% else %}Autres frais{% endif %}</td>
         <td>{{ p.quantite|floatformat:"-2" }}</td>
         <td>{{ p.prix|euros:2 }}</td>
         <td class="fort">{{ p.montant|euros:2 }}</td>

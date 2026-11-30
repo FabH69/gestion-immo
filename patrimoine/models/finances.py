@@ -560,7 +560,7 @@ class PieceComptable(models.Model):
         ("Exploitation", [("commission", "Commission"), ("menage", "Ménage"), ("consommables", "Consommables")]),
         ("Charges du logement", [("electricite", "Électricité"), ("eau", "Eau"), ("fibre", "Fibre"), ("pno", "PNO"),
                                  ("copro", "Charges copro"), ("comptable", "Comptable"), ("taxe_fonciere", "Taxe foncière"),
-                                 ("impots_taxes", "Impôts et taxes (CFE)")]),
+                                 ("impots_taxes", "Impôts et taxes (CFE)"), ("entretien", "Réparation / entretien")]),
         ("Prêt", [("pret", "Rbt prêt (capital)"), ("interets_pret", "Intérêts d'emprunt"),
                   ("assurance_pret", "Assurance et frais de prêt")]),
         ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
@@ -575,7 +575,7 @@ class PieceComptable(models.Model):
     LIBELLES_MAISON = dict(RUBRIQUES_MAISON)
     CHOIX_RUBRIQUES = [(g, r) for g, r in RUBRIQUES] + [
         ("Maison", [("chauffage", "Chauffage (gaz, fioul, bois)"), ("assurance_hab", "Assurance habitation"),
-                    ("internet", "Internet et téléphone"), ("entretien", "Entretien"), ("travaux", "Travaux")])]  # les autres existent déjà
+                    ("internet", "Internet et téléphone"), ("travaux", "Travaux")])]  # les autres existent déjà (entretien : Réparation / entretien)
 
     bien = models.ForeignKey(Bien, on_delete=models.PROTECT, related_name="pieces_comptables")
     date = models.DateField("date de la facture", null=True, blank=True)

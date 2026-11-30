@@ -108,6 +108,8 @@ RUBRIQUES = [
     ("fibre", ["fibre", "internet", "livebox", "freebox", "bbox", "sfr box"]),
     ("menage", ["ménage", "menage", "nettoyage", "pressing", "blanchisserie"]),
     ("consommables", ["consommables", "papier toilette", "café", "cafe", "produits d'entretien"]),
+    ("entretien", ["réparation", "reparation", "dépannage", "depannage", "plombier", "plomberie", "serrurier", "serrurerie",
+                   "électricien", "electricien", "chauffagiste", "entretien de la chaudière", "entretien chaudière", "ramonage"]),
     ("commission", ["conciergerie", "commission", "honoraires de gestion"]),
 ]
 
