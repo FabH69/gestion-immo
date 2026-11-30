@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from . import rapprochement, releves
-from .models import (Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, PieceComptable, Pret,
+from .models import (Associe, Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, PieceComptable, Pret,
                      Proprietaire, RegleRapprochement, Versement)
 
 D = Decimal
@@ -26,7 +26,8 @@ class Base(TestCase):
         for m in (10, 11):
             Echeance.generer_pour_mois(date(2026, m, 1))
         self.compte = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte SCI", banque="Banque fictive",
-                                                    mode=CompteBancaire.Mode.RELEVE, associes="Martin Paul")
+                                                    mode=CompteBancaire.Mode.RELEVE)
+        Associe.objects.create(proprietaire=self.proprio, nom="Martin Paul")
 
     def _bail(self, lot, nom, loyer, charges, jour):
         b = Bail.objects.create(lot=Lot.objects.create(bien=self.bien, designation=lot), type=Bail.Type.NU, date_debut=date(2026, 1, 1),

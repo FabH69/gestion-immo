@@ -232,10 +232,10 @@ def _virement_interne(ligne, ctx):
 
 def _associe(ligne, ctx):
     mots = set(ligne.texte.split())
-    for nom in ctx.compte.liste_associes:
-        if set(nom.split()) <= mots:
-            return Proposition("tresorerie", SURE, f"{ligne.sens_tresorerie} en compte courant : {nom.title()}",
-                               "nom d'un associé du compte dans le libellé ; ni recette ni charge", associe=nom.title())
+    for nom in ctx.compte.noms_associes:  # nom tel que saisi sur la fiche du propriétaire : il est repris dans la liste
+        if normaliser(nom) and set(normaliser(nom).split()) <= mots:
+            return Proposition("tresorerie", SURE, f"{ligne.sens_tresorerie} en compte courant : {nom}",
+                               "nom d'un associé du compte dans le libellé ; ni recette ni charge", associe=nom)
     return None
 
 
@@ -683,7 +683,7 @@ def controles(ligne, p, ctx):
         alertes.append(f"le bail {p.bail.lot} est terminé et n'a plus de loyer à payer : le montant restera en avance.")
     if p.nature == "tresorerie" and p.associe and ctx.compte.liste_associes:
         if normaliser(p.associe) not in ctx.compte.liste_associes:
-            alertes.append(f"« {p.associe} » n'est pas dans la liste des associés du compte ({ctx.compte.associes}).")
+            alertes.append(f"« {p.associe} » n'est pas dans la liste des associés du compte ({', '.join(ctx.compte.noms_associes)}).")
     if (p.nature == "depense" and p.bien and m > amortissements.SEUIL and famille_depense(p.bien) == "rubrique"
             and p.rubrique in amortissements.RUBRIQUES_A_VERIFIER):  # meuble, équipement, travaux : pas comptable, copro…
         alertes.append(f"dépense de {_e(m)} : si c'est un équipement ou de gros travaux, elle est peut-être à amortir.")

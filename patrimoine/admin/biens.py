@@ -7,7 +7,7 @@ from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
-from ..models import AgenceGestion, Syndic, Bail, Bien, PhotoLot, Lot, Proprietaire
+from ..models import AgenceGestion, Associe, Syndic, Bail, Bien, PhotoLot, Lot, Proprietaire
 from .communs import euros_liste
 from .fiche import FicheMixin
 from ..modele_edl import (CODES as CODES_PIECES, EQUIPEMENTS, PAR_DEFAUT, PLAQUES, TYPES_PIECES, nettoyer as nettoyer_config,
@@ -85,11 +85,19 @@ class BailInline(admin.TabularInline):
         return euros_liste(obj.loyer_cc)
 
 
+class AssocieInline(admin.TabularInline):
+    """Associés de la SCI ou de la société : repris en liste dans la partie Banque (comptes, apports en compte courant)."""
+    model = Associe
+    extra = 1
+    fields = ["nom", "parts"]
+    verbose_name_plural = "associés (SCI, société) : proposés ensuite en liste dans la partie Banque"
+
+
 @admin.register(Proprietaire)
 class ProprietaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "type", "siret", "ville", "nb_biens"]
     list_filter = ["type"]
-    inlines = [BienInline]
+    inlines = [AssocieInline, BienInline]
     fields = ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse", ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
