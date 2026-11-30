@@ -61,3 +61,6 @@
 .bq-joindre label.button { cursor: pointer; margin: 0; }
 .bq-joindre input[type=file] { display: none; }
 .bq-joindre select { max-width: 180px; }
+.bq-coche { width: 18px; height: 18px; vertical-align: -3px; margin: 0 6px 0 0; accent-color: var(--primary); cursor: pointer; }
+.bq-coche-tout input { width: 18px; height: 18px; vertical-align: -3px; margin: 0 6px 0 0; cursor: pointer; }
+.bq-pied button:disabled { opacity: .55; cursor: not-allowed; }

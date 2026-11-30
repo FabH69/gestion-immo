@@ -30,9 +30,9 @@
     {% if annees|length > 1 %}<label>Année des mouvements <select name="an" onchange="this.form.submit()"><option value="">toutes</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>{% elif an %}<input type="hidden" name="an" value="{{ an }}">{% endif %}</form></div>
 <div class="bq-carte">
 {% if lignes %}
-<table class="bq-table bq-releve"><thead><tr><th>Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
+<table class="bq-table bq-releve"><thead><tr><th>{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<label class="bq-coche-tout" title="Cocher ou décocher toutes les lignes sûres"><input type="checkbox" class="js-sures-tout" checked> </label>{% endif %}Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
 {% for l in lignes %}<tr id="ligne-{{ l.pk }}">
-  <td><b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
+  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}<b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
   <td class="m {% if l.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if l.montant > 0 %}+{% endif %}{{ l.montant|euros:2 }}</td>
   <td>{% if l.statut != "a_traiter" %}
     <div class="bq-prop"><b>{{ l.get_nature_display }}</b>
@@ -112,7 +112,7 @@
 </tr>{% endfor %}</tbody></table>
 {% else %}<p class="bq-intro" style="margin:6px 0">Aucune ligne ici.{% if onglet == "a_verifier" and nb_sures %} Les {{ nb_sures }} lignes sûres sont dans l'onglet « Sûres ».{% endif %}</p>{% endif %}
 </div>
-{% if peut_modifier and nb_sures %}<form method="post" class="bq-pied">{% csrf_token %}<span>{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} prête{{ nb_sures|pluralize }}</span><span class="espace"></span><button class="button" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }}</button></form>{% endif %}
+{% if peut_modifier and nb_sures %}<form method="post" class="bq-pied" id="form-sures">{% csrf_token %}{% if onglet in "sures toutes" %}<input type="hidden" name="choix" value="1"><span class="js-sures-texte">{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }} sur {{ nb_sures }}</span><span class="espace"></span><button class="button js-sures-bouton" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }}</button>{% else %}<span>{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} prête{{ nb_sures|pluralize }} · <a href="?compte={{ compte.pk }}&onglet=sures{% if an %}&an={{ an }}{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}" style="color:#fff;text-decoration:underline">les voir et choisir</a></span><span class="espace"></span><button class="button" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }}</button>{% endif %}</form>{% endif %}
 {% if comptes_courants %}<div class="bq-carte" style="margin-top:14px"><h2>Comptes courants d'associés – {{ compte.proprietaire }} <a class="button" style="float:right" href="{% url 'comptes_courants' compte.proprietaire_id %}">Voir le détail</a></h2>
 <p class="bq-regle">Apports et remboursements validés depuis les relevés : jamais une recette ni une charge.</p>
 <table class="bq-table"><thead><tr><th>Associé</th><th class="m">Apports</th><th class="m">Remboursements</th><th class="m">Solde dû par la société</th></tr></thead><tbody>
@@ -128,6 +128,23 @@ document.querySelectorAll(".bq-associe").forEach(function (s) {  // « Autre » 
   var autre = s.parentNode.querySelector(".bq-associe-autre");
   s.addEventListener("change", function () { autre.hidden = s.value !== "__autre"; autre.required = !autre.hidden; if (!autre.hidden) autre.focus(); });
 });
+/* Lignes sûres : une case par ligne (cochée d'office) ; le bouton du bas ne valide que les lignes cochées */
+(function () {
+  var cases = Array.prototype.slice.call(document.querySelectorAll(".js-sure")), tout = document.querySelector(".js-sures-tout");
+  var texte = document.querySelector(".js-sures-texte"), bouton = document.querySelector(".js-sures-bouton");
+  if (!bouton) return;
+  function s(n, mot) { return n + " " + mot + (n > 1 ? "s" : ""); }
+  function majour() {
+    var n = cases.filter(function (c) { return c.checked; }).length, total = cases.length;
+    bouton.textContent = n ? "Valider " + (n > 1 ? "les " : "la ") + s(n, "ligne") + (n > 1 ? " cochées" : " cochée") : "Aucune ligne cochée";
+    bouton.disabled = !n;
+    if (texte) texte.textContent = s(n, "ligne") + (n > 1 ? " sûres cochées" : " sûre cochée") + " sur " + total;
+    if (tout) { tout.checked = n === total; tout.indeterminate = n > 0 && n < total; }
+  }
+  cases.forEach(function (c) { c.addEventListener("change", majour); });
+  if (tout) tout.addEventListener("change", function () { cases.forEach(function (c) { c.checked = tout.checked; }); majour(); });
+  majour();
+})();
 /* « C'est… » : seuls les champs utiles à ce choix ; ceux marqués * sont obligatoires */
 document.querySelectorAll(".bq-changer form").forEach(function (f) {
   var nature = f.querySelector("select[name=nature]");

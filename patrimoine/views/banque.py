@@ -291,7 +291,15 @@ def releve(request):
         if action == "valider_sures":
             n = 0
             verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
-            for ligne in compte.lignes.filter(filtre, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk"):
+            lignes = compte.lignes.filter(filtre, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk")
+            if request.POST.get("choix"):
+                # cases cochées dans la liste : seules ces lignes sûres sont validées
+                cochees = [x for x in request.POST.getlist("sures") if x.isdigit()]
+                if not cochees:
+                    messages.error(request, "Aucune ligne cochée : cochez les lignes sûres à valider.")
+                    return redirect(retour)
+                lignes = lignes.filter(pk__in=cochees)
+            for ligne in lignes:
                 if ligne.date.year in verrouillees:
                     continue
                 p = rapprochement.proposer(ligne, ctx)
