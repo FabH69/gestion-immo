@@ -233,6 +233,9 @@ class Candidature(models.Model):
     statut = models.CharField(max_length=10, choices=Statut.choices, default=Statut.ENVOYEE)
     cree_le = models.DateTimeField("créée le", auto_now_add=True)
     recue_le = models.DateTimeField("reçue le", null=True, blank=True)
+    loyer_cc = models.DecimalField("loyer affiché au candidat (€ charges comprises)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                   help_text="Montant indiqué en haut du formulaire et utilisé pour le taux d'effort. "
+                                             "Vide : celui du lot (loyer proposé, sinon loyer du bail en cours).")
     # Réponses du candidat
     civilite = models.CharField("civilité", max_length=10, blank=True, choices=[("M.", "M."), ("Mme", "Mme")])
     nom = models.CharField(max_length=100, blank=True)
@@ -278,6 +281,11 @@ class Candidature(models.Model):
 
             self.jeton = secrets.token_urlsafe(24)
         super().save(*args, **kwargs)
+
+    @property
+    def loyer_affiche(self):
+        """Loyer charges comprises montré au candidat : celui saisi sur la candidature, sinon celui du lot."""
+        return self.loyer_cc or self.lot.loyer_reference
 
     def taux_effort(self, loyer_cc):
         """Part du loyer dans les revenus du candidat (en %)."""
@@ -479,6 +487,8 @@ class PieceCandidature(models.Model):
         ACTIVITE = "activite", "Situation professionnelle (contrat de travail, attestation employeur, carte d'étudiant…)"
         SALAIRES = "salaires", "3 derniers bulletins de salaire (ou justificatifs de ressources)"
         IMPOTS = "impots", "Dernier avis d'imposition"
+        VISALE = "visale", "Attestation Visale (si le candidat a la garantie Visale)"
+        CAF = "caf", "Attestation ou simulation CAF (aide au logement)"
         AUTRE = "autre", "Autre ressource (bourse, pension, aides au logement…)"
 
     candidature = models.ForeignKey(Candidature, on_delete=models.CASCADE, related_name="pieces")

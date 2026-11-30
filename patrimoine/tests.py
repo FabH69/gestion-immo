@@ -694,6 +694,39 @@ class CandidatureEtGarantTests(TestCase):
         bien = Bien.objects.create(proprietaire=proprio, nom="Immeuble", adresse="1 rue", code_postal="69000", ville="Lyon")
         self.lot = Lot.objects.create(bien=bien, designation="Apt 2", surface=40, nb_pieces=2)
 
+    def test_loyer_affiche_modifiable(self):
+        from .models import Candidature
+
+        self.lot.loyer_propose = 650
+        self.lot.save()
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        ajout = self.client.get(f"/admin/patrimoine/candidature/add/?lot={self.lot.pk}").content.decode()
+        self.assertIn('name="loyer_cc" value="650', ajout)
+        reponse = self.client.post("/admin/patrimoine/candidature/add/", {
+            "lot": self.lot.pk, "loyer_cc": "690", "type_garantie": "", "email": "",
+            "garants-TOTAL_FORMS": "0", "garants-INITIAL_FORMS": "0",
+            "pieces-TOTAL_FORMS": "0", "pieces-INITIAL_FORMS": "0"})
+        self.assertEqual(reponse.status_code, 302)
+        c = Candidature.objects.get()
+        self.assertEqual(c.loyer_cc, 690)
+        page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
+        self.assertIn("690 € charges comprises", page)
+        self.assertIn('name="piece-visale"', page)
+        self.assertIn("Attestation Visale", page)
+        self.assertIn('name="piece-caf"', page)
+        self.assertIn("Attestation ou simulation CAF", page)
+        self.assertNotIn("650 €", page)
+        # modifié ensuite sur la fiche, puis vidé : on revient au loyer du lot
+        c.loyer_cc = None
+        c.save()
+        self.assertIn("650 € charges comprises", self.client.get(f"/candidature/{c.jeton}/").content.decode())
+        c.revenus_mensuels = 2000
+        c.loyer_cc = 700
+        c.save()
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 35)
+        fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
+        self.assertIn('name="loyer_cc"', fiche)
+
     def test_liste_colonne_et_filtre_bien(self):
         from .models import Candidature
 

@@ -67,7 +67,7 @@ def candidature_publique(request, jeton):
                     for c, l in PieceCandidature.Type.choices]
     return render(request, "patrimoine/candidature_formulaire.html", {
         "form": form, "garants": garants, "types_pieces": types_pieces, "candidature": candidature, "lot": lot, "bien": lot.bien, "ferme": ferme,
-        "loyer_indicatif": lot.loyer_reference,
+        "loyer_indicatif": candidature.loyer_affiche,
     })
 
 
