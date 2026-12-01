@@ -23,6 +23,7 @@
   {% if imports %}<p class="bq-regle" style="margin:8px 0 0">Derniers imports : {% for i in imports %}{{ i.fichier }} ({{ i.importe_le|date:"d/m/Y" }}, {{ i.nb_nouvelles }} nouvelle(s){% if i.controle %} – {{ i.controle }}{% endif %}){% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 </form>
 {% endif %}
+{% include "patrimoine/releve_synchro.html" %}
 {% if sans_justificatif %}<p class="bq-regle">📎 <span class="bq-etat orange">{{ sans_justificatif }} sortie{{ sans_justificatif|pluralize }} sans justificatif</span> : ouvrez « Déjà rapprochées » et joignez la facture (PDF ou photo prise avec le téléphone).</p>{% endif %}
 <div class="bq-barre">{% for code, titre, n in onglets %}<a class="bq-onglet{% if code == onglet %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet={{ code }}{% if an %}&an={{ an }}{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}">{{ titre }} ({{ n }})</a>{% endfor %}
   <span class="espace"></span><form method="get" class="bq-annee" role="search"><input type="hidden" name="compte" value="{{ compte.pk }}"><input type="hidden" name="onglet" value="{{ onglet }}">

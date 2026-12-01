@@ -91,4 +91,5 @@ from .essai import essai_demo, essai_entrer, essai_reinitialiser, essai_sortir  
 from .import_excel import import_excel_page, modele_import_excel  # noqa: F401
 from .maison import ma_maison, maison_entretien_fait, maison_fiche, maison_fiches  # noqa: F401,E402
 from .banque import comptes_courants, controle_solde, encaisser_mois, modes_comptes, releve  # noqa: F401
+from .synchro_banque import connexion_bancaire, retour_banque, synchro_compte  # noqa: F401
 from .agence import recap_agence  # noqa: F401,E402

@@ -962,29 +962,58 @@ def joindre_piece(ligne, fichier, bien=None):
 
 
 def importer(compte, nom, contenu):
-    """Lit le fichier et ajoute les lignes nouvelles ; renvoie (ImportReleve, releve lu)."""
-    from collections import Counter
-
+    """Lit le fichier et ajoute les lignes nouvelles ; renvoie (ImportReleve, contrôle des soldes ok ou non)."""
     from . import releves
-    from .models import ImportReleve
 
     lu = releves.lire(nom, contenu, compte.chiffres_iban)
+    return ajouter_lignes(compte, nom, lu)
+
+
+def ajouter_lignes(compte, nom, lu):
+    """Ajoute au compte les lignes d'un relevé lu (fichier importé ou synchronisation avec la banque) sans doublon.
+
+    Une ligne déjà là a la même empreinte (date, montant, libellé, rang parmi les lignes identiques). Le libellé d'une
+    ligne reçue de la banque par synchronisation (format « API ») n'est pas écrit comme celui du fichier OFX, CSV ou
+    PDF de la même banque : entre une ligne synchronisée et une ligne de fichier, on compare donc la date et le montant
+    (deux lignes de même date et même montant dans la synchro = il en faut deux déjà là pour les écarter)."""
+    from collections import Counter
+
+    from .models import ExerciceBancaire, ImportReleve
+
     ok, controle = lu.controle
+    if lu.format == "API":
+        ok = None
+        controle = (f"Synchronisé avec la banque, solde du jour {releves_fr(lu.solde_fin)}." if lu.solde_fin is not None
+                    else "Synchronisé avec la banque.")
     imp = ImportReleve.objects.create(compte=compte, fichier=nom[:255], format=lu.format, nb_lignes=len(lu.lignes),
                                       date_debut=min((l.date for l in lu.lignes), default=None),
                                       date_fin=max((l.date for l in lu.lignes), default=None),
-                                      solde_debut=lu.solde_debut, solde_fin=lu.solde_fin, controle=controle)
-    from .models import ExerciceBancaire
-
+                                      solde_debut=lu.solde_debut, solde_fin=lu.solde_fin, controle=controle[:255])
     vus, nouvelles = Counter(), 0
     verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
     imp.ecartees = Counter()  # lignes d'une année verrouillée sur ce compte : non importées
     existantes = set(LigneReleve.objects.filter(compte=compte).values_list("empreinte", flat=True))
+    dispo = Counter()  # (date, montant) des lignes de l'autre source, pas encore retrouvées
+    if lu.lignes:
+        autres = LigneReleve.objects.filter(compte=compte, date__gte=imp.date_debut, date__lte=imp.date_fin)
+        autres = autres if lu.format == "API" else autres.filter(releve__format="API")
+        dispo.update(autres.values_list("date", "montant"))
     for l in lu.lignes:
         cle = (l.date, l.montant, normaliser(l.libelle))
         empreinte = LigneReleve.calculer_empreinte(compte.pk, l.date, l.montant, l.libelle, vus[cle])
         vus[cle] += 1
-        if empreinte in existantes:
+        if lu.format == "API":
+            if dispo[(l.date, l.montant)] > 0:
+                dispo[(l.date, l.montant)] -= 1
+                continue
+            rang = vus[cle]
+            while empreinte in existantes:  # même libellé qu'une ligne d'un autre jour déjà comptée : rang suivant
+                empreinte = LigneReleve.calculer_empreinte(compte.pk, l.date, l.montant, l.libelle, rang)
+                rang += 1
+        elif empreinte in existantes:
+            continue
+        elif dispo[(l.date, l.montant)] > 0:
+            dispo[(l.date, l.montant)] -= 1
             continue
         if l.date.year in verrouillees:
             imp.ecartees[l.date.year] += 1
@@ -996,6 +1025,10 @@ def importer(compte, nom, contenu):
     imp.nb_nouvelles = nouvelles
     imp.save(update_fields=["nb_nouvelles"])
     return imp, ok
+
+
+def releves_fr(m):
+    return f"{m:,.2f} €".replace(",", " ").replace(".", ",")
 
 
 def allers_retours(lignes):
