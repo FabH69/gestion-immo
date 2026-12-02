@@ -14,6 +14,7 @@ from .. import droits, rapprochement, soldes
 from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
+from .synchro_banque import contexte_releve
 
 NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
@@ -135,6 +136,8 @@ def _choix_manuel(request, ligne, ctx):
         return rapprochement._loyer_du_bail(ligne, bail, True, ctx, depot=depot or None), None
     if nature == "lcd":
         return _choix_lcd(ligne, post, ctx)
+    if nature == "conciergerie":
+        return _choix_conciergerie(ligne, post, ctx)
     if nature == "facture":
         piece = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         if not piece:
@@ -232,6 +235,32 @@ def _choix_lcd(ligne, post, ctx):
                 "montant_brut": montants["brut"], "commission": montants["commission"], "frais_service": montants["frais"],
                 "taxe_sejour": montants["taxe"]}
     return P("lcd", rapprochement.VERIFIER, f"Versement de plateforme ventilé : brut {montants['brut']} €", nouvelle_reservation=nouvelle), None
+
+
+def _choix_conciergerie(ligne, post, ctx):
+    """Reversement de la conciergerie : logement, mois des séjours et répartition brut / commission / ménage / autres
+    frais (proposée d'après les réservations et la facture du mois, modifiable). Un écart avec le virement est signalé."""
+    from datetime import date as d
+
+    if ligne.montant <= 0:
+        return None, "Un reversement de la conciergerie est une entrée d'argent."
+    lot = next((l for l in ctx.lots_lcd if str(l.pk) == post.get("lot_conciergerie")), None)
+    try:
+        annee, mois = (int(x) for x in post.get("mois_conciergerie", "").split("-")[:2])
+        mois = d(annee, mois, 1)
+    except ValueError:
+        return None, "Reversement de la conciergerie : indiquez le mois des séjours."
+    if not lot:
+        return None, "Reversement de la conciergerie : choisissez le logement."
+    proposee, reservations, facture, _ = rapprochement.repartition_conciergerie(ligne, lot, mois, ctx)
+    repartition = {}
+    for cle in rapprochement.CLES_CONCIERGERIE:
+        saisi = post.get(f"{cle}_conciergerie", "").strip()
+        repartition[cle] = (_montant(saisi) or Decimal(0)) if saisi else proposee[cle]
+    if repartition["brut"] != proposee["brut"] and reservations:
+        reservations = []  # brut corrigé à la main : une réservation du mois est créée à ce brut
+    return rapprochement.Proposition("conciergerie", rapprochement.VERIFIER, f"Reversement de la conciergerie – {lot}", bien=lot.bien,
+                                     lot=lot, mois=mois, repartition=repartition, reservations=reservations, facture=facture), None
 
 
 def _montant_cherche(mot):
@@ -395,6 +424,7 @@ def releve(request):
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
+        **contexte_releve(request, compte),
     })
     for l in toutes:
         l.verrouillee = l.date.year in contexte["annees_verrouillees"]

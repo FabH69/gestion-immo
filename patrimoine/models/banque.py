@@ -170,6 +170,7 @@ class LigneReleve(models.Model):
         VENTE = "vente", "Vente d'un bien (notaire)"
         DEPOT = "depot", "Dépôt de garantie"
         LCD = "lcd", "Versement de plateforme (courte durée)"
+        CONCIERGERIE = "conciergerie", "Reversement de la conciergerie"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")
@@ -303,3 +304,83 @@ class ExerciceBancaire(models.Model):
     @classmethod
     def est_verrouillee(cls, compte_id, annee):
         return cls.objects.filter(compte_id=compte_id, annee=annee, verrouille=True).exists()
+
+
+class AccesBanque(models.Model):
+    """Application Enable Banking de l'utilisateur (un seul réglage) : sert à synchroniser les relevés de ses comptes."""
+
+    application_id = models.CharField("identifiant de l'application", max_length=64,
+                                      help_text="« Application ID » affiché sur enablebanking.com › API applications")
+    cle_privee = models.TextField("clé privée", blank=True, editable=False,
+                                  help_text="Contenu du fichier .pem téléchargé à la création de l'application")
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "connexion à la banque (Enable Banking)"
+        verbose_name_plural = "connexion à la banque (Enable Banking)"
+
+    def __str__(self):
+        return f"Enable Banking {self.application_id}"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # un seul réglage
+        self.application_id = self.application_id.strip()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def actuel(cls):
+        acces = cls.objects.filter(pk=1).first()
+        return acces if acces and acces.application_id and acces.cle_privee else None
+
+
+class SynchroBancaire(models.Model):
+    """Lien d'un compte bancaire avec la banque par Enable Banking : session (accord de 180 jours au plus) et compte."""
+
+    class TypeClient(models.TextChoices):
+        PERSONNEL = "personal", "Compte de particulier"
+        PRO = "business", "Compte professionnel (SCI, SARL…)"
+
+    compte = models.OneToOneField(CompteBancaire, on_delete=models.CASCADE, related_name="synchro")
+    banque = models.CharField(max_length=150, help_text="Nom de la banque dans la liste d'Enable Banking")
+    pays = models.CharField(max_length=2, default="FR")
+    type_client = models.CharField("type de compte", max_length=10, choices=TypeClient.choices, default=TypeClient.PERSONNEL)
+    etat = models.CharField(max_length=64, blank=True, editable=False, help_text="Jeton du retour de la banque, pendant la connexion")
+    session_id = models.CharField(max_length=64, blank=True, editable=False)
+    compte_uid = models.CharField(max_length=64, blank=True, editable=False)
+    comptes_proposes = models.JSONField(default=list, blank=True, editable=False)
+    valide_jusqu = models.DateTimeField("accord valable jusqu'au", null=True, blank=True)
+    derniere_synchro = models.DateTimeField("dernière synchronisation", null=True, blank=True)
+    dernier_message = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "synchronisation bancaire"
+        verbose_name_plural = "synchronisations bancaires"
+
+    def __str__(self):
+        return f"{self.compte.nom} ↔ {self.banque}"
+
+    @property
+    def connecte(self):
+        from django.utils import timezone
+
+        return bool(self.session_id and self.compte_uid and self.valide_jusqu and self.valide_jusqu > timezone.now())
+
+    @property
+    def a_choisir(self):
+        return bool(self.session_id and not self.compte_uid and self.comptes_proposes)
+
+    @property
+    def expire(self):
+        from django.utils import timezone
+
+        return bool(self.session_id and self.valide_jusqu and self.valide_jusqu <= timezone.now())
+
+    @property
+    def jours_restants(self):
+        from django.utils import timezone
+
+        return (self.valide_jusqu - timezone.now()).days if self.valide_jusqu else None
+
+    @property
+    def bientot_expire(self):
+        return self.connecte and self.jours_restants is not None and self.jours_restants < 15

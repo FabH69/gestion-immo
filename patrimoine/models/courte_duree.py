@@ -162,7 +162,8 @@ class ComparatifNue(models.Model):
     TRAITEMENTS_PAR_DEFAUT = {"commission": ("supprimee", 0), "menage": ("supprimee", 0), "consommables": ("supprimee", 0),
                               "electricite": ("supprimee", 0), "fibre": ("supprimee", 0), "eau": ("recuperable", 100),
                               "comptable": ("supprimee", 0), "impots_taxes": ("supprimee", 0), "copro": ("partielle", 50),
-                              "pno": ("charge", 0), "taxe_fonciere": ("charge", 0), "entretien": ("charge", 0), "autre": ("charge", 0)}
+                              "pno": ("charge", 0), "taxe_fonciere": ("charge", 0), "entretien": ("charge", 0), "interets_debit": ("charge", 0),
+                              "produits_fin": ("charge", 0), "autre": ("charge", 0)}
 
     lot = models.OneToOneField(Lot, on_delete=models.CASCADE, related_name="comparatif_nue")
     loyer_hc = models.DecimalField("loyer mensuel hors charges (€)", max_digits=10, decimal_places=2, default=0)

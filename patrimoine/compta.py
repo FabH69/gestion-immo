@@ -142,7 +142,7 @@ def detail_bien(bien, annee, jusqua=12):
     for p in PieceComptable.objects.filter(bien=bien, preremplie=False).exclude(rubrique="").exclude(montant=None):
         jour = p.mois_concerne or p.date_paiement or p.date
         if jour and jour.year == annee and jour.month <= jusqua:
-            ajouter(p.rubrique, jour.month, p.montant, "F")
+            ajouter(p.rubrique, jour.month, -p.montant if p.rubrique in PieceComptable.PRODUITS else p.montant, "F")
             factures[p.rubrique].add(jour.month)
 
     # 2. charges LMNP saisies à l'année (hors amortissements)
@@ -252,7 +252,8 @@ def recapitulatif(regime, annee, bien_choisi=None, par_mois=False):
             "biens": liste, "sources": SOURCES}
 
 
-NOTES = {"pret": "part capital des mensualités (non déductible)",
+NOTES = {"produits_fin": "intérêts reçus : produit, déduit du total des charges",
+         "pret": "part capital des mensualités (non déductible)",
          "immobilisation": "achats à amortir (non déductibles : seule la dotation de l'année compte)",
          "interets_pret": "charge déductible (bilan 2031 / 2033)",
          "commission": "plateformes et conciergerie"}

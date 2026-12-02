@@ -23,6 +23,7 @@
   {% if imports %}<p class="bq-regle" style="margin:8px 0 0">Derniers imports : {% for i in imports %}{{ i.fichier }} ({{ i.importe_le|date:"d/m/Y" }}, {{ i.nb_nouvelles }} nouvelle(s){% if i.controle %} – {{ i.controle }}{% endif %}){% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 </form>
 {% endif %}
+{% include "patrimoine/releve_synchro.html" %}
 {% if sans_justificatif %}<p class="bq-regle">📎 <span class="bq-etat orange">{{ sans_justificatif }} sortie{{ sans_justificatif|pluralize }} sans justificatif</span> : ouvrez « Déjà rapprochées » et joignez la facture (PDF ou photo prise avec le téléphone).</p>{% endif %}
 <div class="bq-barre">{% for code, titre, n in onglets %}<a class="bq-onglet{% if code == onglet %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet={{ code }}{% if an %}&an={{ an }}{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}">{{ titre }} ({{ n }})</a>{% endfor %}
   <span class="espace"></span><form method="get" class="bq-annee" role="search"><input type="hidden" name="compte" value="{{ compte.pk }}"><input type="hidden" name="onglet" value="{{ onglet }}">
@@ -39,7 +40,7 @@
       {% if l.versement %} : paiement de {{ l.versement.bail.lot }} ({{ l.versement.montant|euros:2 }}{% if l.versement.annule %}, annulé{% endif %}) <a href="{% url 'admin:patrimoine_versement_change' l.versement.pk %}">voir</a>{% endif %}
       {% if l.piece %} : {{ l.piece }} <a href="{% url 'admin:patrimoine_piececomptable_change' l.piece.pk %}?next={{ retour_ici|urlencode }}%23ligne-{{ l.pk }}">voir</a>{% if l.cree %} · <a href="{% url 'admin:patrimoine_piececomptable_scinder' l.piece.pk %}?next={{ retour_ici|urlencode }}%23ligne-{{ l.pk }}" title="Partager cette dépense entre plusieurs biens ou plusieurs catégories">répartir</a>{% endif %}{% if l.piece.fichier %} <a href="{{ l.piece.fichier.url }}" target="_blank" title="Ouvrir le justificatif">📄 pièce</a>{% endif %}{% endif %}
       {% if l.a_justifier %}<span class="bq-etat orange">Sans justificatif</span>{% endif %}
-      {% if l.nature == "lcd" and l.note %} : {{ l.note }}{% endif %}
+      {% if l.nature == "lcd" or l.nature == "conciergerie" %}{% if l.note %} : {{ l.note }}{% endif %}{% endif %}
       {% if l.nature == "vente" and l.bien %} : <a href="{% url 'admin:patrimoine_bien_change' l.bien.pk %}">{{ l.bien }}</a>{% if l.note %}<span class="pourquoi">{{ l.note }}</span>{% endif %}{% endif %}
       {% if l.mouvement_depot %} : {{ l.mouvement_depot.get_type_display|lower }} – {{ l.mouvement_depot.bail.lot }} <a href="{% url 'admin:patrimoine_bail_change' l.mouvement_depot.bail_id %}">voir le bail</a>{% endif %}
       {% if l.pret %} : {{ l.pret }}{% endif %}{% if l.associe %} : {{ l.associe }} ({% if l.montant > 0 %}apport{% else %}remboursement{% endif %}){% endif %}{% if l.agence %} : {{ l.agence }}{% endif %}
@@ -67,7 +68,7 @@
               <option value="tresorerie"{% if l.prop.nature == "tresorerie" %} selected{% endif %}>un mouvement de trésorerie (associé)</option>
               <option value="depot"{% if l.prop.nature == "depot" %} selected{% endif %}>{% if l.montant > 0 %}un dépôt de garantie encaissé{% else %}un dépôt de garantie rendu au locataire{% endif %}</option>
               {% if agences %}<option value="agence"{% if l.prop.nature == "agence" %} selected{% endif %}>un acompte de l'agence de gestion</option>{% endif %}
-              {% if l.montant > 0 and lots_lcd %}<option value="lcd"{% if l.prop.nature == "lcd" %} selected{% endif %}>un versement Airbnb / Booking</option>{% endif %}
+              {% if l.montant > 0 and lots_lcd %}<option value="lcd"{% if l.prop.nature == "lcd" %} selected{% endif %}>un versement Airbnb / Booking</option><option value="conciergerie"{% if l.prop.nature == "conciergerie" %} selected{% endif %}>un reversement de la conciergerie</option>{% endif %}
               <option value="ignore"{% if l.prop.nature == "ignore" %} selected{% endif %}>à ignorer (hors gestion)</option></select></div>
             <div data-pour="loyer depot"><label>Bail <b class="oblig">*</b></label><select name="bail" data-requis><option value="">–</option>{% for b in baux %}<option value="{{ b.pk }}"{% if b == l.prop.bail or baux|length == 1 %} selected{% endif %}>{{ b.lot }} – {% for x in b.locataires.all %}{{ x }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if not b.actif %} (terminé){% endif %}</option>{% endfor %}</select></div>
             {% if l.montant > 0 %}<div data-pour="loyer"><label>Dont dépôt de garantie (€)</label><input type="text" inputmode="decimal" name="part_depot" value="{% if l.prop.part_depot %}{{ l.prop.part_depot }}{% endif %}" placeholder="0" title="Virement qui comprend le dépôt de garantie (souvent avec le premier loyer) : cette part va au suivi des dépôts, le reste sur les loyers" size="8"></div>{% endif %}
@@ -93,6 +94,15 @@
                   <label>Frais de service (€) <input type="text" inputmode="decimal" name="frais" size="7"></label>
                   <label>Taxe de séjour (€) <input type="text" inputmode="decimal" name="taxe" size="7"></label>
                 </div></details></div>{% endif %}
+            {% if l.montant > 0 and lots_lcd %}<div data-pour="conciergerie" class="bq-conciergerie" style="flex-basis:100%"><div style="display:flex;flex-wrap:wrap;gap:8px">
+              <label>Logement <select name="lot_conciergerie">{% for x in lots_lcd %}<option value="{{ x.pk }}"{% if x == l.prop.lot %} selected{% endif %}>{{ x.bien }} – {{ x }}</option>{% endfor %}</select></label>
+              <label>Séjours de <input type="month" name="mois_conciergerie" value="{{ l.prop.mois|date:'Y-m' }}"></label>
+              <label>Brut encaissé (€) <input type="text" inputmode="decimal" name="brut_conciergerie" size="8" value="{{ l.prop.repartition.brut|default_if_none:''|stringformat:'s' }}"></label>
+              <label>Commission (€) <input type="text" inputmode="decimal" name="commission_conciergerie" size="7" value="{{ l.prop.repartition.commission|default_if_none:''|stringformat:'s' }}"></label>
+              <label>Ménages (€) <input type="text" inputmode="decimal" name="menage_conciergerie" size="7" value="{{ l.prop.repartition.menage|default_if_none:''|stringformat:'s' }}"></label>
+              <label>Autres frais (€) <input type="text" inputmode="decimal" name="autres_conciergerie" size="7" value="{{ l.prop.repartition.autres|default_if_none:''|stringformat:'s' }}"></label>
+              <span class="bq-ecart-conciergerie pourquoi" data-virement="{{ l.montant|stringformat:'s' }}"></span>
+            </div></div>{% endif %}
             <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label>{% if associes %}<select name="associe" class="bq-associe" data-requis><option value="">–</option>{% for a in associes %}<option value="{{ a }}"{% if a == l.prop.associe or associes|length == 1 and not l.prop.associe %} selected{% endif %}>{{ a }}</option>{% endfor %}{% if l.prop.associe and l.prop.associe not in associes %}<option value="{{ l.prop.associe }}" selected>{{ l.prop.associe }}</option>{% endif %}<option value="__autre">Autre (virement interne…)</option></select> <input type="text" name="associe_autre" class="bq-associe-autre" placeholder="préciser" hidden>{% else %}<input type="text" name="associe" value="{{ l.prop.associe }}" placeholder="nom de l'associé" data-requis> <small class="pourquoi">Créez les associés sur <a href="{% url 'admin:patrimoine_proprietaire_change' compte.proprietaire_id %}">la fiche du propriétaire</a> : ils seront proposés en liste.</small>{% endif %}</div>
             {% if l.montant < 0 %}<div data-pour="depense"><label><input type="checkbox" name="repartir" value="1"> Dépense à répartir ensuite</label><small class="pourquoi">entre plusieurs biens ou catégories (ex. charges de copropriété d'un immeuble)</small></div>{% endif %}
             <div><label><input type="checkbox" name="retenir" value="1"> Retenir : si le libellé contient</label><input type="text" name="motif" value="{{ l.libelle|truncatechars:30 }}"></div>
@@ -103,6 +113,7 @@
           <p class="pourquoi bq-aide" data-pour="pret">L'échéance est déjà dans le tableau d'amortissement du prêt : la ligne sert de preuve du paiement, rien n'est créé.</p>
           <p class="pourquoi bq-aide" data-pour="depot">Enregistré dans le suivi des dépôts du bail : ni loyer, ni charge dans les déclarations.</p>
           <p class="pourquoi bq-aide" data-pour="lcd">Le brut est la recette, la commission et les frais de service sont des charges ; la taxe de séjour reste hors résultat. Brut − commission − frais − taxe doit égaler le virement (à 1 € près). Les exports Airbnb (Revenus) et Booking (Relevés de versement) s'importent sur la page Courte durée du logement.</p>
+          <p class="pourquoi bq-aide" data-pour="conciergerie">La conciergerie encaisse les loyers et vous reverse le net : le <b>brut</b> est la recette (réservations du mois reliées au virement, ou une réservation créée à ce montant), la <b>commission</b>, les <b>ménages</b> et les <b>autres frais</b> sont des charges (la facture du mois si elle est enregistrée, sinon une dépense créée). Brut − commission − ménages − autres frais doit égaler le virement : un écart est signalé.</p>
           <p class="pourquoi bq-aide" data-pour="tresorerie">Apport ou remboursement en compte courant d'associé : jamais dans les déclarations.</p>
           <p style="margin:8px 0 0"><button class="button" type="submit">Enregistrer ce choix</button></p></form>
         </details>
@@ -176,6 +187,19 @@ document.querySelectorAll(".bq-changer form").forEach(function (f) {
     if (choisie && choisie.parentNode.disabled) cat.value = "";
   }
   bien.addEventListener("change", filtrer); filtrer();
+});
+// reversement de la conciergerie : brut − commission − ménages − autres frais comparé au virement, à chaque saisie
+document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
+  var sortie = bloc.querySelector(".bq-ecart-conciergerie");
+  function lire(nom) { var v = (bloc.querySelector("[name=" + nom + "_conciergerie]").value || "").replace(/\s/g, "").replace(",", "."); return parseFloat(v) || 0; }
+  function calculer() {
+    var reste = lire("brut") - lire("commission") - lire("menage") - lire("autres");
+    var ecart = Math.round((reste - parseFloat(sortie.dataset.virement)) * 100) / 100;
+    sortie.textContent = Math.abs(ecart) > 1 ? "⚠️ Réparti " + reste.toFixed(2).replace(".", ",") + " € : écart de " + ecart.toFixed(2).replace(".", ",") + " € avec le virement" : "✓ Répartition égale au virement";
+    sortie.style.color = Math.abs(ecart) > 1 ? "#b42318" : "";
+  }
+  bloc.addEventListener("input", calculer);
+  calculer();
 });
 </script>
 {% endblock %}

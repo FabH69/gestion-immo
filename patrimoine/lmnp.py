@@ -99,6 +99,7 @@ def bilan_lot(lot, annee):
         # bien suivi en comptabilité LMNP : mêmes charges que le récapitulatif LMNP (factures saisies, charges LMNP,
         # réservations, prêts, estimation des charges mensuelles), sans le capital remboursé qui n'est pas une charge
         charges = _charges_du_recapitulatif(lot.bien, annee)
+        recettes = recettes + _produits_du_recapitulatif(lot.bien, annee)
         manuelles = list(ChargeLMNP.objects.filter(lot=lot, annee=annee, categorie=ChargeLMNP.Categorie.AMORTISSEMENT))
         return _resultat(lot, recettes, charges, manuelles, _dotations(lot, annee))
 
@@ -147,10 +148,27 @@ def _charges_du_recapitulatif(bien, annee):
         for code, nom in rubriques:
             if code in ("pret", "immobilisation") or code not in d:  # capital remboursé et achats à amortir : pas des charges
                 continue
+            if code in PieceComptable.PRODUITS:  # produits financiers : comptés en recettes (voir _produits_du_recapitulatif)
+                continue
             cases = d[code].values()
             sources = sorted(set().union(*(c["sources"] for c in cases)))
             charges.append(_ligne(nom, sum((c["montant"] for c in cases), ZERO), ", ".join(SOURCES[x] for x in sources)))
     return charges
+
+
+def _produits_du_recapitulatif(bien, annee):
+    """Produits financiers saisis en factures (rubrique « Produits financiers ») : recettes du résultat."""
+    from .compta import detail_bien
+    from .models import PieceComptable
+
+    d = detail_bien(bien, annee, 12)
+    produits = []
+    for code in sorted(PieceComptable.PRODUITS):
+        if code in d:
+            montant = -sum((c["montant"] for c in d[code].values()), ZERO)
+            if montant:
+                produits.append(_ligne(PieceComptable.LIBELLES_RUBRIQUES[code], montant, SOURCES["F"]))
+    return produits
 
 
 def _resultat(lot, recettes, charges, manuelles, dotations=ZERO):

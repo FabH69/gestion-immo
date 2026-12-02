@@ -299,9 +299,9 @@ def _menu_compta():
             ("juridique", "Juridique", r("juridique"), [r("juridique")], []),
             # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
             ("banque", "Banque", r("releve_banque"), [r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
-                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/"],
+                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire")],
              [("Relevé de banque", r("releve_banque")), ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
-              ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist"))]),
+              ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
             ("regimes", "Réglages fiscaux", r("regimes_fiscaux"), [r("regimes_fiscaux")], [])]
 
 

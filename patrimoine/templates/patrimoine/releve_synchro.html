@@ -1,0 +1,35 @@
+{# Bloc « Synchroniser avec la banque » du Relevé de banque (Enable Banking, mode gratuit pour vos propres comptes) #}
+{% if peut_modifier %}
+<div class="bq-carte" id="synchro">
+  <div class="bq-depot"><b>🔄 Synchroniser avec la banque</b>
+  {% if not acces_banque %}
+    <span class="bq-regle">Les opérations arrivent toutes seules, sans télécharger de fichier. À régler une fois :</span>
+    <a class="button" href="{{ url_connexion_bancaire }}">Régler la connexion à la banque</a>
+  {% elif synchro.a_choisir %}
+    <form method="post" action="{{ url_synchro }}">{% csrf_token %}<input type="hidden" name="action" value="choisir">
+      <span class="bq-regle">La banque a rendu plusieurs comptes : lequel est « {{ compte.nom }} » ?</span>
+      <select name="uid">{% for c in synchro.comptes_proposes %}<option value="{{ c.uid }}">{{ c.nom|default:"Compte" }}{% if c.iban %} – {{ c.iban }}{% endif %}</option>{% endfor %}</select>
+      <button type="submit" class="button">Choisir et synchroniser</button>
+    </form>
+  {% elif synchro.connecte %}
+    <form method="post" action="{{ url_synchro }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% csrf_token %}
+      <button type="submit" class="button" name="action" value="synchroniser">Synchroniser</button>
+      <label class="bq-regle">depuis le <input type="date" name="depuis" value="{{ depuis_synchro|date:'Y-m-d' }}"></label>
+      <span class="bq-etat {% if synchro.bientot_expire %}orange{% else %}ok{% endif %}" title="Au-delà, la banque demande de redonner votre accord (règle européenne DSP2).">{{ synchro.banque }} · accord jusqu'au {{ synchro.valide_jusqu|date:"d/m/Y" }}</span>
+      {% if synchro.bientot_expire %}<button type="submit" class="button" name="action" value="connecter" title="Repasse par la page de la banque pour redonner votre accord">Renouveler l'accord</button>{% endif %}
+      <button type="submit" class="button" name="action" value="arreter" title="Met fin à l'accord donné à la banque ; les lignes déjà reçues restent">Arrêter</button>
+    </form>
+    <span class="bq-regle">{% if synchro.derniere_synchro %}Dernière synchronisation le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}{% endif %} Seules les opérations comptabilisées arrivent (pas celles « en cours »). Une ligne déjà importée par fichier n'est pas reprise.</span>
+  {% else %}
+    <form method="post" action="{{ url_synchro }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% csrf_token %}<input type="hidden" name="action" value="connecter">
+      {% if synchro.expire %}<span class="bq-etat orange">L'accord avec {{ synchro.banque }} a pris fin le {{ synchro.valide_jusqu|date:"d/m/Y" }}</span>{% endif %}
+      <input list="banques-eb" name="banque" required placeholder="Votre banque" value="{{ synchro.banque|default:'' }}" style="min-width:240px">
+      <datalist id="banques-eb">{% for b in banques_eb %}<option value="{{ b }}">{% endfor %}</datalist>
+      <select name="type_client">{% for v, t in types_client %}<option value="{{ v }}"{% if synchro and synchro.type_client == v or not synchro and type_conseille == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+      <button type="submit" class="button">{% if synchro.expire %}Renouveler l'accord{% else %}Connecter ma banque{% endif %}</button>
+    </form>
+    <span class="bq-regle">Vous passez sur la page de votre banque pour donner votre accord (lecture seule, 180 jours au plus), puis vous revenez ici. Le compte doit d'abord être lié à votre application sur enablebanking.com.{% if synchro.dernier_message %} Dernier message : {{ synchro.dernier_message }}{% endif %}</span>
+  {% endif %}
+  </div>
+</div>
+{% endif %}

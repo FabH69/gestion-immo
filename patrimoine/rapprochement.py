@@ -61,6 +61,10 @@ class Proposition:
     reservations: list = field(default_factory=list)  # courte durée : réservations payées par ce virement de plateforme
     nouvelle_reservation: dict = field(default_factory=dict)  # courte durée sans réservation importée : brut et frais saisis
     part_depot: Decimal = Decimal(0)  # virement qui comprend le dépôt de garantie (avec le premier loyer)
+    lot: object = None  # reversement de la conciergerie : logement
+    mois: object = None  # reversement de la conciergerie : mois des séjours
+    repartition: dict = field(default_factory=dict)  # reversement de la conciergerie : brut, commission, ménage, autres frais
+    facture: object = None  # reversement de la conciergerie : sa facture du mois déjà enregistrée (pièce principale)
 
     @property
     def validable(self):
@@ -149,8 +153,9 @@ def proposer(ligne, ctx):
     if p:
         return p
     if ligne.montant > 0:
-        return _vente(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne) or Proposition()
-    return _rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _frais(ligne, ctx) or Proposition()
+        return _vente(ligne, ctx) or _conciergerie(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne, ctx) or Proposition()
+    return (_rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _interets_debit(ligne, ctx) or _frais(ligne, ctx)
+            or Proposition())
 
 
 def _depuis_regle(ligne, regle, ctx):
@@ -220,6 +225,68 @@ def _plateforme(ligne, ctx):
                            f"net des réservations importées = montant du virement ; {detail}", reservations=trouve)
     return Proposition("lcd", VERIFIER, f"Versement {nom} : à ventiler",
                        f"aucune réservation importée ne correspond : importez le CSV de {nom} ou indiquez le brut et les frais")
+
+
+# --- reversement de la conciergerie ----------------------------------------------------------------------------------
+CLES_CONCIERGERIE = ("brut", "commission", "menage", "autres")
+
+
+def ecart_conciergerie(ligne, repartition):
+    """Brut − commission − ménage − autres frais, comparé au virement : écart (0 si la répartition tombe juste)."""
+    r = {k: repartition.get(k) or Decimal(0) for k in CLES_CONCIERGERIE}
+    return (r["brut"] - r["commission"] - r["menage"] - r["autres"] - ligne.montant).quantize(DEUX)
+
+
+def repartition_conciergerie(ligne, lot, mois, ctx):
+    """Répartition proposée d'un reversement de la conciergerie pour un logement et un mois de séjours :
+    brut = net des réservations du mois encore à rapprocher (ce que la conciergerie a encaissé) ; commission, ménage et
+    autres frais = la facture de la conciergerie du mois si elle est enregistrée, sinon les frais de gestion du logement."""
+    from . import lcd
+
+    reservations = [r for r in ctx.reservations if r.lot_id == lot.pk and r.arrivee.year == mois.year and r.arrivee.month == mois.month]
+    brut = sum((r.net for r in reservations), Decimal(0)).quantize(DEUX)
+    facture = (PieceComptable.objects.filter(bien=lot.bien, rubrique="commission", piece_mere=None, mois_concerne=mois)
+               .exclude(pk__in=LigneReleve.objects.exclude(piece=None).values("piece_id")).order_by("-pk").first())
+    if facture:
+        par_rubrique = {}
+        for x in lignes_de_la_facture(facture):
+            par_rubrique[x.rubrique] = par_rubrique.get(x.rubrique, Decimal(0)) + (x.montant or Decimal(0))
+        commission = par_rubrique.pop("commission", Decimal(0))
+        menage = par_rubrique.pop("menage", Decimal(0))
+        autres = sum(par_rubrique.values(), Decimal(0))
+        source = f"facture {facture.libelle or facture.fournisseur}"
+    else:
+        m = lcd.suivi_annuel(lot, mois.year)[mois.month - 1]
+        commission, menage, autres = m["conciergerie"], m["menage"], m["consommables"]
+        source = "frais de gestion du logement (aucune facture du mois enregistrée)"
+    repartition = {"brut": brut, "commission": Decimal(commission).quantize(DEUX), "menage": Decimal(menage).quantize(DEUX),
+                   "autres": Decimal(autres).quantize(DEUX)}
+    return repartition, reservations, facture, source
+
+
+def _conciergerie(ligne, ctx):
+    """Reversement de la conciergerie (entrée « CONCIERGERIE … ») : les loyers qu'elle a encaissés (brut, recette) moins
+    sa commission, le ménage et les autres frais (charges). Mois des séjours : le mois précédant le virement."""
+    from datetime import timedelta
+
+    if ligne.montant <= 0 or "CONCIERG" not in ligne.texte:
+        return None
+    lots = ctx.lots_lcd
+    if not lots:
+        return None
+    lot = lots[0] if len(lots) == 1 else None
+    mois = (ligne.date.replace(day=1) - timedelta(days=1)).replace(day=1)
+    if lot is None:  # plusieurs logements : celui dont les réservations du mois donnent le brut le plus proche
+        lot = min(lots, key=lambda l: abs(ecart_conciergerie(ligne, repartition_conciergerie(ligne, l, mois, ctx)[0])))
+    repartition, reservations, facture, source = repartition_conciergerie(ligne, lot, mois, ctx)
+    ecart = ecart_conciergerie(ligne, repartition)
+    detail = (f"brut {_e(repartition['brut'])} − commission {_e(repartition['commission'])} − ménage {_e(repartition['menage'])} "
+              f"− autres frais {_e(repartition['autres'])} ({source})")
+    titre = f"Reversement de la conciergerie – {lot} – séjours de {MOIS_FR[mois.month - 1]} {mois.year}"
+    if abs(ecart) > ARRONDI:
+        titre += f" ⚠️ écart {_e(ecart)}"
+    return Proposition("conciergerie", VERIFIER, titre, detail, bien=lot.bien, lot=lot, mois=mois, repartition=repartition,
+                       reservations=reservations, facture=facture)
 
 
 def _virement_interne(ligne, ctx):
@@ -486,10 +553,26 @@ def _loyer(ligne, ctx):
     return None
 
 
-def _interets(ligne):
-    if {"INTERETS", "INTERET", "REMUNERATION"} & set(ligne.texte.split()):
-        return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
-    return None
+def _interets(ligne, ctx):
+    """Intérêts reçus sur le compte : produit financier d'une société ou d'un LMNP (rubrique « Produits financiers ») ;
+    pour un compte en revenus fonciers, à ignorer (hors annexe 2072 / 2044)."""
+    if not {"INTERETS", "INTERET", "REMUNERATION"} & set(ligne.texte.split()):
+        return None
+    bien = ctx.biens[0] if len(ctx.biens) == 1 else None
+    if bien and bien.comptabilite in ("lmnp", "societe"):
+        return Proposition("avoir", VERIFIER, f"Intérêts du compte : produit financier – {bien}", "intérêts reçus",
+                           bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="produits_fin")
+    return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
+
+
+def _interets_debit(ligne, ctx):
+    """Agios, intérêts débiteurs du découvert : charge financière (rubrique « Intérêts débiteurs »)."""
+    mots = set(ligne.texte.split())
+    if not ("AGIOS" in mots or ({"INTERETS", "INTERET"} & mots and any(m.startswith("DEBIT") for m in mots))):
+        return None
+    bien = ctx.biens[0] if len(ctx.biens) == 1 else None
+    return Proposition("depense", VERIFIER if bien else AUCUNE, "Intérêts débiteurs : créer une dépense" + (f" – {bien}" if bien else " (choisir le bien)"),
+                       "agios, intérêts débiteurs", bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="interets_debit")
 
 
 def vente_du_bien(ligne, bien, certitude=VERIFIER, pourquoi=""):
@@ -613,8 +696,9 @@ FAMILLES_DEPENSE = {
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
          "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
-         "impots_taxes": "Impôts et taxes (CFE)", "frais_bancaires": "Frais bancaires",
-         "entretien": "Réparation, entretien (plombier, électricien…)"}), "autre"),
+         "impots_taxes": "CFE (cotisation foncière des entreprises)", "frais_bancaires": "Frais bancaires",
+         "entretien": "Réparation, entretien (plombier, électricien…)", "interets_debit": "Intérêts débiteurs, agios",
+         "produits_fin": "Produits financiers (intérêts reçus)"}), "autre"),
     "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
 }
 
@@ -647,7 +731,7 @@ def rubrique_depense(bien, rubrique=""):
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
                  ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
                  ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"),
-                 ("lcd", "un versement Airbnb / Booking"), ("ignore", "à ignorer")]
+                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"), ("ignore", "à ignorer")]
 
 
 def controles(ligne, p, ctx):
@@ -661,6 +745,12 @@ def controles(ligne, p, ctx):
             alertes.append(f"la facture date du {p.piece.date:%d/%m/%Y}, plus de 4 mois avant ou après le paiement.")
         if p.piece.date_paiement and p.piece.date_paiement != ligne.date:
             alertes.append(f"la facture était notée payée le {p.piece.date_paiement:%d/%m/%Y} : la date du relevé la remplace.")
+    if p.nature == "conciergerie" and p.repartition:
+        ecart = ecart_conciergerie(ligne, p.repartition)
+        if abs(ecart) > ARRONDI:
+            r = p.repartition
+            alertes.append(f"brut {_e(r.get('brut'))} − commission {_e(r.get('commission'))} − ménage {_e(r.get('menage'))} − autres "
+                           f"{_e(r.get('autres'))} = {_e(ligne.montant + ecart)}, le virement fait {_e(ligne.montant)} (écart {_e(ecart)}).")
     if p.nature == "avoir" and p.piece and p.piece.montant is not None and m > p.piece.montant:
         alertes.append(f"l'avoir ({_e(m)}) dépasse la facture d'origine ({_e(p.piece.montant)}).")
     if p.nature == "pret" and p.pret:
@@ -726,9 +816,11 @@ def appliquer(ligne, p):
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
+        produit = p.rubrique in PieceComptable.PRODUITS and p.bien and p.bien.comptabilite in ("lmnp", "societe")
         piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date,
                                               fournisseur=(p.fournisseur or ligne.libelle)[:150],
-                                              libelle=f"Avoir : {ligne.libelle}"[:200], montant=-ligne.montant,
+                                              libelle=(f"Intérêts reçus : {ligne.libelle}" if produit else f"Avoir : {ligne.libelle}")[:200],
+                                              montant=ligne.montant if produit else -ligne.montant,
                                               notes=f"Remboursement reçu sur le relevé de banque{origine}",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
@@ -773,10 +865,49 @@ def appliquer(ligne, p):
         for r in p.reservations:
             ReservationLCD.objects.filter(pk=r.pk).update(ligne_releve=ligne, date_versement=r.date_versement or ligne.date)
         ligne.note = ", ".join(str(r) for r in p.reservations)[:255]
+    elif p.nature == "conciergerie":
+        _appliquer_conciergerie(ligne, p)
     elif p.nature == "ignore":
         ligne.statut = LigneReleve.Statut.IGNOREE
     ligne.save()
     return ligne
+
+
+def _appliquer_conciergerie(ligne, p):
+    """Brut : les réservations du mois sont marquées versées par ce virement (sans réservation importée, une réservation
+    « directe » du mois est créée au brut). Frais : la facture du mois est marquée payée ; sans facture, une dépense
+    Commission est créée, avec le ménage et les autres frais en parts."""
+    import calendar
+
+    ligne.save()
+    r = p.repartition
+    reservations = list(p.reservations)
+    if not reservations and r.get("brut"):
+        fin = p.mois.replace(day=calendar.monthrange(p.mois.year, p.mois.month)[1])
+        reservations = [ReservationLCD.objects.create(lot=p.lot, plateforme=ReservationLCD.Plateforme.DIRECT, reference=f"RELEVE-{ligne.pk}",
+                                                      voyageur="Reversement de la conciergerie", arrivee=p.mois, depart=fin,
+                                                      montant_brut=r["brut"], date_versement=ligne.date, ligne_releve=ligne)]
+    for x in reservations:
+        ReservationLCD.objects.filter(pk=x.pk).update(ligne_releve=ligne, date_versement=x.date_versement or ligne.date)
+    frais = (r.get("commission") or 0) + (r.get("menage") or 0) + (r.get("autres") or 0)
+    if p.facture:
+        ligne.piece, ligne.cree = p.facture, False
+        ligne.date_paiement_avant = p.facture.date_paiement
+        for x in lignes_de_la_facture(p.facture):
+            x.date_paiement = ligne.date
+            x.save(update_fields=["date_paiement"])
+    elif frais:
+        commun = {"bien": p.lot.bien, "date": ligne.date, "date_paiement": ligne.date, "mois_concerne": p.mois,
+                  "fournisseur": (p.fournisseur or "Conciergerie")[:150]}
+        titre = f"Conciergerie – {MOIS_FR[p.mois.month - 1]} {p.mois.year}"
+        piece = PieceComptable.objects.create(**commun, rubrique="commission", montant=r.get("commission") or Decimal(0),
+                                              libelle=f"{titre} (commission)", notes="Retenue sur le reversement de la conciergerie (relevé de banque)")
+        for rubrique, cle, quoi in (("menage", "menage", "ménage"), ("autre", "autres", "autres frais")):
+            if r.get(cle):
+                PieceComptable.objects.create(**commun, piece_mere=piece, rubrique=rubrique, montant=r[cle], libelle=f"{titre} ({quoi})")
+        ligne.piece, ligne.cree = piece, True
+    ligne.note = (f"Brut {_e(r.get('brut'))} − commission {_e(r.get('commission'))} − ménage {_e(r.get('menage'))} "
+                  f"− autres {_e(r.get('autres'))}")[:255]
 
 
 @transaction.atomic
@@ -801,6 +932,9 @@ def derapprocher(ligne):
             ReservationLCD.objects.filter(ligne_releve=ligne).delete()
         else:
             ReservationLCD.objects.filter(ligne_releve=ligne).update(ligne_releve=None)
+    if ligne.nature == "conciergerie":  # réservation créée au brut supprimée, réservations importées remises à rapprocher
+        ReservationLCD.objects.filter(ligne_releve=ligne, reference=f"RELEVE-{ligne.pk}").delete()
+        ReservationLCD.objects.filter(ligne_releve=ligne).update(ligne_releve=None)
     if ligne.mouvement_depot_id and ligne.cree:
         ligne.mouvement_depot.delete()
     if ligne.piece_id:
@@ -962,29 +1096,58 @@ def joindre_piece(ligne, fichier, bien=None):
 
 
 def importer(compte, nom, contenu):
-    """Lit le fichier et ajoute les lignes nouvelles ; renvoie (ImportReleve, releve lu)."""
-    from collections import Counter
-
+    """Lit le fichier et ajoute les lignes nouvelles ; renvoie (ImportReleve, contrôle des soldes ok ou non)."""
     from . import releves
-    from .models import ImportReleve
 
     lu = releves.lire(nom, contenu, compte.chiffres_iban)
+    return ajouter_lignes(compte, nom, lu)
+
+
+def ajouter_lignes(compte, nom, lu):
+    """Ajoute au compte les lignes d'un relevé lu (fichier importé ou synchronisation avec la banque) sans doublon.
+
+    Une ligne déjà là a la même empreinte (date, montant, libellé, rang parmi les lignes identiques). Le libellé d'une
+    ligne reçue de la banque par synchronisation (format « API ») n'est pas écrit comme celui du fichier OFX, CSV ou
+    PDF de la même banque : entre une ligne synchronisée et une ligne de fichier, on compare donc la date et le montant
+    (deux lignes de même date et même montant dans la synchro = il en faut deux déjà là pour les écarter)."""
+    from collections import Counter
+
+    from .models import ExerciceBancaire, ImportReleve
+
     ok, controle = lu.controle
+    if lu.format == "API":
+        ok = None
+        controle = (f"Synchronisé avec la banque, solde du jour {releves_fr(lu.solde_fin)}." if lu.solde_fin is not None
+                    else "Synchronisé avec la banque.")
     imp = ImportReleve.objects.create(compte=compte, fichier=nom[:255], format=lu.format, nb_lignes=len(lu.lignes),
                                       date_debut=min((l.date for l in lu.lignes), default=None),
                                       date_fin=max((l.date for l in lu.lignes), default=None),
-                                      solde_debut=lu.solde_debut, solde_fin=lu.solde_fin, controle=controle)
-    from .models import ExerciceBancaire
-
+                                      solde_debut=lu.solde_debut, solde_fin=lu.solde_fin, controle=controle[:255])
     vus, nouvelles = Counter(), 0
     verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
     imp.ecartees = Counter()  # lignes d'une année verrouillée sur ce compte : non importées
     existantes = set(LigneReleve.objects.filter(compte=compte).values_list("empreinte", flat=True))
+    dispo = Counter()  # (date, montant) des lignes de l'autre source, pas encore retrouvées
+    if lu.lignes:
+        autres = LigneReleve.objects.filter(compte=compte, date__gte=imp.date_debut, date__lte=imp.date_fin)
+        autres = autres if lu.format == "API" else autres.filter(releve__format="API")
+        dispo.update(autres.values_list("date", "montant"))
     for l in lu.lignes:
         cle = (l.date, l.montant, normaliser(l.libelle))
         empreinte = LigneReleve.calculer_empreinte(compte.pk, l.date, l.montant, l.libelle, vus[cle])
         vus[cle] += 1
-        if empreinte in existantes:
+        if lu.format == "API":
+            if dispo[(l.date, l.montant)] > 0:
+                dispo[(l.date, l.montant)] -= 1
+                continue
+            rang = vus[cle]
+            while empreinte in existantes:  # même libellé qu'une ligne d'un autre jour déjà comptée : rang suivant
+                empreinte = LigneReleve.calculer_empreinte(compte.pk, l.date, l.montant, l.libelle, rang)
+                rang += 1
+        elif empreinte in existantes:
+            continue
+        elif dispo[(l.date, l.montant)] > 0:
+            dispo[(l.date, l.montant)] -= 1
             continue
         if l.date.year in verrouillees:
             imp.ecartees[l.date.year] += 1
@@ -996,6 +1159,10 @@ def importer(compte, nom, contenu):
     imp.nb_nouvelles = nouvelles
     imp.save(update_fields=["nb_nouvelles"])
     return imp, ok
+
+
+def releves_fr(m):
+    return f"{m:,.2f} €".replace(",", " ").replace(".", ",")
 
 
 def allers_retours(lignes):
