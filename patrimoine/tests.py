@@ -731,6 +731,36 @@ class CandidatureEtGarantTests(TestCase):
         fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn('name="loyer_cc"', fiche)
 
+    def test_nom_candidat_des_l_ajout(self):
+        """Le nom saisi à l'ajout identifie la candidature dans la liste, pré-remplit le formulaire et le « Bonjour » du mail."""
+        from . import mails
+        from .models import Candidature
+
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        ajout = self.client.get(f"/admin/patrimoine/candidature/add/?lot={self.lot.pk}").content.decode()
+        self.assertIn('name="prenom"', ajout)
+        self.assertIn('name="nom"', ajout)
+        reponse = self.client.post("/admin/patrimoine/candidature/add/", {
+            "lot": self.lot.pk, "prenom": "Julie", "nom": "Martin", "loyer_cc": "", "type_garantie": "", "email": "",
+            "garants-TOTAL_FORMS": "0", "garants-INITIAL_FORMS": "0",
+            "pieces-TOTAL_FORMS": "0", "pieces-INITIAL_FORMS": "0"})
+        self.assertEqual(reponse.status_code, 302)
+        c = Candidature.objects.get()
+        self.assertEqual((c.prenom, c.nom), ("Julie", "Martin"))
+        liste = self.client.get("/admin/patrimoine/candidature/").content.decode()
+        self.assertIn("Julie Martin", liste)
+        self.assertNotIn("(non remplie)", liste)
+        page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
+        self.assertIn('value="Julie"', page)
+        self.assertIn('value="Martin"', page)
+        self.assertTrue(mails.texte_invitation(c, "https://x").startswith("Bonjour Julie,"))
+        # sans nom, l'ajout reste possible
+        self.client.post("/admin/patrimoine/candidature/add/", {
+            "lot": self.lot.pk, "prenom": "", "nom": "", "loyer_cc": "", "type_garantie": "", "email": "",
+            "garants-TOTAL_FORMS": "0", "garants-INITIAL_FORMS": "0",
+            "pieces-TOTAL_FORMS": "0", "pieces-INITIAL_FORMS": "0"})
+        self.assertEqual(Candidature.objects.count(), 2)
+
     def test_liste_colonne_et_filtre_bien(self):
         from .models import Candidature
 

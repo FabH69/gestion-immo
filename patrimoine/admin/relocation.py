@@ -297,8 +297,9 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         if obj is None:
-            return [(None, {"fields": ["lot", "loyer_cc", "type_garantie", "email"],
-                            "description": "Choisissez le logement et le type de caution : un lien personnel sera créé pour le candidat. "
+            return [(None, {"fields": ["lot", ("prenom", "nom"), "email", "loyer_cc", "type_garantie"],
+                            "description": "Choisissez le logement, indiquez le nom du candidat pour le retrouver dans la liste, "
+                                           "et le type de caution : un lien personnel sera créé pour le candidat. "
                                            "Avec « Garant », le formulaire lui demandera l'identité du ou des garants (adresse, date et lieu "
                                            "de naissance, n° de pièce d'identité et copie)."})]
         anciens = {"adresse_actuelle"} if not obj.adresse_actuelle else set()
