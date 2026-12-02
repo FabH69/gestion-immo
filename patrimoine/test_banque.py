@@ -670,8 +670,8 @@ class TresorerieTests(Base):
         autre = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Livret SCI")
         self.ligne("VIR VERS LIVRET", "500", compte=autre)
         p = self.proposer(self.ligne("VIR LIVRET", "-500"))
-        self.assertEqual(p.nature, "tresorerie")
-        self.assertIn("Livret SCI", p.associe)
+        self.assertEqual((p.nature, p.compte_lie), ("virement", autre))  # même titulaire : virement entre comptes, pas un associé
+        self.assertIn("Livret SCI", p.titre)
 
     def test_regle_apprise(self):
         l = self.ligne("VIR SEPA K GARAGE", "65")

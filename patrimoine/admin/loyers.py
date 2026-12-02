@@ -799,7 +799,8 @@ class RevisionLoyerAdmin(admin.ModelAdmin):
 class RegleRapprochementInline(admin.TabularInline):
     model = RegleRapprochement
     extra = 0
-    fields = ["motif", "action", "bail", "bien", "pret", "associe", "fournisseur"]
+    fk_name = "compte"
+    fields = ["motif", "action", "bail", "bien", "pret", "associe", "compte_lie", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     def get_formset(self, request, obj=None, **kwargs):
@@ -911,7 +912,8 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     form = CompteBancaireForm
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
     list_filter = ["mode", "proprietaire"]
-    fields = ["proprietaire", "nom", "banque", "iban", "biens", "mode", "associes", "regle_fiscale_detail", "actif", "notes"]
+    fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "associes", "solde_initial", "date_solde_initial",
+              "regle_fiscale_detail", "actif", "notes"]
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
 
@@ -925,6 +927,8 @@ class CompteBancaireAdmin(admin.ModelAdmin):
 
     @admin.display(description="suivi")
     def mode_court(self, obj):
+        if obj.placement:
+            return "Trésorerie (sans relevé)" if not obj.imports.exists() else "Trésorerie"
         return "Relevé de banque" if obj.mode == CompteBancaire.Mode.RELEVE else "Saisie"
 
     @admin.display(description="règle fiscale")
