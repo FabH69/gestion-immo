@@ -2,6 +2,7 @@
 from datetime import time, timedelta
 
 from django.urls import reverse
+from django.utils import timezone
 
 from .models.outils import heure_courte
 from .models import Bail, Echeance, JournalFait, Rappel, RevisionLoyer, Tache, _ajouter_mois
@@ -9,6 +10,7 @@ from .models import Bail, Echeance, JournalFait, Rappel, RevisionLoyer, Tache, _
 PREAVIS_JOURS = 30
 HISTORIQUE_JOURS = 90
 DELAI_RETARD_JOURS = 5  # un loyer apparaît dans « À faire » après 5 jours de retard
+ACCORD_BANQUE_JOURS = 14  # accord avec la banque (synchro des relevés) : prévenu 14 jours avant la fin
 
 
 def rappel_cfe(bien, aujourdhui=None):
@@ -159,6 +161,17 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 reverse("admin:patrimoine_rappel_change", args=[rappel.pk]),
                 action=reverse("rappel_fait", args=["rappel", rappel.pk]), important=rappel.important, limite_propre=propre,
                 heure=rappel.heure, agenda=reverse("rappel_agenda", args=[rappel.pk]))
+
+    # synchro des relevés (Enable Banking) : l'accord donné à la banque dure 180 jours au plus, à renouveler avant la fin
+    from .models import SynchroBancaire
+
+    for synchro in SynchroBancaire.objects.filter(compte__actif=True, valide_jusqu__isnull=False).exclude(session_id="").select_related("compte"):
+        fin = timezone.localtime(synchro.valide_jusqu).date()
+        titre = (f"Renouveler l'accord avec la banque avant le {fin:%d/%m/%Y}" if fin >= aujourdhui
+                 else f"Accord avec la banque terminé le {fin:%d/%m/%Y} : le renouveler")
+        ajouter(fin, titre, f"{synchro.compte.nom} · {synchro.banque} · sinon le relevé ne se synchronise plus", "Banque",
+                f"{reverse('releve_banque')}?compte={synchro.compte_id}#synchro", important=True,
+                limite_propre=aujourdhui + timedelta(days=ACCORD_BANQUE_JOURS))
 
     if avec_taches:
         taches = (Tache.objects.filter(faite=False, changement__termine=False, echeance__isnull=False)

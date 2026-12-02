@@ -190,3 +190,36 @@ class SansDoublonTests(SynchroBase):
         with mock.patch.object(enable_banking, "appel", FausseApi([operation("12.00", "2026-11-20", "PRLV ASSURANCE", sens="DBIT")])):
             call_command("synchroniser_banques", stdout=mock.MagicMock())
         self.assertEqual(LigneReleve.objects.get().montant, D("-12.00"))
+
+
+class AlerteAccordTests(SynchroBase):
+    def titres(self, jour):
+        from .rappels import a_faire
+
+        return [(i["titre"], i["url"], i["important"]) for i in a_faire(jour) if i["categorie"] == "Banque"]
+
+    def test_alerte_14_jours_avant_la_fin_de_l_accord(self):
+        s = self.connecter()
+        fin = timezone.localtime(s.valide_jusqu).date()
+        self.assertEqual(self.titres(fin - timedelta(days=15)), [])  # trop tôt
+        titre, url, important = self.titres(fin - timedelta(days=14))[0]
+        self.assertEqual(titre, f"Renouveler l'accord avec la banque avant le {fin:%d/%m/%Y}")
+        self.assertEqual(url, f"/loyers/releve-de-banque/?compte={self.compte.pk}#synchro")
+        self.assertTrue(important)  # toujours affichée sur l'accueil, quels que soient les types choisis
+        self.assertIn("terminé", self.titres(fin + timedelta(days=3))[0][0])
+
+    def test_pas_d_alerte_si_arrete_ou_renouvele(self):
+        s = self.connecter()
+        fin = timezone.localtime(s.valide_jusqu).date()
+        s.valide_jusqu = s.valide_jusqu + timedelta(days=180)
+        s.save()
+        self.assertEqual(self.titres(fin), [])
+        s.session_id = ""
+        s.save()
+        self.assertEqual(self.titres(fin + timedelta(days=200)), [])
+
+    def test_sur_le_tableau_de_bord(self):
+        s = self.connecter()
+        s.valide_jusqu = timezone.now() + timedelta(days=5)
+        s.save()
+        self.assertContains(self.client.get("/admin/"), "Renouveler l&#x27;accord avec la banque")
