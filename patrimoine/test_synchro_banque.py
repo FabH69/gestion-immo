@@ -223,3 +223,32 @@ class AlerteAccordTests(SynchroBase):
         s.valide_jusqu = timezone.now() + timedelta(days=5)
         s.save()
         self.assertContains(self.client.get("/admin/"), "Renouveler l&#x27;accord avec la banque")
+
+
+class TacheDuSoirTests(SynchroBase):
+    def test_accord_expire_saute_et_erreur_n_arrete_pas_les_autres(self):
+        from .models import CompteBancaire
+
+        expire = self.connecter()
+        expire.valide_jusqu = timezone.now() - timedelta(days=1)
+        expire.save()
+        autres = []
+        for nom in ("Compte A", "Compte B"):
+            c = CompteBancaire.objects.create(proprietaire=self.proprio, nom=nom, mode=CompteBancaire.Mode.RELEVE)
+            autres.append(SynchroBancaire.objects.create(compte=c, banque="CE", session_id="s", compte_uid=nom,
+                                                         valide_jusqu=timezone.now() + timedelta(days=50)))
+        api = FausseApi([operation("12.00", "2026-11-20", "PRLV", sens="DBIT")])
+
+        def appel(acces, methode, chemin, **kw):
+            if "Compte A" in chemin:
+                raise ValueError("réponse illisible")
+            return api(acces, methode, chemin, **kw)
+
+        sortie = mock.MagicMock()
+        with mock.patch.object(enable_banking, "appel", appel):
+            call_command("synchroniser_banques", stdout=sortie)
+        texte = " ".join(str(c.args[0]) for c in sortie.write.call_args_list)
+        self.assertIn("terminé, à renouveler", texte)
+        self.assertIn("Compte A : erreur inattendue", texte)
+        self.assertEqual(LigneReleve.objects.filter(compte=autres[1].compte).count(), 1)  # B synchronisé malgré A
+        self.assertFalse(LigneReleve.objects.filter(compte=expire.compte).exists())

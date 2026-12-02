@@ -1,4 +1,4 @@
-"""Tâche quotidienne : récupère les opérations de chaque compte bancaire connecté à sa banque (Enable Banking).
+"""Tâche planifiée (chaque soir, ou dans la tâche quotidienne) : récupère les opérations de chaque compte bancaire connecté à sa banque (Enable Banking).
 Sans vous devant l'écran, les banques acceptent en général 4 récupérations par jour et par compte : une suffit."""
 from django.core.management.base import BaseCommand
 
@@ -21,7 +21,9 @@ class Command(BaseCommand):
                 continue
             try:
                 imp = synchroniser(acces, synchro)
-            except ErreurBanque as e:
+            except Exception as e:  # noqa: BLE001 — un compte en erreur n'empêche pas de synchroniser les suivants
+                if not isinstance(e, ErreurBanque):
+                    e = f"erreur inattendue ({e.__class__.__name__} : {e})"
                 synchro.dernier_message = f"Synchro automatique : {e}"[:255]
                 synchro.save(update_fields=["dernier_message"])
                 self.stdout.write(f"{synchro.compte.nom} : {e}")
