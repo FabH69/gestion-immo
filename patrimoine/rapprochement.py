@@ -995,9 +995,21 @@ class PieceRefusee(Exception):
     pass
 
 
+# frais et intérêts prélevés par la banque : le relevé est la pièce, pas de facture à demander
+RUBRIQUES_SANS_FACTURE = {"frais_bancaires", "interets_debit"}
+
+
+def justificatif_inutile(ligne):
+    """Dépense prélevée par la banque du compte (frais, agios) : le relevé suffit comme justificatif."""
+    p, banque = ligne.piece, (ligne.compte.banque or "").strip().lower()
+    return p.rubrique in RUBRIQUES_SANS_FACTURE or bool(banque and (p.fournisseur or "").strip().lower() == banque)
+
+
 def a_justifier(ligne):
-    """Sortie d'argent (ou avoir remboursé) rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif."""
-    return (ligne.montant < 0 or ligne.nature == LigneReleve.Nature.AVOIR) and ligne.statut == LigneReleve.Statut.RAPPROCHEE and bool(ligne.piece_id) and not ligne.piece.fichier
+    """Sortie d'argent (ou avoir remboursé) rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif
+    (hors frais de la banque du compte, justifiés par le relevé)."""
+    return ((ligne.montant < 0 or ligne.nature == LigneReleve.Nature.AVOIR) and ligne.statut == LigneReleve.Statut.RAPPROCHEE
+            and bool(ligne.piece_id) and not ligne.piece.fichier and not justificatif_inutile(ligne))
 
 
 def peut_joindre(ligne):

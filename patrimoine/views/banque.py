@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .. import droits, rapprochement, soldes, tresorerie
-from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
+from ..models import (CompteBancaire, ControleIgnore, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
 from .synchro_banque import contexte_releve
@@ -297,6 +297,21 @@ def _erreur_sous_la_ligne(request, ligne, erreur):
     request.session["erreurs_releve"] = erreurs
 
 
+def _ignorer_justificatif(request, ligne, ignorer):
+    from .. import controles
+
+    cle = f"ligne:{ligne.pk}"
+    if ignorer:
+        libelle = f"{ligne.compte.nom} – {ligne.date:%d/%m/%Y} {ligne.libelle[:60]} : {abs(ligne.montant):.2f} €".replace(".", ",")
+        ControleIgnore.objects.get_or_create(code="releve_justif", cle=cle, defaults={"libelle": libelle[:200]})
+        messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} : justificatif non demandé (noté le "
+                                  f"{timezone.localdate():%d/%m/%Y}, visible dans Contrôles).")
+    else:
+        ControleIgnore.objects.filter(code="releve_justif", cle=cle).delete()
+        messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} : justificatif de nouveau demandé.")
+    controles.oublier()
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
     compte = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None) or next(
@@ -360,6 +375,10 @@ def releve(request):
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
             return redirect(retour)
         ligne = get_object_or_404(LigneReleve, pk=request.POST.get("ligne"), compte=compte)
+        if action in ("ignorer_justificatif", "exiger_justificatif"):
+            # pas de facture pour cette sortie (cas voulu) : plus d'alerte, avec la date notée (page Contrôles) ; rétablissable
+            _ignorer_justificatif(request, ligne, action == "ignorer_justificatif")
+            return redirect(retour)
         try:
             soldes.verifier(compte.pk, ligne.date)
         except soldes.AnneeVerrouillee as e:
@@ -432,9 +451,12 @@ def releve(request):
                       "faites": [l for l in toutes if l.statut != LigneReleve.Statut.A_TRAITER], "toutes": toutes}
     onglet = request.GET.get("onglet") or ("a_verifier" if compte_onglets["a_verifier"] else "sures" if compte_onglets["sures"] else "aucune")
     paires = rapprochement.allers_retours([l for l in toutes if l.nature == "tresorerie" or (getattr(l, "prop", None) and l.prop.nature == "tresorerie")])
+    ignores = dict(ControleIgnore.objects.filter(code="releve_justif").values_list("cle", "cree_le"))
     for l in toutes:
         l.retour = paires.get(l.pk)
         l.a_justifier = rapprochement.a_justifier(l)
+        l.justif_ignore = ignores.get(f"ligne:{l.pk}") if l.a_justifier else None
+        l.a_justifier = l.a_justifier and not l.justif_ignore
         l.joindre = rapprochement.peut_joindre(l) and not (l.piece_id and l.piece.fichier)
     sans_justificatif = sum(1 for l in toutes if l.a_justifier)
     annee = an or int(request.GET.get("annee") or (timezone.localdate().year - (1 if timezone.localdate().month <= 4 else 0)))
