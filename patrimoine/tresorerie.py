@@ -47,6 +47,7 @@ class Prevision:
     mouvements: list = field(default_factory=list)  # [{"date", "libelle", "detail", "nature", "montant", "solde"}]
     retards: int = 0  # loyers déjà en retard, pas comptés
     retards_montant: Decimal = ZERO
+    biens: list = field(default_factory=list)  # biens dont les loyers et les charges passent par ce compte
 
     @property
     def solde_final(self):
@@ -120,26 +121,43 @@ def _fin_du_mois(d):
 
 def _loyers(compte, biens, du, au, prevision):
     """Loyers attendus entre du (exclu) et au (inclus) sur les biens du compte, hors biens gérés par une agence."""
-    from .models import Bail, Echeance
+    from .models import Bail, Echeance, ModePaiement
 
     def par_agence(bien, periode):
         return bien.agence_id and (not bien.agence_depuis or bien.agence_depuis <= _fin_du_mois(periode))
 
     res = []
-    for e in (Echeance.objects.filter(bail__lot__bien__in=biens).exclude(statut=Echeance.Statut.PAYE)
+    for e in (Echeance.objects.filter(bail__lot__bien__in=biens)
               .filter(date_exigibilite__lte=au, date_exigibilite__gte=du - timedelta(days=400))
-              .select_related("bail__lot__bien").prefetch_related("paiements", "bail__locataires")):
+              .select_related("bail__lot__bien").prefetch_related("paiements__versement__lignes_releve", "bail__locataires")):
         if par_agence(e.bail.lot.bien, e.periode):
             continue
-        reste = e.reste_du
+        quoi = "Régularisation des charges" if e.est_regularisation else f"Loyer {e.periode:%m/%Y}"
+        libelle = f"{quoi} · {e.bail.lot}"
+        # déjà payé : l'argent est dans le solde s'il est arrivé au plus tard le jour du solde (ou s'il est déjà sur le
+        # relevé) ; un paiement saisi daté d'après, pas encore remonté par la banque, est encore à venir sur le compte
+        for p in e.paiements.all():
+            v = p.versement
+            date_recu = v.date if v else p.date
+            if v is not None and (v.annule or v.mode == ModePaiement.AGENCE):
+                continue
+            sur_releve = v is not None and bool(v.lignes_releve.all())
+            if date_recu > du and not sur_releve:
+                res.append((max(date_recu, du + timedelta(days=1)), libelle,
+                            f"{_noms(e.bail)} · paiement saisi le {date_recu:%d/%m/%Y}, pas encore sur le relevé".lstrip(" ·"),
+                            "loyer", p.montant))
+            elif e.date_exigibilite > du:
+                res.append((e.date_exigibilite, libelle,
+                            f"{_noms(e.bail)} · {_fr(p.montant)} déjà reçus le {date_recu:%d/%m/%Y} : compris dans le solde"
+                            .lstrip(" ·"), "deja", ZERO))
+        reste = ZERO if e.statut == Echeance.Statut.PAYE else e.reste_du  # soldé (reprise d'historique, agence…) : rien à venir
         if reste <= 0:
             continue
         if e.date_exigibilite <= du:
             prevision.retards += 1
             prevision.retards_montant += reste
             continue
-        quoi = "Régularisation des charges" if e.est_regularisation else f"Loyer {e.periode:%m/%Y}"
-        res.append((e.date_exigibilite, f"{quoi} · {e.bail.lot}", _noms(e.bail), "loyer", reste))
+        res.append((e.date_exigibilite, libelle, _noms(e.bail), "loyer", reste))
     existants = set(Echeance.objects.filter(bail__lot__bien__in=biens, nature=Echeance.Nature.LOYER, periode__gte=du.replace(day=1))
                .values_list("bail_id", "periode"))
     baux = (Bail.objects.filter(actif=True, lot__bien__in=biens).exclude(date_fin__lte=du)
@@ -157,6 +175,10 @@ def _loyers(compte, biens, du, au, prevision):
                         res.append((jour, f"Loyer {periode:%m/%Y} · {bail.lot}", _noms(bail), "loyer", loyer + charges))
             periode = _ajouter_mois(periode, 1)
     return res
+
+
+def _fr(montant):
+    return f"{montant:,.2f} €".replace(",", "\u202f").replace(".", ",")
 
 
 def _noms(bail):
@@ -209,6 +231,7 @@ def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
         return p
     du = depart.date
     biens = list(compte.biens_geres())
+    p.biens = biens
     elements = _loyers(compte, biens, du, jusqua, p) + _prets(compte, biens, du, jusqua) + _depenses(biens, du, jusqua)
     for op in compte.operations_prevues.all():
         for jour in op.dates(du, jusqua):
