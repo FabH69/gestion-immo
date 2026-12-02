@@ -27,7 +27,7 @@ def rappel_cfe(bien, aujourdhui=None):
         titre="Payer la CFE", date=echeance, categorie=Rappel.Categorie.FISCAL, bien=bien, periodicite=Rappel.Periodicite.ANNUEL,
         important=True, prevenir_jours=10,
         notes="Cotisation foncière des entreprises de la location meublée : avis dans l'espace professionnel d'impots.gouv.fr, "
-              "date limite de paiement le 15 décembre. Une fois payée, ajoutez la facture en rubrique « Impôts et taxes (CFE) ».")
+              "date limite de paiement le 15 décembre. Une fois payée, ajoutez la facture en rubrique « CFE » (Impôts et taxes).")
 
 
 TITRE_IMPORT_LCD = "Importer les réservations du mois précédent (Airbnb, Booking)"

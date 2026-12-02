@@ -27,7 +27,7 @@ NATURES = [
     ("energie", "Énergie, eau, internet", set(), {"electricite", "eau", "fibre"}),
     ("copro", "Charges de copropriété", {"13", "14"}, {"copro"}),
     ("taxes", "Taxe foncière et impôts", {"12"}, {"taxe_fonciere", "impots_taxes"}),
-    ("interets", "Intérêts et assurance d'emprunt", {"17"}, {"interets_pret", "assurance_pret"}),
+    ("interets", "Intérêts et assurance d'emprunt", {"17"}, {"interets_pret", "assurance_pret", "interets_debit"}),
     ("autres", "Autres charges", {"10", "11", "15"}, {"autre"}),
 ]
 HORS = ("hors", "Hors charges : capital des prêts, non déductible")
@@ -64,6 +64,8 @@ def montants_bien(bien, annee):
     if bien.comptabilite in compta.PAR_RUBRIQUE:
         for rubrique, mois in compta.detail_bien(bien, annee, compta.dernier_mois(annee)).items():
             total = sum((c["montant"] for c in mois.values()), ZERO)
+            if rubrique in PieceComptable.PRODUITS:  # intérêts reçus : pas une dépense
+                continue
             m["hors" if rubrique == "pret" else PAR_RUBRIQUE.get(rubrique, "autres")] += total
     else:
         from .annexe2072 import colonne
