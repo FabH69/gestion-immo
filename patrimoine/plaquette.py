@@ -200,8 +200,11 @@ def bilan(dossier, annee, _cache=None):
         return cache[annee]
     reg, tot = amortissements.registre(dossier, annee)
     reg = [l for l in reg if not l["sortie"]]
-    immo = {"brut": sum((l["valeur"] for l in reg), ZERO), "amort": sum((l["valeur"] - l["vnc"] for l in reg), ZERO),
-            "registre": reg}
+    from . import immos_en_cours
+
+    en_cours = immos_en_cours.total_au_31_12(dossier, annee)  # acomptes versés (238) : à l'actif, ni amortis ni en charge
+    immo = {"brut": sum((l["valeur"] for l in reg), ZERO) + en_cours, "amort": sum((l["valeur"] - l["vnc"] for l in reg), ZERO),
+            "registre": reg, "en_cours": en_cours}
     immo["net"] = immo["brut"] - immo["amort"]
     lignes = list(LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee + 1))
     premiere = _premiere_annee(dossier)
@@ -381,7 +384,8 @@ def liasse(dossier, annee, b, res, f):
     page1 = [("Case 1, col. 1" if fiscal >= 0 else "Case 1, col. 2", "Résultat fiscal : " + ("bénéfice" if fiscal >= 0 else "déficit"), abs(fiscal)),
              ("Cadre C 7 " + ("a" if fiscal >= 0 else "b"), "dont BIC non professionnels", abs(fiscal))]
     exploitant = s("associes") if est_lmnp(dossier) else ZERO
-    a = [("028", "Immobilisations corporelles – brut", b["immo"]["brut"]),
+    a = [("028", "Immobilisations corporelles – brut" + (" (y c. en cours et acomptes)" if b["immo"].get("en_cours") else ""),
+          b["immo"]["brut"]),
          ("030", "Immobilisations corporelles – amortissements", b["immo"]["amort"]),
          ("040", "Immobilisations financières (dépôts versés)", s("financieres")),
          ("044", "Total I – brut", b["immo"]["brut"] + s("financieres")),
@@ -447,6 +451,16 @@ def controles(dossier, annee, b, t=None):
                     "texte": "sans écart" if ok else ("aucun compte" if not n else "à vérifier")})
     nb_immos = len(b["immo"]["registre"])
     out.append({"libelle": "Registre des immobilisations", "ok": nb_immos > 0, "texte": f"{nb_immos} immobilisation(s)"})
+    from . import immos_en_cours
+
+    if b["immo"].get("en_cours"):
+        reste = len(immos_en_cours.a_decider(dossier, annee))
+        out.append({"libelle": f"Immobilisations en cours au 31/12 ({_fr(b['immo']['en_cours'])})", "ok": reste == 0,
+                    "texte": "décision prise" if not reste else f"{reste} acompte{'s' if reste > 1 else ''} à solder ou garder"})
+    anciens = immos_en_cours.anciens(dossier)
+    if anciens:
+        out.append({"libelle": "Acomptes sur immobilisations de plus de 12 mois", "ok": False,
+                    "texte": f"{len(anciens)} sans facture définitive"})
     nb = dossiers.a_saisir(dossier).count()
     out.append({"libelle": "Factures à saisir", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à saisir"})
     premiere = _premiere_annee(dossier)

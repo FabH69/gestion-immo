@@ -44,6 +44,20 @@
   </form>
 </section>
 
+{% if en_cours_a_decider and not aff.validee %}<section class="bloc-d alerte-d" style="margin-bottom:16px" id="immos-en-cours">
+  <h2 style="margin-top:0">🏗️ Immobilisations en cours au 31/12/{{ annee }} : à solder ou à garder ?</h2>
+  <p class="petit-d">Avant de valider le bilan, décidez pour chaque chantier : s'il est terminé et le bien en service, <b>créez l'immobilisation</b> (l'amortissement commence) ; sinon <b>gardez-le en cours</b> (il reste à l'actif en « immobilisations en cours, avances et acomptes », sans amortissement).</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="annee" value="{{ annee }}">
+  <table class="aff" style="max-width:none">{% for g in en_cours_a_decider %}
+    <tr><td><label><input type="checkbox" name="acomptes" value="{{ g.ids }}" checked> <b>{{ g.nom }}</b> · {{ g.bien.nom }}</label>
+      <span class="petit-d">{{ g.acomptes|length }} acompte{{ g.acomptes|length|pluralize }} depuis le {{ g.premier|date:"d/m/Y" }}{% if g.ancien %} · ⚠️ plus de 12 mois{% endif %}{% if g.devis is not None %} · devis {{ g.devis|euros:2 }}{% endif %}</span></td>
+      <td class="m">{{ g.total|euros:2 }}</td>
+      <td><a class="button" href="{% url 'immos_en_cours' d.code %}?annee={{ annee }}&cocher={{ g.ids }}">Créer l'immo</a></td></tr>{% endfor %}
+  </table>
+  <div class="actions-d"><button class="button" name="action" value="garder_en_cours">Garder en cours les chantiers cochés</button></div>
+  </form>
+</section>{% endif %}
+
 <section class="bloc-d" style="margin-bottom:16px" id="affectation">
   <h2>Affectation du résultat {{ annee }}</h2>
   {% if lmnp %}
@@ -64,7 +78,7 @@
   </table>
   <div class="actions-d">{% if aff.validee %}<span class="pill-d ok">✓ Validée le {{ cloture.validee_le|date:"d/m/Y" }}</span>
     <button class="button" name="action" value="annuler_affectation">Revenir à la proposition</button>
-    {% else %}<button class="button default" name="action" value="affectation">Valider l'affectation au 01/01/{{ annee|add:1 }}</button>{% endif %}
+    {% else %}<button class="button default" name="action" value="affectation"{% if en_cours_a_decider %} title="Décidez d'abord des immobilisations en cours (ci-dessus)"{% endif %}>Valider l'affectation au 01/01/{{ annee|add:1 }}</button>{% if en_cours_a_decider %}<span class="pill-d todo">immos en cours à solder ou garder</span>{% endif %}{% endif %}
     {% if not lmnp %}<a class="button" href="{% url 'juridique' %}?dossier={{ d.code }}&annee={{ annee }}">Assemblée et procès-verbaux (Juridique)</a>{% endif %}</div>
   </form>
 </section>

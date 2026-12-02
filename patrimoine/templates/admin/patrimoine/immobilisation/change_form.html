@@ -3,7 +3,10 @@
 .plan-immo { margin: 0 0 16px; } .plan-immo .deux-col-d { margin-top: 6px; }</style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> ›
   {% if lien_registre %}<a href="{{ lien_registre }}">Immobilisations</a>{% else %}<a href="{% url 'admin:patrimoine_immobilisation_changelist' %}">Immobilisations</a>{% endif %} › {% if add %}Nouvelle immobilisation{% else %}{{ original.designation|truncatewords:"12" }}{% endif %}</div>{% endblock %}
-{% block form_top %}{% if original.piece_id %}<p class="info-a">📎 Créée depuis la facture <a href="{% url 'admin:patrimoine_piececomptable_change' original.piece_id %}">{{ original.piece.fournisseur|default:original.piece.libelle|default:"facture" }} du {{ original.piece.date|date:"d/m/Y" }} · {{ original.piece.montant|floatformat:"2g" }} €</a>. Le bien, la valeur et le fournisseur suivent la facture.</p>{% endif %}{{ block.super }}{% endblock %}
+{% block form_top %}{% if original.piece_id %}<p class="info-a">📎 Créée depuis la facture <a href="{% url 'admin:patrimoine_piececomptable_change' original.piece_id %}">{{ original.piece.fournisseur|default:original.piece.libelle|default:"facture" }} du {{ original.piece.date|date:"d/m/Y" }} · {{ original.piece.montant|floatformat:"2g" }} €</a>. Le bien, la valeur et le fournisseur suivent la facture.</p>{% endif %}
+{% with acomptes=original.acomptes.all %}{% if acomptes %}<div class="info-a">🏗️ <b>Valeur = {% if original.piece_id %}facture du solde + {% endif %}{{ acomptes|length }} acompte{{ acomptes|length|pluralize }} versé{{ acomptes|length|pluralize }} avant la facture définitive</b> (repris des immobilisations en cours) :
+  {% for a in acomptes %}<a href="{% url 'admin:patrimoine_piececomptable_change' a.pk %}">{{ a.date_paiement|default:a.date|date:"d/m/Y" }} · {{ a.chantier|default:a.fournisseur }} · {{ a.montant|floatformat:"2g" }} €</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+  Pour en retirer un, passez par Immobilisations › Immos en cours.</div>{% endif %}{% endwith %}{{ block.super }}{% endblock %}
 {% block after_field_sets %}{{ block.super }}
 {% if original %}
 <section class="bloc-d plan-immo">

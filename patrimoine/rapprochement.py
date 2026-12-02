@@ -65,6 +65,8 @@ class Proposition:
     mois: object = None  # reversement de la conciergerie : mois des séjours
     repartition: dict = field(default_factory=dict)  # reversement de la conciergerie : brut, commission, ménage, autres frais
     facture: object = None  # reversement de la conciergerie : sa facture du mois déjà enregistrée (pièce principale)
+    chantier: str = ""  # acompte sur immobilisation : chantier qui regroupe les acomptes
+    devis_total: object = None  # acompte sur immobilisation : montant total du devis
 
     @property
     def validable(self):
@@ -772,7 +774,8 @@ def rubrique_depense(bien, rubrique=""):
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
                  ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
                  ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"),
-                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"), ("ignore", "à ignorer")]
+                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"),
+                 ("acompte_immo", "un acompte sur immobilisation"), ("ignore", "à ignorer")]
 
 
 def controles(ligne, p, ctx):
@@ -854,6 +857,15 @@ def appliquer(ligne, p):
                                               montant=-ligne.montant, notes="Créée depuis le relevé de banque",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
+    elif p.nature == "acompte_immo":
+        # acompte sur travaux ou achat à immobiliser (compte 238) : ni charge ni amorti, il attend la facture définitive
+        chantier = (p.chantier or p.fournisseur or ligne.libelle)[:120]
+        piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date, rubrique="acompte_immo",
+                                              fournisseur=(p.fournisseur or ligne.libelle)[:150],
+                                              libelle=f"Acompte : {chantier}"[:200], montant=-ligne.montant, chantier=chantier,
+                                              devis_total=p.devis_total, notes="Acompte sur immobilisation créé depuis le relevé de banque")
+        ligne.piece, ligne.cree = piece, True
+        ligne.note = f"Immo en cours : {chantier}"[:255]
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
@@ -980,7 +992,12 @@ def derapprocher(ligne):
         ligne.mouvement_depot.delete()
     if ligne.piece_id:
         if ligne.cree:
+            immo = ligne.piece.immo_finale  # acompte déjà repris dans une immobilisation : sa valeur est recalculée
             ligne.piece.delete()
+            if immo is not None:
+                from .immos_en_cours import recalculer
+
+                recalculer(immo)
         else:
             for x in lignes_de_la_facture(ligne.piece):
                 x.date_paiement = ligne.date_paiement_avant

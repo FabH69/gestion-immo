@@ -171,6 +171,7 @@ class LigneReleve(models.Model):
         DEPOT = "depot", "Dépôt de garantie"
         LCD = "lcd", "Versement de plateforme (courte durée)"
         CONCIERGERIE = "conciergerie", "Reversement de la conciergerie"
+        ACOMPTE_IMMO = "acompte_immo", "Acompte sur immobilisation"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")

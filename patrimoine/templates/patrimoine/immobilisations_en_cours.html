@@ -1,0 +1,106 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}
+.chantier-a { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; }
+.chantier-a h3 { margin: 0 0 6px; font-size: 1rem; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.chantier-a table { width: 100%; }
+.chantier-a td.c { width: 28px; }
+.chantier-a .pied-a { display: flex; gap: 14px; flex-wrap: wrap; font-size: .85rem; margin-top: 6px; color: var(--body-quiet-color); }
+.barre-creer { position: sticky; bottom: 0; background: var(--body-bg); border-top: 2px solid var(--primary); padding: 12px 0 6px; margin-top: 10px; }
+.tag-a.orange { background: var(--orange-c); color: var(--orange); border-color: transparent; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{{ retour }}">Immobilisations</a> › Immos en cours</div>{% endblock %}
+{% block content %}
+<h1>Immobilisations en cours · {{ d.titre }}</h1>
+<div class="info-a">Un acompte versé sur des travaux ou un achat qui sera immobilisé (compte 238) n'est <b>ni une charge ni amorti</b> : il reste à l'actif du bilan jusqu'à la facture définitive. Il se crée depuis le relevé de banque (« Changer » › <i>un acompte sur immobilisation</i>) ou en saisissant une facture dans la rubrique « Acompte sur immobilisation ». Quand le chantier est terminé, <b>cochez les acomptes qui forment la même immobilisation</b> (même sur plusieurs chantiers) et cliquez sur « Créer l'immo » : la fiche reprend les acomptes et la facture du solde, et l'amortissement part de la mise en service.</div>
+
+<div class="kpi-a">
+  <div><span>Acomptes en cours</span><b>{{ total|euros:2 }}</b></div>
+  <div><span>Au bilan du 31/12/{{ annee }}</span><b>{{ total_31_12|euros:2 }}</b></div>
+  <div><span>Chantiers</span><b>{{ groupes|length }}</b></div>
+  <div><span>Plus de 12 mois sans facture</span><b>{{ anciens|length }}</b></div>
+</div>
+
+{% if anciens %}<div class="alerte-a">⚠️ <b>{{ anciens|length }} chantier{{ anciens|length|pluralize }} avec un acompte de plus de 12 mois sans facture définitive :</b> {% for g in anciens %}{{ g.nom }} ({{ g.bien.nom }}, depuis le {{ g.premier|date:"d/m/Y" }}){% if not forloop.last %}, {% endif %}{% endfor %}. Le bien est-il en service ? Si oui, créez l'immobilisation pour commencer à l'amortir ; si les travaux sont abandonnés, l'acompte devient une charge ou une créance sur le fournisseur.</div>{% endif %}
+
+{% if a_decider %}<div class="alerte-a">Clôture {{ annee }} : <b>{{ a_decider|length }} acompte{{ a_decider|length|pluralize }} en cours au 31/12/{{ annee }} sans décision</b>. Pour chacun : créez l'immo si le bien est en service, sinon cochez-le et cliquez sur « Garder en cours au 31/12/{{ annee }} ». La plaquette demande cette décision avant de valider le bilan.</div>{% endif %}
+
+<form method="post" id="form-en-cours">{% csrf_token %}<input type="hidden" name="annee" value="{{ annee }}">
+{% for g in groupes %}
+<section class="chantier-a">
+  <h3><span><label><input type="checkbox" class="js-tout" data-ids="{{ g.ids }}"> {{ g.nom }}</label> <span class="tag-a">{{ g.bien.nom }}</span>{% if g.ancien %} <span class="tag-a orange">plus de 12 mois</span>{% endif %}</span><span>{{ g.total|euros:2 }}</span></h3>
+  <table class="liste-d"><tbody>
+  {% for a in g.acomptes %}<tr><td class="c"><input type="checkbox" name="acomptes" value="{{ a.pk }}" class="js-acompte" data-montant="{{ a.montant|stringformat:'s' }}" data-bien="{{ a.bien_id }}" data-nom="{{ g.nom }}"{% if a.pk|stringformat:"s" in preselection %} checked{% endif %}></td>
+    <td>{{ a.date_paiement|default:a.date|date:"d/m/Y" }}</td><td>{{ a.fournisseur|default:"–" }}</td>
+    <td><a href="{% url 'admin:patrimoine_piececomptable_change' a.pk %}?next={{ ici|urlencode }}">{{ a.libelle|default:"Acompte"|truncatechars:40 }}</a>{% if a.fichier %} <a href="{{ a.fichier.url }}" target="_blank" title="Devis ou facture d'acompte">📎</a>{% endif %}
+      {% if a.pk in a_decider %}<span class="tag-a orange">à décider pour {{ annee }}</span>{% elif a.en_cours_garde == annee %}<span class="tag-a">gardé en cours au 31/12/{{ annee }}</span>{% endif %}</td>
+    <td class="m">{{ a.montant|euros:2 }}</td></tr>{% endfor %}
+  </tbody></table>
+  <div class="pied-a">{% if g.devis is not None %}<span>Devis : {{ g.devis|euros:2 }}</span><span>Reste à payer : <b>{{ g.reste|euros:2 }}</b></span>{% else %}<span>Devis non renseigné (montant total du devis sur l'acompte pour voir le reste à payer)</span>{% endif %}<span>Premier acompte le {{ g.premier|date:"d/m/Y" }}</span></div>
+</section>
+{% empty %}
+<p>Aucun acompte en cours. Pour en enregistrer un : dans le relevé de banque, « Changer » sur la sortie d'argent, puis <i>un acompte sur immobilisation</i>.</p>
+{% endfor %}
+
+{% if groupes %}
+<div class="barre-creer bloc-d">
+  <h2 style="margin-top:0">Créer l'immo avec les acomptes cochés <span class="petit-d js-somme"></span></h2>
+  <div class="grille-a">
+    <div><label for="ec-des">Désignation</label><input id="ec-des" name="designation" class="champ-a" placeholder="nom du chantier si vide"></div>
+    <div><label for="ec-cat">Catégorie</label><select id="ec-cat" name="categorie" class="champ-a">{% for code, lib in categories %}<option value="{{ code }}"{% if code == "travaux" %} selected{% endif %}>{{ lib }}</option>{% endfor %}</select></div>
+    <div><label for="ec-duree">Durée (ans)</label><input id="ec-duree" name="duree" class="champ-a" inputmode="numeric" value="{{ durees.travaux }}"></div>
+    <div><label for="ec-mes">Mise en service le <b class="oblig">*</b></label><input id="ec-mes" name="mise_en_service" type="date" class="champ-a" value="{{ aujourdhui|date:'Y-m-d' }}"></div>
+    <div><label for="ec-fact">Facture définitive (solde)</label><select id="ec-fact" name="facture" class="champ-a"><option value="">– aucune : les acomptes couvrent tout –</option>{% for f in factures %}<option value="{{ f.pk }}" data-bien="{{ f.bien_id }}">{{ f.bien.nom }} · {{ f }}</option>{% endfor %}</select></div>
+    <div><label for="ec-lot">Logement</label><select id="ec-lot" name="lot" class="champ-a"><option value="">tout le bien</option>{% for l in lots %}<option value="{{ l.pk }}" data-bien="{{ l.bien_id }}">{{ l.bien.nom }} · {{ l.designation }}</option>{% endfor %}</select></div>
+  </div>
+  <p class="petit-d">La facture du solde est une facture classée « Immobilisation (à amortir) » (saisie ou créée depuis le relevé). Valeur de l'immobilisation = acomptes cochés + facture du solde. Une seule immobilisation par bien : cochez des acomptes du même bien.</p>
+  <div class="boutons-a">
+    <button class="button default" name="action" value="creer">Créer l'immo</button>
+    <button class="button" name="action" value="garder" title="Décision de clôture : l'acompte reste en immobilisation en cours au bilan">Garder en cours au 31/12/{{ annee }}</button>
+    <span><input name="nouveau_chantier" class="champ-a" placeholder="nom du chantier" size="18"> <button class="button" name="action" value="regrouper" title="Range les acomptes cochés sous ce chantier">Regrouper</button></span>
+  </div>
+</div>
+{% endif %}
+</form>
+
+{% if soldes %}
+<details class="bloc-d" style="margin-top:16px"><summary><b>Acomptes déjà repris dans une immobilisation ({{ soldes|length }})</b></summary>
+<form method="post">{% csrf_token %}
+<table class="liste-d" style="margin-top:8px"><thead><tr><th></th><th>Versé le</th><th>Chantier</th><th>Immobilisation</th><th style="text-align:right">Montant</th></tr></thead><tbody>
+{% for a in soldes %}<tr><td><input type="checkbox" name="acomptes" value="{{ a.pk }}"></td><td>{{ a.date_paiement|default:a.date|date:"d/m/Y" }}</td><td>{{ a.chantier|default:a.fournisseur }} · {{ a.bien.nom }}</td>
+  <td><a href="{% url 'admin:patrimoine_immobilisation_change' a.immo_finale_id %}?next={{ ici|urlencode }}">{{ a.immo_finale.designation }}</a> (en service le {{ a.immo_finale.mise_en_service|date:"d/m/Y" }})</td><td class="m">{{ a.montant|euros:2 }}</td></tr>{% endfor %}
+</tbody></table>
+<div class="boutons-a"><button class="button" name="action" value="retirer">Remettre en cours les acomptes cochés</button><span class="petit-d">la valeur de l'immobilisation est recalculée</span></div>
+</form></details>
+{% endif %}
+
+<script>
+(function () {
+  var f = document.getElementById("form-en-cours");
+  if (!f) return;
+  var durees = {{ durees_json|safe }};
+  function n(v) { return parseFloat(String(v || "").replace(",", ".")) || 0; }
+  function maj() {
+    var cochees = f.querySelectorAll(".js-acompte:checked"), somme = 0, biens = {};
+    cochees.forEach(function (c) { somme += n(c.dataset.montant); biens[c.dataset.bien] = 1; });
+    var nb = Object.keys(biens).length, s = f.querySelector(".js-somme");
+    if (s) s.textContent = cochees.length ? "· " + cochees.length + " acompte(s), " + somme.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €" + (nb > 1 ? " ⚠️ plusieurs biens" : "") : "";
+    var bien = nb === 1 ? Object.keys(biens)[0] : null;
+    f.querySelectorAll("#ec-fact option[data-bien], #ec-lot option[data-bien]").forEach(function (o) { o.hidden = bien && o.dataset.bien !== bien; });
+    var des = f.querySelector("#ec-des");
+    if (des && !des.value && cochees.length) des.placeholder = cochees[0].dataset.nom;
+  }
+  f.querySelectorAll(".js-tout").forEach(function (t) {
+    t.addEventListener("change", function () {
+      t.dataset.ids.split(",").forEach(function (id) { var c = f.querySelector(".js-acompte[value='" + id + "']"); if (c) c.checked = t.checked; });
+      maj();
+    });
+  });
+  f.addEventListener("change", function (e) { if (e.target.classList.contains("js-acompte")) maj(); });
+  var cat = f.querySelector("#ec-cat"), duree = f.querySelector("#ec-duree");
+  if (cat) cat.addEventListener("change", function () { if (cat.value in durees) duree.value = durees[cat.value]; });
+  maj();
+})();
+</script>
+{% endblock %}

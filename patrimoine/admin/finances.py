@@ -689,6 +689,10 @@ class PieceComptableAdmin(admin.ModelAdmin):
         ("Immobilisation (à amortir)", {"classes": ["immo-facture"], "fields": [("immo_categorie", "immo_duree", "immo_mise_en_service")],
                                         "description": "La facture devient une fiche immobilisation : seule la dotation de chaque année "
                                                        "compte en charge (linéaire, au prorata la première année)."}),
+        ("Acompte sur immobilisation (en cours)", {"classes": ["acompte-immo"], "fields": [("chantier", "devis_total")],
+                                                   "description": "Acompte versé avant la facture définitive (compte 238) : ni charge ni "
+                                                                  "amorti. Il attend dans Immobilisations › Immos en cours, où « Créer "
+                                                                  "l'immo » le reprend avec la facture du solde."}),
     ]
 
     def _codifier(self, request):
@@ -755,7 +759,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
         fieldsets = [(t, {**o, "fields": [c for c in o["fields"] if c not in retirer]}) for t, o in self.fieldsets]
         # revenus fonciers et maison : pas d'immobilisation
         if regime == "foncier" or (obj and obj.est_maison):
-            fieldsets = [(t, o) for t, o in fieldsets if t != "Immobilisation (à amortir)"]
+            fieldsets = [(t, o) for t, o in fieldsets if t not in ("Immobilisation (à amortir)", "Acompte sur immobilisation (en cours)")]
         return fieldsets
 
     def get_urls(self):

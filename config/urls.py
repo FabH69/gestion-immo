@@ -83,6 +83,7 @@ urlpatterns = [
     path("comptabilite/dossier/<str:code>/immobilisations/", views.immobilisations, name="immobilisations"),
     path("comptabilite/dossier/<str:code>/immobilisations/reprise/", views.reprise_immobilisations, name="reprise_immobilisations"),
     path("comptabilite/dossier/<str:code>/immobilisations/decomposer/", views.decomposer_bien, name="decomposer_bien"),
+    path("comptabilite/dossier/<str:code>/immobilisations/en-cours/", views.immos_en_cours, name="immos_en_cours"),
     path("comptabilite/dossier/<str:code>/reprise-fec/", views.reprise_fec, name="reprise_fec"),
     path("comptabilite/dossier/<str:code>/reprise-fec/<int:pk>/", views.reprise_fec_detail, name="reprise_fec_detail"),
     path("comptabilite/dossier/<str:code>/reprise-fec/<int:pk>/annuler/", views.reprise_fec_annuler, name="reprise_fec_annuler"),

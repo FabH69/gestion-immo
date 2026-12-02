@@ -176,4 +176,8 @@ def depuis_facture(piece, categorie=None, duree=None, mise_en_service=None):
     elif cree:
         immo.mise_en_service = piece.date
     immo.save()
+    if not cree:  # facture du solde d'un chantier : les acomptes repris s'ajoutent à sa valeur
+        from .immos_en_cours import recalculer
+
+        recalculer(immo)
     return immo, cree
