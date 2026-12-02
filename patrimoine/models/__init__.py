@@ -33,6 +33,6 @@ from .finances import _chemin_facture, AnneeCloturee, AttestationPret, Declarati
 from .outils import AbonnementAgenda, ControleIgnore, ExecutionTache, JournalFait, ModeleDocument, NoteRapide, ParametresMail, PreferencesAccueil, Rappel, SiteUtile  # noqa: F401
 from .immobilisations import Immobilisation, ReportAmortissements  # noqa: F401
 from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, normaliser,  # noqa: F401
-                     RegleRapprochement, SynchroBancaire)
+                     OperationPrevue, RegleRapprochement, SynchroBancaire)
 from .agence import ChargeRecapAgence, LigneRecapAgence, RecapAgence  # noqa: F401
 from .reprise import ClotureExercice, EditionPlaquette, ImportFEC, LigneBilanOuverture, SoldeFEC  # noqa: F401
