@@ -1,0 +1,90 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.pq-parties { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; margin: 6px 0 12px; }
+.pq-parties label { display: flex; gap: 6px; align-items: flex-start; }
+.pq-d textarea { width: 100%; max-width: 680px; min-height: 70px; box-sizing: border-box; }
+.pq-d .actions-d { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.pq-d table.aff { border-collapse: collapse; width: 100%; max-width: 560px; }
+.pq-d table.aff td { padding: 5px 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); }
+.pq-d table.aff td.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pq-d table.aff input { width: 9em; text-align: right; }
+.pq-d .alerte-d { border-left: 4px solid #b42318; background: #fff4f2; padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › Plaquette des comptes</div>{% endblock %}
+{% block content %}
+<div class="pq-d">
+<div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1></div>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }}</p>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+{% if calc.alerte_capitaux %}<div class="alerte-d"><b>⚠ Capitaux propres inférieurs à la moitié du capital</b> ({{ calc.alerte_capitaux.capitaux|euros:2 }} pour un capital de {{ calc.alerte_capitaux.capital|euros:2 }}).
+  Les associés doivent décider, dans les 4 mois de l'approbation des comptes, s'ils poursuivent l'activité (art. L. 223-42 du Code de commerce).
+  <a href="{% url 'juridique' %}?dossier={{ d.code }}&annee={{ annee }}">Préparer le procès-verbal dans Juridique</a></div>{% endif %}
+
+<div class="deux-col-d">
+<div class="large">
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Plaquette des comptes {{ annee }}</h2>
+  <p class="petit-d">Un PDF présentable (banque, associés, notaire) : page de garde, sommaire, chiffres clés, bilan, compte de résultat, soldes de gestion, détail des comptes, annexe et fiscalité, comparés à {{ annee|add:"-1" }}.</p>
+  <h3 style="margin:12px 0 6px">Avant d'éditer : contrôles</h3>
+  <div class="chiffres-d">{% for x in calc.controles %}
+    <div><span>{{ x.libelle }}</span><span class="pill-d {% if x.ok %}ok{% elif x.ok is None %}info{% else %}todo{% endif %}">{% if x.ok %}✓ {% endif %}{{ x.texte }}</span></div>{% endfor %}
+    <div><span>Résultat comptable {{ annee }}</span><b>{{ calc.resultat_affecte|euros:2 }}</b></div>
+    <div><span>Résultat fiscal {{ annee }}</span><b>{{ calc.fisc.fiscal|euros:2 }}</b></div>
+  </div>
+  <form method="post" target="_blank">{% csrf_token %}<input type="hidden" name="action" value="editer"><input type="hidden" name="annee" value="{{ annee }}">
+    <h3 style="margin:14px 0 6px">Contenu</h3>
+    <div class="pq-parties">{% for code, libelle in parties %}<label><input type="checkbox" name="partie_{{ code }}" value="1"{% if code in par_defaut %} checked{% endif %}> {{ libelle }}</label>{% endfor %}</div>
+    <label class="petit-d">Commentaire de la page Chiffres clés (proposé, modifiable)<br><textarea name="commentaire">{{ commentaire }}</textarea></label>
+    <div class="actions-d"><button type="submit" class="button default">📘 Télécharger la plaquette (PDF)</button>
+      <a class="button" href="{% url 'plaquette_efi' d.code %}?annee={{ annee }}">Déclarer en EFI (case par case)</a></div>
+  </form>
+</section>
+
+<section class="bloc-d" style="margin-bottom:16px" id="affectation">
+  <h2>Affectation du résultat {{ annee }}</h2>
+  {% if lmnp %}
+  <p class="petit-d">Entreprise individuelle : pas d'assemblée. Le résultat ({{ calc.resultat_affecte|euros:2 }}) va au compte de l'exploitant au 01/01/{{ annee|add:1 }}.</p>
+  {% else %}
+  <p class="petit-d">Décidée par l'assemblée qui approuve les comptes (au plus tard le 30/06/{{ annee|add:1 }}). Proposition : une perte en report à nouveau ; un bénéfice d'abord en réserve légale (5 %, jusqu'à 10 % du capital), le reste en report à nouveau.</p>
+  {% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="annee" value="{{ annee }}">
+  <table class="aff">
+    <tr><td>Résultat à affecter</td><td class="m"><b>{{ calc.resultat_affecte|euros:2 }}</b></td></tr>
+    {% if lmnp %}<tr><td>Compte de l'exploitant</td><td class="m">{{ aff.exploitant|euros:2 }}</td></tr>
+    {% else %}
+    <tr><td>Réserve légale</td><td class="m">{% if aff.validee %}{{ aff.reserve_legale|euros:2 }}{% else %}<input name="reserve_legale" value="{{ aff.reserve_legale|floatformat:2 }}">{% endif %}</td></tr>
+    <tr><td>Autres réserves</td><td class="m">{% if aff.validee %}{{ aff.reserves|euros:2 }}{% else %}<input name="reserves" value="{{ aff.reserves|floatformat:2 }}">{% endif %}</td></tr>
+    <tr><td>Distribution aux associés</td><td class="m">{% if aff.validee %}{{ aff.distribution|euros:2 }}{% else %}<input name="distribution" value="{{ aff.distribution|floatformat:2 }}">{% endif %}</td></tr>
+    <tr><td>Report à nouveau (le reste)</td><td class="m">{{ aff.report_a_nouveau|euros:2 }}</td></tr>
+    {% endif %}
+  </table>
+  <div class="actions-d">{% if aff.validee %}<span class="pill-d ok">✓ Validée le {{ cloture.validee_le|date:"d/m/Y" }}</span>
+    <button class="button" name="action" value="annuler_affectation">Revenir à la proposition</button>
+    {% else %}<button class="button default" name="action" value="affectation">Valider l'affectation au 01/01/{{ annee|add:1 }}</button>{% endif %}
+    {% if not lmnp %}<a class="button" href="{% url 'juridique' %}?dossier={{ d.code }}&annee={{ annee }}">Assemblée et procès-verbaux (Juridique)</a>{% endif %}</div>
+  </form>
+</section>
+</div>
+
+<div class="etroite">
+<section class="bloc-d" style="margin-bottom:16px"><h2>Fiscalité {{ annee }}</h2>
+  <div class="apercu-d">
+    <div><span>Amortissements de l'année</span><b>{{ calc.fisc.dotations|euros:2 }}</b></div>
+    <div><span>Amortissements déduits</span><b>{{ calc.fisc.deduit|euros:2 }}</b></div>
+    {% if calc.fisc.ir %}<div><span>ARD à reporter au 31/12</span><b>{{ calc.fisc.ard_fin|euros:2 }}</b></div>{% endif %}
+    <div class="fort"><span>Résultat fiscal</span><b>{{ calc.fisc.fiscal|euros:2 }}</b></div>
+    {% for x in calc.cases_2042 %}<div><span>{{ x.qui }} : case {{ x.case }}</span><b>{{ x.montant|euros }}</b></div>{% endfor %}
+  </div>
+  <p class="petit-d" style="margin-top:8px">{% if cloture.efi_declaree_le %}✓ Liasse déclarée en EFI le {{ cloture.efi_declaree_le|date:"d/m/Y" }}.{% else %}<a href="{% url 'plaquette_efi' d.code %}?annee={{ annee }}">Montants à recopier en EFI</a>{% endif %}</p>
+</section>
+<section class="bloc-d"><h2>Éditions précédentes</h2>
+  {% if editions %}<div class="apercu-d">{% for e in editions %}<div><span>{{ e.annee }} · {{ e.cree_le|date:"d/m/Y à H \h i" }}</span><b><a href="{% url 'plaquette_edition' e.pk %}">PDF</a></b></div>{% endfor %}</div>
+  {% else %}<p class="petit-d">Aucune plaquette éditée pour ce dossier.</p>{% endif %}
+  <p class="petit-d" style="margin-top:8px">Chaque édition est gardée : la banque reçoit exactement le document que vous avez validé.</p></section>
+</div></div>
+</div>
+{% endblock %}
