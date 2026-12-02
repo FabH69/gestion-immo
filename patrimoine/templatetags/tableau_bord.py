@@ -55,7 +55,9 @@ def bloc_compta(context):
     if not (context.get("droits") or {}).get("compta") or request is None:
         return {"visible": False}
     annee = annee_fiscale(request)
-    lignes = dossiers.a_faire(annee)
+    from patrimoine import controles
+
+    lignes = dossiers.a_faire(annee) + controles.pour_accueil()
     genres = (context.get("choix_accueil") or {}).get("compta")
     if genres is not None:  # lignes choisies dans « Personnaliser l'accueil »
         lignes = [l for l in lignes if l.get("genre") in genres]
