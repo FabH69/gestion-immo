@@ -1,0 +1,75 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.jur-d form.ag label { display: block; margin: 0 0 10px; }
+.jur-d form.ag input[type=text], .jur-d form.ag input[type=date], .jur-d form.ag textarea { width: 100%; max-width: 520px; box-sizing: border-box; }
+.jur-d form.ag textarea { min-height: 60px; }
+.jur-d .docs-d > div { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--hairline-color, #e5e5e5); flex-wrap: wrap; }
+.jur-d .docs-d small { display: block; color: var(--body-quiet-color, #666); }
+.jur-d table.cal { width: 100%; border-collapse: collapse; }
+.jur-d table.cal td { padding: 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); vertical-align: top; }
+.jur-d table.cal td:first-child { white-space: nowrap; font-weight: 600; }
+.jur-d .alerte-d { border-left: 4px solid #b42318; background: #fff4f2; padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Juridique</div>{% endblock %}
+{% block content %}
+<div class="jur-d">
+<div class="titre-liste titre-compta"><h1>Juridique</h1>
+{% if societes %}<label class="petit-d">Société
+  <select class="choix-dossier-d" onchange="window.location.href='?annee={{ annee }}&dossier='+this.value">{% for x in societes %}<option value="{{ x.code }}"{% if x.code == dossier.code %} selected{% endif %}>{{ x.titre }}</option>{% endfor %}</select></label>{% endif %}</div>
+{% if not j %}<p>Aucune société : le menu Juridique sert aux SARL et SCI (assemblée annuelle, procès-verbaux).</p>
+{% else %}
+<p class="petit-d">{{ j.p.get_type_display }} · {{ j.siege }}{% if j.p.representant %} · gérance : {{ j.p.representant }}{% endif %}{% if j.associes %} · {{ j.associes|length }} associé(s){% else %} · <a href="{% url 'admin:patrimoine_proprietaire_change' j.p.pk %}">ajouter les associés et leurs parts</a>{% endif %}</p>
+<div class="barre-compta"><form method="get"><input type="hidden" name="dossier" value="{{ dossier.code }}"><label class="petit-d">Exercice
+  <select name="annee" onchange="this.form.submit()">{% for a in annees reversed %}<option value="{{ a }}"{% if a == annee %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label></form></div>
+
+{% if j.alerte %}<div class="alerte-d"><b>⚠ Capitaux propres inférieurs à la moitié du capital</b> : {{ j.capitaux_propres|euros:2 }} pour un capital de {{ j.capital|euros:2 }}.
+  Les associés décident, dans les 4 mois de l'approbation des comptes, s'ils poursuivent l'activité (art. L. 223-42 du Code de commerce) : procès-verbal ci-dessous, puis annonce légale et dépôt au greffe.</div>{% endif %}
+
+<div class="deux-col-d">
+<div class="large">
+<section class="bloc-d" style="margin-bottom:16px"><h2>Documents de l'assemblée {{ annee|add:1 }} (comptes {{ annee }})</h2>
+  <p class="petit-d">Documents Word à relire, compléter si besoin, puis signer. Les chiffres viennent de la comptabilité {{ annee }}{% if j.calc %} (plaquette des comptes){% else %} (2072){% endif %}.</p>
+  <div class="docs-d">{% for code, titre, aide in documents %}
+    <div><span><b>{{ titre }}</b><small>{{ aide }}</small></span><a class="button" href="{% url 'juridique_document' code %}?dossier={{ dossier.code }}&annee={{ annee }}">Word</a></div>{% endfor %}
+    {% if j.calc %}<div><span><b>Comptes annuels (plaquette)</b><small>À joindre à la convocation et à déposer au greffe.</small></span><a class="button" href="{% url 'plaquette' dossier.code %}?annee={{ annee }}">Plaquette</a></div>{% endif %}
+  </div>
+  {% if j.sarl %}<p class="petit-d" style="margin-top:8px">Une petite SARL est dispensée d'établir le rapport de gestion (art. L. 232-1 IV du Code de commerce), mais il reste utile pour informer les associés.</p>{% endif %}
+</section>
+
+<section class="bloc-d" style="margin-bottom:16px"><h2>L'assemblée</h2>
+<form method="post" class="ag">{% csrf_token %}<input type="hidden" name="dossier" value="{{ dossier.code }}"><input type="hidden" name="annee" value="{{ annee }}">
+  <label>Date <input type="date" name="date_ag" value="{{ j.date_ag|date:'Y-m-d' }}"></label>
+  <label>Heure <input type="text" name="heure_ag" value="{{ j.heure }}"></label>
+  <label>Lieu <input type="text" name="lieu_ag" value="{{ j.lieu }}"></label>
+  <label>Président de séance <input type="text" name="president" value="{{ j.president }}"></label>
+  <label><input type="checkbox" name="quitus" value="1"{% if j.cloture.quitus %} checked{% endif %}> Quitus au gérant</label>
+  {% if j.sarl %}<label>Conventions réglementées (art. L. 223-19) <small class="petit-d">vide = aucune ; ex. « compte courant de M. X rémunéré à 2 % »</small><textarea name="conventions">{{ j.cloture.conventions }}</textarea></label>{% endif %}
+  <label>Faits marquants et perspectives (rapport de gestion)<textarea name="faits_marquants">{{ j.cloture.faits_marquants }}</textarea></label>
+  {% if j.alerte or j.cloture.poursuite %}<label><input type="checkbox" name="poursuite" value="1"{% if j.cloture.poursuite %} checked{% endif %}> Poursuite de l'activité décidée</label>
+  <label>Date de la décision de poursuite <input type="date" name="date_poursuite" value="{{ j.cloture.date_poursuite|date:'Y-m-d' }}"></label>{% endif %}
+  {% if j.sarl %}<label>Comptes déposés au greffe le <input type="date" name="depot_greffe_le" value="{{ j.cloture.depot_greffe_le|date:'Y-m-d' }}"></label>{% endif %}
+  <button class="button default">Enregistrer</button>
+</form></section>
+</div>
+
+<div class="etroite">
+<section class="bloc-d" style="margin-bottom:16px"><h2>Chiffres {{ annee }}</h2>
+  <div class="apercu-d">
+    {% if j.ca is not None %}<div><span>Loyers encaissés</span><b>{{ j.ca|euros }}</b></div>{% endif %}
+    <div class="fort"><span>Résultat</span><b>{{ j.resultat|euros:2 }}</b></div>
+    {% if j.capitaux_propres is not None %}<div><span>Capitaux propres</span><b>{{ j.capitaux_propres|euros:2 }}</b></div>
+    <div><span>Capital social</span><b>{{ j.capital|euros:2 }}</b></div>{% endif %}
+    {% if j.affectation %}<div><span>Affectation</span><b>{% if j.affectation.validee %}✓ validée{% else %}proposée{% endif %}</b></div>{% endif %}
+  </div>
+  {% if j.calc %}<p class="petit-d" style="margin-top:8px"><a href="{% url 'plaquette' dossier.code %}?annee={{ annee }}#affectation">Modifier ou valider l'affectation</a></p>{% endif %}
+</section>
+<section class="bloc-d"><h2>Calendrier</h2>
+  <table class="cal">{% for jour, quoi, note in calendrier %}<tr><td>{{ jour|date:"d/m/Y" }}</td><td>{{ quoi }}{% if note %}<br><small class="petit-d">{{ note }}</small>{% endif %}</td></tr>{% endfor %}</table>
+  <p class="petit-d" style="margin-top:8px">Chaque procès-verbal se reporte dans le registre des décisions (registre coté et paraphé, ou registre dématérialisé).</p>
+</section>
+</div></div>
+{% endif %}
+</div>
+{% endblock %}

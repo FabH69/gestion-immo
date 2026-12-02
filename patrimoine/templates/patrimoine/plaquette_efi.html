@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.efi-d table { width: 100%; max-width: 820px; border-collapse: collapse; margin-bottom: 18px; }
+.efi-d td, .efi-d th { padding: 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); text-align: left; }
+.efi-d td.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.efi-d td.case { white-space: nowrap; font-weight: 600; width: 7em; }
+.efi-d button.copier { padding: 2px 8px; font-size: 12px; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › <a href="{% url 'plaquette' d.code %}?annee={{ annee }}">Plaquette des comptes</a> › Déclarer en EFI</div>{% endblock %}
+{% block content %}
+<div class="efi-d">
+<div class="titre-liste titre-compta"><h1>Déclarer en EFI · {{ d.titre }} {{ annee }}</h1></div>
+{% include "patrimoine/_onglets_compta.html" %}
+<div class="info-a">Dans votre <b>espace professionnel impots.gouv</b> (SIRET du dossier) : Déclarer › Déclarer résultat › exercice clos le 31/12/{{ annee }}. Recopiez chaque montant dans la case indiquée (bouton <b>Copier</b>), formulaire par formulaire. Les cases non citées restent vides. Montants arrondis à l'euro.</div>
+{% for bloc in calc.liasse %}
+<h2 style="margin-top:16px">{{ bloc.titre }}</h2>
+<table><tr><th>Case</th><th>Libellé</th><th style="text-align:right">Montant</th><th></th></tr>
+{% for l in bloc.lignes %}<tr><td class="case">{{ l.case }}</td><td>{{ l.libelle }}</td><td class="m">{{ l.montant|euros }}</td>
+<td><button type="button" class="button copier" data-v="{{ l.montant|stringformat:'d' }}" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.v.replace('-',''));this.textContent='Copié ✓'">Copier</button></td></tr>{% endfor %}
+</table>
+{% endfor %}
+<form method="post" action="{% url 'plaquette' d.code %}?annee={{ annee }}">{% csrf_token %}<input type="hidden" name="annee" value="{{ annee }}">
+{% if cloture.efi_declaree_le %}<p><span class="pill-d ok">✓ Déclarée le {{ cloture.efi_declaree_le|date:"d/m/Y" }}</span></p>
+{% else %}<button class="button default" name="action" value="efi_fait">J'ai déclaré la liasse {{ annee }} en EFI</button>{% endif %}</form>
+</div>
+{% endblock %}

@@ -35,4 +35,4 @@ from .immobilisations import Immobilisation, ReportAmortissements  # noqa: F401
 from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, normaliser,  # noqa: F401
                      RegleRapprochement, SynchroBancaire)
 from .agence import ChargeRecapAgence, LigneRecapAgence, RecapAgence  # noqa: F401
-from .reprise import ImportFEC, LigneBilanOuverture, SoldeFEC  # noqa: F401
+from .reprise import ClotureExercice, EditionPlaquette, ImportFEC, LigneBilanOuverture, SoldeFEC  # noqa: F401

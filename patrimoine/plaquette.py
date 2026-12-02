@@ -1,0 +1,484 @@
+"""Plaquette des comptes d'un dossier qui a un bilan (LMNP 2031/2033, sociétés) : compte de résultat, bilan au 31/12,
+soldes intermédiaires de gestion, fiscalité (plafond des amortissements, ARD, déficits, montants de la liasse à
+recopier en EFI, cases de la 2042-C-PRO) et affectation du résultat.
+
+Sources, sans double saisie :
+- produits : loyers encaissés des lots (paiements, suivi repris, courte durée), comme le bilan LMNP ;
+- charges : rubriques du récapitulatif (factures, réservations, prêts, estimations) ; capital remboursé et achats à
+  amortir n'en sont pas ; dotations du registre des immobilisations ;
+- bilan au 31/12 : s'il existe un bilan d'ouverture de l'année suivante (bilan du comptable), il fait foi. Sinon il se
+  calcule à partir de celui de l'année d'avant : immobilisations du registre, soldes des comptes bancaires, capital
+  restant dû des prêts, affectation du résultat précédent ; le compte de l'exploitant (LMNP) ou les comptes courants
+  d'associés (société) équilibrent le bilan (apports et retraits de l'année, calculés par différence)."""
+from collections import OrderedDict
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from . import amortissements, dossiers
+from .models import ClotureExercice, DeficitReporte, LigneBilanOuverture, Proprietaire, ReportAmortissements
+
+ZERO = Decimal("0.00")
+UN = Decimal(1)
+R = LigneBilanOuverture.Rubrique
+
+# postes du compte de résultat → rubriques du récapitulatif
+POSTES = OrderedDict([
+    ("achats", ("Achats (énergie, eau, consommables)", ["electricite", "eau", "consommables"])),
+    ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "entretien", "frais_bancaires", "autre"])),
+    ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
+    ("financieres", ("Intérêts et frais d'emprunt", ["interets_pret", "assurance_pret"])),
+])
+RUBRIQUE_POSTE = {r: p for p, (_, rs) in POSTES.items() for r in rs}
+DELAI_DEFICIT = 10  # déficits BIC non professionnels : imputables sur les 10 années suivantes
+
+
+def euro(v):
+    return Decimal(v or 0).quantize(UN, ROUND_HALF_UP)
+
+
+def est_lmnp(dossier):
+    return dossier["formulaire"] == "2031"
+
+
+def a_l_ir(dossier):
+    """LMNP et sociétés à l'impôt sur le revenu (SARL de famille, SCI à l'IR) : plafond des amortissements (art. 39 C),
+    résultat imposé chez l'exploitant ou les associés."""
+    p = dossier.get("proprietaire")
+    return est_lmnp(dossier) or (p is not None and p.type != Proprietaire.Type.SCI_IS)
+
+
+def est_sarl(dossier):
+    p = dossier.get("proprietaire")
+    return p is not None and p.type == Proprietaire.Type.SARL_FAMILLE
+
+
+# --- compte de résultat ------------------------------------------------------------------------------------------------
+def _recettes_bien(bien, annee):
+    from . import lmnp
+
+    total = ZERO
+    for lot in bien.lots.all():
+        if lot.exploitation == "courte":
+            recettes, _ = lmnp._courte_duree(lot, annee)
+            if lmnp._a_un_bail_dans_l_annee(lot, annee):
+                recettes = lmnp._recettes_baux(lot, annee) + recettes
+        else:
+            recettes = lmnp._recettes_baux(lot, annee)
+        total += sum((Decimal(r["montant"]) for r in recettes), ZERO)
+    return total
+
+
+def _dotations_bien(bien, annee, lmnp_dossier):
+    from .models import ChargeLMNP
+
+    dot = amortissements.dotations_biens([bien], annee)
+    if lmnp_dossier:  # ancien mode : total des amortissements recopié du comptable, par lot
+        dot += sum((c.montant for c in ChargeLMNP.objects.filter(lot__bien=bien, annee=annee,
+                                                                   categorie=ChargeLMNP.Categorie.AMORTISSEMENT)), ZERO)
+    return dot
+
+
+def resultat(dossier, annee):
+    """Compte de résultat de l'année : par bien et au total (CA, achats, services extérieurs, impôts, dotations,
+    charges financières, résultats intermédiaires) et le détail par rubrique."""
+    from .compta import detail_bien
+    from .models import PieceComptable
+
+    libelles = PieceComptable.LIBELLES_RUBRIQUES
+    par_bien, detail = [], OrderedDict()
+    for bien in dossiers.biens(dossier, annee):
+        d = detail_bien(bien, annee, 12)
+        rub = {code: sum((c["montant"] for c in d[code].values()), ZERO) for code in RUBRIQUE_POSTE if code in d}
+        b = {"bien": bien, "ca": _recettes_bien(bien, annee), "rubriques": rub,
+             "dotations": _dotations_bien(bien, annee, est_lmnp(dossier))}
+        for p in POSTES:
+            b[p] = sum((m for code, m in rub.items() if RUBRIQUE_POSTE[code] == p), ZERO)
+        _soldes(b)
+        par_bien.append(b)
+        for code, m in rub.items():
+            if m:
+                detail[code] = detail.get(code, ZERO) + m
+    total = {"ca": sum((b["ca"] for b in par_bien), ZERO), "dotations": sum((b["dotations"] for b in par_bien), ZERO)}
+    for p in POSTES:
+        total[p] = sum((b[p] for b in par_bien), ZERO)
+    _soldes(total)
+    ordre = list(RUBRIQUE_POSTE)
+    total["detail"] = [{"code": c, "libelle": libelles.get(c, c), "poste": RUBRIQUE_POSTE[c], "montant": detail[c]}
+                       for c in sorted(detail, key=ordre.index)]
+    total["vide"] = not total["ca"] and not total["charges"]
+    return {"biens": par_bien, "total": total}
+
+
+def _soldes(x):
+    x["valeur_ajoutee"] = x["ca"] - x["achats"] - x["externes"]
+    x["ebe"] = x["valeur_ajoutee"] - x["impots"]
+    x["exploitation"] = x["ebe"] - x["dotations"]
+    x["resultat"] = x["exploitation"] - x["financieres"]
+    x["charges_exploitation"] = x["achats"] + x["externes"] + x["impots"] + x["dotations"]
+    x["charges"] = x["charges_exploitation"] + x["financieres"]
+    x["caf"] = x["resultat"] + x["dotations"]
+
+
+# --- affectation du résultat -------------------------------------------------------------------------------------------
+def affectation_proposee(dossier, resultat_n, capital, reserve_legale, report):
+    """LMNP : tout au compte de l'exploitant. Société : perte en report à nouveau ; bénéfice : 5 % en réserve légale
+    (jusqu'à 10 % du capital, SARL), puis apurement du report à nouveau négatif, le reste en report à nouveau."""
+    a = {"reserve_legale": ZERO, "reserves": ZERO, "report_a_nouveau": ZERO, "distribution": ZERO, "exploitant": ZERO}
+    if est_lmnp(dossier):
+        a["exploitant"] = resultat_n
+        return a
+    if resultat_n <= 0:
+        a["report_a_nouveau"] = resultat_n
+        return a
+    reste = resultat_n
+    if est_sarl(dossier):
+        plafond = max(capital / 10 - reserve_legale, ZERO)
+        a["reserve_legale"] = min((resultat_n * 5 / 100).quantize(Decimal("0.01")), plafond)
+        reste -= a["reserve_legale"]
+    a["report_a_nouveau"] = reste
+    return a
+
+
+def affectation(dossier, annee, resultat_n, bilan_n):
+    """Affectation du résultat de l'année : celle validée (ClotureExercice), sinon celle proposée."""
+    c = ClotureExercice.objects.filter(dossier=dossier["code"], annee=annee).first()
+    if c and c.validee_le:
+        return {"reserve_legale": c.reserve_legale, "reserves": c.reserves, "report_a_nouveau": c.report_a_nouveau,
+                "distribution": c.distribution, "exploitant": c.exploitant, "validee": True, "cloture": c}
+    a = affectation_proposee(dossier, resultat_n, bilan_n["capital_social"], bilan_n["reserve_legale"], bilan_n["report"])
+    return {**a, "validee": False, "cloture": c}
+
+
+# --- bilan -------------------------------------------------------------------------------------------------------------
+def _genre_capitaux(libelle):
+    t = (libelle or "").lower()
+    if "résultat" in t or "resultat" in t:
+        return "resultat"
+    if "report" in t or t.startswith("11") or t.startswith("119") or t.startswith("110"):
+        return "report"
+    if "légale" in t or "legale" in t or t.startswith("1061"):
+        return "reserve_legale"
+    if "réserve" in t or "reserve" in t or t.startswith("106"):
+        return "reserves"
+    return "capital"
+
+
+def _immo_financiere(ligne):
+    t = f"{ligne.compte_fec} {ligne.libelle}".lower()
+    return ligne.compte_fec.startswith("27") or "dépôt" in t or "depot" in t or "caution" in t or t.strip().startswith("27")
+
+
+def _premiere_annee(dossier):
+    return LigneBilanOuverture.objects.filter(dossier=dossier["code"]).order_by("annee").values_list("annee", flat=True).first()
+
+
+def _vide():
+    return {"capitaux": [], "associes": [], "emprunts": [], "depots": [], "dettes": [], "creances": [], "autre_actif": [],
+            "financieres": [], "tresorerie": []}
+
+
+def _depuis_lignes(lignes):
+    b = _vide()
+    for l in lignes:
+        x = {"libelle": l.libelle or l.get_rubrique_display(), "montant": l.montant}
+        if l.rubrique == R.CAPITAUX:
+            b["capitaux"].append({**x, "genre": _genre_capitaux(l.libelle or "")})
+        elif l.rubrique == R.AUTRE_ACTIF:
+            b["financieres" if _immo_financiere(l) else "autre_actif"].append(x)
+        else:
+            b[{R.TRESORERIE: "tresorerie", R.CREANCES: "creances", R.ASSOCIES: "associes", R.EMPRUNTS: "emprunts",
+               R.DEPOTS: "depots", R.DETTES: "dettes"}[l.rubrique]].append(x)
+    return b
+
+
+def bilan(dossier, annee, _cache=None):
+    """Bilan au 31/12/annee. source : « arrete » (bilan d'ouverture de l'année suivante, celui du comptable),
+    « calcule » (à partir de l'année d'avant) ou « vide » (rien avant)."""
+    cache = {} if _cache is None else _cache
+    if annee in cache:
+        return cache[annee]
+    reg, tot = amortissements.registre(dossier, annee)
+    reg = [l for l in reg if not l["sortie"]]
+    immo = {"brut": sum((l["valeur"] for l in reg), ZERO), "amort": sum((l["valeur"] - l["vnc"] for l in reg), ZERO),
+            "registre": reg}
+    immo["net"] = immo["brut"] - immo["amort"]
+    lignes = list(LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee + 1))
+    premiere = _premiere_annee(dossier)
+    res = None
+    if lignes:
+        b = _depuis_lignes(lignes)
+        source, res_n = "arrete", None
+        if not any(x["genre"] == "resultat" for x in b["capitaux"]):
+            # bilan d'ouverture saisi après affectation (résultat déjà viré) : on remet le résultat de l'année à part
+            res = resultat(dossier, annee)
+            r = res["total"]["resultat"]
+            if r:
+                if est_lmnp(dossier) and b["associes"]:
+                    b["associes"][0]["montant"] -= r
+                else:
+                    ligne = next((x for x in b["capitaux"] if x["genre"] == "report"), None)
+                    if ligne is None:
+                        ligne = {"libelle": "Report à nouveau", "montant": ZERO, "genre": "report"}
+                        b["capitaux"].append(ligne)
+                    ligne["montant"] -= r
+                b["capitaux"].append({"libelle": "Résultat de l'exercice", "montant": r, "genre": "resultat"})
+    else:
+        source = "calcule" if premiere is not None and annee + 1 > premiere else "vide"
+        prec = bilan(dossier, annee - 1, cache) if source == "calcule" else None
+        b = _vide() if prec is None else {k: [dict(x) for x in prec["postes"][k]] for k in _vide()}
+        res = resultat(dossier, annee)
+        res_n = res["total"]["resultat"]
+        if prec is not None:  # affectation du résultat de l'année d'avant
+            a = affectation(dossier, annee - 1, prec["resultat"], prec)
+            capitaux = [x for x in b["capitaux"] if x["genre"] != "resultat"]
+            for genre, cle, libelle in (("reserve_legale", "reserve_legale", "Réserve légale"), ("reserves", "reserves", "Autres réserves"),
+                                        ("report", "report_a_nouveau", "Report à nouveau")):
+                if a[cle]:
+                    ligne = next((x for x in capitaux if x["genre"] == genre), None)
+                    if ligne is None:
+                        ligne = {"libelle": libelle, "montant": ZERO, "genre": genre}
+                        capitaux.append(ligne)
+                    ligne["montant"] += a[cle]
+            b["capitaux"] = capitaux
+            if a["distribution"]:
+                b["associes"].append({"libelle": f"Dividendes {annee - 1} à verser", "montant": a["distribution"]})
+            exploitant_report = a["exploitant"]
+        else:
+            exploitant_report = ZERO
+        # trésorerie : solde de chaque compte bancaire au 31/12
+        from . import soldes
+
+        dispo = soldes.disponibilites(dossier, annee)
+        if dispo and dispo["controles"]:
+            b["tresorerie"] = [{"libelle": c.compte.nom, "montant": c.final or ZERO} for c in dispo["controles"]]
+        # emprunts : capital restant dû des prêts de l'appli
+        from .fec import _prets
+
+        prets = list(_prets(dossier, dossiers.biens(dossier)))
+        if prets:
+            fin = date(annee, 12, 31)
+            b["emprunts"] = [{"libelle": str(p), "montant": p.capital_restant_du(fin)} for p in prets if p.capital_restant_du(fin)]
+        b["capitaux"].append({"libelle": "Résultat de l'exercice", "montant": res_n, "genre": "resultat"})
+        # équilibre : compte de l'exploitant (LMNP) ou comptes courants d'associés
+        actif = immo["net"] + sum((x["montant"] for k in ("financieres", "creances", "autre_actif", "tresorerie") for x in b[k]), ZERO)
+        autres_passif = sum((x["montant"] for k in ("capitaux", "emprunts", "depots", "dettes") for x in b[k]), ZERO)
+        associes_avant = sum((x["montant"] for x in b["associes"]), ZERO) + exploitant_report
+        associes = actif - autres_passif
+        b["associes"] = [{"libelle": "Compte de l'exploitant" if est_lmnp(dossier) else "Comptes courants d'associés",
+                          "montant": associes}]
+        b["mouvement_associes"] = associes - associes_avant
+    postes = {k: b[k] for k in _vide()}
+    somme = lambda *ks: sum((x["montant"] for k in ks for x in postes[k]), ZERO)
+    capitaux = postes["capitaux"]
+    resultat_n = sum((x["montant"] for x in capitaux if x["genre"] == "resultat"), ZERO)
+    out = {"annee": annee, "source": source, "postes": postes, "immo": immo,
+           "actif_circulant": somme("creances", "autre_actif", "tresorerie"),
+           "total_actif": immo["net"] + somme("financieres", "creances", "autre_actif", "tresorerie"),
+           "capitaux_propres": somme("capitaux"), "resultat": resultat_n if source == "arrete" else res_n,
+           "dettes": somme("associes", "emprunts", "depots", "dettes"),
+           "capital_social": sum((x["montant"] for x in capitaux if x["genre"] == "capital"), ZERO),
+           "reserve_legale": sum((x["montant"] for x in capitaux if x["genre"] == "reserve_legale"), ZERO),
+           "report": sum((x["montant"] for x in capitaux if x["genre"] == "report"), ZERO),
+           "mouvement_associes": b.get("mouvement_associes"), "resultat_calcule": res}
+    if est_lmnp(dossier):  # le compte de l'exploitant fait partie des capitaux propres d'une entreprise individuelle
+        out["capitaux_propres"] += somme("associes")
+        out["dettes"] -= somme("associes")
+    out["total_passif"] = out["capitaux_propres"] + out["dettes"]
+    out["ecart"] = out["total_actif"] - out["total_passif"]
+    cache[annee] = out
+    return out
+
+
+# --- fiscalité ---------------------------------------------------------------------------------------------------------
+def _plafond(res_total, ard_debut):
+    """Plafond des amortissements (art. 39 C) : déduits dans la limite du résultat avant amortissements."""
+    dot = res_total["dotations"]
+    avant = res_total["resultat"] + dot
+    disponible = dot + ard_debut
+    deduit = min(disponible, max(avant, ZERO))
+    return {"dotations": dot, "avant": avant, "ard_debut": ard_debut, "deduit": deduit, "ard_fin": disponible - deduit,
+            "reintegre": max(dot - deduit, ZERO), "ard_utilises": max(deduit - dot, ZERO), "fiscal": avant - deduit,
+            "ard_crees": max(dot - deduit, ZERO)}
+
+
+def ard_debut(dossier, annee):
+    """ARD au 1er janvier : report saisi à la reprise, puis calcul année par année."""
+    rep = ReportAmortissements.objects.filter(dossier=dossier["code"]).first()
+    debut = rep.annee if rep else _premiere_annee(dossier)
+    if debut is None or debut > annee:
+        return rep.montant if rep and rep.annee == annee else ZERO
+    reste = rep.montant if rep else ZERO
+    for y in range(max(debut, annee - 15), annee):
+        reste = _plafond(resultat(dossier, y)["total"], reste)["ard_fin"]
+    return reste
+
+
+def deficits(dossier, annee, fiscal_n):
+    """LMNP : déficits BIC non professionnels encore reportables au 31/12 (repris de la dernière déclaration, cases
+    5GA à 5GJ, puis calculés). [{origine, montant, limite}]"""
+    if not est_lmnp(dossier):
+        return [{"origine": annee, "montant": -fiscal_n, "limite": annee + DELAI_DEFICIT}] if fiscal_n < 0 else []
+    base = DeficitReporte.objects.filter(nature=DeficitReporte.Nature.LMNP, au_31_12__lt=annee).order_by("-au_31_12").first()
+    stock = {}
+    depart = annee
+    if base:
+        depart = base.au_31_12 + 1
+        for d in DeficitReporte.objects.filter(nature=DeficitReporte.Nature.LMNP, au_31_12=base.au_31_12):
+            stock[d.annee_origine] = d.montant
+    for y in range(depart, annee + 1):
+        f = fiscal_n if y == annee else _plafond(resultat(dossier, y)["total"], ard_debut(dossier, y))["fiscal"]
+        stock = {o: m for o, m in stock.items() if o + DELAI_DEFICIT >= y}
+        if f < 0:
+            stock[y] = stock.get(y, ZERO) - f
+        elif f > 0:
+            reste = f
+            for o in sorted(stock):
+                pris = min(stock[o], reste)
+                stock[o] -= pris
+                reste -= pris
+    return [{"origine": o, "montant": m, "limite": o + DELAI_DEFICIT} for o, m in sorted(stock.items()) if m > 0]
+
+
+def fiscalite(dossier, annee, res_total):
+    ir = a_l_ir(dossier)
+    if ir:
+        f = _plafond(res_total, ard_debut(dossier, annee))
+    else:
+        f = {"dotations": res_total["dotations"], "avant": res_total["resultat"] + res_total["dotations"], "ard_debut": ZERO,
+             "deduit": res_total["dotations"], "ard_fin": ZERO, "reintegre": ZERO, "ard_utilises": ZERO,
+             "fiscal": res_total["resultat"], "ard_crees": ZERO}
+    f["ir"] = ir
+    f["deficits"] = deficits(dossier, annee, f["fiscal"]) if ir else []
+    f["associes"] = []
+    p = dossier.get("proprietaire")
+    if ir and p is not None:
+        for a in p.associes.all():
+            part = (f["fiscal"] * (a.parts or 0) / 100).quantize(UN, ROUND_HALF_UP)
+            f["associes"].append({"nom": a.nom, "parts": a.parts, "part": part})
+    return f
+
+
+def cases_2042(dossier, f):
+    """Cases de la 2042-C-PRO (location meublée non professionnelle, régime réel)."""
+    benef = f["fiscal"] > 0
+    case = ("5NA", "5OA", "5PA") if benef else ("5NZ", "5OZ", "5PZ")
+    if not f["ir"]:
+        return []
+    if est_lmnp(dossier):
+        return [{"qui": "L'exploitant (déclarant 1 ; déclarant 2 : " + case[1] + ")", "case": case[0], "montant": euro(abs(f["fiscal"]))}]
+    return [{"qui": a["nom"], "case": f"{case[0]} (déclarant 1), {case[1]} (déclarant 2) ou {case[2]} (personne à charge)",
+             "montant": euro(abs(a["part"]))} for a in f["associes"]]
+
+
+def liasse(dossier, annee, b, res, f):
+    """Montants de la 2031 et des 2033-A / 2033-B à recopier en EFI : [(formulaire, [(case, libellé, montant)])]."""
+    p = b["postes"]
+    s = lambda k: sum((x["montant"] for x in p[k]), ZERO)
+    cap = lambda genre: sum((x["montant"] for x in p["capitaux"] if x["genre"] == genre), ZERO)
+    t = res
+    fiscal = f["fiscal"]
+    page1 = [("Case 1, col. 1" if fiscal >= 0 else "Case 1, col. 2", "Résultat fiscal : " + ("bénéfice" if fiscal >= 0 else "déficit"), abs(fiscal)),
+             ("Cadre C 7 " + ("a" if fiscal >= 0 else "b"), "dont BIC non professionnels", abs(fiscal))]
+    exploitant = s("associes") if est_lmnp(dossier) else ZERO
+    a = [("028", "Immobilisations corporelles – brut", b["immo"]["brut"]),
+         ("030", "Immobilisations corporelles – amortissements", b["immo"]["amort"]),
+         ("040", "Immobilisations financières (dépôts versés)", s("financieres")),
+         ("044", "Total I – brut", b["immo"]["brut"] + s("financieres")),
+         ("048", "Total I – amortissements", b["immo"]["amort"]),
+         ("068", "Clients et comptes rattachés", s("creances")),
+         ("072", "Autres créances", s("autre_actif")),
+         ("084", "Disponibilités", s("tresorerie")),
+         ("096", "Total II", b["actif_circulant"]),
+         ("110", "Total général actif – brut", b["immo"]["brut"] + s("financieres") + b["actif_circulant"]),
+         ("112", "Total général actif – amortissements", b["immo"]["amort"]),
+         ("120", "Capital social ou individuel" + (" (compte de l'exploitant)" if est_lmnp(dossier) else ""), cap("capital") + exploitant),
+         ("126", "Réserve légale", cap("reserve_legale")),
+         ("132", "Autres réserves", cap("reserves")),
+         ("134", "Report à nouveau", cap("report")),
+         ("136", "Résultat de l'exercice", cap("resultat")),
+         ("142", "Total I – capitaux propres", b["capitaux_propres"]),
+         ("156", "Emprunts et dettes assimilées (y c. dépôts reçus)", s("emprunts") + s("depots")),
+         ("166", "Fournisseurs et comptes rattachés", s("dettes")),
+         ("173", "Comptes courants d'associés", ZERO if est_lmnp(dossier) else s("associes")),
+         ("176", "Total III – dettes", b["dettes"]),
+         ("180", "Total général passif", b["total_passif"])]
+    benef = t["resultat"] >= 0
+    bb = [("218", "Production vendue – services (loyers)", t["ca"]),
+          ("232", "Total des produits d'exploitation", t["ca"]),
+          ("242", "Autres charges externes", t["achats"] + t["externes"]),
+          ("244", "Impôts, taxes et versements assimilés", t["impots"]),
+          ("254", "Dotations aux amortissements", t["dotations"]),
+          ("264", "Total des charges d'exploitation", t["charges_exploitation"]),
+          ("270", "Résultat d'exploitation", t["exploitation"]),
+          ("294", "Charges financières", t["financieres"]),
+          ("310", "Bénéfice ou perte", t["resultat"]),
+          ("312" if benef else "314", "Résultat comptable reporté (" + ("bénéfice" if benef else "déficit") + ")", abs(t["resultat"])),
+          ("318", "Amortissements non déductibles (art. 39 C)", f["reintegre"]),
+          ("350", "Déductions diverses : amortissements différés utilisés", f["ard_utilises"]),
+          ("352" if fiscal >= 0 else "354", "Résultat fiscal avant imputation des déficits", abs(fiscal)),
+          ("370" if fiscal >= 0 else "372", "Résultat fiscal après imputation des déficits", abs(fiscal))]
+    blocs = [("2031 – page 1", page1), ("2033-A – Bilan simplifié", a), ("2033-B – Compte de résultat simplifié", bb)]
+    if f["associes"]:
+        blocs.append(("2031-bis – Répartition entre associés (quote-part non professionnelle)",
+                      [("", f"{x['nom']} ({x['parts'] or 0} %)", x["part"]) for x in f["associes"]]))
+    return [{"titre": titre, "lignes": [{"case": c, "libelle": l, "montant": euro(m)} for c, l, m in lignes if c in ("120", "136", "310", "270") or m]}
+            for titre, lignes in blocs]
+
+
+# --- ensemble ----------------------------------------------------------------------------------------------------------
+def _fr(v):
+    return f"{v:,.2f} €".replace(",", "\u202f").replace(".", ",").replace("-", "−")
+
+
+def controles(dossier, annee, b, t=None):
+    from . import soldes
+
+    out = [{"libelle": "Bilan équilibré (actif = passif)", "ok": abs(b["ecart"]) < 1,
+            "texte": _fr(b["total_actif"]) if abs(b["ecart"]) < 1 else f"écart {_fr(b['ecart'])}"}]
+    if t is not None and b["source"] == "arrete" and not t["vide"] and abs(b["resultat"] - t["resultat"]) >= 1:
+        out.append({"libelle": "Résultat du bilan arrêté et résultat calculé dans l'appli", "ok": False,
+                    "texte": f"{_fr(b['resultat'])} / {_fr(t['resultat'])}"})
+    dispo = soldes.disponibilites(dossier, annee)
+    if dispo is not None:
+        n = len(dispo["controles"])
+        ok = n > 0 and not dispo["incomplet"] and not dispo["ecarts"]
+        out.append({"libelle": f"Soldes bancaires au 31/12 ({n} compte{'s' if n > 1 else ''})", "ok": ok,
+                    "texte": "sans écart" if ok else ("aucun compte" if not n else "à vérifier")})
+    nb_immos = len(b["immo"]["registre"])
+    out.append({"libelle": "Registre des immobilisations", "ok": nb_immos > 0, "texte": f"{nb_immos} immobilisation(s)"})
+    nb = dossiers.a_saisir(dossier).count()
+    out.append({"libelle": "Factures à saisir", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à saisir"})
+    premiere = _premiere_annee(dossier)
+    out.append({"libelle": "Bilan d'ouverture", "ok": premiere is not None,
+                "texte": f"au 31/12/{premiere - 1}" if premiere else "à saisir"})
+    if b["source"] == "calcule" and b["mouvement_associes"]:
+        out.append({"libelle": ("Compte de l'exploitant" if est_lmnp(dossier) else "Comptes courants d'associés") + " calculé par différence",
+                    "ok": None, "texte": f"apports − retraits de l'année : {_fr(b['mouvement_associes'])}"})
+    return out
+
+
+def alerte_capitaux(dossier, b):
+    """Capitaux propres inférieurs à la moitié du capital social (SARL, art. L. 223-42 du Code de commerce)."""
+    if not est_sarl(dossier) or b["capital_social"] <= 0:
+        return None
+    if b["capitaux_propres"] < b["capital_social"] / 2:
+        return {"capitaux": b["capitaux_propres"], "seuil": b["capital_social"] / 2, "capital": b["capital_social"]}
+    return None
+
+
+def calculer(dossier, annee):
+    cache = {}
+    b = bilan(dossier, annee, cache)
+    b1 = bilan(dossier, annee - 1, cache)
+    res = b["resultat_calcule"] or resultat(dossier, annee)
+    res1 = b1["resultat_calcule"] or resultat(dossier, annee - 1)
+    t, t1 = res["total"], res1["total"]
+    if b["source"] == "arrete" and t["vide"]:  # bilan du comptable sans compte de résultat dans l'appli
+        t = {**t, "resultat": b["resultat"]}
+    f = fiscalite(dossier, annee, t)
+    resultat_affecte = b["resultat"] if b["source"] == "arrete" else t["resultat"]
+    return {"resultat_affecte": resultat_affecte, "dossier": dossier, "annee": annee, "bilan": b, "bilan_n1": b1, "res": res, "t": t, "t1": t1, "fisc": f,
+            "cases_2042": cases_2042(dossier, f), "liasse": liasse(dossier, annee, b, t, f),
+            "affectation": affectation(dossier, annee, resultat_affecte, b),
+            "alerte_capitaux": alerte_capitaux(dossier, b), "controles": controles(dossier, annee, b, res["total"])}

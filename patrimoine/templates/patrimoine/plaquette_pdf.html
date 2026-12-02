@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Plaquette des comptes {{ e.nom }} {{ e.annee }}</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 18mm 16mm;
+  @bottom-left { content: "{% autoescape off %}{{ e.nom|addslashes }}{% endautoescape %} · Comptes annuels {{ e.annee }}"; font: 8pt "DejaVu Sans", sans-serif; color: #7a8594; }
+  @bottom-right { content: "Page " counter(page) " / " counter(pages); font: 8pt "DejaVu Sans", sans-serif; color: #7a8594; } }
+@page garde { margin: 0; @bottom-left { content: none } @bottom-right { content: none } }
+* { box-sizing: border-box; }
+body { font-family: "DejaVu Sans", sans-serif; font-size: 8.6pt; color: #1d2733; line-height: 1.35; }
+h2 { font-size: 15pt; color: #1f3a5f; margin: 0 0 2mm; border-bottom: 2px solid #1f3a5f; padding-bottom: 1.5mm; }
+.bloc { page-break-inside: avoid; }
+h3 { page-break-after: avoid; font-size: 10.5pt; color: #1f3a5f; margin: 6mm 0 2mm; }
+.section { page-break-before: always; }
+.sous { color: #5d6b7c; font-size: 8pt; margin-bottom: 4mm; }
+/* Page de garde */
+.garde { page: garde; height: 297mm; position: relative; background: #f4f6f9; }
+.garde .bandeau { background: #1f3a5f; color: #fff; padding: 70mm 22mm 18mm; }
+.garde .bandeau .petit { letter-spacing: 3px; font-size: 9pt; text-transform: uppercase; opacity: .8; }
+.garde .bandeau h1 { font-size: 30pt; margin: 4mm 0 2mm; font-weight: bold; }
+.garde .bandeau .ex { font-size: 13pt; }
+.garde .infos { padding: 14mm 22mm; font-size: 10pt; }
+.garde .infos table { border-collapse: collapse; }
+.garde .infos td { padding: 1.6mm 8mm 1.6mm 0; vertical-align: top; }
+.garde .infos td:first-child { color: #5d6b7c; }
+.garde .cles { margin: 6mm 22mm; display: flex; gap: 5mm; }
+.garde .cle { flex: 1; background: #fff; border: 1px solid #d5dbe3; border-radius: 3mm; padding: 4mm; }
+.garde .cle span { display: block; color: #5d6b7c; font-size: 8pt; }
+.garde .cle b { display: block; font-size: 13pt; margin-top: 1mm; color: #1f3a5f; }
+.garde .pied { position: absolute; bottom: 14mm; left: 22mm; right: 22mm; font-size: 7.5pt; color: #7a8594; border-top: 1px solid #d5dbe3; padding-top: 3mm; }
+/* Sommaire */
+.sommaire a { color: inherit; text-decoration: none; }
+.sommaire li { list-style: none; display: flex; padding: 2.2mm 0; border-bottom: 1px dotted #c3cbd6; font-size: 10.5pt; }
+.sommaire li.sous-li { padding-left: 7mm; font-size: 9pt; color: #44515f; }
+.sommaire li a::after { content: target-counter(attr(href), page); float: right; }
+.sommaire ul { padding: 0; margin: 6mm 0; }
+.sommaire li a { flex: 1; }
+/* Tableaux */
+table.t { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
+table.t th { background: #1f3a5f; color: #fff; font-weight: bold; font-size: 7.6pt; padding: 1.6mm 2mm; text-align: right; }
+table.t th:first-child { text-align: left; }
+table.t td { padding: 1.25mm 2mm; border-bottom: 1px solid #e3e7ed; text-align: right; white-space: nowrap; }
+table.t td:first-child { text-align: left; white-space: normal; }
+table.t tr.titre td { background: #e9eef5; font-weight: bold; color: #1f3a5f; text-transform: uppercase; font-size: 7.6pt; letter-spacing: .4px; }
+table.t tr.sous-total td { font-weight: bold; background: #f6f8fb; }
+table.t tr.total td { font-weight: bold; background: #1f3a5f12; border-top: 1.5px solid #1f3a5f; border-bottom: 1.5px solid #1f3a5f; }
+table.t tr.resultat td { font-weight: bold; background: #fff4e0; border-top: 1.5px solid #c78a1e; }
+table.t tr.compte td { color: #44515f; font-size: 7.8pt; }
+table.t tr.compte td:first-child { padding-left: 7mm; }
+table.t tr.detail td:first-child { padding-left: 4mm; }
+table.t td.neg { color: #a4262c; }
+table.t td.var { color: #5d6b7c; font-size: 7.6pt; }
+.cartes { display: flex; flex-wrap: wrap; gap: 3mm; margin: 3mm 0 5mm; }
+.carte { width: 31.8%; border: 1px solid #d5dbe3; border-radius: 2.5mm; padding: 3mm; }
+.carte span { color: #5d6b7c; font-size: 7.6pt; display: block; }
+.carte b { font-size: 12pt; color: #1f3a5f; display: block; margin: 1mm 0; }
+.carte i { font-style: normal; font-size: 7.6pt; color: #5d6b7c; }
+.carte i.up { color: #1d7a46; } .carte i.down { color: #a4262c; }
+.note { font-size: 7.6pt; color: #5d6b7c; margin: 1mm 0 3mm; }
+.encadre { border-left: 3px solid #1f3a5f; background: #f4f6f9; padding: 2.5mm 4mm; margin: 2mm 0 4mm; font-size: 8.2pt; }
+.barre { height: 3.2mm; background: #1f3a5f; border-radius: 1mm; display: inline-block; vertical-align: middle; }
+.deux { display: flex; gap: 6mm; } .deux > div { flex: 1; }
+</style></head>
+<body>
+{% if "garde" in parties %}
+<div class="garde">
+  <div class="bandeau">
+    <div class="petit">Comptes annuels</div>
+    <h1>{{ e.nom }}</h1>
+    <div class="ex">Exercice du {{ e.debut }} au {{ e.fin }} ({{ e.duree }} mois)</div>
+  </div>
+  <div class="infos"><table>{% for l, v in e.identite %}<tr><td>{{ l }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+  <div class="cles">{% for c in garde_cles %}<div class="cle"><span>{{ c.0 }}</span><b>{{ c.1 }}</b></div>{% endfor %}</div>
+  <div class="pied">Comptes établis par l'exploitant à partir de la comptabilité tenue dans {{ appli }} (factures, loyers encaissés, relevés bancaires, registre des immobilisations, tableaux d'amortissement des prêts). Document édité le {{ edite_le }}. Ces comptes n'ont fait l'objet ni d'un audit ni d'une mission de présentation par un expert-comptable.</div>
+</div>
+<div class="section sommaire">
+  <h2>Sommaire</h2>
+  <ul>
+    {% if "cles" in parties %}<li><a href="#cles">Chiffres clés</a></li>{% endif %}
+    {% if "comptes" in parties %}<li><a href="#bilan">Bilan (actif et passif)</a></li><li><a href="#resultat">Compte de résultat</a></li>{% endif %}
+    {% if "sig" in parties %}<li><a href="#sig">Soldes intermédiaires de gestion</a></li>{% endif %}
+    {% if "par_bien" in parties and par_bien %}<li><a href="#par-bien">Résultat par bien</a></li>{% endif %}
+    {% if "detail" in parties %}<li><a href="#detail">Détail des comptes</a></li>{% endif %}
+    {% if "annexe" in parties %}<li><a href="#annexe">Annexe</a></li>
+    <li class="sous-li"><a href="#regles">Règles et méthodes comptables</a></li>
+    <li class="sous-li"><a href="#immos">Immobilisations et amortissements</a></li>
+    <li class="sous-li"><a href="#emprunts">Emprunts</a></li>
+    <li class="sous-li"><a href="#affectation">Affectation du résultat</a></li>{% endif %}
+    {% if "fiscalite" in parties %}<li><a href="#fiscalite">Fiscalité</a></li>{% endif %}
+    {% if "efi" in parties %}<li><a href="#liasse">Liasse 2031 / 2033 : montants à saisir en EFI</a></li>{% endif %}
+  </ul>
+  {% if "n1" in parties %}<div class="encadre">Montants en euros. Colonne « {{ e.annee_n1 }} » : exercice précédent{% if e.note_n1 %} ({{ e.note_n1 }}){% endif %}. Variation = {{ e.annee }} − {{ e.annee_n1 }}.</div>{% endif %}
+</div>
+{% endif %}
+
+{% if "cles" in parties %}
+<div class="section" id="cles">
+  <h2>Chiffres clés {{ e.annee }}</h2>
+  <div class="sous">{% if "n1" in parties %}Comparés à l'exercice {{ e.annee_n1 }}{% endif %}</div>
+  <div class="cartes">{% for c in cles %}<div class="carte"><span>{{ c.libelle }}</span><b>{{ c.n }}</b>{% if "n1" in parties %}<i class="{{ c.sens }}">{{ e.annee_n1 }} : {{ c.n1 }}{% if c.var %} · {{ c.var }}{% endif %}</i>{% endif %}</div>{% endfor %}</div>
+  {% if repartition %}<h3>Répartition des charges {{ e.annee }}</h3>
+  <table class="t"><tr><th>Poste</th><th>Montant</th><th>Part</th><th style="width:45%"></th></tr>
+  {% for r in repartition %}<tr><td>{{ r.libelle }}</td><td>{{ r.montant }}</td><td>{{ r.pct }} %</td><td style="text-align:left"><span class="barre" style="width:{{ r.largeur }}mm"></span></td></tr>{% endfor %}
+  </table>{% endif %}
+  {% if commentaire %}<div class="encadre">{{ commentaire|linebreaksbr }}</div>{% endif %}
+</div>
+{% endif %}
+
+{% if "comptes" in parties %}
+<div class="section" id="bilan">
+  <h2>Bilan au {{ e.fin }}</h2>
+  <h3>Actif</h3>
+  <table class="t"><tr><th>Actif</th><th>Brut</th><th>Amort.</th><th>Net {{ e.annee }}</th>{% if "n1" in parties %}<th>Net {{ e.annee_n1 }}</th>{% endif %}</tr>
+  {% for r in actif %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.brut }}</td><td>{{ r.amort }}</td><td>{{ r.n }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+  <h3>Passif</h3>
+  <table class="t"><tr><th>Passif</th><th>{{ e.annee }}</th>{% if "n1" in parties %}<th>{{ e.annee_n1 }}</th><th>Variation</th>{% endif %}</tr>
+  {% for r in passif %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td><td class="var">{{ r.var }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+  <p class="note">{% if ecart_bilan %}Écart actif − passif : {{ ecart_bilan }}.{% else %}Bilan équilibré : total actif = total passif = {{ total_bilan }}.{% endif %} Source : {{ source_bilan }}.</p>
+</div>
+<div class="section" id="resultat">
+  <h2>Compte de résultat {{ e.annee }}</h2>
+  <table class="t"><tr><th></th><th>{{ e.annee }}</th>{% if "n1" in parties %}<th>{{ e.annee_n1 }}</th><th>Variation</th><th>%</th>{% endif %}</tr>
+  {% for r in resultat %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td><td class="var">{{ r.var }}</td><td class="var">{{ r.pct }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% if "sig" in parties %}
+<div class="section" id="sig">
+  <h2>Soldes intermédiaires de gestion</h2>
+  <div class="sous">Ce que l'activité dégage, étape par étape, avant et après le financement et les amortissements</div>
+  <table class="t"><tr><th></th><th>{{ e.annee }}</th><th>% CA</th>{% if "n1" in parties %}<th>{{ e.annee_n1 }}</th><th>Variation</th>{% endif %}</tr>
+  {% for r in sig %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td><td class="var">{{ r.pct }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td><td class="var">{{ r.var }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+  <div class="encadre"><b>Capacité d'autofinancement {{ e.annee }} : {{ caf.n }}</b>{% if "n1" in parties %} ({{ e.annee_n1 }} : {{ caf.n1 }}){% endif %}. Résultat + dotations aux amortissements : ce que l'activité a réellement laissé en trésorerie, avant remboursement du capital des emprunts.</div>
+</div>
+{% endif %}
+
+{% if "par_bien" in parties and par_bien %}
+<div class="section" id="par-bien">
+  <h2>Résultat par bien {{ e.annee }}</h2>
+  <table class="t"><tr><th></th>{% for b in par_bien.biens %}<th>{{ b }}</th>{% endfor %}<th>Total</th></tr>
+  {% for r in par_bien.lignes %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td>{% for v in r.valeurs %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+  <h3>Rentabilité par bien</h3>
+  <table class="t"><tr><th></th>{% for b in par_bien.biens %}<th>{{ b }}</th>{% endfor %}<th>Total</th></tr>
+  {% for r in par_bien.renta %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td>{% for v in r.valeurs %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% if "detail" in parties %}
+<div class="section" id="detail">
+  <h2>Détail des comptes</h2>
+  <h3>Bilan détaillé au {{ e.fin }}</h3>
+  <table class="t"><tr><th>Poste</th><th>{{ e.annee }}</th>{% if "n1" in parties %}<th>{{ e.annee_n1 }}</th>{% endif %}</tr>
+  {% for r in detail_bilan %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+  <h3>Compte de résultat détaillé</h3>
+  <table class="t"><tr><th>Rubrique</th><th>{{ e.annee }}</th>{% if "n1" in parties %}<th>{{ e.annee_n1 }}</th><th>Variation</th>{% endif %}</tr>
+  {% for r in detail_resultat %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td>{% if "n1" in parties %}<td>{{ r.n1 }}</td><td class="var">{{ r.var }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% if "annexe" in parties %}
+<div class="section" id="annexe">
+  <h2>Annexe</h2>
+  <h3 id="regles">Règles et méthodes comptables</h3>
+  {% for p in regles %}<p style="margin:1.2mm 0">{{ p }}</p>{% endfor %}
+  {% if durees %}<h3>Durées d'amortissement retenues</h3>
+  <table class="t"><tr><th>Catégorie</th><th>Durée</th><th>Taux</th></tr>
+  {% for d in durees %}<tr><td>{{ d.0 }}</td><td>{{ d.1 }}</td><td>{{ d.2 }}</td></tr>{% endfor %}</table>{% endif %}
+  <h3 id="immos">Immobilisations et amortissements</h3>
+  <table class="t"><tr><th>Immobilisation</th><th>Mise en service</th><th>Durée</th><th>Valeur brute</th><th>Amort. au 01/01</th><th>Dotation {{ e.annee }}</th><th>Amort. au 31/12</th><th>Valeur nette</th></tr>
+  {% for r in immos %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.date }}</td><td>{{ r.duree }}</td><td>{{ r.brut }}</td><td>{{ r.debut }}</td><td>{{ r.dot }}</td><td>{{ r.fin }}</td><td>{{ r.vnc }}</td></tr>{% endfor %}
+  </table>
+  <div class="bloc"><h3 id="emprunts">Emprunts</h3>
+  <table class="t"><tr><th>Emprunt</th><th>Restant dû au {{ e.fin_n1 }}</th><th>Restant dû au {{ e.fin }}</th><th>Intérêts et frais {{ e.annee }}</th></tr>
+  {% for r in emprunts %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.debut }}</td><td>{{ r.fin }}</td><td>{{ r.interets }}</td></tr>{% endfor %}
+  </table></div>
+  <div class="bloc"><h3 id="affectation">Affectation du résultat {{ e.annee }}</h3>
+  {% if aff.titre %}<div class="sous">{{ aff.titre }}</div>{% endif %}
+  <table class="t"><tr><th></th><th>Avant affectation</th><th>Affectation</th><th>Après affectation</th></tr>
+  {% for r in aff.lignes %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.avant }}</td><td>{{ r.aff }}</td><td>{{ r.apres }}</td></tr>{% endfor %}
+  </table>
+  {% for p in aff.notes %}<p class="note">{{ p }}</p>{% endfor %}</div>
+</div>
+{% endif %}
+
+{% if "fiscalite" in parties %}
+<div class="section" id="fiscalite">
+  <h2>Fiscalité {{ e.annee }}</h2>
+  <div class="bloc"><h3>Du résultat comptable au résultat fiscal</h3>
+  <table class="t"><tr><th></th><th>{{ e.annee }}</th></tr>
+  {% for r in fiscal %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td class="{{ r.cls }}">{{ r.n }}</td></tr>{% endfor %}
+  </table></div>
+  {% if cases_2042 %}<div class="bloc"><h3>Report sur la déclaration de revenus (2042-C-PRO)</h3>
+  <table class="t"><tr><th>Qui</th><th>Case</th><th>Montant</th></tr>
+  {% for r in cases_2042 %}<tr><td>{{ r.qui }}</td><td style="text-align:left;white-space:normal">{{ r.case }}</td><td>{{ r.montant }} €</td></tr>{% endfor %}
+  </table>
+  <p class="note">Location meublée non professionnelle, régime réel. Les déficits des années antérieures encore reportables vont en cases 5GA à 5GJ.</p></div>{% endif %}
+  {% if ard %}<div class="bloc"><h3>Amortissements réputés différés (ARD, art. 39 C du CGI)</h3>
+  <table class="t"><tr><th></th><th>Montant</th></tr>
+  {% for r in ard %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.n }}</td></tr>{% endfor %}
+  </table>
+  <p class="note">Les amortissements ne peuvent pas créer ou augmenter un déficit en location meublée non professionnelle : la part non déduite est reportée sans limite de durée sur les bénéfices des années suivantes.</p></div>{% endif %}
+  {% if deficits %}<div class="bloc"><h3>Déficits BIC non professionnels reportables</h3>
+  <table class="t"><tr><th>Origine</th><th>Restant au {{ e.fin }}</th><th>Utilisable jusqu'en</th></tr>
+  {% for r in deficits %}<tr class="{{ r.type }}"><td>{{ r.origine }}</td><td>{{ r.montant }}</td><td>{{ r.limite }}</td></tr>{% endfor %}
+  </table>
+  <p class="note">Ils ne s'imputent que sur des bénéfices de location meublée non professionnelle, pendant 10 ans.</p></div>{% endif %}
+  {% if associes %}<div class="bloc"><h3>Répartition du résultat fiscal entre associés</h3>
+  <table class="t"><tr><th>Associé</th><th>Parts</th><th>Quote-part {{ e.annee }}</th></tr>
+  {% for r in associes %}<tr><td>{{ r.nom }}</td><td>{{ r.pct }}</td><td>{{ r.part }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% if pv %}<div class="bloc"><h3>Suivi pour une future revente</h3>
+  <table class="t"><tr><th></th><th>Montant</th></tr>
+  {% for r in pv %}<tr class="{{ r.type }}"><td>{{ r.libelle }}</td><td>{{ r.n }}</td></tr>{% endfor %}
+  </table>
+  <p class="note">Depuis la loi de finances pour 2025, les amortissements réellement déduits diminuent le prix d'acquisition retenu pour calculer la plus-value en cas de vente d'un logement meublé. Les ARD encore en report ne sont pas concernés.</p></div>{% endif %}
+  <div class="bloc"><h3>Transmission et calendrier</h3>
+  <table class="t"><tr><th>Quoi</th><th>Comment</th><th>Quand</th></tr>
+  <tr><td>Liasse 2031 + 2033</td><td style="text-align:left;white-space:normal">En ligne, mode EFI : espace professionnel impots.gouv, « Déclarer résultat ». Montants case par case dans l'appli (écran « Déclarer en EFI »).</td><td>mi-mai {{ e.annee|add:1 }}</td></tr>
+  {% if cases_2042 %}<tr><td>2042 + 2042-C-PRO</td><td style="text-align:left;white-space:normal">Espace particulier : reporter les cases ci-dessus.</td><td>mai-juin {{ e.annee|add:1 }}</td></tr>{% endif %}
+  <tr><td>CFE</td><td style="text-align:left;white-space:normal">Avis dans l'espace professionnel, paiement en ligne.</td><td>15 décembre</td></tr>
+  <tr><td>Fichier des écritures (FEC)</td><td style="text-align:left;white-space:normal">À garder et à remettre en cas de contrôle.</td><td>sur demande</td></tr>
+  </table></div>
+</div>
+{% endif %}
+
+{% if "efi" in parties %}
+<div class="section" id="liasse">
+  <h2>Liasse 2031 / 2033 : montants à saisir en EFI</h2>
+  <div class="sous">Montants arrondis à l'euro, dans l'ordre des écrans EFI. Les cases non citées restent vides.</div>
+  {% for bloc in liasse %}<div class="bloc"><h3>{{ bloc.titre }}</h3>
+  <table class="t"><tr><th>Case</th><th style="text-align:left">Libellé</th><th>Montant</th></tr>
+  {% for l in bloc.lignes %}<tr><td style="text-align:left">{{ l.case }}</td><td style="text-align:left;white-space:normal">{{ l.libelle }}</td><td>{{ l.montant }}</td></tr>{% endfor %}
+  </table></div>{% endfor %}
+</div>
+{% endif %}
+</body></html>
