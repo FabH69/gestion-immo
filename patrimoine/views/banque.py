@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from .. import droits, rapprochement, soldes
+from .. import droits, rapprochement, soldes, tresorerie
 from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
@@ -424,6 +424,7 @@ def releve(request):
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
+        "solde_actuel": tresorerie.solde_actuel(compte),
         **contexte_releve(request, compte),
     })
     for l in toutes:
@@ -579,3 +580,25 @@ def comptes_courants(request, proprietaire):
         "comptes": comptes, "annees": annees, "an": an, "associe": associe, "compte": compte,
         "associes": [c["associe"] for c in rapprochement.detail_comptes_courants(titulaire)],
     })
+
+
+@staff_member_required
+def tresorerie_prevision(request):
+    """Trésorerie : solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour avec les
+    loyers attendus et les décaissements connus (prêts, dépenses récurrentes, factures à payer, opérations prévues)."""
+    aujourdhui = timezone.localdate()
+    try:
+        horizon = int(request.GET.get("jours", tresorerie.HORIZON_JOURS))
+    except ValueError:
+        horizon = tresorerie.HORIZON_JOURS
+    horizon = horizon if horizon in tresorerie.HORIZONS else tresorerie.HORIZON_JOURS
+    comptes = list(tresorerie.comptes_suivis())
+    choisi = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None)
+    previsions = [tresorerie.prevision(c, aujourdhui, horizon) for c in ([choisi] if choisi else comptes)]
+    connus = [p for p in previsions if p.depart]
+    contexte = {**admin.site.each_context(request), "title": "Trésorerie", "comptes": comptes, "choisi": choisi,
+                "previsions": previsions, "horizon": horizon, "horizons": tresorerie.HORIZONS, "aujourdhui": aujourdhui,
+                "total_actuel": sum((p.depart.solde for p in connus), Decimal(0)) if len(connus) > 1 else None,
+                "total_final": sum((p.solde_final for p in connus), Decimal(0)) if len(connus) > 1 else None,
+                "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION}
+    return render(request, "patrimoine/tresorerie.html", contexte)

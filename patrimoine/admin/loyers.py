@@ -11,7 +11,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from ..models import EncaissementHistorique, Bail, Lot, CompteBancaire, Echeance, LigneReleve, MouvementDepot, RegleRapprochement, RevisionLoyer, Paiement, Proprietaire, Versement
+from ..models import EncaissementHistorique, Bail, Lot, CompteBancaire, Echeance, LigneReleve, MouvementDepot, OperationPrevue, RegleRapprochement, RevisionLoyer, Paiement, Proprietaire, Versement
 from .communs import _page_d_origine, euros_liste
 
 
@@ -943,3 +943,23 @@ class CompteBancaireAdmin(admin.ModelAdmin):
         if not n:
             return "–"
         return format_html('<a href="{}?compte={}">{} à traiter</a>', reverse("releve_banque"), obj.pk, n)
+
+
+@admin.register(OperationPrevue)
+class OperationPrevueAdmin(admin.ModelAdmin):
+    """Encaissements et décaissements à venir saisis à la main (impôt, CFE, travaux, apport…) : ils entrent dans la
+    prévision de trésorerie du compte, avec les loyers attendus, les prêts et les dépenses récurrentes."""
+    list_display = ["date", "libelle", "compte", "sens", "montant", "repetition", "fin"]
+    list_filter = ["compte", "sens", "repetition"]
+    search_fields = ["libelle", "notes"]
+    fields = ["compte", "libelle", "sens", "montant", "date", "repetition", "fin", "notes"]
+
+    def response_post_save_add(self, request, obj):
+        from django.shortcuts import redirect
+
+        return redirect(f"{reverse('tresorerie_prevision')}?compte={obj.compte_id}")
+
+    def response_post_save_change(self, request, obj):
+        from django.shortcuts import redirect
+
+        return redirect(f"{reverse('tresorerie_prevision')}?compte={obj.compte_id}")

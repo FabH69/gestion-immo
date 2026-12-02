@@ -260,6 +260,9 @@ AIDES_MENU = {
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
+    "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
+                  "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "
+                  "passe sous zéro est signalé sur l'accueil.",
     "Comptes bancaires": "Un compte par compte en banque, avec sa façon d'être suivi : saisie ou relevé de banque. La règle fiscale "
                          "(trésorerie pour la 2044 et la 2072, engagement pour l'IS et la 2031) est déduite du propriétaire. Un même "
                          "propriétaire peut avoir plusieurs comptes : cochez sur chacun les biens qu'il gère.",
@@ -299,8 +302,10 @@ def _menu_compta():
             ("juridique", "Juridique", r("juridique"), [r("juridique")], []),
             # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
             ("banque", "Banque", r("releve_banque"), [r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
-                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire")],
-             [("Relevé de banque", r("releve_banque")), ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
+                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
+                                                      r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")],
+             [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
+              ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
             ("regimes", "Réglages fiscaux", r("regimes_fiscaux"), [r("regimes_fiscaux")], [])]
 
