@@ -352,6 +352,31 @@ class RapprochementLoyersTests(Base):
         self.assertEqual(p.parts, [])
         self.assertFalse(p.validable)  # on fait choisir le bail, rien n'est validé tel quel
 
+    def test_virement_hors_bail_va_au_bail_du_meme_montant(self):
+        """Nom reconnu sur un bail qui commence plus tard ; un autre bail (au nom du conjoint) attend 680 € ce mois-là : proposé."""
+        b = self._bail("T1 bis", "Malguid-Auriel", D("700"), D("70"), 5)
+        b.date_debut = date(2026, 3, 20)
+        b.save()
+        studio = self._bail("Studio", "Dupont", D("640"), D("40"), 5)
+        studio.date_debut = date(2025, 1, 1)
+        studio.save()
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertEqual(p.bail, studio)
+        self.assertEqual([e.periode for e, _ in p.parts], [date(2025, 10, 1)])  # loyer d'octobre, créé en validant
+        self.assertIn("ne commence que le 20/03/2026", p.pourquoi)
+        self.assertEqual(p.certitude, rapprochement.VERIFIER)
+
+    def test_loyer_du_mois_a_creer_sur_si_nom_et_montant(self):
+        """Bail saisi après coup : le loyer du mois du virement n'existe pas encore ; nom + montant exact = ligne sûre."""
+        b = self._bail("T1 bis", "Gafsaoui", D("700"), D("70"), 1)
+        b.date_debut = date(2025, 7, 10)
+        b.save()
+        l = self.ligne("VIR INST Wided Gafsaoui", "770", date(2025, 10, 1))
+        p = self.proposer(l)
+        self.assertEqual((p.titre.split(" :")[0], p.certitude), ("Loyer 10/2025", rapprochement.SURE))
+        rapprochement.appliquer(l, p)
+        self.assertEqual(Echeance.objects.get(bail=b, periode=date(2025, 10, 1)).statut, Echeance.Statut.PAYE)
+
     def test_ancien_bail_du_meme_locataire_prefere_a_son_bail_actif(self):
         """Le locataire a changé de logement : un virement d'avant le déménagement va sur l'ancien bail (terminé), pas le nouveau."""
         ancien = self._bail("Studio", "Malguid", D("640"), D("40"), 5)
