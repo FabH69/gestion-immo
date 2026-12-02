@@ -112,9 +112,20 @@ def _solde_banque(compte, annee):
     return i.date_fin, i.solde_fin, f"relevé importé « {i.fichier} » (solde du {i.date_fin:%d/%m/%Y})"
 
 
+def prets_du_compte(compte, biens=None):
+    """Prêts dont les échéances passent par ce compte : ceux du titulaire, limités aux biens du compte s'ils sont cochés."""
+    from .models import Pret
+
+    p = compte.proprietaire
+    prets = Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p))
+    if not compte.tous_les_biens:
+        prets = prets.filter(Q(bien__in=list(compte.biens_geres()) if biens is None else biens) | Q(bien=None))
+    return prets.distinct()
+
+
 def mouvements_saisis(compte, annee):
     """Ce qui est saisi dans l'appli sur les biens du compte pendant l'année : [(libellé, montant signé)]."""
-    from .models import MouvementDepot, PieceComptable, Pret, Versement
+    from .models import MouvementDepot, PieceComptable, Versement
     from .models.loyers import ModePaiement
 
     biens = list(compte.biens_geres())
@@ -122,12 +133,8 @@ def mouvements_saisis(compte, annee):
                     .exclude(mode=ModePaiement.AGENCE))
     factures = _somme(PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__isnull=False).filter(
         Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)))
-    p = compte.proprietaire
-    prets = Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p))
-    if not compte.tous_les_biens:
-        prets = prets.filter(Q(bien__in=biens) | Q(bien=None))
     echeances = ZERO
-    for pret in prets.distinct():
+    for pret in prets_du_compte(compte, biens):
         for e in pret.echeancier():
             if e["date"].year == annee:
                 echeances += e["mensualite"] + e["assurance"]

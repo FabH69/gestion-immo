@@ -77,7 +77,7 @@ class EncaisserLeMoisTests(Base):
 
     def test_menu_avec_aides(self):
         r = self.client.get(self.URL)
-        self.assertContains(r, 'class="menu-aide"', count=5)
+        self.assertContains(r, 'class="menu-aide"', count=6)  # + Trésorerie
         self.assertContains(r, "Mode saisie : un mois à l&#x27;écran")
 
     def test_releve_accessible_depuis_l_accueil_compta(self):
@@ -921,6 +921,109 @@ class DepotGarantieTests(Base):
         self.ligne("VIR INST RBT XYZ", "-700.00")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
         self.assertContains(r, "un dépôt de garantie rendu au locataire")
+
+
+class RubriquesFinancieresTests(Base):
+    """Rubriques « Intérêts débiteurs » (charges financières) et « Produits financiers » (intérêts reçus)."""
+
+    def setUp(self):
+        super().setUp()
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+
+    def test_agios_et_interets_recus_sur_le_releve(self):
+        from . import compta
+
+        agios = self.ligne("INTERETS DEBITEURS 3EME TRIM", "-18.40", date(2026, 10, 1))
+        p = self.proposer(agios)
+        self.assertEqual((p.nature, p.rubrique, p.bien), ("depense", "interets_debit", self.bien))
+        rapprochement.appliquer(agios, p)
+        self.assertEqual(PieceComptable.objects.get().get_rubrique_display(), "Intérêts débiteurs")
+        recus = self.ligne("INTERETS CREDITEURS 2026", "12.30", date(2026, 10, 2))
+        p = self.proposer(recus)
+        self.assertEqual((p.nature, p.rubrique), ("avoir", "produits_fin"))
+        rapprochement.appliquer(recus, p)
+        produit = PieceComptable.objects.get(rubrique="produits_fin")
+        self.assertEqual((produit.montant, produit.get_rubrique_display()), (D("12.30"), "Produits financiers"))
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["produits_fin"][10]["montant"], D("-12.30"))  # vient en déduction des charges
+        self.assertEqual(d["interets_debit"][10]["montant"], D("18.40"))
+        self.assertIn("Charges financières", [g for g, _ in PieceComptable.RUBRIQUES])
+        self.assertIn("Produits financiers", [g for g, _ in PieceComptable.RUBRIQUES])
+
+    def test_compte_en_revenus_fonciers_interets_ignores(self):
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="foncier")
+        self.assertEqual(self.proposer(self.ligne("INTERETS CREDITEURS 2026", "12.30")).nature, "ignore")
+
+
+class ReversementConciergerieTests(Base):
+    """Entrée « CONCIERGERIE … » : découpage brut / commission / ménages / autres frais, alerte si l'écart dépasse 1 €."""
+    URL = "/loyers/releve-de-banque/"
+
+    def setUp(self):
+        super().setUp()
+        from .models import ParametresLCD, ReservationLCD
+
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.lot = Lot.objects.create(bien=self.bien, designation="Studio", meuble=True, exploitation="courte")
+        ParametresLCD.objects.create(lot=self.lot, menage_par_sejour=28, consommables_par_sejour=2, commission_gestion=20)
+        for ref, arrivee, brut in (("HM1", date(2026, 10, 3), "300"), ("HM2", date(2026, 10, 17), "200")):
+            ReservationLCD.objects.create(lot=self.lot, plateforme="airbnb", reference=ref, arrivee=arrivee,
+                                          depart=arrivee.replace(day=arrivee.day + 2), montant_brut=D(brut))
+
+    def test_sans_facture_proposition_et_creation(self):
+        from .models import ReservationLCD
+
+        essai = self.ligne("VIR CONCIERGERIE EXEMPLE", "1.00", date(2026, 11, 6))
+        r = self.proposer(essai).repartition
+        self.assertEqual((r["brut"], r["menage"], r["autres"]), (D("500.00"), D("56.00"), D("4.00")))
+        net = r["brut"] - r["commission"] - r["menage"] - r["autres"]
+        essai.delete()
+        l = self.ligne("VIR CONCIERGERIE EXEMPLE", str(net), date(2026, 11, 6))
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.lot, p.mois), ("conciergerie", self.lot, date(2026, 10, 1)))
+        self.assertNotIn("écart", p.titre)
+        self.assertEqual(rapprochement.controles(l, p, rapprochement.Contexte(self.compte)), [])
+        rapprochement.appliquer(l, p)
+        self.assertEqual(ReservationLCD.objects.filter(ligne_releve=l).count(), 2)  # le brut : les réservations du mois
+        commission = PieceComptable.objects.get(piece_mere=None)
+        self.assertEqual((commission.rubrique, commission.montant, commission.mois_concerne), ("commission", r["commission"], date(2026, 10, 1)))
+        self.assertEqual({x.rubrique: x.montant for x in commission.parts.all()}, {"menage": D("56.00"), "autre": D("4.00")})
+        rapprochement.derapprocher(LigneReleve.objects.get(pk=l.pk))
+        self.assertFalse(PieceComptable.objects.exists())
+        self.assertEqual(ReservationLCD.objects.filter(ligne_releve__isnull=False).count(), 0)
+
+    def test_facture_du_mois_et_alerte_ecart(self):
+        facture = PieceComptable.objects.create(bien=self.bien, rubrique="commission", montant=D("90.00"), fournisseur="Conciergerie",
+                                                mois_concerne=date(2026, 10, 1), date=date(2026, 11, 2))
+        PieceComptable.objects.create(bien=self.bien, piece_mere=facture, rubrique="menage", montant=D("56.00"), mois_concerne=date(2026, 10, 1))
+        PieceComptable.objects.create(bien=self.bien, piece_mere=facture, rubrique="consommables", montant=D("4.00"), mois_concerne=date(2026, 10, 1))
+        l = self.ligne("VIR CONCIERGERIE EXEMPLE", "330.00", date(2026, 11, 6))  # 500 − 90 − 56 − 4 = 350 : 20 € d'écart
+        p = self.proposer(l)
+        self.assertEqual((p.facture, p.repartition["commission"], p.repartition["autres"]), (facture, D("90.00"), D("4.00")))
+        self.assertIn("écart", p.titre)
+        alertes = rapprochement.controles(l, p, rapprochement.Contexte(self.compte))
+        self.assertTrue(alertes and "écart 20,00" in alertes[0].replace("\u202f", " "), alertes)
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}", {"action": "valider", "ligne": l.pk}, follow=True)
+        self.assertContains(r, "écart")
+        self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {date(2026, 11, 6)})  # facture payée, rien de créé
+        self.assertEqual(PieceComptable.objects.count(), 3)
+
+    def test_repartition_corrigee_a_la_main(self):
+        from .models import ReservationLCD
+
+        l = self.ligne("VIR CONCIERGERIE EXEMPLE", "400.00", date(2026, 11, 6))
+        page = self.client.get(f"{self.URL}?compte={self.compte.pk}&onglet=a_verifier")
+        self.assertContains(page, "un reversement de la conciergerie")
+        self.assertContains(page, 'name="brut_conciergerie" size="8" value="500.00"')
+        self.client.post(f"{self.URL}?compte={self.compte.pk}", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": "2026-10",
+            "brut_conciergerie": "520", "commission_conciergerie": "60", "menage_conciergerie": "56", "autres_conciergerie": "4"})
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        cree = ReservationLCD.objects.get(ligne_releve=l)  # brut corrigé : une réservation du mois à ce montant
+        self.assertEqual((cree.montant_brut, cree.reference), (D("520.00"), f"RELEVE-{l.pk}"))
+        self.assertEqual(PieceComptable.objects.get(piece_mere=None).montant, D("60.00"))
 
 
 class CategorieDepenseTests(Base):

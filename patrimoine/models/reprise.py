@@ -114,3 +114,64 @@ class LigneBilanOuverture(models.Model):
     @property
     def actif(self):
         return self.rubrique in self.ACTIF
+
+
+class ClotureExercice(models.Model):
+    """Clôture d'un exercice d'un dossier qui a un bilan (LMNP 2031, sociétés) : affectation du résultat (passée dans
+    les comptes au 1er janvier suivant) et, pour une société, l'assemblée annuelle qui approuve les comptes.
+
+    LMNP (entreprise individuelle) : tout le résultat va au compte de l'exploitant, sans assemblée. Société : réserve
+    légale, autres réserves, report à nouveau et distribution décidés par l'assemblée ; « poursuite » note la décision
+    de continuer l'activité quand les capitaux propres sont devenus inférieurs à la moitié du capital (art. L. 223-42)."""
+
+    dossier = models.CharField(max_length=30, help_text="Code du dossier comptable : 2031 ou societe-<id>")
+    annee = models.PositiveSmallIntegerField("exercice", help_text="Année dont on affecte le résultat")
+    resultat = models.DecimalField("résultat affecté (€)", max_digits=14, decimal_places=2, default=0)
+    reserve_legale = models.DecimalField("réserve légale (€)", max_digits=14, decimal_places=2, default=0)
+    reserves = models.DecimalField("autres réserves (€)", max_digits=14, decimal_places=2, default=0)
+    report_a_nouveau = models.DecimalField("report à nouveau (€)", max_digits=14, decimal_places=2, default=0)
+    distribution = models.DecimalField("distribution aux associés (€)", max_digits=14, decimal_places=2, default=0)
+    exploitant = models.DecimalField("compte de l'exploitant (€)", max_digits=14, decimal_places=2, default=0)
+    validee_le = models.DateTimeField("affectation validée le", null=True, blank=True)
+    # assemblée annuelle (sociétés)
+    date_ag = models.DateField("date de l'assemblée", null=True, blank=True)
+    heure_ag = models.CharField("heure", max_length=10, blank=True)
+    lieu_ag = models.CharField("lieu", max_length=200, blank=True)
+    president = models.CharField("président de séance", max_length=120, blank=True)
+    quitus = models.BooleanField("quitus au gérant", default=True)
+    conventions = models.TextField("conventions réglementées (L. 223-19)", blank=True,
+                                   help_text="Vide : aucune convention entre la société et un gérant ou un associé")
+    faits_marquants = models.TextField("faits marquants et perspectives (rapport de gestion)", blank=True)
+    poursuite = models.BooleanField("poursuite de l'activité décidée (capitaux propres < moitié du capital)", null=True, blank=True)
+    date_poursuite = models.DateField("date de la décision de poursuite", null=True, blank=True)
+    depot_greffe_le = models.DateField("comptes déposés au greffe le", null=True, blank=True)
+    efi_declaree_le = models.DateField("liasse 2031 déclarée en EFI le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "clôture d'exercice"
+        verbose_name_plural = "clôtures d'exercice"
+        constraints = [models.UniqueConstraint(fields=["dossier", "annee"], name="cloture_unique_par_dossier")]
+
+    def __str__(self):
+        return f"Clôture {self.dossier} {self.annee}"
+
+
+def _chemin_plaquette(instance, nom):
+    import secrets
+
+    return f"plaquettes/{secrets.token_hex(6)}-{nom}"
+
+
+class EditionPlaquette(models.Model):
+    """Une plaquette des comptes éditée en PDF : gardée telle quelle (la banque reçoit le document validé)."""
+
+    dossier = models.CharField(max_length=30)
+    annee = models.PositiveSmallIntegerField()
+    fichier = models.FileField(upload_to=_chemin_plaquette, storage=stockage_prive)
+    cree_le = models.DateTimeField(auto_now_add=True)
+    parties = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = "plaquette éditée"
+        verbose_name_plural = "plaquettes éditées"
+        ordering = ["-cree_le"]

@@ -1,0 +1,58 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>
+.tr-resume { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 8px 0 12px; }
+.tr-resume div { background: var(--darkened-bg, #f6f6f6); border-radius: 8px; padding: 8px 10px; }
+.tr-resume b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.tr-resume small { color: var(--body-quiet-color, #666); }
+.tr-neg { color: #b42318 !important; }
+.tr-table td.m, .tr-table th.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tr-table tr.tr-ligne-neg td { background: rgba(180, 35, 24, .07); }
+.tr-table tr.tr-depart td { font-weight: 700; }
+.tr-table small { display: block; color: var(--body-quiet-color, #666); }
+.tr-alerte { border-left: 4px solid #b42318; padding: 8px 12px; margin: 0 0 10px; background: rgba(180, 35, 24, .07); border-radius: 6px; }
+.tr-ok { border-left: 4px solid #1a7f37; padding: 8px 12px; margin: 0 0 10px; background: rgba(26, 127, 55, .07); border-radius: 6px; }
+@media (max-width: 700px) { .tr-table .tr-nature { display: none; } }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › Trésorerie</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">Le <b>solde actuel</b> est celui du compte à la date des dernières lignes remontées (relevé importé ou synchronisé). La <b>prévision</b> ajoute, jour par jour, les loyers attendus et les décaissements connus : échéances de prêt, dépenses récurrentes (taxe foncière, copropriété, assurance…), factures pas encore payées et vos <b>opérations prévues</b> (impôt, CFE, travaux, apport…). Un solde qui passe sous zéro est signalé sur l'accueil.</p>
+<div class="bq-barre">
+  <form method="get" class="bq-annee"><select name="compte" onchange="this.form.submit()" aria-label="Compte"><option value="">Tous les comptes</option>{% for c in comptes %}<option value="{{ c.pk }}"{% if c == choisi %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+  <label>Prévision sur <select name="jours" onchange="this.form.submit()">{% for j in horizons %}<option value="{{ j }}"{% if j == horizon %} selected{% endif %}>{{ j }} jours</option>{% endfor %}</select></label></form>
+  <span class="espace"></span>
+  {% if peut_modifier %}<a class="button" href="{% url 'admin:patrimoine_operationprevue_add' %}{% if choisi %}?compte={{ choisi.pk }}{% endif %}">+ Opération prévue</a> <a class="button" href="{% url 'admin:patrimoine_operationprevue_changelist' %}">Opérations prévues</a>{% endif %}
+</div>
+{% if total_actuel is not None %}<div class="tr-resume"><div><small>Tous les comptes, aujourd'hui</small><b class="{% if total_actuel < 0 %}tr-neg{% endif %}">{{ total_actuel|euros:2 }}</b></div><div><small>Tous les comptes, dans {{ horizon }} jours</small><b class="{% if total_final < 0 %}tr-neg{% endif %}">{{ total_final|euros:2 }}</b></div></div>{% endif %}
+{% for p in previsions %}
+<div class="bq-carte" id="compte-{{ p.compte.pk }}">
+  <h2 style="margin-top:0">{{ p.compte.nom }} <small style="font-weight:400">· {{ p.compte.proprietaire }}{% if p.compte.banque %} · {{ p.compte.banque }}{% endif %}</small></h2>
+  {% if not p.depart %}
+  <p>Solde inconnu : aucune ligne de relevé ni solde de la banque pour ce compte. {% if p.compte.mode == "saisie" %}Ce compte est suivi en saisie : importez ou synchronisez son relevé pour connaître son solde.{% else %}Importez ou synchronisez le relevé, ou saisissez le solde au 1/1 sur la page <a href="{% url 'controle_solde' p.compte.pk aujourdhui.year %}">Contrôle du solde</a>.{% endif %} <a href="{% url 'releve_banque' %}?compte={{ p.compte.pk }}">Relevé de banque</a></p>
+  {% else %}
+  {% with bas=p.plus_bas neg=p.premier_negatif %}
+  {% if p.depart.negatif %}<div class="tr-alerte">⚠️ <b>Compte à découvert</b> : {{ p.depart.solde|euros:2 }} au {{ p.depart.date|date:"d/m/Y" }}.</div>
+  {% elif neg %}<div class="tr-alerte">⚠️ <b>Le solde passe sous zéro le {{ neg.date|date:"d/m/Y" }}</b> ({{ neg.solde|euros:2 }} après « {{ neg.libelle }} »). Solde le plus bas : {{ bas.1|euros:2 }} le {{ bas.0|date:"d/m/Y" }}.</div>
+  {% else %}<div class="tr-ok">✓ Le solde reste positif jusqu'au {{ p.jusqua|date:"d/m/Y" }} (au plus bas {{ bas.1|euros:2 }} le {{ bas.0|date:"d/m/Y" }}).</div>{% endif %}
+  <div class="tr-resume">
+    <div><small>Solde au {{ p.depart.date|date:"d/m/Y" }}</small><b class="{% if p.depart.negatif %}tr-neg{% endif %}">{{ p.depart.solde|euros:2 }}</b></div>
+    <div><small>Encaissements attendus</small><b>+{{ p.entrees|euros:2 }}</b></div>
+    <div><small>Décaissements connus</small><b>{{ p.sorties|euros:2 }}</b></div>
+    <div><small>Solde prévu au {{ p.jusqua|date:"d/m/Y" }}</small><b class="{% if p.solde_final < 0 %}tr-neg{% endif %}">{{ p.solde_final|euros:2 }}</b></div>
+  </div>
+  <p class="bq-regle">{{ p.depart.origine|capfirst }}.{% if p.depart.derniere_ligne and p.depart.derniere_ligne < aujourdhui %} Dernière ligne remontée : {{ p.depart.derniere_ligne|date:"d/m/Y" }}.{% endif %}{% if p.retards %} {{ p.retards }} loyer{{ p.retards|pluralize }} déjà en retard ({{ p.retards_montant|euros:2 }}) {{ p.retards|pluralize:"n'est,ne sont" }} pas compté{{ p.retards|pluralize }}.{% endif %}</p>
+  {% endwith %}
+  {% if p.mouvements %}
+  <table class="bq-table tr-table"><thead><tr><th>Date</th><th>Mouvement</th><th class="tr-nature">Type</th><th class="m">Montant</th><th class="m">Solde prévu</th></tr></thead><tbody>
+  <tr class="tr-depart"><td>{{ p.depart.date|date:"d/m/Y" }}</td><td>Solde actuel</td><td class="tr-nature"></td><td class="m"></td><td class="m {% if p.depart.negatif %}tr-neg{% endif %}">{{ p.depart.solde|euros:2 }}</td></tr>
+  {% for m in p.mouvements %}<tr class="{% if m.solde < 0 %}tr-ligne-neg{% endif %}"><td>{{ m.date|date:"d/m/Y" }}</td><td>{{ m.libelle }}{% if m.detail %}<small>{{ m.detail }}</small>{% endif %}</td>
+    <td class="tr-nature">{% if m.nature == "loyer" %}Loyer attendu{% elif m.nature == "pret" %}Prêt{% elif m.nature == "depense" %}Dépense récurrente{% elif m.nature == "facture" %}Facture à payer{% else %}Opération prévue{% endif %}</td>
+    <td class="m {% if m.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if m.montant > 0 %}+{% endif %}{{ m.montant|euros:2 }}</td><td class="m {% if m.solde < 0 %}tr-neg{% endif %}">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p>Rien de connu à venir sur ce compte d'ici le {{ p.jusqua|date:"d/m/Y" }}.</p>{% endif %}
+  {% endif %}
+</div>
+{% empty %}
+<div class="bq-carte"><p>Aucun compte bancaire actif. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}">Ajouter un compte bancaire</a></p></div>
+{% endfor %}
+{% endblock %}

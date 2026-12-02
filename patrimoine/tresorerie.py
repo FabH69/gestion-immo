@@ -1,0 +1,240 @@
+"""Solde du compte à la date des dernières lignes remontées, et prévision de trésorerie.
+
+Solde actuel d'un compte : celui que la banque donne avec le dernier relevé importé ou synchronisé (solde de fin),
+complété des lignes arrivées après ; à défaut, le solde au 1/1 du contrôle du solde plus les lignes de l'année.
+Il est daté du jour de la dernière ligne (ou du solde de la banque, s'il est plus récent).
+
+Prévision : à partir de ce solde, tout ce que l'appli sait qui va passer sur le compte, jour par jour :
+- encaissements : loyers attendus (loyers du mois pas encore réglés, puis loyers des mois suivants des baux en cours ;
+  pas ceux des biens gérés par une agence, ni les loyers déjà en retard, par prudence) ;
+- décaissements : échéances de prêt (assurance comprise), dépenses récurrentes (taxe foncière, copropriété,
+  assurance…), factures pas encore payées ;
+- opérations prévues saisies à la main (impôt, CFE, travaux, apport d'un associé…), dans un sens ou dans l'autre.
+Le solde prévu qui passe sous zéro est signalé sur l'accueil (À faire)."""
+import calendar
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.db.models import Max, Q, Sum
+
+from .models import _ajouter_mois
+
+ZERO = Decimal("0.00")
+HORIZON_JOURS = 90  # prévision affichée par défaut
+HORIZONS = [30, 60, 90, 180, 365]
+ALERTE_JOURS = 60  # accueil : prévenu si le solde prévu passe sous zéro dans les 60 jours
+
+
+@dataclass
+class SoldeActuel:
+    compte: object
+    date: date
+    solde: Decimal
+    origine: str
+    derniere_ligne: date | None = None
+
+    @property
+    def negatif(self):
+        return self.solde < 0
+
+
+@dataclass
+class Prevision:
+    compte: object
+    depart: SoldeActuel | None
+    jusqua: date
+    mouvements: list = field(default_factory=list)  # [{"date", "libelle", "detail", "nature", "montant", "solde"}]
+    retards: int = 0  # loyers déjà en retard, pas comptés
+    retards_montant: Decimal = ZERO
+
+    @property
+    def solde_final(self):
+        return self.mouvements[-1]["solde"] if self.mouvements else (self.depart.solde if self.depart else None)
+
+    @property
+    def entrees(self):
+        return sum((m["montant"] for m in self.mouvements if m["montant"] > 0), ZERO)
+
+    @property
+    def sorties(self):
+        return sum((m["montant"] for m in self.mouvements if m["montant"] < 0), ZERO)
+
+    @property
+    def plus_bas(self):
+        """(date, solde) le plus bas de la période, départ compris."""
+        if not self.depart:
+            return None
+        bas = (self.depart.date, self.depart.solde)
+        for m in self.mouvements:
+            if m["solde"] < bas[1]:
+                bas = (m["date"], m["solde"])
+        return bas
+
+    @property
+    def premier_negatif(self):
+        """Premier mouvement prévu après lequel le solde passe sous zéro (le solde de départ n'est pas compté)."""
+        return next((m for m in self.mouvements if m["solde"] < 0), None)
+
+
+def _somme(qs):
+    return qs.aggregate(s=Sum("montant"))["s"] or ZERO
+
+
+def solde_actuel(compte):
+    """Solde du compte à la date des dernières lignes remontées (relevé importé ou synchronisé), ou None s'il est inconnu."""
+    from . import soldes
+    from .models import LigneReleve
+
+    lignes = LigneReleve.objects.filter(compte=compte)
+    derniere = lignes.aggregate(d=Max("date"))["d"]
+    imp = (compte.imports.exclude(solde_fin=None).exclude(date_fin=None).order_by("-date_fin", "-pk").first())
+    if imp:
+        jour = max(imp.date_fin, derniere) if derniere else imp.date_fin
+        solde = imp.solde_fin + _somme(lignes.filter(date__gt=imp.date_fin, date__lte=jour))
+        quoi = "synchronisation" if imp.format == "API" else f"relevé « {imp.fichier} »"
+        origine = f"solde donné par la banque le {imp.date_fin:%d/%m/%Y} ({quoi})"
+        if jour > imp.date_fin:
+            origine += f", plus les lignes arrivées jusqu'au {jour:%d/%m/%Y}"
+        return SoldeActuel(compte, jour, solde.quantize(Decimal("0.01")), origine, derniere)
+    if derniere is None:
+        return None
+    c = soldes.controle(compte, derniere.year)
+    if c.initial is None:
+        return None
+    solde = c.initial + _somme(lignes.filter(date__gte=date(derniere.year, 1, 1), date__lte=derniere))
+    return SoldeActuel(compte, derniere, solde.quantize(Decimal("0.01")),
+                       f"solde au 1/1/{derniere.year} ({c.origine_initial}) plus les lignes du relevé", derniere)
+
+
+def _fin_du_mois(d):
+    return d.replace(day=calendar.monthrange(d.year, d.month)[1])
+
+
+def _loyers(compte, biens, du, au, prevision):
+    """Loyers attendus entre du (exclu) et au (inclus) sur les biens du compte, hors biens gérés par une agence."""
+    from .models import Bail, Echeance
+
+    def par_agence(bien, periode):
+        return bien.agence_id and (not bien.agence_depuis or bien.agence_depuis <= _fin_du_mois(periode))
+
+    res = []
+    for e in (Echeance.objects.filter(bail__lot__bien__in=biens).exclude(statut=Echeance.Statut.PAYE)
+              .filter(date_exigibilite__lte=au, date_exigibilite__gte=du - timedelta(days=400))
+              .select_related("bail__lot__bien").prefetch_related("paiements", "bail__locataires")):
+        if par_agence(e.bail.lot.bien, e.periode):
+            continue
+        reste = e.reste_du
+        if reste <= 0:
+            continue
+        if e.date_exigibilite <= du:
+            prevision.retards += 1
+            prevision.retards_montant += reste
+            continue
+        quoi = "Régularisation des charges" if e.est_regularisation else f"Loyer {e.periode:%m/%Y}"
+        res.append((e.date_exigibilite, f"{quoi} · {e.bail.lot}", _noms(e.bail), "loyer", reste))
+    existants = set(Echeance.objects.filter(bail__lot__bien__in=biens, nature=Echeance.Nature.LOYER, periode__gte=du.replace(day=1))
+               .values_list("bail_id", "periode"))
+    baux = (Bail.objects.filter(actif=True, lot__bien__in=biens).exclude(date_fin__lte=du)
+            .select_related("lot__bien").prefetch_related("locataires"))
+    for bail in baux:
+        periode = du.replace(day=1)
+        while periode <= au:
+            fin = _fin_du_mois(periode)
+            if (bail.pk, periode) not in existants and bail.date_debut <= fin and not (bail.date_fin and bail.date_fin < periode) \
+                    and not par_agence(bail.lot.bien, periode):
+                jour = periode.replace(day=min(bail.jour_echeance or 1, fin.day))
+                if du < jour <= au:
+                    loyer, charges = bail.montants_du_mois(periode)
+                    if loyer + charges > 0:
+                        res.append((jour, f"Loyer {periode:%m/%Y} · {bail.lot}", _noms(bail), "loyer", loyer + charges))
+            periode = _ajouter_mois(periode, 1)
+    return res
+
+
+def _noms(bail):
+    return ", ".join(str(l) for l in bail.locataires.all())
+
+
+def _prets(compte, biens, du, au):
+    from .soldes import prets_du_compte
+
+    res = []
+    for pret in prets_du_compte(compte, biens):
+        for e in pret.echeancier():
+            if du < e["date"] <= au:
+                montant = e["mensualite"] + e["assurance"]
+                if montant:
+                    res.append((e["date"], f"Échéance de prêt · {pret}", "assurance comprise" if e["assurance"] else "", "pret", -montant))
+            elif e["date"] > au:
+                break
+    return res
+
+
+def _depenses(biens, du, au):
+    """Dépenses récurrentes à venir et factures pas encore payées des biens du compte."""
+    from .models import DepenseRecurrente, PieceComptable
+
+    res, vues = [], set()
+    for d in DepenseRecurrente.objects.filter(bien__in=biens, active=True).select_related("bien"):
+        payees = set(d.pieces.filter(Q(date_paiement__isnull=False) | Q(lignes_releve__isnull=False)).values_list("date", flat=True))
+        for jour in d.echeances(au):
+            if jour > du and jour not in payees:
+                res.append((jour, f"{d.libelle or d.fournisseur} · {d.bien}", d.fournisseur, "depense", -d.montant))
+                vues.add((d.pk, jour))
+    factures = (PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__gt=0, lignes_releve__isnull=True)
+                .filter(Q(date_paiement__gt=du, date_paiement__lte=au) | Q(date_paiement__isnull=True, date__gt=du, date__lte=au))
+                .select_related("bien").distinct())
+    for p in factures:
+        if p.recurrence_id and (p.recurrence_id, p.date) in vues:
+            continue
+        jour = p.date_paiement or p.date
+        res.append((jour, f"Facture {p.fournisseur or p.libelle} · {p.bien}", p.libelle if p.fournisseur else "", "facture", -p.montant))
+    return res
+
+
+def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
+    """Prévision du compte, du jour du solde actuel jusqu'à aujourd'hui + horizon."""
+    depart = depart if depart is not None else solde_actuel(compte)
+    jusqua = aujourdhui + timedelta(days=horizon_jours)
+    p = Prevision(compte=compte, depart=depart, jusqua=jusqua)
+    if depart is None:
+        return p
+    du = depart.date
+    biens = list(compte.biens_geres())
+    elements = _loyers(compte, biens, du, jusqua, p) + _prets(compte, biens, du, jusqua) + _depenses(biens, du, jusqua)
+    for op in compte.operations_prevues.all():
+        for jour in op.dates(du, jusqua):
+            elements.append((jour, op.libelle, op.notes, "prevue", op.montant_signe))
+    # même jour : les entrées d'abord (un loyer et une échéance le 5 : le solde du soir est le même)
+    elements.sort(key=lambda x: (x[0], x[4] < 0, x[1]))
+    solde = depart.solde
+    for jour, libelle, detail, nature, montant in elements:
+        montant = Decimal(montant).quantize(Decimal("0.01"))
+        solde += montant
+        p.mouvements.append({"date": jour, "libelle": libelle, "detail": detail, "nature": nature, "montant": montant,
+                             "solde": solde, "en_retard": jour < aujourdhui})
+    return p
+
+
+def comptes_suivis():
+    from .models import CompteBancaire
+
+    return CompteBancaire.objects.filter(actif=True).select_related("proprietaire")
+
+
+def alertes(aujourdhui, jours=ALERTE_JOURS):
+    """Pour l'accueil : comptes à découvert (solde actuel négatif) et comptes dont le solde prévu passe sous zéro.
+    [{"compte", "genre": "negatif"|"prevu", "date", "solde"}]"""
+    res = []
+    for compte in comptes_suivis():
+        depart = solde_actuel(compte)
+        if depart is None:
+            continue
+        if depart.negatif:
+            res.append({"compte": compte, "genre": "negatif", "date": depart.date, "solde": depart.solde})
+            continue
+        neg = prevision(compte, aujourdhui, jours, depart).premier_negatif
+        if neg:
+            res.append({"compte": compte, "genre": "prevu", "date": neg["date"], "solde": neg["solde"]})
+    return res

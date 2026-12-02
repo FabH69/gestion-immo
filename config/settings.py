@@ -60,6 +60,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "patrimoine.sauvegarde.SauvegardeAutomatiqueMiddleware",
     "patrimoine.loyers_auto.LoyersAutomatiquesMiddleware",
+    "patrimoine.tache_quotidienne.TacheQuotidienneMiddleware",
     "patrimoine.controles.OublierApresModificationMiddleware",
 ]
 
@@ -158,6 +159,7 @@ PRIVE_ROOT = BASE_DIR / "prive"
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
 SAUVEGARDE_AUTO = CHARGER_MODELES = "test" not in sys.argv  # pas de sauvegarde automatique pendant les tests
 LOYERS_AUTO = "test" not in sys.argv  # loyers du mois créés automatiquement (pas pendant les tests)
+TACHE_QUOTIDIENNE_AUTO = "test" not in sys.argv  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
