@@ -323,6 +323,18 @@ class RapprochementLoyersTests(Base):
         self.assertContains(r, "1 ligne(s) sûre(s) validée(s)")
         self.assertEqual(LigneReleve.objects.get(pk=a.pk).statut, "rapprochee")
 
+    def test_bouton_valider_sures_seulement_onglets_sures_et_toutes(self):
+        """Le bouton « Valider les lignes sûres » n'apparaît plus dans Non reconnues, À vérifier ni Déjà rapprochées."""
+        self.ligne("VIR DURAND", "840")
+        self.ligne("VIR INCONNU", "12")
+        for onglet in ("aucune", "a_verifier", "faites"):
+            r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet={onglet}")
+            self.assertNotContains(r, 'value="valider_sures"', msg_prefix=onglet)
+            self.assertNotContains(r, 'id="form-sures"', msg_prefix=onglet)
+        for onglet in ("sures", "toutes"):
+            r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet={onglet}")
+            self.assertContains(r, 'value="valider_sures"', msg_prefix=onglet)
+
     def test_ligne_sure_non_cochee_reste_a_traiter(self):
         a = self.ligne("VIR DURAND", "840")
         Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P123XY", montant=D("10000"),
