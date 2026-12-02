@@ -56,7 +56,7 @@ class Command(BaseCommand):
             raise CommandError("Aucun compte administrateur.")
         lignes = []
         try:
-            with override_settings(ALLOWED_HOSTS=["*"], SAUVEGARDE_AUTO=False, LOYERS_AUTO=False, DEBUG=False), transaction.atomic():
+            with override_settings(ALLOWED_HOSTS=["*"], SAUVEGARDE_AUTO=False, LOYERS_AUTO=False, TACHE_QUOTIDIENNE_AUTO=False, DEBUG=False), transaction.atomic():
                 client = Client()
                 client.force_login(admin)
                 client.get("/admin/")  # premier passage : chargement du code, hors mesure

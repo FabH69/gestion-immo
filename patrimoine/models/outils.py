@@ -174,7 +174,7 @@ class ParametresMail(models.Model):
     alerte_rappels = models.BooleanField(
         "m'envoyer les rappels par mail", default=True,
         help_text="Le jour choisi sur chaque rappel (« me prévenir par mail … jours avant ») ; pour un rappel ★, aussi le jour "
-                  "même s'il n'est pas fait. Nécessite la tâche quotidienne de PythonAnywhere (onglet Tasks).")
+                  "même s'il n'est pas fait. Envoyés une fois par jour, à la première page ouverte dans l'appli.")
     accuse_au_candidat = models.BooleanField("envoyer un accusé de réception au candidat", default=True)
 
     class Meta:
@@ -288,3 +288,21 @@ class AbonnementAgenda(models.Model):
         import secrets
 
         return secrets.token_urlsafe(32)
+
+
+class ExecutionTache(models.Model):
+    """Dernier passage d'une tâche automatique lancée par l'appli elle-même (PythonAnywhere gratuit n'a pas de tâches
+    planifiées) : sert de verrou pour qu'elle ne tourne qu'une fois par jour, même si plusieurs pages s'ouvrent ensemble."""
+
+    code = models.CharField(max_length=40, unique=True)
+    jour = models.DateField("dernier jour lancé", null=True, blank=True)
+    debut = models.DateTimeField("lancée le", null=True, blank=True)
+    fin = models.DateTimeField("finie le", null=True, blank=True)
+    resultat = models.TextField("compte rendu", blank=True)
+
+    class Meta:
+        verbose_name = "tâche automatique"
+        verbose_name_plural = "tâches automatiques"
+
+    def __str__(self):
+        return f"{self.code} ({self.jour or 'jamais'})"

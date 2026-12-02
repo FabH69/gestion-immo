@@ -1,4 +1,4 @@
-"""Tâche planifiée (chaque soir, ou dans la tâche quotidienne) : récupère les opérations de chaque compte bancaire connecté à sa banque (Enable Banking).
+"""Tâche quotidienne (lancée par l'appli à la 1re page du jour, ou planifiée) : récupère les opérations de chaque compte bancaire connecté à sa banque (Enable Banking).
 Sans vous devant l'écran, les banques acceptent en général 4 récupérations par jour et par compte : une suffit."""
 from django.core.management.base import BaseCommand
 

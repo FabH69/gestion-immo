@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 
 from .. import droits, enable_banking, rapprochement
 from ..enable_banking import ErreurBanque
-from ..models import AccesBanque, CompteBancaire, ExerciceBancaire, SynchroBancaire
+from ..models import AccesBanque, CompteBancaire, ExecutionTache, ExerciceBancaire, SynchroBancaire
 
 
 
@@ -65,7 +65,8 @@ def connexion_bancaire(request):
         return redirect("connexion_bancaire")
     contexte = {**admin.site.each_context(request), "title": "Connexion à la banque", "acces": acces,
                 "adresse_retour": adresse_retour(request), "domaine": enable_banking.DOMAINE,
-                "comptes": CompteBancaire.objects.filter(actif=True).select_related("proprietaire", "synchro")}
+                "comptes": CompteBancaire.objects.filter(actif=True).select_related("proprietaire", "synchro"),
+                "tache": ExecutionTache.objects.filter(code="quotidienne").first()}
     return render(request, "patrimoine/connexion_bancaire.html", contexte)
 
 
