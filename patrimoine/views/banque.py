@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -194,6 +195,11 @@ def _choix_manuel(request, ligne, ctx):
         if not associe:
             return None, "Mouvement de trésorerie : indiquez le nom de l'associé."
         return P("tresorerie", rapprochement.VERIFIER, "Mouvement de trésorerie", associe=associe), None
+    if nature == "virement":
+        autre = next((c for c in ctx.comptes_tresorerie if str(c.pk) == post.get("compte_lie")), None)
+        if not autre:
+            return None, "Virement entre comptes : choisissez l'autre compte de trésorerie."
+        return rapprochement.proposition_virement(ligne, autre), None
     if nature == "depot":
         bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
         return (rapprochement.depot_du_bail(ligne, bail), None) if bail else (None, "Dépôt de garantie : choisissez le bail.")
@@ -211,11 +217,61 @@ def _retenir(request, ligne, p):
     if not request.POST.get("retenir") or not motif:
         return
     A = RegleRapprochement.Action
-    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER}.get(p.nature)
+    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER,
+              "virement": A.VIREMENT}.get(p.nature)
     if action:
         RegleRapprochement.objects.update_or_create(compte=ligne.compte, motif=motif, defaults={
             "action": action, "bail": p.bail if action in (A.LOYER, A.DEPOT) else None, "bien": p.bien if action == A.DEPENSE else None,
-            "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur})
+            "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur,
+            "compte_lie": p.compte_lie if action == A.VIREMENT else None})
+
+
+class _ChoixRefuse(Exception):
+    pass
+
+
+def _rechoisir(request, ligne, compte):
+    """« Changer » sur une ligne déjà rapprochée : on défait l'ancien choix et on enregistre le nouveau d'un seul coup
+    (si le nouveau choix est incomplet, rien n'est changé). Ex. un virement vers le compte de trésorerie saisi par
+    erreur en mouvement d'associé. Renvoie (proposition, alertes)."""
+    if ligne.miroir:
+        raise _ChoixRefuse(f"cette ligne a été créée par l'appli : changez le virement d'origine sur le compte "
+                           f"{ligne.compte_lie.nom if ligne.compte_lie else '(l autre compte)'}.")
+    with transaction.atomic():
+        ligne = rapprochement.derapprocher(ligne)
+        ctx = rapprochement.Contexte(compte)
+        p, erreur = _choix_manuel(request, ligne, ctx)
+        if p is not None and not p.validable:
+            p, erreur = None, erreur or "Choix incomplet : choisissez parmi les possibilités proposées."
+        if p is None:
+            raise _ChoixRefuse(erreur)
+        alertes = rapprochement.controles(ligne, p, ctx)
+        rapprochement.appliquer(ligne, p)
+        _retenir(request, ligne, p)
+    return p, alertes
+
+
+def _ajouter_mouvement(request, compte):
+    """Mouvement saisi à la main sur un compte sans relevé (intérêts d'un livret, frais…) : une ligne à rapprocher."""
+    from datetime import datetime
+
+    try:
+        jour = datetime.strptime(request.POST.get("date", ""), "%Y-%m-%d").date()
+        montant = _montant(request.POST.get("montant"))
+    except ValueError:
+        return "indiquez la date et le montant (ex. 12,50 ou -8,00)."
+    libelle = request.POST.get("libelle", "").strip()
+    if not montant or not libelle:
+        return "indiquez le libellé et un montant différent de zéro (négatif pour une sortie)."
+    if request.POST.get("sens") == "sortie":
+        montant = -abs(montant)
+    elif request.POST.get("sens") == "entree":
+        montant = abs(montant)
+    soldes.verifier(compte.pk, jour)
+    rang = LigneReleve.objects.filter(compte=compte, date=jour, montant=montant, manuelle=True).count()
+    LigneReleve.objects.create(compte=compte, date=jour, libelle=libelle[:255], montant=montant, manuelle=True,
+                               empreinte=LigneReleve.calculer_empreinte(compte.pk, jour, montant, f"{libelle} MANUELLE", rang))
+    return None
 
 
 def _choix_lcd(ligne, post, ctx):
@@ -344,6 +400,19 @@ def releve(request):
                 messages.warning(request, f"{n} ligne(s) de {annee_v} non importée(s) : la saisie {annee_v} de ce compte est verrouillée. "
                                           f"Pour les importer, {ExerciceBancaire.comment_debloquer}.")
             (messages.success if ok is not False else messages.warning)(request, f"{texte} {imp.controle}")
+            if imp.retrouvees:
+                messages.info(request, f"{imp.retrouvees} virement(s) déjà suivi(s) depuis un autre compte retrouvé(s) dans ce relevé : "
+                                       "la ligne créée par l'appli est remplacée par celle de la banque, sans doublon.")
+            return redirect(retour)
+        if action == "ajouter":
+            try:
+                erreur = _ajouter_mouvement(request, compte)
+            except soldes.AnneeVerrouillee as e:
+                erreur = str(e)
+            if erreur:
+                messages.error(request, f"Mouvement non ajouté : {erreur}")
+            else:
+                messages.success(request, "Mouvement ajouté : choisissez ce que c'est dans « Non reconnues » ou « À vérifier ».")
             return redirect(retour)
         ctx = rapprochement.Contexte(compte)
         if action == "valider_sures":
@@ -362,7 +431,10 @@ def releve(request):
                     continue
                 p = rapprochement.proposer(ligne, ctx)
                 if p.certitude == rapprochement.SURE and p.validable:
-                    rapprochement.appliquer(ligne, p)
+                    try:
+                        rapprochement.appliquer(ligne, p)
+                    except soldes.AnneeVerrouillee:
+                        continue  # virement vers un compte dont l'année est verrouillée : laissé à traiter
                     ctx = rapprochement.Contexte(compte)  # un loyer payé ou une facture reliée ne se propose plus
                     n += 1
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
@@ -378,8 +450,27 @@ def releve(request):
             messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
             return redirect(retour)
         if action == "derapprocher":
-            rapprochement.derapprocher(ligne)
-            messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} remise à traiter.")
+            try:
+                remise = rapprochement.derapprocher(ligne)
+            except soldes.AnneeVerrouillee as e:
+                messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+                return redirect(retour)
+            if remise.compte_id != compte.pk:  # ligne créée par l'appli : c'est le virement d'origine qui est remis à traiter
+                messages.success(request, f"Ligne supprimée ; le virement du {remise.date:%d/%m/%Y} est remis à traiter sur le compte "
+                                          f"{remise.compte.nom}.")
+            else:
+                messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} remise à traiter.")
+        elif action == "rechoisir" and ligne.statut != LigneReleve.Statut.A_TRAITER:
+            try:
+                p, alertes = _rechoisir(request, ligne, compte)
+            except _ChoixRefuse as e:
+                messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+            except soldes.AnneeVerrouillee as e:
+                messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+            else:
+                messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} changée : {p.titre}.")
+                for a in alertes:
+                    messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
         elif action == "joindre":
             f = request.FILES.get("piece")
             bien = next((b for b in ctx.biens if str(b.pk) == request.POST.get("bien")), None)
@@ -414,7 +505,11 @@ def releve(request):
                 messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non rapprochée : {erreur}")
             else:
                 alertes = rapprochement.controles(ligne, p, ctx)
-                rapprochement.appliquer(ligne, p)
+                try:
+                    rapprochement.appliquer(ligne, p)
+                except soldes.AnneeVerrouillee as e:
+                    messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non rapprochée : {e}")
+                    return redirect(retour)
                 _retenir(request, ligne, p)
                 messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} rapprochée : {p.titre}.")
                 for a in alertes:
@@ -428,7 +523,8 @@ def releve(request):
     ctx = rapprochement.Contexte(compte)
     for b in ctx.biens:
         b.famille_depense = rapprochement.famille_depense(b)
-    toutes = list(compte.lignes.filter(filtre).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
+    toutes = list(compte.lignes.filter(filtre).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot",
+                                                              "compte_lie").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
@@ -440,6 +536,10 @@ def releve(request):
     paires = rapprochement.allers_retours([l for l in toutes if l.nature == "tresorerie" or (getattr(l, "prop", None) and l.prop.nature == "tresorerie")])
     ignores = dict(ControleIgnore.objects.filter(code="releve_justif").values_list("cle", "cree_le"))
     for l in toutes:
+        if l.statut != LigneReleve.Statut.A_TRAITER:  # « Changer » sur une ligne rapprochée : le choix actuel pré-rempli
+            l.prop = rapprochement.Proposition(l.nature, rapprochement.VERIFIER, l.get_nature_display(), associe=l.associe,
+                                               pret=l.pret, bien=l.bien, piece=l.piece, agence=l.agence, compte_lie=l.compte_lie,
+                                               bail=l.versement.bail if l.versement_id else None)
         l.retour = paires.get(l.pk)
         l.a_justifier = rapprochement.a_justifier(l)
         l.justif_ignore = ignores.get(f"ligne:{l.pk}") if l.a_justifier else None
@@ -458,7 +558,7 @@ def releve(request):
         "chantiers_en_cours": sorted({immos_en_cours.nom_chantier(a) for a in immos_en_cours.acomptes(
             [b for b in ctx.biens if b.famille_depense == "rubrique"])}),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
-        "associes": compte.noms_associes,
+        "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,

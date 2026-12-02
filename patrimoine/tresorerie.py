@@ -97,6 +97,13 @@ def solde_actuel(compte):
         if jour > imp.date_fin:
             origine += f", plus les lignes arrivées jusqu'au {jour:%d/%m/%Y}"
         return SoldeActuel(compte, jour, solde.quantize(Decimal("0.01")), origine, derniere)
+    depart = compte.date_solde_initial
+    if depart and compte.solde_initial is not None and (derniere is None or derniere <= depart):
+        return SoldeActuel(compte, depart, compte.solde_initial, f"solde de départ indiqué sur le compte le {depart:%d/%m/%Y}", derniere)
+    if depart and compte.solde_initial is not None:
+        solde = compte.solde_initial + _somme(lignes.filter(date__gt=depart, date__lte=derniere))
+        return SoldeActuel(compte, derniere, solde.quantize(Decimal("0.01")),
+                           f"solde de départ du {depart:%d/%m/%Y} plus les mouvements suivis depuis", derniere)
     if derniere is None:
         return None
     c = soldes.controle(compte, derniere.year)
