@@ -1,8 +1,9 @@
 """Contrôle du solde d'un compte bancaire, année par année, et reprise du solde au 31/12 dans le bilan.
 
 Pour chaque compte et chaque année :
-- solde au 1/1 : le solde au 31/12 de l'année d'avant ; pour la première année suivie, celui que donne le premier
-  relevé importé (solde de début, ramené au 1/1) ou celui saisi à la main ;
+- solde au 1/1 : le solde au 31/12 de l'année d'avant ; pour la première année suivie, le solde de départ indiqué sur
+  le compte (ramené au 1/1 avec les lignes connues jusqu'à sa date), celui que donne le premier relevé importé (solde
+  de début, ramené au 1/1) ou celui saisi à la main ;
 - mouvements de l'année : les lignes du relevé importées (rapprochées ou non) si le compte en a cette année-là, sinon
   ce qui est saisi dans l'appli sur les biens du compte (loyers reçus, factures payées, échéances de prêt, dépôts rendus) ;
 - solde de la banque : celui du relevé importé le plus proche du 31/12 (ramené au 31/12 avec les lignes connues), ou
@@ -116,6 +117,8 @@ def prets_du_compte(compte, biens=None):
     """Prêts dont les échéances passent par ce compte : ceux du titulaire, limités aux biens du compte s'ils sont cochés."""
     from .models import Pret
 
+    if compte.placement:  # compte de trésorerie : aucun prêt n'y passe
+        return Pret.objects.none()
     p = compte.proprietaire
     prets = Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p))
     if not compte.tous_les_biens:
@@ -146,6 +149,8 @@ def mouvements_saisis(compte, annee):
 
 
 def _a_des_donnees(compte, annee):
+    if compte.date_solde_initial and compte.date_solde_initial.year <= annee:
+        return True
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
     if ex and (ex.solde_initial is not None or ex.solde_final is not None):
         return True
@@ -157,8 +162,15 @@ def controle(compte, annee, _profondeur=0):
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
     c = Controle(compte=compte, annee=annee, exercice=ex)
     debut, fin = date(annee, 1, 1), date(annee, 12, 31)
+    # Solde de départ indiqué sur le compte, l'année de sa date : ramené au 1/1 avec les lignes jusqu'à cette date
+    depart = compte.date_solde_initial
+    if depart and depart.year == annee and compte.solde_initial is not None:
+        c.initial, c.initial_reprise = compte.solde_initial - _somme(_lignes(compte, debut, depart)), True
+        c.origine_initial = f"solde de départ du compte ({_fr(compte.solde_initial).lstrip('+')} le {depart:%d/%m/%Y})"
+        if _lignes(compte, debut, depart).exists():
+            c.origine_initial += ", moins les lignes jusqu'à cette date"
     # Solde au 1/1 : le 31/12 de l'année d'avant, s'il est connu
-    if _profondeur < PROFONDEUR and _a_des_donnees(compte, annee - 1):
+    if c.initial is None and _profondeur < PROFONDEUR and _a_des_donnees(compte, annee - 1):
         avant = controle(compte, annee - 1, _profondeur + 1)
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
