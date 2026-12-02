@@ -1,5 +1,5 @@
 """Les deux façons d'encaisser : « Encaisser le mois » (saisie) et « Relevé de banque » (import et rapprochement)."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -244,19 +244,33 @@ def _choix_conciergerie(ligne, post, ctx):
 
     if ligne.montant <= 0:
         return None, "Un reversement de la conciergerie est une entrée d'argent."
-    lot = next((l for l in ctx.lots_lcd if str(l.pk) == post.get("lot_conciergerie")), None)
-    try:
-        annee, mois = (int(x) for x in post.get("mois_conciergerie", "").split("-")[:2])
-        mois = d(annee, mois, 1)
+    from datetime import timedelta
+
+    lot = next((l for l in ctx.lots_lcd if str(l.pk) == post.get("lot_conciergerie")), None) or (
+        ctx.lots_lcd[0] if len(ctx.lots_lcd) == 1 else None)
+    try:  # « 2026-04 » (champ mois), « 04/2026 » ; vide : le mois précédant le virement
+        saisi = post.get("mois_conciergerie", "").strip()
+        if not saisi:
+            mois = (ligne.date.replace(day=1) - timedelta(days=1)).replace(day=1)
+        elif "/" in saisi:
+            m, a = saisi.split("/")[-2:]
+            mois = d(int(a), int(m), 1)
+        else:
+            annee, m = saisi.split("-")[:2]
+            mois = d(int(annee), int(m), 1)
     except ValueError:
-        return None, "Reversement de la conciergerie : indiquez le mois des séjours."
+        return None, f"Reversement de la conciergerie : mois des séjours « {post.get('mois_conciergerie')} » illisible (ex. 2026-04)."
     if not lot:
         return None, "Reversement de la conciergerie : choisissez le logement."
     proposee, reservations, facture, _ = rapprochement.repartition_conciergerie(ligne, lot, mois, ctx)
     repartition = {}
+    noms = {"brut": "brut", "commission": "commission", "menage": "ménages", "autres": "autres frais"}
     for cle in rapprochement.CLES_CONCIERGERIE:
         saisi = post.get(f"{cle}_conciergerie", "").strip()
-        repartition[cle] = (_montant(saisi) or Decimal(0)) if saisi else proposee[cle]
+        try:
+            repartition[cle] = (_montant(saisi) or Decimal(0)) if saisi else proposee[cle]
+        except ValueError:
+            return None, f"Reversement de la conciergerie : montant « {saisi} » illisible pour {noms[cle]}."
     if repartition["brut"] != proposee["brut"] and reservations:
         reservations = []  # brut corrigé à la main : une réservation du mois est créée à ce brut
     return rapprochement.Proposition("conciergerie", rapprochement.VERIFIER, f"Reversement de la conciergerie – {lot}", bien=lot.bien,
@@ -274,6 +288,13 @@ def _montant_cherche(mot):
         return Decimal(texte).quantize(Decimal("0.01"))
     except InvalidOperation:
         return None
+
+
+def _erreur_sous_la_ligne(request, ligne, erreur):
+    """L'erreur s'affiche aussi sur la ligne, formulaire « Changer » ouvert : le message du haut de page passait inaperçu."""
+    erreurs = request.session.get("erreurs_releve", {})
+    erreurs[str(ligne.pk)] = erreur
+    request.session["erreurs_releve"] = erreurs
 
 
 def releve(request):
@@ -343,7 +364,8 @@ def releve(request):
             soldes.verifier(compte.pk, ligne.date)
         except soldes.AnneeVerrouillee as e:
             messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
-            return redirect(retour)
+            _erreur_sous_la_ligne(request, ligne, str(e))
+            return redirect(f"{retour}#ligne-{ligne.pk}")
         if action == "derapprocher":
             rapprochement.derapprocher(ligne)
             messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} remise à traiter.")
@@ -379,6 +401,8 @@ def releve(request):
                 p, erreur = None, erreur or "Choix incomplet : choisissez parmi les possibilités proposées."
             if p is None:
                 messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non rapprochée : {erreur}")
+                _erreur_sous_la_ligne(request, ligne, erreur)
+                return redirect(f"{retour}#ligne-{ligne.pk}")
             else:
                 alertes = rapprochement.controles(ligne, p, ctx)
                 rapprochement.appliquer(ligne, p)
@@ -397,8 +421,11 @@ def releve(request):
         b.famille_depense = rapprochement.famille_depense(b)
     toutes = list(compte.lignes.filter(filtre).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
+    erreurs = request.session.pop("erreurs_releve", {})
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
+        l.erreur = erreurs.get(str(l.pk), "")
+        l.mois_defaut = (l.date.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")  # reversement : mois précédent
     compte_onglets = {"a_verifier": [l for l in a_traiter if l.prop.certitude == rapprochement.VERIFIER],
                       "sures": [l for l in a_traiter if l.prop.certitude == rapprochement.SURE],
                       "aucune": [l for l in a_traiter if l.prop.certitude == rapprochement.AUCUNE],
