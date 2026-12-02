@@ -3,7 +3,9 @@
 Chaque bien a un régime (location nue, SCI à l'IR, LMNP, LMP, société à l'IR ou à l'IS) et une option micro ou réel.
 Les montants viennent des mêmes calculs que les autres pages : annexe 2072 pour les revenus fonciers (loyers encaissés,
 factures codées, forfait, intérêts), bilan LMNP pour le meublé (loyers ou réservations, charges, intérêts).
-Seuils : règles en vigueur depuis les revenus 2025 (loi du 19 novembre 2024 sur les meublés de tourisme).
+Seuils : règles en vigueur depuis les revenus 2025 (loi du 19 novembre 2024 sur les meublés de tourisme), plafond du
+micro-BIC des meublés classiques et classés actualisé à 83 600 € pour les revenus 2026 à 2028 (actualisation triennale
+de l'article 50-0 du CGI, BOFiP du 19 août 2026). Le plafond du meublé de tourisme non classé reste à 15 000 €.
 """
 from decimal import Decimal
 
@@ -17,7 +19,8 @@ ZERO = Decimal("0.00")
 # --- seuils (revenus 2025 et suivants) ---------------------------------------------------------------------------------
 MICRO_FONCIER = Decimal("15000")          # recettes brutes foncières du foyer
 ABATTEMENT_MICRO_FONCIER = Decimal("30")
-MICRO_BIC_CLASSIQUE = Decimal("77700")    # meublé classique et meublé de tourisme classé (abattement 50 %)
+MICRO_BIC_CLASSIQUE = Decimal("83600")    # meublé classique, tourisme classé, chambres d'hôtes (abattement 50 %), revenus 2026 à 2028
+MICRO_BIC_CLASSIQUE_PAR_ANNEE = {2025: Decimal("77700")}  # plafonds des années précédentes (revenus 2025 : 77 700 €)
 MICRO_BIC_NON_CLASSE = Decimal("15000")   # meublé de tourisme non classé (abattement 30 %)
 SEUIL_LMP = Decimal("23000")              # recettes meublées du foyer (et supérieures aux autres revenus d'activité)
 PART_MEUBLE_SCI = Decimal("10")           # % de recettes meublées au-delà duquel une SCI risque l'IS
@@ -158,13 +161,21 @@ def alertes_bien(bien):
     return a
 
 
+def micro_bic_classique(annee=None):
+    """Plafond du micro-BIC (meublé classique, tourisme classé) pour l'année de revenus : 77 700 € jusqu'en 2025, 83 600 € ensuite."""
+    if annee is not None and annee <= 2025:
+        return MICRO_BIC_CLASSIQUE_PAR_ANNEE[2025]
+    return MICRO_BIC_CLASSIQUE
+
+
 def _euros(m):
     return f"{m:,.0f} €".replace(",", " ")
 
 
-def alertes_seuils(lignes):
+def alertes_seuils(lignes, annee=None):
     """Seuils calculés sur l'ensemble des biens du foyer (biens en nom propre, plus la part des SCI à l'IR)."""
     a = []
+    plafond_bic = micro_bic_classique(annee)
     # micro-foncier : loyers bruts du foyer (location nue + part des SCI à l'IR)
     foncier = sum((l["recettes"] for l in lignes if l["bien"].regime_fiscal == "nu"), ZERO)
     foncier += sum((l["recettes"] * (l["bien"].proprietaire.pourcentage_detention or 0) / 100
@@ -186,13 +197,13 @@ def alertes_seuils(lignes):
     non_classe = sum((l["par_categorie"].get("non_classe", ZERO) for l in meubles), ZERO)
     micro_bic = [l["bien"] for l in meubles if l["bien"].micro]
     if micro_bic:
-        if total_meuble > MICRO_BIC_CLASSIQUE:
+        if total_meuble > plafond_bic:
             a.append(_alerte("rouge", f"Micro-BIC impossible : les recettes meublées ({_euros(total_meuble)}) dépassent "
-                                      f"{_euros(MICRO_BIC_CLASSIQUE)}. Passez au réel (liasse 2031)."))
+                                      f"{_euros(plafond_bic)}. Passez au réel (liasse 2031)."))
         elif non_classe > MICRO_BIC_NON_CLASSE:
             a.append(_alerte("rouge", f"Micro-BIC impossible : la courte durée non classée rapporte {_euros(non_classe)}, au-delà "
                                       f"de {_euros(MICRO_BIC_NON_CLASSE)}. Passez au réel, ou faites classer le logement."))
-        elif total_meuble > MICRO_BIC_CLASSIQUE * PROCHE or non_classe > MICRO_BIC_NON_CLASSE * PROCHE:
+        elif total_meuble > plafond_bic * PROCHE or non_classe > MICRO_BIC_NON_CLASSE * PROCHE:
             a.append(_alerte("orange", "Vous approchez du plafond du micro-BIC : "
                                        f"{_euros(total_meuble)} de recettes meublées, dont {_euros(non_classe)} en courte durée non classée."))
 
@@ -223,10 +234,11 @@ def synthese(annee):
         lignes.append({"bien": b, **chiffres, "formulaire": nom_form, "aide": aide, "lien": url, "libelle_lien": libelle_lien,
                        "lots": [{"lot": l, "categorie": _libelle_lot(l)} for l in b.lots.all() if not l.vendu],
                        "alertes": alertes_bien(b)})
-    seuils = alertes_seuils(lignes)
+    seuils = alertes_seuils(lignes, annee)
     total = {k: sum((l[k] for l in lignes), ZERO) for k in ("recettes", "charges", "resultat")}
     nb_alertes = sum(len(l["alertes"]) for l in lignes) + len(seuils)
-    return {"lignes": lignes, "seuils": seuils, "total": total, "nb_alertes": nb_alertes}
+    return {"lignes": lignes, "seuils": seuils, "total": total, "nb_alertes": nb_alertes,
+            "plafond_micro_bic": micro_bic_classique(annee)}
 
 
 def _libelle_lot(lot):
