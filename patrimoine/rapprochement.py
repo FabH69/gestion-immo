@@ -505,7 +505,9 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
             quand, mot = f" (entrée le {bail.date_debut:%d/%m/%Y})", "du mois d'entrée au prorata"
         else:
             quand, mot = "", "de ce mois"
-        return Proposition("loyer", VERIFIER, f"Loyer {periode:%m/%Y}{quand}{caf} : {qui}",
+        # nom reconnu + loyer plein du mois du virement (pas un prorata) : aussi sûr qu'un loyer déjà créé
+        certitude = SURE if nomme and not quand and periode == ligne.date.replace(day=1) else VERIFIER
+        return Proposition("loyer", certitude, f"Loyer {periode:%m/%Y}{quand}{caf} : {qui}",
                            f"{base} ; loyer {mot} ({_e(manquant.total)}), pas encore créé : il le sera en validant",
                            bail=bail, parts=[(manquant, m)], mode=mode), True
     if not restes:
@@ -528,6 +530,40 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
                        bail=bail, parts=parts, mode=mode), False
 
 
+MARGE_BAIL = timedelta(days=45)  # premier loyer payé un peu avant l'entrée, dernier un peu après le départ
+
+
+def _bail_couvre(bail, jour):
+    """Le virement tombe pendant le bail (à 45 jours près)."""
+    return ((not bail.date_debut or bail.date_debut - MARGE_BAIL <= jour)
+            and (not bail.date_fin or jour <= bail.date_fin + MARGE_BAIL))
+
+
+def _hors_periode(ligne, nommes, ctx):
+    """Le locataire nommé n'avait pas encore (ou n'avait plus) ce bail à la date du virement : il payait un autre logement
+    (ancien bail pas encore saisi, autre lot) ou la date du bail est fausse. Aucune avance proposée : on fait choisir."""
+    b = min(nommes, key=lambda x: min(abs((x.date_debut - ligne.date).days) if x.date_debut else 10 ** 6,
+                                      abs((x.date_fin - ligne.date).days) if x.date_fin else 10 ** 6))
+    qui = f"{', '.join(str(l) for l in b.locataires.all())}"
+    if b.date_debut and ligne.date < b.date_debut:
+        quand = f"son bail sur {b.lot} ne commence que le {b.date_debut:%d/%m/%Y}"
+    else:
+        quand = f"son bail sur {b.lot} s'est terminé le {b.date_fin:%d/%m/%Y}"
+    autres = [x for x in ctx.baux if _bail_couvre(x, ligne.date) and x not in nommes]
+    # un autre bail en cours à cette date attend exactement ce montant (logement d'avant, bail au nom du conjoint…) : on le propose
+    bons = [p for p, bon in (_loyer_montant(ligne, x, False, ctx, ligne.montant) for x in autres) if bon and p.bail]
+    if len(bons) == 1:
+        p = bons[0]
+        p.certitude = VERIFIER
+        p.pourquoi = (f"{qui} : {quand} ; ce bail-ci, en cours à cette date, attend exactement ce montant ({p.pourquoi}) : "
+                      "vérifiez que c'est bien le logement qu'il payait")
+        return p
+    return Proposition("loyer", VERIFIER, f"Hors bail : {qui} au {ligne.date:%d/%m/%Y}",
+                       f"nom reconnu, mais {quand} : ce n'est pas une avance. Il payait sans doute un autre logement "
+                       "(saisissez son ancien bail) ou la date du bail est à corriger ; sinon choisissez le bail avec « Changer »",
+                       choix=autres or nommes)
+
+
 def _loyer(ligne, ctx):
     nommes = _baux_nommes(ligne, ctx)
     for v in ctx.versements:  # paiement déjà saisi à la main : on le relie au lieu d'en créer un second
@@ -535,6 +571,11 @@ def _loyer(ligne, ctx):
             qui = ", ".join(str(l) for l in v.bail.locataires.all()) or str(v.bail)
             return Proposition("loyer", SURE if nommes else VERIFIER, f"Déjà saisi : paiement du {v.date:%d/%m/%Y} de {qui}",
                                "même montant, date proche : on le relie, sans doublon", bail=v.bail, versement=v)
+    if nommes:
+        pendant = [b for b in nommes if _bail_couvre(b, ligne.date)]
+        if not pendant:  # nom reconnu, mais son bail commence après (ou finit avant) la date du virement : pas une avance
+            return _hors_periode(ligne, nommes, ctx)
+        nommes = pendant
     actifs = [b for b in nommes if b.actif] or nommes
     if len(actifs) == 1:
         return _loyer_du_bail(ligne, actifs[0], True, ctx)

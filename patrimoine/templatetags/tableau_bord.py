@@ -161,6 +161,7 @@ ICONES = {
     "dossiers": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     "saisie": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     "evolution": '<path d="M4 20V10M10 20V6M16 20v-8M22 20H2"/><path d="m3 7 6-4 6 5 6-4"/>',
+    "juridique": '<path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
     "facture": '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
     "booking": '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',
     "banque": '<path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/>',
@@ -261,6 +262,9 @@ AIDES_MENU = {
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
+    "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
+                  "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "
+                  "passe sous zéro est signalé sur l'accueil.",
     "Comptes bancaires": "Un compte par compte en banque, avec sa façon d'être suivi : saisie ou relevé de banque. La règle fiscale "
                          "(trésorerie pour la 2044 et la 2072, engagement pour l'IS et la 2031) est déduite du propriétaire. Un même "
                          "propriétaire peut avoir plusieurs comptes : cochez sur chacun les biens qu'il gère.",
@@ -296,10 +300,14 @@ def _menu_compta():
     return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
             ("saisie", "Toutes les factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
             ("evolution", "Évolution des dépenses", r("evolution_depenses"), [r("evolution_depenses")], []),
+            # juridique des sociétés : rapport de gestion, assemblée annuelle, PV, calendrier
+            ("juridique", "Juridique", r("juridique"), [r("juridique")], []),
             # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
             ("banque", "Banque", r("releve_banque"), [r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
-                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire")],
-             [("Relevé de banque", r("releve_banque")), ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
+                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
+                                                      r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")],
+             [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
+              ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
             ("regimes", "Réglages fiscaux", r("regimes_fiscaux"), [r("regimes_fiscaux")], [])]
 
@@ -356,7 +364,7 @@ def menu_lateral(context):
     module_du_lien = {"biens": "biens", "locataires": "locataires", "baux": "baux", "loyers": "loyers",
                       "candidatures": "relocation", "annonces": "relocation", "cles": "relocation", "lcd": "lcd",
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
-                      "dossiers": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "regimes": "compta",
+                      "dossiers": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
                       "rappels": "outils"}
     groupes, actif_trouve = [], False
     for titre, liens in _menu():

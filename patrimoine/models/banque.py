@@ -384,3 +384,57 @@ class SynchroBancaire(models.Model):
     @property
     def bientot_expire(self):
         return self.connecte and self.jours_restants is not None and self.jours_restants < 15
+
+
+class OperationPrevue(models.Model):
+    """Encaissement ou décaissement à venir que l'appli ne connaît pas d'elle-même (impôt sur le revenu, CFE, travaux,
+    apport d'un associé…), ponctuel ou qui revient : il entre dans la prévision de trésorerie du compte. Les loyers
+    attendus, les échéances de prêt, les dépenses récurrentes et les factures à payer y sont déjà sans rien saisir."""
+
+    class Sens(models.TextChoices):
+        SORTIE = "sortie", "Décaissement (argent qui sort)"
+        ENTREE = "entree", "Encaissement (argent qui arrive)"
+
+    class Repetition(models.TextChoices):
+        UNE_FOIS = "une_fois", "Une seule fois"
+        MENSUELLE = "mensuelle", "Chaque mois"
+        TRIMESTRIELLE = "trimestrielle", "Chaque trimestre"
+        ANNUELLE = "annuelle", "Chaque année"
+
+    PAS = {"mensuelle": 1, "trimestrielle": 3, "annuelle": 12}
+
+    compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="operations_prevues")
+    libelle = models.CharField("objet", max_length=150, help_text="Ex. « Impôt sur le revenu », « CFE », « Apport de Paul »")
+    sens = models.CharField(max_length=10, choices=Sens.choices, default=Sens.SORTIE)
+    montant = models.DecimalField("montant (€)", max_digits=12, decimal_places=2, help_text="Toujours positif : le sens dit s'il entre ou sort")
+    date = models.DateField("date prévue", help_text="Date du (premier) passage sur le compte")
+    repetition = models.CharField("répétition", max_length=15, choices=Repetition.choices, default=Repetition.UNE_FOIS)
+    fin = models.DateField("dernière fois", null=True, blank=True, help_text="Vide : sans fin")
+    notes = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "opération prévue"
+        verbose_name_plural = "opérations prévues"
+        ordering = ["compte", "date"]
+
+    def __str__(self):
+        return f"{self.libelle} ({self.date:%d/%m/%Y})"
+
+    @property
+    def montant_signe(self):
+        return self.montant if self.sens == self.Sens.ENTREE else -self.montant
+
+    def dates(self, du, au):
+        """Dates de passage comprises entre du (exclu) et au (inclus)."""
+        from .communs import _ajouter_mois
+
+        if self.repetition == self.Repetition.UNE_FOIS:
+            return [self.date] if du < self.date <= au else []
+        limite = min(au, self.fin) if self.fin else au
+        res, n, d = [], 0, self.date
+        while d <= limite and n < 1200:
+            if d > du:
+                res.append(d)
+            n += 1
+            d = _ajouter_mois(self.date, n * self.PAS[self.repetition])
+        return res
