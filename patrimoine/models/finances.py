@@ -566,7 +566,8 @@ class PieceComptable(models.Model):
         ("Charges financières", [("interets_debit", "Intérêts débiteurs")]),
         ("Produits financiers", [("produits_fin", "Produits financiers")]),
         ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
-        ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)")]),
+        ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)"),
+                             ("acompte_immo", "Acompte sur immobilisation (en cours)")]),
     ]
     LIBELLES_RUBRIQUES = {code: libelle for _, rubriques in RUBRIQUES for code, libelle in rubriques}
     # rubriques de produits (intérêts reçus) : saisies en positif, elles viennent en déduction des charges du récapitulatif
@@ -625,6 +626,18 @@ class PieceComptable(models.Model):
                                              "(la pièce mère porte le PDF)")
     import_fec = models.ForeignKey("ImportFEC", null=True, blank=True, on_delete=models.SET_NULL, related_name="pieces",
                                    editable=False, verbose_name="reprise FEC", help_text="Créée par l'import de ce FEC")
+    # acompte sur immobilisation (compte 238) : ni charge ni amorti, il attend la facture définitive
+    chantier = models.CharField("chantier (immo en cours)", max_length=120, blank=True,
+                                help_text="Acompte sur immobilisation : nom du chantier ou de l'achat (ex. « Cuisine Chazay ») ; "
+                                          "les acomptes d'un même chantier sont regroupés")
+    devis_total = models.DecimalField("montant total du devis (€)", max_digits=12, decimal_places=2, null=True, blank=True,
+                                      help_text="Acompte sur immobilisation : sert à afficher le solde restant à payer")
+    immo_finale = models.ForeignKey("Immobilisation", null=True, blank=True, on_delete=models.SET_NULL, related_name="acomptes",
+                                    editable=False, verbose_name="immobilisation créée",
+                                    help_text="Acompte soldé : il fait partie de la valeur de cette immobilisation")
+    en_cours_garde = models.PositiveSmallIntegerField("gardé en cours au 31/12 de", null=True, blank=True, editable=False,
+                                                      help_text="Décision prise avant de valider le bilan : l'acompte reste en "
+                                                                "immobilisation en cours à la clôture de cette année")
 
     class Meta:
         verbose_name = "facture / pièce comptable"

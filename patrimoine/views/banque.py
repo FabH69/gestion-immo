@@ -11,8 +11,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from .. import droits, rapprochement, soldes, tresorerie
-from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
+from .. import droits, immos_en_cours, rapprochement, soldes, tresorerie
+from ..models import (CompteBancaire, ControleIgnore, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
 from .synchro_banque import contexte_releve
@@ -124,7 +124,7 @@ def _choix_manuel(request, ligne, ctx):
     P = rapprochement.Proposition
     nature, post = request.POST.get("nature"), request.POST
     debit = ligne.montant < 0
-    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense") and not debit:
+    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense", "acompte_immo") and not debit:
         sens = "reçu (crédit)" if debit else "sorti (débit)"
         return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
@@ -159,6 +159,20 @@ def _choix_manuel(request, ligne, ctx):
             return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
         return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=post.get("fournisseur", "").strip(),
                  rubrique=rubrique), None
+    if nature == "acompte_immo":
+        bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien_immo")), None)
+        if not bien:
+            return None, "Acompte sur immobilisation : choisissez le bien (en LMNP ou en société)."
+        if rapprochement.famille_depense(bien) != "rubrique":
+            return None, (f"{bien} n'est ni en LMNP ni en société : ses travaux ne s'amortissent pas, choisissez plutôt "
+                          "« une dépense à créer » (ligne 9 de la 2044 / 2072).")
+        chantier = post.get("chantier", "").strip()
+        try:
+            devis = _montant(post.get("devis_total", ""))
+        except ValueError:
+            return None, "Montant du devis illisible (ex. 12 500,00)."
+        return P("acompte_immo", rapprochement.VERIFIER, f"Acompte sur immobilisation{' : ' + chantier if chantier else ''}", bien=bien,
+                 fournisseur=post.get("fournisseur_immo", "").strip(), chantier=chantier, devis_total=devis), None
     if nature == "avoir":
         facture = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien")), None) or (facture.bien if facture else None)
@@ -332,6 +346,21 @@ def _montant_cherche(mot):
         return None
 
 
+def _ignorer_justificatif(request, ligne, ignorer):
+    from .. import controles
+
+    cle = f"ligne:{ligne.pk}"
+    if ignorer:
+        libelle = f"{ligne.compte.nom} – {ligne.date:%d/%m/%Y} {ligne.libelle[:60]} : {abs(ligne.montant):.2f} €".replace(".", ",")
+        ControleIgnore.objects.get_or_create(code="releve_justif", cle=cle, defaults={"libelle": libelle[:200]})
+        messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} : justificatif non demandé (noté le "
+                                  f"{timezone.localdate():%d/%m/%Y}, visible dans Contrôles).")
+    else:
+        ControleIgnore.objects.filter(code="releve_justif", cle=cle).delete()
+        messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} : justificatif de nouveau demandé.")
+    controles.oublier()
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
     compte = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None) or next(
@@ -411,6 +440,10 @@ def releve(request):
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
             return redirect(retour)
         ligne = get_object_or_404(LigneReleve, pk=request.POST.get("ligne"), compte=compte)
+        if action in ("ignorer_justificatif", "exiger_justificatif"):
+            # pas de facture pour cette sortie (cas voulu) : plus d'alerte, avec la date notée (page Contrôles) ; rétablissable
+            _ignorer_justificatif(request, ligne, action == "ignorer_justificatif")
+            return redirect(retour)
         try:
             soldes.verifier(compte.pk, ligne.date)
         except soldes.AnneeVerrouillee as e:
@@ -501,6 +534,7 @@ def releve(request):
                       "faites": [l for l in toutes if l.statut != LigneReleve.Statut.A_TRAITER], "toutes": toutes}
     onglet = request.GET.get("onglet") or ("a_verifier" if compte_onglets["a_verifier"] else "sures" if compte_onglets["sures"] else "aucune")
     paires = rapprochement.allers_retours([l for l in toutes if l.nature == "tresorerie" or (getattr(l, "prop", None) and l.prop.nature == "tresorerie")])
+    ignores = dict(ControleIgnore.objects.filter(code="releve_justif").values_list("cle", "cree_le"))
     for l in toutes:
         if l.statut != LigneReleve.Statut.A_TRAITER:  # « Changer » sur une ligne rapprochée : le choix actuel pré-rempli
             l.prop = rapprochement.Proposition(l.nature, rapprochement.VERIFIER, l.get_nature_display(), associe=l.associe,
@@ -508,6 +542,8 @@ def releve(request):
                                                bail=l.versement.bail if l.versement_id else None)
         l.retour = paires.get(l.pk)
         l.a_justifier = rapprochement.a_justifier(l)
+        l.justif_ignore = ignores.get(f"ligne:{l.pk}") if l.a_justifier else None
+        l.a_justifier = l.a_justifier and not l.justif_ignore
         l.joindre = rapprochement.peut_joindre(l) and not (l.piece_id and l.piece.fichier)
     sans_justificatif = sum(1 for l in toutes if l.a_justifier)
     annee = an or int(request.GET.get("annee") or (timezone.localdate().year - (1 if timezone.localdate().month <= 4 else 0)))
@@ -518,6 +554,9 @@ def releve(request):
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "lots_lcd": ctx.lots_lcd, "reservations_lcd": sorted(ctx.reservations, key=lambda r: r.arrivee, reverse=True)[:100],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
+        "biens_immo": [b for b in ctx.biens if b.famille_depense == "rubrique"],
+        "chantiers_en_cours": sorted({immos_en_cours.nom_chantier(a) for a in immos_en_cours.acomptes(
+            [b for b in ctx.biens if b.famille_depense == "rubrique"])}),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
         "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],

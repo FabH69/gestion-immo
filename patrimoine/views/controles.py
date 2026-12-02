@@ -19,6 +19,9 @@ def controles(request):
         par_niveau.append({"code": niveau, "titre": titre, "cartes": cartes})
     bons = [r for r in resultats if not r["nombre"]]
     premiere = next((r["code"] for n in par_niveau for r in n["cartes"]), None)
+    ouvrir = request.GET.get("ouvrir")  # lien de l'accueil : la carte du contrôle concerné s'ouvre
+    if any(r["code"] == ouvrir for n in par_niveau for r in n["cartes"]):
+        premiere = ouvrir
     return render(request, "patrimoine/controles.html", {
         **admin.site.each_context(request), "title": "Contrôles", "niveaux": par_niveau, "bons": bons, "premiere": premiere,
         "nb_bloquant": len(par_niveau[0]["cartes"]), "nb_completer": len(par_niveau[1]["cartes"]), "nb_bons": len(bons),

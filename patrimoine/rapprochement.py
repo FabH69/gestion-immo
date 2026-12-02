@@ -69,6 +69,8 @@ class Proposition:
     facture: object = None  # reversement de la conciergerie : sa facture du mois déjà enregistrée (pièce principale)
     compte_lie: object = None  # virement entre comptes de trésorerie : l'autre compte
     contrepartie: object = None  # virement entre comptes : la ligne déjà là sur l'autre compte
+    chantier: str = ""  # acompte sur immobilisation : chantier qui regroupe les acomptes
+    devis_total: object = None  # acompte sur immobilisation : montant total du devis
 
     @property
     def validable(self):
@@ -809,7 +811,8 @@ NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("f
                  ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
                  ("tresorerie", "un mouvement de trésorerie"), ("virement", "un virement depuis ou vers un autre compte de trésorerie"),
                  ("agence", "un acompte de l'agence"),
-                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"), ("ignore", "à ignorer")]
+                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"),
+                 ("acompte_immo", "un acompte sur immobilisation"), ("ignore", "à ignorer")]
 
 
 def controles(ligne, p, ctx):
@@ -896,6 +899,15 @@ def appliquer(ligne, p):
                                               montant=-ligne.montant, notes="Créée depuis le relevé de banque",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
+    elif p.nature == "acompte_immo":
+        # acompte sur travaux ou achat à immobiliser (compte 238) : ni charge ni amorti, il attend la facture définitive
+        chantier = (p.chantier or p.fournisseur or ligne.libelle)[:120]
+        piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date, rubrique="acompte_immo",
+                                              fournisseur=(p.fournisseur or ligne.libelle)[:150],
+                                              libelle=f"Acompte : {chantier}"[:200], montant=-ligne.montant, chantier=chantier,
+                                              devis_total=p.devis_total, notes="Acompte sur immobilisation créé depuis le relevé de banque")
+        ligne.piece, ligne.cree = piece, True
+        ligne.note = f"Immo en cours : {chantier}"[:255]
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
@@ -1085,7 +1097,12 @@ def derapprocher_simple(ligne):
         ligne.mouvement_depot.delete()
     if ligne.piece_id:
         if ligne.cree:
+            immo = ligne.piece.immo_finale  # acompte déjà repris dans une immobilisation : sa valeur est recalculée
             ligne.piece.delete()
+            if immo is not None:
+                from .immos_en_cours import recalculer
+
+                recalculer(immo)
         else:
             for x in lignes_de_la_facture(ligne.piece):
                 x.date_paiement = ligne.date_paiement_avant
@@ -1102,9 +1119,21 @@ class PieceRefusee(Exception):
     pass
 
 
+# frais et intérêts prélevés par la banque : le relevé est la pièce, pas de facture à demander
+RUBRIQUES_SANS_FACTURE = {"frais_bancaires", "interets_debit"}
+
+
+def justificatif_inutile(ligne):
+    """Dépense prélevée par la banque du compte (frais, agios) : le relevé suffit comme justificatif."""
+    p, banque = ligne.piece, (ligne.compte.banque or "").strip().lower()
+    return p.rubrique in RUBRIQUES_SANS_FACTURE or bool(banque and (p.fournisseur or "").strip().lower() == banque)
+
+
 def a_justifier(ligne):
-    """Sortie d'argent (ou avoir remboursé) rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif."""
-    return (ligne.montant < 0 or ligne.nature == LigneReleve.Nature.AVOIR) and ligne.statut == LigneReleve.Statut.RAPPROCHEE and bool(ligne.piece_id) and not ligne.piece.fichier
+    """Sortie d'argent (ou avoir remboursé) rapprochée d'une facture ou d'une dépense qui n'a pas encore son justificatif
+    (hors frais de la banque du compte, justifiés par le relevé)."""
+    return ((ligne.montant < 0 or ligne.nature == LigneReleve.Nature.AVOIR) and ligne.statut == LigneReleve.Statut.RAPPROCHEE
+            and bool(ligne.piece_id) and not ligne.piece.fichier and not justificatif_inutile(ligne))
 
 
 def peut_joindre(ligne):

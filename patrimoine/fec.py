@@ -202,7 +202,7 @@ def cibles(dossier):
     if par_rubrique(dossier):
         choix = [(f"rubrique:{code}", f"{titre + ' · ' if titre and titre != 'Autre' else ''}{libelle}")
                  for titre, rubriques in PieceComptable.RUBRIQUES for code, libelle in rubriques
-                 if code not in ("immobilisation", "pret")]
+                 if code not in ("immobilisation", "acompte_immo", "pret")]
     else:
         choix = [(f"ligne:{code}", libelle) for code, libelle in PieceComptable.Ligne.choices]
     return [(RECETTE, "Loyers encaissés (recettes du logement)")] + choix + [(IGNORER, "Ne pas reprendre")]

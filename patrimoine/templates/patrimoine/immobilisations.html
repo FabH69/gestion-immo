@@ -8,6 +8,7 @@
   {% if dossiers|length > 1 %}<label class="petit-d">Changer de dossier
     <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'immobilisations' x.code %}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label>{% endif %}
   <ul class="object-tools"><li><a href="{{ lien_ajouter }}" class="addlink">Ajouter une immobilisation</a></li>
+    <li><a href="{% url 'immos_en_cours' d.code %}?annee={{ annee }}">Immos en cours{% if en_cours.nb %} ({{ en_cours.chantiers }}){% endif %}</a></li>
     <li><a href="{% url 'reprise_immobilisations' d.code %}">Reprendre l'existant</a></li>
     <li><a href="{% url 'decomposer_bien' d.code %}">Décomposer le prix d'un bien</a></li></ul></div>
 <p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }} · {% for b in biens_dossier %}{{ b.nom }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
@@ -18,6 +19,9 @@
 <div class="alerte-a" id="a-verifier">⚠️ <b>{{ nb_douteuses }} dépense{{ nb_douteuses|pluralize }} {{ annee }} de plus de {{ seuil|floatformat:0 }} € classée{{ nb_douteuses|pluralize }} en charges.</b>
   Un meuble, un équipement ou des travaux d'amélioration s'amortissent ; une réparation reste une charge. Ouvrez chaque facture et choisissez :
   {% for p in douteuses %}<a href="{% url 'admin:patrimoine_piececomptable_change' p.pk %}?next={{ retour|urlencode }}">{{ p.fournisseur|default:p.libelle|default:"Facture"|truncatechars:30 }} · {{ p.montant|floatformat:"0g" }} €</a>{% if not forloop.last or charges_douteuses %}, {% endif %}{% endfor %}{% for c in charges_douteuses %}<a href="{% url 'admin:patrimoine_chargelmnp_change' c.pk %}?next={{ retour|urlencode }}">{{ c.get_categorie_display }}{% if c.libelle %} ({{ c.libelle|truncatechars:24 }}){% endif %} · {{ c.montant|floatformat:"0g" }} €</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</div>{% endif %}
+
+{% if en_cours.nb %}<div class="info-a" id="immos-en-cours">🏗️ <b>Immobilisations en cours : {{ en_cours.total|euros:2 }}</b> d'acomptes sur {{ en_cours.chantiers }} chantier{{ en_cours.chantiers|pluralize }} (ni charges ni amortis tant que l'immobilisation n'est pas créée){% if en_cours.anciens %} · ⚠️ {{ en_cours.anciens }} acompte{{ en_cours.anciens|pluralize }} de plus de 12 mois sans facture{% endif %}.
+  <a href="{% url 'immos_en_cours' d.code %}?annee={{ annee }}">Voir et créer l'immo</a></div>{% endif %}
 
 <div class="kpi-a">
   <div><span>Valeur d'origine</span><b>{{ total.valeur|floatformat:"0g" }} €</b></div>
