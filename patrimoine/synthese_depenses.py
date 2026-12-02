@@ -66,7 +66,7 @@ def montants_bien(bien, annee):
             total = sum((c["montant"] for c in mois.values()), ZERO)
             if rubrique in PieceComptable.PRODUITS:  # intérêts reçus : pas une dépense
                 continue
-            m["hors" if rubrique == "pret" else PAR_RUBRIQUE.get(rubrique, "autres")] += total
+            m["hors" if rubrique in ("pret", "acompte_immo") else PAR_RUBRIQUE.get(rubrique, "autres")] += total
     else:
         from .annexe2072 import colonne
 

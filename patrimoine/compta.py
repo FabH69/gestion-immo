@@ -255,6 +255,7 @@ def recapitulatif(regime, annee, bien_choisi=None, par_mois=False):
 NOTES = {"produits_fin": "intérêts reçus : produit, déduit du total des charges",
          "pret": "part capital des mensualités (non déductible)",
          "immobilisation": "achats à amortir (non déductibles : seule la dotation de l'année compte)",
+         "acompte_immo": "acomptes sur immobilisations en cours (ni charge ni amortis avant la facture définitive)",
          "interets_pret": "charge déductible (bilan 2031 / 2033)",
          "commission": "plateformes et conciergerie"}
 

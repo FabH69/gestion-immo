@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from .. import droits, rapprochement, soldes, tresorerie
+from .. import droits, immos_en_cours, rapprochement, soldes, tresorerie
 from ..models import (CompteBancaire, ControleIgnore, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
@@ -123,7 +123,7 @@ def _choix_manuel(request, ligne, ctx):
     P = rapprochement.Proposition
     nature, post = request.POST.get("nature"), request.POST
     debit = ligne.montant < 0
-    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense") and not debit:
+    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense", "acompte_immo") and not debit:
         sens = "reçu (crédit)" if debit else "sorti (débit)"
         return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
@@ -158,6 +158,20 @@ def _choix_manuel(request, ligne, ctx):
             return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
         return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=post.get("fournisseur", "").strip(),
                  rubrique=rubrique), None
+    if nature == "acompte_immo":
+        bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien_immo")), None)
+        if not bien:
+            return None, "Acompte sur immobilisation : choisissez le bien (en LMNP ou en société)."
+        if rapprochement.famille_depense(bien) != "rubrique":
+            return None, (f"{bien} n'est ni en LMNP ni en société : ses travaux ne s'amortissent pas, choisissez plutôt "
+                          "« une dépense à créer » (ligne 9 de la 2044 / 2072).")
+        chantier = post.get("chantier", "").strip()
+        try:
+            devis = _montant(post.get("devis_total", ""))
+        except ValueError:
+            return None, "Montant du devis illisible (ex. 12 500,00)."
+        return P("acompte_immo", rapprochement.VERIFIER, f"Acompte sur immobilisation{' : ' + chantier if chantier else ''}", bien=bien,
+                 fournisseur=post.get("fournisseur_immo", "").strip(), chantier=chantier, devis_total=devis), None
     if nature == "avoir":
         facture = next((f for f in ctx.pieces if str(f.pk) == post.get("piece")), None)
         bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien")), None) or (facture.bien if facture else None)
@@ -440,6 +454,9 @@ def releve(request):
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "lots_lcd": ctx.lots_lcd, "reservations_lcd": sorted(ctx.reservations, key=lambda r: r.arrivee, reverse=True)[:100],
         "categories_depense": rapprochement.categories_depense(ctx.biens),
+        "biens_immo": [b for b in ctx.biens if b.famille_depense == "rubrique"],
+        "chantiers_en_cours": sorted({immos_en_cours.nom_chantier(a) for a in immos_en_cours.acomptes(
+            [b for b in ctx.biens if b.famille_depense == "rubrique"])}),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
         "associes": compte.noms_associes,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],

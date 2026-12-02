@@ -146,7 +146,7 @@ def _charges_du_recapitulatif(bien, annee):
     charges = []
     for _, rubriques in PieceComptable.RUBRIQUES:
         for code, nom in rubriques:
-            if code in ("pret", "immobilisation") or code not in d:  # capital remboursé et achats à amortir : pas des charges
+            if code in ("pret", "immobilisation", "acompte_immo") or code not in d:  # capital, achats à amortir, acomptes : pas des charges
                 continue
             if code in PieceComptable.PRODUITS:  # produits financiers : comptés en recettes (voir _produits_du_recapitulatif)
                 continue

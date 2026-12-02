@@ -109,7 +109,7 @@ def code_par_defaut(bien, nature):
 def codes_possibles(bien):
     """[(code, libellé)] : lignes de la 2072 / 2044 ou rubriques LMNP / société."""
     if bien.comptabilite in ("lmnp", "societe"):
-        return [(c, l) for c, l in PieceComptable.LIBELLES_RUBRIQUES.items() if c not in ("pret", "immobilisation")]
+        return [(c, l) for c, l in PieceComptable.LIBELLES_RUBRIQUES.items() if c not in ("pret", "immobilisation", "acompte_immo")]
     return [(c, l) for c, l in PieceComptable.Ligne.choices if c not in PieceComptable.RECETTES]
 
 

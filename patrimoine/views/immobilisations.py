@@ -1,5 +1,6 @@
 """Immobilisations d'un dossier (LMNP ou société) : registre, reprise de l'existant, décomposition du prix d'un bien,
 tableau des amortissements en PDF. La fiche de chaque immobilisation est dans l'administration (ImmobilisationAdmin)."""
+import json
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -51,6 +52,11 @@ def _contexte(request, dossier, annee):
         c["saisis_main"] = t["amortissements"] - t["dotations"]
         c["charges_douteuses"] = list(amortissements.lignes_alerte_charges_lmnp(lmnp.lots_lmnp(), annee))
     c["nb_douteuses"] = len(c["douteuses"]) + len(c.get("charges_douteuses", []))
+    from .. import immos_en_cours as ec
+
+    en_cours = ec.acomptes(biens)
+    c["en_cours"] = {"nb": len(en_cours), "total": ec.total(en_cours), "chantiers": len(ec.chantiers(en_cours)),
+                     "anciens": len(ec.anciens(dossier)), "total_31_12": ec.total_au_31_12(dossier, annee)}
     return c
 
 
@@ -247,3 +253,72 @@ def decomposer(request, code):
     c = {"d": dossier, "biens_dossier": biens, "bien": bien, "composants": composants, "existants": existants,
          "retour": f"{url}?annee={annee_fiscale(request)}", "title": f"Décomposer le prix d'achat · {bien.nom if bien else ''}"}
     return render(request, "patrimoine/immobilisations_decomposer.html", {**admin.site.each_context(request), **c})
+
+
+# --- immobilisations en cours : acomptes en attente de la facture définitive ----------------------------------------------
+@staff_member_required
+def en_cours(request, code):
+    """Acomptes sur immobilisations (compte 238) regroupés par chantier. On coche ceux qui forment une même
+    immobilisation (plusieurs chantiers possibles, même bien), puis « Créer l'immo » avec la facture du solde ;
+    « Garder en cours » note la décision de clôture de l'année."""
+    from .. import immos_en_cours as ec
+    from ..models import Lot, PieceComptable
+
+    dossier = _dossier(code)
+    biens = list(dossiers.biens(dossier))
+    annee = annee_fiscale(request)
+    ici = f"{reverse('immos_en_cours', args=[code])}?annee={annee}"
+    if request.method == "POST":
+        action = request.POST.get("action")
+        cochees = list(PieceComptable.objects.filter(pk__in=[x for x in request.POST.getlist("acomptes") if x.isdigit()],
+                                                     bien__in=biens, rubrique=ec.RUBRIQUE).select_related("bien", "immo_finale"))
+        if action == "creer":
+            facture = PieceComptable.objects.filter(pk=request.POST.get("facture") or 0, bien__in=biens,
+                                                    rubrique="immobilisation").first()
+            lot = Lot.objects.filter(pk=request.POST.get("lot") or 0).first()
+            duree = _nombre(request.POST.get("duree"))
+            try:
+                immo = ec.creer_immo(cochees, request.POST.get("designation", "").strip(), request.POST.get("categorie") or None,
+                                     int(duree) if duree is not None else None, _date(request.POST.get("mise_en_service")),
+                                     facture=facture, lot=lot)
+            except ec.Refus as e:
+                messages.error(request, f"Immobilisation non créée : {e}.")
+                return redirect(ici)
+            from ..rapprochement import _e
+
+            amortie = f"amortie sur {immo.duree} ans à partir du {immo.mise_en_service:%d/%m/%Y}" if immo.duree else "non amortie"
+            messages.success(request, f"Immobilisation « {immo.designation} » : {_e(immo.valeur)} ({len(cochees)} acompte"
+                                      f"{'s' if len(cochees) > 1 else ''}{f' + facture du solde {_e(facture.montant)}' if facture else ''}), "
+                                      f"{amortie}. Les acomptes ne sont plus en cours.")
+            return redirect(f"{reverse('admin:patrimoine_immobilisation_change', args=[immo.pk])}?next={ici}")
+        if not cochees:
+            messages.error(request, "Cochez au moins un acompte.")
+        elif action == "garder":
+            ec.garder_en_cours(cochees, annee)
+            messages.success(request, f"{len(cochees)} acompte(s) gardé(s) en immobilisations en cours au 31/12/{annee}.")
+        elif action == "regrouper":
+            nom = request.POST.get("nouveau_chantier", "").strip()[:120]
+            if not nom:
+                messages.error(request, "Indiquez le nom du chantier.")
+            else:
+                PieceComptable.objects.filter(pk__in=[a.pk for a in cochees]).update(chantier=nom)
+                messages.success(request, f"{len(cochees)} acompte(s) regroupé(s) sous « {nom} ».")
+        elif action == "retirer":
+            for a in cochees:
+                ec.retirer(a)
+            messages.success(request, f"{len(cochees)} acompte(s) remis en cours.")
+        return redirect(request.POST.get("next") if (request.POST.get("next") or "").startswith("/") else ici)
+    aujourdhui = timezone.localdate()
+    liste = ec.acomptes(biens)
+    groupes = ec.chantiers(liste, aujourdhui)
+    a_decider = {a.pk for a in ec.a_decider(dossier, annee)}
+    soldes = [a for a in PieceComptable.objects.filter(bien__in=biens, rubrique=ec.RUBRIQUE, immo_finale__isnull=False)
+              .select_related("bien", "immo_finale").order_by("-immo_finale__mise_en_service", "-pk")[:100]]
+    preselection = set(request.GET.get("cocher", "").split(","))
+    c = {"d": dossier, "annee": annee, "biens_dossier": biens, "groupes": groupes, "total": ec.total(liste),
+         "total_31_12": ec.total_au_31_12(dossier, annee), "a_decider": a_decider, "anciens": [g for g in groupes if g["ancien"]],
+         "soldes": soldes, "factures": ec.factures_definitives(biens), "categories": Categorie.choices, "durees": amortissements.DUREES,
+         "durees_json": json.dumps(amortissements.DUREES), "lots": Lot.objects.filter(bien__in=biens).select_related("bien").order_by("bien__nom", "designation"),
+         "preselection": preselection, "retour": f"{reverse('immobilisations', args=[code])}?annee={annee}", "ici": ici,
+         "aujourdhui": aujourdhui, "title": f"Immobilisations en cours · {dossier['titre']}"}
+    return render(request, "patrimoine/immobilisations_en_cours.html", {**admin.site.each_context(request), **c})
