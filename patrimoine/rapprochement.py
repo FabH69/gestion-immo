@@ -510,8 +510,20 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
         return Proposition("loyer", certitude, f"Loyer {periode:%m/%Y}{quand}{caf} : {qui}",
                            f"{base} ; loyer {mot} ({_e(manquant.total)}), pas encore créé : il le sera en validant",
                            bail=bail, parts=[(manquant, m)], mode=mode), True
+    # bail en cours à la date du virement, même s'il est terminé aujourd'hui (un bail « terminé » sans date de fin : on ne sait pas)
+    en_cours = _bail_couvre(bail, ligne.date) and (bail.actif or bail.date_fin is not None)
+    if not restes and manquant is not None and m < manquant.total - ARRONDI and en_cours:
+        # loyer payé en plusieurs virements (700 € + 70 € le même jour) : cette ligne en règle une partie
+        reste = manquant.total - m
+        soeur = LigneReleve.objects.filter(compte=ligne.compte, date=ligne.date, montant=reste,
+                                           statut=LigneReleve.Statut.A_TRAITER).exclude(pk=ligne.pk).exists()
+        complement = (f"avec le virement de {_e(reste)} du même jour, le loyer est complet" if soeur
+                      else f"il restera {_e(reste)} à payer")
+        return Proposition("loyer", VERIFIER, f"Loyer {manquant.periode:%m/%Y} (en partie){caf} : {qui}",
+                           f"{base} ; {_e(m)} sur le loyer de ce mois ({_e(manquant.total)}), pas encore créé : il le sera en "
+                           f"validant ; {complement}", bail=bail, parts=[(manquant, m)], mode=mode), soeur
     if not restes:
-        if not bail.actif:
+        if not bail.actif and not en_cours:
             return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
                                f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
                                "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode), False
@@ -837,10 +849,16 @@ def appliquer(ligne, p):
             v = Versement.objects.create(bail=p.bail, date=ligne.date, montant=ligne.montant, mode=p.mode, part_depot=p.part_depot,
                                          notes=f"Relevé : {ligne.libelle}"[:255])
             v.enregistrer_depot()
-            for e, _ in p.parts:
-                if e.pk is None:  # loyer du mois de départ créé à la validation
-                    e.save()
-            v.repartir(p.parts)
+            parts = []
+            for e, x in p.parts:
+                if e.pk is None:  # loyer d'un mois jamais créé : créé à la validation (ou déjà créé par l'autre virement du loyer)
+                    deja = Echeance.objects.filter(bail=e.bail, periode=e.periode, nature=e.nature).first()
+                    if deja:
+                        e = deja
+                    else:
+                        e.save()
+                parts.append((e, x))
+            v.repartir(parts)
             ligne.versement, ligne.cree = v, True
     elif p.nature == "facture":
         ligne.piece, ligne.cree = p.piece, False
