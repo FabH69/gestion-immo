@@ -28,6 +28,7 @@
 
 <div class="bq-carte"><h2>4. Connecter chaque compte</h2>
 <p>Dans le <a href="{% url 'releve_banque' %}">Relevé de banque</a>, choisissez le compte puis <b>Connecter ma banque</b>. Vous validez sur la page de la banque, puis vous revenez ici. L'accord dure jusqu'à 180 jours ; ensuite, un bouton <b>Renouveler l'accord</b> apparaît.</p>
+<p class="bq-regle">Synchro automatique : une fois par jour, à la première page que vous ouvrez dans l'appli (avec les mails des rappels), sans rien planifier sur PythonAnywhere.{% if tache.debut %} Dernier passage le {{ tache.debut|date:"d/m/Y à H:i" }}{% if tache.resultat %} : {{ tache.resultat|linebreaksbr }}{% endif %}{% endif %}</p>
 {% if comptes %}<table class="bq-table"><thead><tr><th>Compte</th><th>Banque connectée</th><th>Accord jusqu'au</th><th>Dernière synchronisation</th></tr></thead><tbody>
 {% for c in comptes %}<tr><td><a href="{% url 'releve_banque' %}?compte={{ c.pk }}#synchro">{{ c }}</a></td>
 {% with s=c.synchro %}<td>{% if s %}{{ s.banque }}{% else %}–{% endif %}</td><td>{% if s.valide_jusqu %}<span class="bq-etat {% if s.connecte and not s.bientot_expire %}ok{% else %}orange{% endif %}">{{ s.valide_jusqu|date:"d/m/Y" }}</span>{% else %}–{% endif %}</td><td>{% if s.derniere_synchro %}{{ s.derniere_synchro|date:"d/m/Y H:i" }}{% else %}–{% endif %}</td>{% endwith %}</tr>{% endfor %}

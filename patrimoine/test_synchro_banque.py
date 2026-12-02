@@ -190,3 +190,65 @@ class SansDoublonTests(SynchroBase):
         with mock.patch.object(enable_banking, "appel", FausseApi([operation("12.00", "2026-11-20", "PRLV ASSURANCE", sens="DBIT")])):
             call_command("synchroniser_banques", stdout=mock.MagicMock())
         self.assertEqual(LigneReleve.objects.get().montant, D("-12.00"))
+
+
+class AlerteAccordTests(SynchroBase):
+    def titres(self, jour):
+        from .rappels import a_faire
+
+        return [(i["titre"], i["url"], i["important"]) for i in a_faire(jour) if i["categorie"] == "Banque"]
+
+    def test_alerte_14_jours_avant_la_fin_de_l_accord(self):
+        s = self.connecter()
+        fin = timezone.localtime(s.valide_jusqu).date()
+        self.assertEqual(self.titres(fin - timedelta(days=15)), [])  # trop tôt
+        titre, url, important = self.titres(fin - timedelta(days=14))[0]
+        self.assertEqual(titre, f"Renouveler l'accord avec la banque avant le {fin:%d/%m/%Y}")
+        self.assertEqual(url, f"/loyers/releve-de-banque/?compte={self.compte.pk}#synchro")
+        self.assertTrue(important)  # toujours affichée sur l'accueil, quels que soient les types choisis
+        self.assertIn("terminé", self.titres(fin + timedelta(days=3))[0][0])
+
+    def test_pas_d_alerte_si_arrete_ou_renouvele(self):
+        s = self.connecter()
+        fin = timezone.localtime(s.valide_jusqu).date()
+        s.valide_jusqu = s.valide_jusqu + timedelta(days=180)
+        s.save()
+        self.assertEqual(self.titres(fin), [])
+        s.session_id = ""
+        s.save()
+        self.assertEqual(self.titres(fin + timedelta(days=200)), [])
+
+    def test_sur_le_tableau_de_bord(self):
+        s = self.connecter()
+        s.valide_jusqu = timezone.now() + timedelta(days=5)
+        s.save()
+        self.assertContains(self.client.get("/admin/"), "Renouveler l&#x27;accord avec la banque")
+
+
+class TacheDuSoirTests(SynchroBase):
+    def test_accord_expire_saute_et_erreur_n_arrete_pas_les_autres(self):
+        from .models import CompteBancaire
+
+        expire = self.connecter()
+        expire.valide_jusqu = timezone.now() - timedelta(days=1)
+        expire.save()
+        autres = []
+        for nom in ("Compte A", "Compte B"):
+            c = CompteBancaire.objects.create(proprietaire=self.proprio, nom=nom, mode=CompteBancaire.Mode.RELEVE)
+            autres.append(SynchroBancaire.objects.create(compte=c, banque="CE", session_id="s", compte_uid=nom,
+                                                         valide_jusqu=timezone.now() + timedelta(days=50)))
+        api = FausseApi([operation("12.00", "2026-11-20", "PRLV", sens="DBIT")])
+
+        def appel(acces, methode, chemin, **kw):
+            if "Compte A" in chemin:
+                raise ValueError("réponse illisible")
+            return api(acces, methode, chemin, **kw)
+
+        sortie = mock.MagicMock()
+        with mock.patch.object(enable_banking, "appel", appel):
+            call_command("synchroniser_banques", stdout=sortie)
+        texte = " ".join(str(c.args[0]) for c in sortie.write.call_args_list)
+        self.assertIn("terminé, à renouveler", texte)
+        self.assertIn("Compte A : erreur inattendue", texte)
+        self.assertEqual(LigneReleve.objects.filter(compte=autres[1].compte).count(), 1)  # B synchronisé malgré A
+        self.assertFalse(LigneReleve.objects.filter(compte=expire.compte).exists())
