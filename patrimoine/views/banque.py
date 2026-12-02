@@ -14,6 +14,7 @@ from .. import droits, rapprochement, soldes
 from ..models import (CompteBancaire, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
+from .synchro_banque import contexte_releve
 
 NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
@@ -423,6 +424,7 @@ def releve(request):
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
+        **contexte_releve(request, compte),
     })
     for l in toutes:
         l.verrouillee = l.date.year in contexte["annees_verrouillees"]

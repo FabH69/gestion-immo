@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › Connexion à la banque</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">Pour que les opérations de vos comptes arrivent toutes seules dans le <a href="{% url 'releve_banque' %}">Relevé de banque</a>, l'appli passe par <b>Enable Banking</b>, un service agréé qui lit vos comptes en lecture seule (règle européenne DSP2). En mode « restreint », c'est <b>gratuit</b> : il ne voit que les comptes que vous avez vous-même liés.</p>
+
+<div class="bq-carte"><h2>1. Créer votre application sur enablebanking.com (une seule fois, 10 minutes)</h2>
+<ol>
+  <li>Allez sur <a href="https://enablebanking.com/sign-in" target="_blank" rel="noopener">enablebanking.com</a>, entrez votre adresse mail et cliquez sur le lien reçu.</li>
+  <li>Dans le <b>Control Panel</b>, ouvrez <b>API applications</b> › <b>Register new application</b>.</li>
+  <li>Environnement : <b>Production</b>. Laissez « Generate in the browser » : un fichier <b>.pem</b> (la clé privée) se télécharge. Gardez-le, il ne se télécharge qu'une fois.</li>
+  <li>Adresse de retour (<i>Allowed redirect URLs</i>), à copier exactement :<br><code style="user-select:all;font-size:14px">{{ adresse_retour }}</code></li>
+  <li>Nom, description, adresse mail : ce que vous voulez. Les liens de confidentialité et de conditions ne sont pas vérifiés en mode restreint (mettez l'adresse de l'appli).</li>
+  <li>Une fois l'application créée, cliquez sur <b>Link accounts</b> et donnez votre accord pour <b>chaque compte</b> à suivre (perso, SCI, SARL…) : seuls ces comptes seront visibles.</li>
+  <li>Recopiez l'<b>Application ID</b> ci-dessous et envoyez le fichier .pem.</li>
+</ol></div>
+
+<form method="post" enctype="multipart/form-data" class="bq-carte">{% csrf_token %}<h2>2. Votre application</h2>
+  <p><label>Application ID<br><input name="application_id" value="{{ acces.application_id|default:'' }}" size="40" placeholder="ex. 3fa85f64-5717-4562-b3fc-2c963f66afa6" required></label></p>
+  <p><label>Clé privée (fichier .pem)<br><input type="file" name="cle" accept=".pem,.key,.txt"{% if not acces.cle_privee %} required{% endif %}></label>
+  {% if acces.cle_privee %}<span class="bq-etat ok">Clé enregistrée</span> <span class="bq-regle">Envoyez un nouveau fichier seulement pour la remplacer.</span>{% endif %}</p>
+  <p class="bq-regle">La clé reste dans la base de l'appli et ne s'affiche jamais. Elle ne permet que de lire les comptes que vous avez liés, pas de faire des virements.</p>
+  <button type="submit" class="button" name="action" value="enregistrer">Enregistrer</button>
+  {% if acces.cle_privee %}<button type="submit" class="button" name="action" value="tester" formnovalidate>Tester la connexion</button>{% endif %}
+</form>
+
+<div class="bq-carte"><h2>3. Hébergement PythonAnywhere</h2>
+<p>Un compte PythonAnywhere <b>gratuit</b> ne peut joindre que les sites de sa liste blanche. Si « Tester la connexion » dit que l'hébergeur bloque, demandez l'ajout une fois : PythonAnywhere › <b>Help</b> › <b>Send feedback</b>, sujet « Allow List Request », en donnant le domaine <code>{{ domaine }}</code> et la documentation <code>https://enablebanking.com/docs/api/latest/</code>. Avec un compte payant, rien à faire.</p></div>
+
+<div class="bq-carte"><h2>4. Connecter chaque compte</h2>
+<p>Dans le <a href="{% url 'releve_banque' %}">Relevé de banque</a>, choisissez le compte puis <b>Connecter ma banque</b>. Vous validez sur la page de la banque, puis vous revenez ici. L'accord dure jusqu'à 180 jours ; ensuite, un bouton <b>Renouveler l'accord</b> apparaît.</p>
+{% if comptes %}<table class="bq-table"><thead><tr><th>Compte</th><th>Banque connectée</th><th>Accord jusqu'au</th><th>Dernière synchronisation</th></tr></thead><tbody>
+{% for c in comptes %}<tr><td><a href="{% url 'releve_banque' %}?compte={{ c.pk }}#synchro">{{ c }}</a></td>
+{% with s=c.synchro %}<td>{% if s %}{{ s.banque }}{% else %}–{% endif %}</td><td>{% if s.valide_jusqu %}<span class="bq-etat {% if s.connecte and not s.bientot_expire %}ok{% else %}orange{% endif %}">{{ s.valide_jusqu|date:"d/m/Y" }}</span>{% else %}–{% endif %}</td><td>{% if s.derniere_synchro %}{{ s.derniere_synchro|date:"d/m/Y H:i" }}{% else %}–{% endif %}</td>{% endwith %}</tr>{% endfor %}
+</tbody></table>{% endif %}
+</div>
+{% endblock %}
