@@ -40,14 +40,14 @@
     <div><small>Décaissements connus</small><b>{{ p.sorties|euros:2 }}</b></div>
     <div><small>Solde prévu au {{ p.jusqua|date:"d/m/Y" }}</small><b class="{% if p.solde_final < 0 %}tr-neg{% endif %}">{{ p.solde_final|euros:2 }}</b></div>
   </div>
-  <p class="bq-regle">{{ p.depart.origine|capfirst }}.{% if p.depart.derniere_ligne and p.depart.derniere_ligne < aujourdhui %} Dernière ligne remontée : {{ p.depart.derniere_ligne|date:"d/m/Y" }}.{% endif %}{% if p.retards %} {{ p.retards }} loyer{{ p.retards|pluralize }} déjà en retard ({{ p.retards_montant|euros:2 }}) {{ p.retards|pluralize:"n'est,ne sont" }} pas compté{{ p.retards|pluralize }}.{% endif %}</p>
+  <p class="bq-regle">{{ p.depart.origine|capfirst }}.{% if p.depart.derniere_ligne and p.depart.derniere_ligne < aujourdhui %} Dernière ligne remontée : {{ p.depart.derniere_ligne|date:"d/m/Y" }}.{% endif %}{% if p.retards %} {{ p.retards }} loyer{{ p.retards|pluralize }} déjà en retard ({{ p.retards_montant|euros:2 }}) {{ p.retards|pluralize:"n'est,ne sont" }} pas compté{{ p.retards|pluralize }}.{% endif %} Biens de ce compte : {% if p.compte.tous_les_biens %}tous ceux de {{ p.compte.proprietaire }}{% else %}{{ p.biens|join:", " }}{% endif %} (<a href="{% url 'admin:patrimoine_comptebancaire_change' p.compte.pk %}">Réglages du compte</a>).</p>
   {% endwith %}
   {% if p.mouvements %}
   <table class="bq-table tr-table"><thead><tr><th>Date</th><th>Mouvement</th><th class="tr-nature">Type</th><th class="m">Montant</th><th class="m">Solde prévu</th></tr></thead><tbody>
   <tr class="tr-depart"><td>{{ p.depart.date|date:"d/m/Y" }}</td><td>Solde actuel</td><td class="tr-nature"></td><td class="m"></td><td class="m {% if p.depart.negatif %}tr-neg{% endif %}">{{ p.depart.solde|euros:2 }}</td></tr>
   {% for m in p.mouvements %}<tr class="{% if m.solde < 0 %}tr-ligne-neg{% endif %}"><td>{{ m.date|date:"d/m/Y" }}</td><td>{{ m.libelle }}{% if m.detail %}<small>{{ m.detail }}</small>{% endif %}</td>
-    <td class="tr-nature">{% if m.nature == "loyer" %}Loyer attendu{% elif m.nature == "pret" %}Prêt{% elif m.nature == "depense" %}Dépense récurrente{% elif m.nature == "facture" %}Facture à payer{% else %}Opération prévue{% endif %}</td>
-    <td class="m {% if m.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if m.montant > 0 %}+{% endif %}{{ m.montant|euros:2 }}</td><td class="m {% if m.solde < 0 %}tr-neg{% endif %}">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
+    <td class="tr-nature">{% if m.nature == "loyer" %}Loyer attendu{% elif m.nature == "deja" %}Loyer déjà payé{% elif m.nature == "pret" %}Prêt{% elif m.nature == "depense" %}Dépense récurrente{% elif m.nature == "facture" %}Facture à payer{% else %}Opération prévue{% endif %}</td>
+    {% if m.nature == "deja" %}<td class="m bq-regle">déjà dans le solde</td>{% else %}<td class="m {% if m.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if m.montant > 0 %}+{% endif %}{{ m.montant|euros:2 }}</td>{% endif %}<td class="m {% if m.solde < 0 %}tr-neg{% endif %}">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
   </tbody></table>
   {% else %}<p>Rien de connu à venir sur ce compte d'ici le {{ p.jusqua|date:"d/m/Y" }}.</p>{% endif %}
   {% endif %}
