@@ -41,7 +41,12 @@ COMPTA = [
     ("factures", "Factures à saisir, par dossier", None),
     ("hors_dossier", "Factures sur un bien hors dossier", None),
     ("attestations", "Attestations d'emprunt manquantes", None),
+    ("justificatifs", "Sorties du relevé sans justificatif", None),
+    ("soldes", "Soldes bancaires au 31/12 à vérifier", None),
 ]
+# données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
+# (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
+AJOUTEES = {"compta": {"justificatifs", "soldes"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
@@ -110,10 +115,14 @@ def normaliser(reglages):
         if donnees:
             permis = [c for c, *_ in donnees]
             stockees = b.get("donnees") if isinstance(b.get("donnees"), list) else _donnees_d_origine(code, donnees)
-            choix = list(dict.fromkeys(c for c in stockees if c in permis))
+            vues = b.get("vues") if isinstance(b.get("vues"), list) else [c for c in permis if c not in AJOUTEES.get(code, ())]
+            choix = list(dict.fromkeys([c for c in stockees if c in permis] + [c for c in permis if c not in vues]))
             libelles = _libelles(b.get("libelles"), permis)
-        blocs.append({"code": code, "visible": bool(b.get("visible", True)),
-                      "place": b.get("place") if b.get("place") in dict(PLACES) else place, "donnees": choix, "libelles": libelles})
+        bloc = {"code": code, "visible": bool(b.get("visible", True)),
+                "place": b.get("place") if b.get("place") in dict(PLACES) else place, "donnees": choix, "libelles": libelles}
+        if donnees:
+            bloc["vues"] = permis
+        blocs.append(bloc)
     blocs += [dict(origine[code]) for code, *_ in BLOCS if code not in vus]
     return {"blocs": blocs}
 
@@ -150,6 +159,7 @@ def depuis_formulaire(post, reglages_actuels):
             b["donnees"] = [c for c in proposees if c in affichees]
             # une donnée non proposée (pas de droit) garde son réglage
             b["donnees"] += [c for c in anciennes if c not in proposees]
+            b["vues"] = [c for c, *_ in donnees]  # tout a été proposé à l'écran : une donnée décochée le reste
             b["libelles"] = {**{c: t for c, t in (actuels[code].get("libelles") or {}).items() if c not in proposees},
                              **{c: post.get(f"libelle_{code}_{c}", "") for c in proposees}}
         blocs.append(b)

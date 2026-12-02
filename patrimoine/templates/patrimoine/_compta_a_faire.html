@@ -3,6 +3,6 @@
   {% for l in lignes %}<a class="ligne-carte" href="{% if l.retour %}{% avec_retour l.url %}{% else %}{{ l.url }}{% endif %}">
     <span class="lc-texte"><b>{{ l.titre }}</b><small>{{ l.detail }}</small></span>
     <span class="pill orange">{{ l.texte }}</span>
-  </a>{% empty %}<p class="carte-vide"><span class="pill ok">À jour</span> Rien à faire : toutes les factures importées sont saisies.</p>{% endfor %}
-  {% if lignes %}<p class="aide-bloc">Factures à saisir de tous les dossiers ; attestations d'emprunt de {{ annee }}.</p>{% endif %}
+  </a>{% empty %}<p class="carte-vide"><span class="pill ok">À jour</span> Rien à faire : factures saisies, justificatifs joints, soldes de banque vérifiés.</p>{% endfor %}
+  {% if lignes %}<p class="aide-bloc">Factures à saisir de tous les dossiers ; attestations d'emprunt de {{ annee }} ; sorties du relevé sans justificatif ; soldes de banque au 31/12 à vérifier.</p>{% endif %}
 </div>{% endif %}

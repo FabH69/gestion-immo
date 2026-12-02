@@ -272,6 +272,71 @@ def fins_et_debuts_de_bail():
     return lignes
 
 
+def _sorties_sans_justificatif():
+    """Lignes du relevé (comptes actifs) rapprochées d'une facture ou d'une dépense sans fichier joint, les plus récentes
+    d'abord ; les frais de la banque du compte n'en demandent pas (le relevé suffit)."""
+    from django.db.models import Q
+
+    from . import rapprochement
+    from .models import LigneReleve
+
+    qs = (LigneReleve.objects.filter(compte__actif=True, statut=LigneReleve.Statut.RAPPROCHEE, piece__isnull=False)
+          .filter(Q(piece__fichier="") | Q(piece__fichier__isnull=True))
+          .filter(Q(montant__lt=0) | Q(nature=LigneReleve.Nature.AVOIR))
+          .select_related("compte", "piece").order_by("-date", "-pk"))
+    return [l for l in qs if not rapprochement.justificatif_inutile(l)]
+
+
+def _url_ligne_releve(l):
+    """Relevé du compte, onglet « Déjà rapprochées », filtré sur l'année et le montant de la ligne (📎 Joindre la pièce)."""
+    from urllib.parse import quote
+
+    montant = f"{l.montant}".replace(".", ",")
+    return f"{reverse('releve_banque')}?compte={l.compte_id}&onglet=faites&an={l.date.year}&q={quote(montant)}"
+
+
+def releve_sans_justificatif():
+    lignes = []
+    for l in _sorties_sans_justificatif():
+        montant = f"{abs(l.montant):.2f}".replace(".", ",")
+        lignes.append((f"ligne:{l.pk}", f"{l.compte.nom} – {l.date:%d/%m/%Y} {l.libelle[:60]} : {montant} € ({l.piece.fournisseur or l.piece})"[:200],
+                       _url_ligne_releve(l)))
+    return lignes
+
+
+ANNEES_SOLDES = 2  # années terminées contrôlées : les deux dernières
+
+
+def _soldes_a_verifier(aujourdhui=None):
+    """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières) n'est pas
+    vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
+    vérifiée sans écart, ou verrouillée (contrôlée et close), ne ressort plus."""
+    from . import soldes
+    from .models import CompteBancaire
+
+    aujourdhui = aujourdhui or date.today()
+    resultat = []
+    for compte in CompteBancaire.objects.filter(actif=True).select_related("proprietaire").order_by("proprietaire__nom", "nom"):
+        for annee in range(aujourdhui.year - ANNEES_SOLDES, aujourdhui.year):
+            if not (soldes._a_des_donnees(compte, annee) or soldes.mouvements_saisis(compte, annee)):
+                continue
+            c = soldes.controle(compte, annee)
+            if c.verrouille:
+                continue
+            classe, texte = c.etat
+            if classe == "ok" and c.point and c.point < date(annee, 12, 1):
+                # solde juste à la date du dernier relevé importé, trop tôt pour valoir contrôle de fin d'année
+                classe, texte = "todo", f"dernier solde de la banque au {c.point:%d/%m/%Y} : importez le relevé de décembre"
+            if classe != "ok":
+                resultat.append((compte, c, texte))
+    return resultat
+
+
+def soldes_fin_annee(aujourdhui=None):
+    return [(f"solde:{compte.pk}:{c.annee}", f"{compte.nom} – 31/12/{c.annee} : {texte}",
+             reverse("controle_solde", args=[compte.pk, c.annee])) for compte, c, texte in _soldes_a_verifier(aujourdhui)]
+
+
 # (code, niveau, titre, explication, icône, fonction, module de droits nécessaire pour la voir)
 CONTROLES = [
     ("bail_irl", BLOQUANT, "Baux sans IRL de référence", "La révision du loyer ne peut pas être calculée.", "irl", baux_sans_irl, "baux"),
@@ -309,8 +374,44 @@ CONTROLES = [
      "Deux baux qui se suivent sur un logement : bail précédent resté ouvert, dates qui se chevauchent, ou fin mise "
      "automatiquement la veille de l'entrée avec un loyer de quelques jours à payer. Corrigez la date de fin du bail "
      "précédent : les loyers d'après le départ sont retirés.", "personne", fins_et_debuts_de_bail, "baux"),
+    ("releve_justif", A_COMPLETER, "Sorties du relevé sans justificatif",
+     "Dépense ou facture rapprochée d'une ligne du relevé sans facture jointe : ouvrez la ligne et cliquez sur « 📎 Joindre "
+     "la pièce ». Pas de facture (cas voulu) : « Ne pas contrôler », la date et la ligne restent notées.", "facture",
+     releve_sans_justificatif, "compta"),
+    ("solde_fin_annee", BLOQUANT, "Soldes bancaires au 31/12 à vérifier",
+     "Le solde de fin d'année d'un compte n'est pas encore comparé à celui de la banque, ou ne correspond pas : importez "
+     "le relevé de décembre ou recopiez son solde, trouvez l'écart, puis verrouillez l'année.", "banque",
+     soldes_fin_annee, "compta"),
 ]
 NIVEAUX = [(BLOQUANT, "Bloquent un document"), (A_COMPLETER, "À compléter")]
+
+
+def _ignores(code):
+    from .models import ControleIgnore
+
+    return set(ControleIgnore.objects.filter(code=code).values_list("cle", flat=True))
+
+
+def pour_accueil():
+    """Bloc « Comptabilité à faire » de l'accueil : sorties sans justificatif (une ligne par compte) et soldes au 31/12
+    à vérifier (une ligne par compte et par année), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées."""
+    lignes, par_compte = [], {}
+    ignores = _ignores("releve_justif")
+    for l in _sorties_sans_justificatif():
+        if f"ligne:{l.pk}" not in ignores:
+            par_compte.setdefault(l.compte, []).append(l)
+    for compte, liste in par_compte.items():
+        n = len(liste)
+        lignes.append({"titre": compte.nom, "detail": f"Relevé de banque · {compte.proprietaire}",
+                       "texte": f"{n} sortie{'s' if n > 1 else ''} sans justificatif",
+                       "url": reverse("controles") + "?ouvrir=releve_justif#releve_justif", "genre": "justificatifs"})
+    ignores = _ignores("solde_fin_annee")
+    for compte, c, texte in _soldes_a_verifier():
+        if f"solde:{compte.pk}:{c.annee}" not in ignores:
+            lignes.append({"titre": compte.nom, "detail": f"Solde au 31/12/{c.annee} · {compte.proprietaire}",
+                           "texte": "Relevé de décembre à importer" if texte.startswith("dernier solde") else texte,
+                           "url": reverse("controle_solde", args=[compte.pk, c.annee]), "retour": True, "genre": "soldes"})
+    return lignes
 # ce qui est vérifié, dit court pour « Tout est bon »
 SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "lot_surface": "surfaces", "lot_dpe": "DPE", "lot_dpe_expire": "validité des DPE",
           "lot_interdit": "classes DPE louables", "lot_dpe_date": "dates des DPE",
@@ -318,7 +419,8 @@ SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "
           "chaudiere": "entretien des chaudières", "conciergerie": "factures de conciergerie", "booking": "imports Booking",
           "pret_tableau": "tableaux des prêts", "loyer_sans_reglement": "règlements des loyers",
           "historique": "reprise de l'historique", "avance": "avances des locataires",
-          "bail_dates": "fins et débuts de bail"}
+          "bail_dates": "fins et débuts de bail", "releve_justif": "justificatifs du relevé",
+          "solde_fin_annee": "soldes bancaires au 31/12"}
 
 
 def executer(user=None):
