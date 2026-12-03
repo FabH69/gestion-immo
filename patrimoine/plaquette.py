@@ -25,7 +25,7 @@ R = LigneBilanOuverture.Rubrique
 POSTES = OrderedDict([
     ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
-                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "entretien", "frais_bancaires", "autre"])),
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre"])),
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
     ("financieres", ("Intérêts et frais d'emprunt", ["interets_pret", "assurance_pret"])),
 ])

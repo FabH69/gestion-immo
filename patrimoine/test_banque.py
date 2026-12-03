@@ -1168,7 +1168,7 @@ class CategorieDepenseTests(Base):
     def test_categories_courantes_en_tete(self):
         noms = [l for _, l in rapprochement.FAMILLES_DEPENSE["foncier"][1][:3]]
         self.assertEqual(noms, ["Charges de copropriété (ligne 13)", "Assurance PNO (ligne 8)",
-                                "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)"])
+                                "Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, frais bancaires, frais de gestion (ligne 6)"])
         self.assertEqual([c for c, _ in rapprochement.FAMILLES_DEPENSE["rubrique"][1][:3]], ["copro", "pno", "comptable"])
         lmnp = dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1])  # dépenses suivies d'un meublé de courte durée
         for code in ("commission", "menage", "consommables", "electricite", "eau", "fibre", "taxe_fonciere"):
@@ -1715,4 +1715,33 @@ class PetitMaterielTests(Base):
         p = rapprochement.Proposition("depense", rapprochement.VERIFIER, "x", bien=self.bien, rubrique="petit_materiel")
         self.assertTrue(any("amortir" in a for a in rapprochement.controles(gros, p, rapprochement.Contexte(self.compte))))
         from . import dossiers
-        self.assertEqual(fec.proposer("6063000", "Petit equipement", dossiers.trouver("2031")), "rubrique:petit_materiel")
+        self.assertEqual(fec.proposer("6063000", "Petit equipement", {"formulaire": "2031"}), "rubrique:petit_materiel")
+
+
+class HonorairesJuridiquesTests(Base):
+    """Rubrique « Honoraires juridiques » (compte 6226 / 6227) ; en location nue : ligne 6 de la 2072 / 2044."""
+
+    def test_honoraires_juridiques(self):
+        from . import compta, dossiers, fec, lecture_factures, plaquette
+
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["honoraires_jur"], "Honoraires juridiques")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["honoraires_jur"], "externes")
+        self.assertIn("honoraires_jur", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        self.assertIn("honoraires juridiques", dict(rapprochement.FAMILLES_DEPENSE["foncier"][1])["6"])
+        lmnp = {"formulaire": "2031"}
+        self.assertEqual(fec.proposer("6227000", "Frais d'actes et de contentieux", lmnp), "rubrique:honoraires_jur")
+        self.assertEqual(fec.proposer("6226000", "Honoraires avocat", lmnp), "rubrique:honoraires_jur")
+        self.assertEqual(fec.proposer("6226000", "Honoraires expert-comptable", lmnp), "rubrique:comptable")
+        self.assertEqual(fec.proposer("6226000", "Diagnostics DPE", lmnp), "rubrique:diagnostics")
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["diagnostics"], "DPE / diagnostics")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["diagnostics"], "externes")
+        self.assertIn("DPE / diagnostics", dict(rapprochement.FAMILLES_DEPENSE["foncier"][1])["6"])
+        self.assertEqual(lecture_factures.analyser("Facture diagnostiqueur : DPE du logement, montant 150,00 euros TTC", True).get("rubrique"), "diagnostics")
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+        l = self.ligne("VIR CABINET AVOCAT HONORAIRES", "-600.00", date(2026, 10, 5))
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "honoraires_jur"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("600.00"), "Honoraires juridiques"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["honoraires_jur"][10]["montant"], D("600.00"))
