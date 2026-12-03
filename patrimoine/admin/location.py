@@ -494,9 +494,35 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
 
     class Media:
         js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js"]
-    list_display = ["liste_locataires", "lot", "type", "date_debut", "colonne_loyer_initial", "colonne_loyer_actuel", "colonne_charges", "loyer_cc", "actif"]
+    list_display = ["liste_locataires", "lot", "colonne_type", "date_debut", "colonne_date_sortie", "colonne_loyer_initial", "colonne_loyer_actuel", "colonne_charges", "loyer_cc", "actif"]
     list_display_links = ["liste_locataires", "lot"]
     list_filter = [BailEnCoursFilter, "lot__bien__proprietaire", "mode_charges"]
+
+    PASTILLES_TYPE = {"nu": ("Nu", "gris"), "meuble": ("Meublé", "bleu"), "etudiant": ("Étudiant", "bleu"), "mobilite": ("Mobilité", "bleu"),
+                      "commercial": ("Commercial", "orange"), "professionnel": ("Pro", "orange"), "parking": ("Parking", "gris")}
+
+    @admin.display(description="type", ordering="type")
+    def colonne_type(self, obj):
+        """Pastille courte (Nu, Meublé…) au lieu du libellé complet : la colonne prend moins de place."""
+        texte, couleur = self.PASTILLES_TYPE.get(obj.type, (obj.get_type_display(), "gris"))
+        return format_html('<span class="pill {}" title="{}">{}</span>', couleur, obj.get_type_display(), texte)
+
+    @admin.display(description="date de sortie", ordering="date_fin")
+    def colonne_date_sortie(self, obj):
+        """Date de départ du locataire (fin du bail) ; « – » tant qu'aucune sortie n'est prévue."""
+        return f"{obj.date_fin:%d/%m/%Y}" if obj.date_fin else "–"
+
+    @admin.display(description="prochaine échéance (location nue)")
+    def echeance_conge(self, obj):
+        """Fiche du bail nu : prochaine échéance et date limite du congé pour vente."""
+        if obj is None or not obj.pk or obj.type != "nu":
+            return "Seulement pour une location nue."
+        conge = obj.conge_pour_vente()
+        if not conge:
+            return "Aucune échéance à venir (bail terminé ou sortie prévue avant l'échéance)."
+        return format_html("Échéance le <strong>{}</strong> (bail de {} ans, reconduit tacitement) · congé pour vente à faire "
+                           "recevoir au locataire avant le <strong>{}</strong> · rappel dans « À faire » à partir du {}",
+                           f"{conge['echeance']:%d/%m/%Y}", obj.duree_location_nue, f"{conge['limite']:%d/%m/%Y}", f"{conge['rappel']:%d/%m/%Y}")
 
     @admin.display(description="charges (€)", ordering="charges")
     def colonne_charges(self, obj):
@@ -510,7 +536,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     autocomplete_fields = ["locataires"]
     # Pas de filtre de période (« Cette année / Année dernière / Tout / Période… ») : retiré à la demande, la liste
     # montre tous les baux du statut choisi. Un ancien lien qui porte encore une période est redirigé sans elle.
-    readonly_fields = ["documents", "etat_depot", "historique"]
+    readonly_fields = ["documents", "etat_depot", "historique", "echeance_conge"]
 
     def changelist_view(self, request, extra_context=None):
         anciens = [k for k in request.GET if k.startswith("date_debut__")]
@@ -539,7 +565,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                                             ("loyer_precedent", "date_loyer_precedent", "date_revision_precedente")],
                          "description": "À remplir si le bien est en zone tendue ou soumis à l'encadrement des loyers (cases sur la fiche du bien). "
                                         "Loyer de référence : sur le site de la préfecture ou de la métropole (ex. Lyon : loyers.grandlyon.com)."}),
-        ("Révision annuelle et rappels", {"fields": [("revision_annuelle", "rappel_revision"), ("irl_trimestre", "irl_valeur"), "indice_reference", "date_derniere_revision", ("date_attestation_assurance", "rappel_assurance")]}),
+        ("Révision annuelle et rappels", {"fields": [("revision_annuelle", "rappel_revision"), ("irl_trimestre", "irl_valeur"), "indice_reference", "date_derniere_revision", ("date_attestation_assurance", "rappel_assurance"),
+                                                     ("duree_annees", "rappel_conge_vente"), "echeance_conge"]}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
         ("Documents pré-remplis", {"fields": ["documents"]}),

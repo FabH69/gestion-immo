@@ -509,6 +509,7 @@ TYPES_A_FAIRE = {
     "Révision": ("révision de loyer à faire", "révisions de loyer à faire", "Traiter"),
     "Assurance": ("attestation d'assurance à demander", "attestations d'assurance à demander", "Demander"),
     "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
+    "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
 }
 

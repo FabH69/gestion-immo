@@ -1,0 +1,61 @@
+/* Fil d'étapes des formulaires de création (patrimoine/etapes.js) */
+.etapes-grille { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; }
+.etapes-grille > * { min-width: 0; }
+.etapes-rail { position: sticky; top: 16px; background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 12px;
+  padding: 16px 14px 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .05); }
+.etapes-entete { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; font-size: 14px; }
+.etapes-compte { font-size: 12px; color: var(--body-quiet-color); font-variant-numeric: tabular-nums; }
+.etapes-barre { height: 4px; border-radius: 4px; background: var(--darkened-bg); overflow: hidden; margin-bottom: 10px; }
+.etapes-barre span { display: block; height: 100%; width: 0; background: #16a34a; transition: width .3s; }
+.etapes-rail ol { list-style: none; margin: 0; padding: 0; }
+.etapes-rail li { position: relative; padding: 0; margin: 0; list-style: none; }
+.etapes-rail li a { display: grid; grid-template-columns: 14px 1fr 22px; gap: 10px; align-items: center; padding: 8px 6px;
+  border-radius: 8px; color: var(--body-fg); text-decoration: none; }
+.etapes-rail li a:hover { background: var(--darkened-bg); }
+/* ligne qui relie les points */
+.etapes-rail li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 26px; bottom: -10px; width: 2px;
+  background: var(--border-color); }
+.etapes-rail li.faite:not(:last-child)::after { background: #f59e0b; }
+.etape-point { width: 10px; height: 10px; border-radius: 50%; background: var(--border-color); justify-self: center; position: relative; z-index: 1;
+  box-shadow: 0 0 0 3px var(--body-bg); }
+.faite .etape-point { background: #f59e0b; }
+.etape-texte b { display: block; font-size: 13px; font-weight: 600; }
+.etape-texte small { display: block; font-size: 11.5px; color: var(--body-quiet-color); margin-top: 1px; }
+.etape-coche { width: 20px; height: 20px; border-radius: 50%; background: #eef2ff; justify-self: end; font-size: 0; display: grid; place-items: center; }
+.faite .etape-coche { background: #16a34a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat; }
+.facultative .etape-texte small::after { content: " · facultatif"; }
+.etapes-rail li.courante a { background: var(--selected-bg); }
+.etapes-rail li.courante .etape-texte b { color: var(--secondary); }
+
+.etape-section { scroll-margin-top: 16px; margin-bottom: 8px; }
+.etape-titre { display: flex; align-items: center; gap: 10px; font-size: 16px; margin: 8px 0 10px; padding: 0; background: none; color: var(--body-loud-color); }
+.etape-titre small { font-weight: 400; font-size: 12px; color: var(--body-quiet-color); }
+.etape-num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; font-weight: 700;
+  background: var(--darkened-bg); color: var(--body-quiet-color); border: 1px solid var(--border-color); }
+.etape-section.faite .etape-num { background: #16a34a; border-color: #16a34a; color: #fff; }
+
+@media (prefers-color-scheme: dark) {
+  .etape-coche { background: rgba(255, 255, 255, .08); }
+}
+
+/* téléphone : le fil passe en bandeau horizontal collé en haut */
+@media (max-width: 767px) {
+  .etapes-grille { display: block; }
+  .etapes-rail { top: 0; z-index: 40; border-radius: 0 0 12px 12px; margin: 0 0 10px; padding: 10px 12px 6px; border-top: 0; }
+  .etapes-rail ol { position: relative; }
+  .etapes-entete { margin-bottom: 6px; }
+  .etapes-barre { margin-bottom: 4px; }
+  .etapes-rail ol { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+  .etapes-rail ol::-webkit-scrollbar { display: none; }
+  .etapes-rail li { flex: 0 0 auto; scroll-snap-align: center; }
+  .etapes-rail li:not(:last-child)::after { display: none; }
+  .etapes-rail li a { grid-template-columns: 20px auto; gap: 6px; padding: 6px 10px 6px 6px; border: 1px solid var(--border-color); border-radius: 999px; }
+  .etapes-rail li .etape-point { display: none; }
+  .etapes-rail li .etape-coche { grid-column: 1; grid-row: 1; justify-self: start; width: 20px; height: 20px; }
+  .etapes-rail li .etape-coche { font-size: 11px; font-weight: 700; color: var(--body-quiet-color); }
+  .etapes-rail li.faite .etape-coche { color: transparent; }
+  .etape-texte small { display: none; }
+  .etape-texte b { font-size: 12.5px; white-space: nowrap; }
+  .etapes-rail li.courante a { border-color: var(--primary); }
+  .etape-section { scroll-margin-top: 110px; }
+}
