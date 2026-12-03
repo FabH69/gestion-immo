@@ -71,6 +71,9 @@ class Proposition:
     contrepartie: object = None  # virement entre comptes : la ligne déjà là sur l'autre compte
     chantier: str = ""  # acompte sur immobilisation : chantier qui regroupe les acomptes
     devis_total: object = None  # acompte sur immobilisation : montant total du devis
+    retenue: Decimal = Decimal(0)  # dépôt de garantie rendu : part gardée (impayés, dégradations), pour solder le dépôt
+    retenue_pour: str = ""
+    retenue_motif: str = ""
 
     @property
     def validable(self):
@@ -100,7 +103,7 @@ class Contexte:
                 b.noms |= {m for m in _mots(getattr(g, "nom", "")) if len(m) >= 3 and m not in MOTS_VIDES}
         relies = LigneReleve.objects.exclude(versement=None).values("versement_id")
         self.versements = list(Versement.objects.filter(bail__in=self.baux, annule=False).exclude(pk__in=relies)
-                               .exclude(mode=ModePaiement.AGENCE))  # encaissé par l'agence : jamais sur le relevé
+                               .exclude(mode__in=(ModePaiement.AGENCE, ModePaiement.DEPOT)))  # agence, retenue sur dépôt : jamais sur le relevé
         self.versements_relies = list(Versement.objects.filter(bail__in=self.baux, annule=False, pk__in=relies))
         # part de chaque paiement déjà pointée sur le relevé (un paiement de 747 € peut venir de deux virements)
         self.deja_pointe = dict(LigneReleve.objects.exclude(versement=None).values("versement_id").annotate(s=Sum("montant"))
@@ -888,9 +891,12 @@ def controles(ligne, p, ctx):
             alertes.append(f"le dépôt prévu au bail est de {_e(dg)}, la ligne de {_e(m)}.")
         if ligne.montant < 0:
             solde = sum((x.montant_signe for x in p.bail.mouvements_depot.all()), Decimal(0))
-            if m > solde:
-                alertes.append(f"vous rendez {_e(m)} alors que le suivi du bail ne montre que {_e(solde)} de dépôt encaissé "
-                               "(enregistrez l'encaissement s'il manque).")
+            if m + p.retenue > solde:
+                alertes.append(f"vous rendez {_e(m)}{f' et retenez {_e(p.retenue)}' if p.retenue else ''} alors que le suivi "
+                               f"du bail ne montre que {_e(solde)} de dépôt encaissé (enregistrez l'encaissement s'il manque).")
+            elif m + p.retenue < solde:
+                alertes.append(f"il restera {_e(solde - m - p.retenue)} de dépôt détenu : si vous le gardez, indiquez-le dans "
+                               "« Retenue sur caution » (Changer) pour solder le dépôt.")
     if p.nature == "loyer" and p.bail and not p.bail.actif and not p.parts:
         alertes.append(f"le bail {p.bail.lot} est terminé et n'a plus de loyer à payer : le montant restera en avance.")
     if p.nature == "tresorerie" and p.associe and ctx.compte.liste_associes:
@@ -999,6 +1005,13 @@ def appliquer(ligne, p):
             ligne.mouvement_depot = MouvementDepot.objects.create(bail=p.bail, type=type_, date=ligne.date, montant=abs(ligne.montant),
                                                                   mode=p.mode, justification=f"Relevé : {ligne.libelle}"[:255])
             ligne.cree = True
+        if type_ == T.RESTITUTION and p.retenue and not (deja and deja.retenues.exists()):
+            from . import retenue_depot
+
+            # retenue liée à la restitution : défaire la ligne du relevé la supprime aussi (avec son effet en compta)
+            retenues = retenue_depot.enregistrer(p.bail, ligne.date, p.retenue, p.retenue_pour, p.retenue_motif, p.mode,
+                                                 restitution=ligne.mouvement_depot)
+            ligne.note = retenue_depot.texte(retenues)[:255]
     elif p.nature == "lcd":
         ligne.save()
         if p.nouvelle_reservation:  # sans CSV : la réservation est créée avec le brut et les frais saisis

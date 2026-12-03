@@ -34,7 +34,7 @@ def _decaler(mois, n):
 
 
 def _mode_habituel(bail):
-    dernier = bail.versements.filter(annule=False).exclude(mode__in=("caf", "agence")).order_by("-date", "-pk").first()
+    dernier = bail.versements.filter(annule=False).exclude(mode__in=("caf", "agence", "depot")).order_by("-date", "-pk").first()
     return dernier.mode if dernier else "virement"
 
 
@@ -205,7 +205,28 @@ def _choix_manuel(request, ligne, ctx):
         return rapprochement.proposition_virement(ligne, autre), None
     if nature == "depot":
         bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
-        return (rapprochement.depot_du_bail(ligne, bail), None) if bail else (None, "Dépôt de garantie : choisissez le bail.")
+        if not bail:
+            return None, "Dépôt de garantie : choisissez le bail."
+        p = rapprochement.depot_du_bail(ligne, bail)
+        if debit and post.get("retenue", "").strip():
+            from .. import retenue_depot
+
+            try:
+                retenue = _montant(post.get("retenue"))
+            except ValueError:
+                return None, "Retenue sur caution : montant illisible (ex. 150,00)."
+            if retenue < 0:
+                return None, "Retenue sur caution : indiquez un montant positif."
+            pour, motif = post.get("retenue_pour", ""), post.get("retenue_motif", "").strip()
+            probleme = retenue_depot.erreur(bail, retenue, pour, motif)
+            if probleme:
+                return None, probleme
+            detenu = bail.depot_detenu
+            if retenue + abs(ligne.montant) > detenu:
+                return None, (f"Rendu ({abs(ligne.montant)} €) + retenue ({retenue} €) dépassent le dépôt détenu ({detenu} €).")
+            p.retenue, p.retenue_pour, p.retenue_motif = retenue, pour, motif
+            p.titre += f" + {retenue} € retenus"
+        return p, None
     if nature == "agence":
         agence = next((a for a in ctx.agences if str(a.pk) == post.get("agence")), None)
         return (P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence), None) if agence else (

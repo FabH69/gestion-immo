@@ -13,8 +13,23 @@
     {{ champ.errors }}
   </div>
   {% endfor %}
-  {% if sens == "restituer" %}<p class="help">Délai légal : 1 mois après la remise des clés si l'état des lieux de sortie est conforme, 2 mois sinon.
-  Le montant restitué plus la retenue ne peuvent pas dépasser le dépôt détenu.</p>{% endif %}
+  {% if sens == "restituer" %}<p class="help js-solde-depot" data-detenu="{{ detenu|stringformat:'s' }}"></p>
+  <p class="help">Délai légal : 1 mois après la remise des clés si l'état des lieux de sortie est conforme, 2 mois sinon.
+  Le montant rendu plus la retenue ne peuvent pas dépasser le dépôt détenu ; quand ils l'égalent, le dépôt est soldé.</p>
+  <script>
+  (function () {
+    var info = document.querySelector(".js-solde-depot"), rendu = document.getElementById("id_montant"), retenue = document.getElementById("id_retenue");
+    if (!info || !rendu || !retenue) return;
+    function n(x) { return parseFloat(String(x || "0").replace(/\s/g, "").replace(",", ".")) || 0; }
+    function eur(x) { return x.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €"; }
+    function maj() {
+      var detenu = n(info.dataset.detenu), total = n(rendu.value) + n(retenue.value), reste = Math.round((detenu - total) * 100) / 100;
+      info.textContent = "Rendu " + eur(n(rendu.value)) + " + retenue " + eur(n(retenue.value)) + " = " + eur(total) + " sur " + eur(detenu) + " détenu : "
+        + (reste === 0 ? "le dépôt est soldé." : reste > 0 ? "il restera " + eur(reste) + " de dépôt détenu." : "c'est plus que le dépôt détenu.");
+    }
+    rendu.addEventListener("input", maj); retenue.addEventListener("input", maj); maj();
+  })();
+  </script>{% endif %}
   <div class="submit-row"><a class="annuler" href="{{ retour }}">Annuler</a><input type="submit" class="default" value="{% if sens == 'encaisser' %}Encaisser{% else %}Enregistrer la restitution{% endif %}"></div>
 </form>
 {% if mouvements %}

@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from ..models import EncaissementHistorique, Bail, Lot, CompteBancaire, Echeance, LigneReleve, MouvementDepot, OperationPrevue, RegleRapprochement, RevisionLoyer, Paiement, Proprietaire, Versement
+from ..models.loyers import MODES_SAISIE
 from .communs import _page_d_origine, euros_liste
 
 
@@ -151,7 +152,7 @@ class VirementForm(forms.Form):
     bail = forms.ModelChoiceField(label="Locataire et logement", queryset=Bail.objects.none())
     date = forms.DateField(label="Date de réception", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     montant = forms.DecimalField(label="Montant reçu (€)", max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    mode = forms.ChoiceField(label="Mode", choices=Paiement.Mode.choices, initial=Paiement.Mode.VIREMENT)
+    mode = forms.ChoiceField(label="Mode", choices=MODES_SAISIE, initial=Paiement.Mode.VIREMENT)
     part_depot = forms.DecimalField(label="Dont dépôt de garantie (€)", required=False, max_digits=10, decimal_places=2,
                                     min_value=0, help_text="Seulement si ce paiement comprend le dépôt de garantie")
     notes = forms.CharField(label="Note (facultatif)", required=False, max_length=255,
