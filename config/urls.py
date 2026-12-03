@@ -108,6 +108,7 @@ urlpatterns = [
     path("courte-duree/calendrier/", views.lcd_calendrier, name="lcd_calendrier"),
     path("courte-duree/calendriers/", views.lcd_calendriers, name="lcd_calendriers"),
     path("location-courte-duree/comparatif/", views.comparatif_lcd, name="comparatif_lcd"),
+    path("location-courte-duree/facture/<int:pk>/", views.facture_sejour_pdf, name="facture_sejour_pdf"),
     path("simulations/plus-value/", views.plus_value, name="plus_value"),
     path("recherche/", views.recherche, name="recherche"),
     path("outils/import-excel/", views.import_excel_page, name="import_excel"),

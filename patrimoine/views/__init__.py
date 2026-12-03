@@ -47,7 +47,7 @@ from .relocation import (  # noqa: F401
     photos_zip,
     preparer_mail_candidature,
 )
-from .courte_duree import _comparaison_lcd, suivi_lcd  # noqa: F401
+from .courte_duree import _comparaison_lcd, facture_sejour_pdf, suivi_lcd  # noqa: F401
 from .finances import (  # noqa: F401
     _decimal_saisi,
     annexe_2072,

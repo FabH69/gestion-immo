@@ -73,3 +73,34 @@ def suivi_lcd(request):
             nb_reservations=lot.reservations_lcd.filter(arrivee__year=annee).count(),
         )
     return render(request, "patrimoine/suivi_lcd.html", contexte)
+
+
+@staff_member_required
+def facture_sejour_pdf(request, pk):
+    """Facture de séjour au format PDF, sur le modèle fourni (logo Airbnb ou Booking.com dans le cadre Séjour)."""
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import get_object_or_404
+    from django.template.loader import render_to_string
+
+    from .. import factures_sejour
+    from ..champs import euros_en_lettres
+    from ..models import FactureSejour
+    from .communs import _pdf
+
+    if not request.user.has_perm("patrimoine.view_facturesejour"):
+        raise PermissionDenied
+    f = get_object_or_404(FactureSejour, pk=pk)
+    lignes = list(f.lignes.all())
+    total = sum((l.montant for l in lignes), Decimal("0"))
+    siren = factures_sejour.identifiant_loueur(f.loueur_siren) if f.loueur_siren else ""
+    adresse = ", ".join(x.strip() for x in f.loueur_adresse.splitlines() if x.strip())
+    pied = " · ".join(filter(None, [f.loueur_nom, f.loueur_activite, adresse, siren])).replace('"', "'").replace("\\", "")
+    reglement = f.reglement
+    if reglement.startswith("Facture acquittée"):
+        from django.utils.html import format_html
+        reglement_html = format_html("<b>Facture acquittée</b>{}", reglement[len("Facture acquittée"):])
+    else:
+        reglement_html = reglement
+    contexte = {"f": f, "lignes": lignes, "total": total, "total_lettres": euros_en_lettres(total), "siren_loueur": siren,
+                "pied": pied, "logo": factures_sejour.logo_data_uri(f.plateforme), "reglement_html": reglement_html}
+    return _pdf(render_to_string("patrimoine/facture_sejour_pdf.html", contexte), f"Facture {f.numero} {f.client_nom}")

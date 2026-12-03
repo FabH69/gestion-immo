@@ -70,7 +70,7 @@ from .relocation import (  # noqa: F401
     TacheParDefautAdmin,
     TacheSortieInline,
 )
-from .courte_duree import ChargeLCDAdmin, ChargeLMNPAdmin, ParametresLCDAdmin, ReservationLCDAdmin  # noqa: F401
+from .courte_duree import ChargeLCDAdmin, ChargeLMNPAdmin, FactureSejourAdmin, ParametresLCDAdmin, ReservationLCDAdmin  # noqa: F401
 from .finances import (  # noqa: F401
     ACodifierFilter,
     AnneeFiscaleFilter,
