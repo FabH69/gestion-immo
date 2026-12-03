@@ -1,0 +1,18 @@
+{% if visible %}<div class="module carte bloc-treso">
+  <h2>Trésorerie<a class="lien-carte" href="{% url 'tresorerie_prevision' %}">Voir la prévision</a></h2>
+  {% if montrer_lignes %}{% if a_saisir %}<a class="ligne-carte treso-a-saisir" href="{% url 'releve_banque' %}?compte={{ premier_a_saisir.pk }}&onglet=a_verifier">
+    <span class="treso-nb">{{ a_saisir }}</span>
+    <span class="lc-texte"><b>nouvelle{{ a_saisir|pluralize }} ligne{{ a_saisir|pluralize }} de relevé à saisir</b><small>Synchro et relevés importés, pas encore rapprochées</small></span>
+    <span class="pill orange">Saisir</span>
+  </a>{% else %}<p class="carte-vide treso-ok"><span class="pill ok">À jour</span> Toutes les lignes du relevé sont saisies.</p>{% endif %}{% endif %}
+  {% if montrer_soldes %}{% for t in titulaires %}<div class="treso-titulaire">
+    <div class="treso-tit-nom">{{ t.nom }}{% if t.comptes|length > 1 and t.complet %}<span>{{ t.total|floatformat:"2g" }} €</span>{% endif %}</div>
+    {% for l in t.comptes %}<a class="ligne-carte treso-compte" href="{% url 'tresorerie_prevision' %}?compte={{ l.compte.pk }}">
+      <span class="lc-texte"><b>{{ l.compte.nom }}{% if l.compte.placement %} <span class="pill gris">Trésorerie</span>{% endif %}</b>
+        <small>{% if l.date %}au {{ l.date|date:"d/m/Y" }}{% if l.synchro %} · synchro il y a {{ l.synchro|timesince }}{% elif l.compte.placement %} · suivi à la main{% else %} · dernier relevé{% endif %}{% else %}Solde inconnu : indiquez le solde de départ sur le compte{% endif %}{% if l.a_saisir %} · <em class="treso-orange">{{ l.a_saisir }} à saisir</em>{% endif %}</small>
+        {% if l.prevu %}<small class="treso-alerte">⚠ Passe sous zéro le {{ l.prevu.date|date:"d/m" }} ({{ l.prevu.solde|floatformat:"0g" }} €)</small>{% elif l.retard %}<small class="treso-gris">Rien de nouveau depuis le {{ l.date|date:"d/m" }} : relevé à importer ?</small>{% endif %}
+      </span>
+      <span class="treso-solde{% if l.negatif %} negatif{% endif %}">{% if l.solde is not None %}{{ l.solde|floatformat:"2g" }} €{% else %}—{% endif %}</span>
+    </a>{% endfor %}
+  </div>{% empty %}<p class="carte-vide">Aucun compte bancaire suivi. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}">Ajouter un compte</a></p>{% endfor %}{% endif %}
+</div>{% endif %}
