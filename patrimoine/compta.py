@@ -253,11 +253,13 @@ def recapitulatif(regime, annee, bien_choisi=None, par_mois=False):
 
 
 NOTES = {"produits_fin": "intérêts reçus : produit, déduit du total des charges",
+         "indemnite_assur": "AirCover, indemnités d'assurance : produit (compte 758), déduit du total des charges",
          "pret": "part capital des mensualités (non déductible)",
          "immobilisation": "achats à amortir (non déductibles : seule la dotation de l'année compte)",
          "acompte_immo": "acomptes sur immobilisations en cours (ni charge ni amortis avant la facture définitive)",
          "interets_pret": "charge déductible (bilan 2031 / 2033)",
-         "commission": "plateformes et conciergerie"}
+         "commission": "plateformes et conciergerie",
+         "petit_materiel": "compte 6063 : charge de l'année ; au-delà de 500 € HT par article, à immobiliser"}
 
 
 # --- récapitulatif 2044 (nom propre, revenus fonciers) -----------------------------------------------------------------

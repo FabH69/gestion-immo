@@ -1285,7 +1285,7 @@ class ChoixGuideTests(Base):
         piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 23), fournisseur="Inelys", montant=D("1020"),
                                               rubrique="comptable")
         r = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/change/")
-        self.assertContains(r, '<script id="rubriques-a-verifier" type="application/json">["autre", "consommables"]</script>', html=False)
+        self.assertContains(r, '<script id="rubriques-a-verifier" type="application/json">["autre", "consommables", "petit_materiel"]</script>', html=False)
         self.assertContains(r, "aVerifier.indexOf(rubrique.value) >= 0")
 
     def test_liens_vers_la_facture_reviennent_au_releve(self):
@@ -1647,3 +1647,72 @@ class PlateformeLCDTests(Base):
         # autre = le reste
         self.assertEqual(lignes, {"commission": D("67.00"), "menage": D("80.00"), "consommables": D("10.00"), "autre": D("43.00")})
         self.assertContains(r, "commission 20 % du revenu net")
+
+
+class RemboursementAssuranceTests(Base):
+    """Rubrique « Remboursement assurance (AirCover) » : indemnité reçue après des dégâts, un produit (758) en LMNP / société,
+    une recette de la ligne 3 de la 2072 / 2044 en location nue ; jamais sur une dépense."""
+
+    def choisir(self, l, **champs):
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                                {"action": "choisir", "ligne": l.pk, **champs}, follow=True)
+
+    def test_aircover_en_societe_produit_758(self):
+        from . import compta, lmnp
+
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+        l = self.ligne("VIR AIRBNB AIRCOVER DEGATS CANAPE", "420.00", date(2026, 10, 3))
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.rubrique, p.bien), ("avoir", "indemnite_assur", self.bien))
+        rapprochement.appliquer(l, p)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("420.00"), "Remboursement assurance (AirCover)"))
+        self.assertTrue(piece.libelle.startswith("Remboursement d'assurance"))
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["indemnite_assur"][10]["montant"], D("-420.00"))  # vient en déduction des charges du récapitulatif
+        self.assertIn(("Remboursement assurance (AirCover)", D("420.00")),
+                      [(x["libelle"], x["montant"]) for x in lmnp._produits_du_recapitulatif(self.bien, 2026)])
+
+    def test_location_nue_recette_ligne_3(self):
+        from . import annexe2072
+
+        l = self.ligne("VIR ASSURANCE INDEMNITE SINISTRE DEGAT DES EAUX", "900.00")
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.rubrique), ("avoir", "3"))
+        r = self.choisir(l, nature="avoir", bien=self.bien.pk, rubrique="3", fournisseur="Assureur")
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.ligne), (D("900.00"), "3"))  # recette, pas une dépense négative
+        self.assertEqual(annexe2072.colonne(self.bien, 2026)["valeurs"]["3"], D("900.00"))
+
+    def test_pas_sur_une_depense_et_dans_la_liste(self):
+        d = self.ligne("PRLV X", "-50.00")
+        r = self.choisir(d, nature="depense", bien=self.bien.pk, rubrique="3")
+        self.assertIn("entrée d'argent", str(list(r.context["messages"])[0]))
+        self.assertFalse(PieceComptable.objects.exists())
+        self.assertIn(("3", rapprochement.LIBELLE_ASSURANCE_FONCIER), rapprochement.FAMILLES_DEPENSE["foncier"][1])
+        self.assertIn("indemnite_assur", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+
+
+class PetitMaterielTests(Base):
+    """Rubrique « Petit matériel » (compte 6063) : charge d'achats ; au-delà de 500 €, alerte « peut-être à amortir »."""
+
+    def test_petit_materiel_depuis_le_releve(self):
+        from . import compta, fec, plaquette
+
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        self.bien.refresh_from_db()
+        self.assertIn("petit_materiel", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["petit_materiel"], "Petit matériel")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["petit_materiel"], "achats")
+        l = self.ligne("CB BRICO OUTILLAGE", "-89.90", date(2026, 10, 5))
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "petit_materiel"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.rubrique), (D("89.90"), "petit_materiel"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["petit_materiel"][10]["montant"], D("89.90"))
+        gros = self.ligne("CB OUTILLAGE PRO", "-650.00")
+        p = rapprochement.Proposition("depense", rapprochement.VERIFIER, "x", bien=self.bien, rubrique="petit_materiel")
+        self.assertTrue(any("amortir" in a for a in rapprochement.controles(gros, p, rapprochement.Contexte(self.compte))))
+        from . import dossiers
+        self.assertEqual(fec.proposer("6063000", "Petit equipement", dossiers.trouver("2031")), "rubrique:petit_materiel")

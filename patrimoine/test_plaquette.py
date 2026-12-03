@@ -173,3 +173,17 @@ class JuridiqueTests(PlaquetteBase):
     def test_menu(self):
         r = self.client.get("/comptabilite/juridique/")
         self.assertContains(r, "SARL Fictive")
+
+
+class AutresProduitsTests(PlaquetteBase):
+    def test_aircover_autres_produits_et_interets_produits_financiers(self):
+        self.facture("pno", "300")
+        self.facture("indemnite_assur", "500")  # AirCover reçu après des dégâts : 758
+        self.facture("produits_fin", "20")
+        calc = pq.calculer(self.dossier, 2025)
+        t = calc["t"]
+        self.assertEqual((t["autres_produits"], t["produits_financiers"], t["produits_exploitation"]), (D(500), D(20), D(500)))
+        self.assertEqual(t["resultat"], D(500 - 300 - 5000 + 20))
+        cases = {l["case"]: l["montant"] for bloc in calc["liasse"] for l in bloc["lignes"]}
+        self.assertEqual((cases["230"], cases["232"], cases["280"]), (D(500), D(500), D(20)))
+        self.assertNotIn("indemnite_assur", [x["code"] for x in t["detail"]])  # pas dans les charges

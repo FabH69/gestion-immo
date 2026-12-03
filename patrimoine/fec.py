@@ -223,10 +223,11 @@ MOTS_RUBRIQUES = [  # (mots du libellé du compte, rubrique) : le premier trouv�
     (("interets debiteurs", "agios", "decouvert"), "interets_debit"),
     (("assurance", "pno"), "pno"),
     (("entretien", "reparation", "maintenance", "depannage"), "entretien"),
-    (("fourniture", "petit equipement", "consommable", "produits d'accueil"), "consommables"),
+    (("petit materiel", "petit equipement", "outillage"), "petit_materiel"),
+    (("fourniture", "consommable", "produits d'accueil"), "consommables"),
 ]
 COMPTES_RUBRIQUES = [  # (début du numéro de compte, rubrique)
-    ("6061", "electricite"), ("601", "consommables"), ("602", "consommables"), ("606", "consommables"), ("614", "copro"),
+    ("6061", "electricite"), ("6063", "petit_materiel"), ("601", "consommables"), ("602", "consommables"), ("606", "consommables"), ("614", "copro"),
     ("615", "entretien"), ("616", "pno"), ("6226", "comptable"), ("6222", "commission"), ("626", "fibre"), ("63512", "taxe_fonciere"),
     ("6351", "impots_taxes"), ("635", "impots_taxes"), ("637", "impots_taxes"), ("6615", "interets_debit"), ("661", "interets_pret"),
 ]

@@ -23,13 +23,20 @@ R = LigneBilanOuverture.Rubrique
 
 # postes du compte de résultat → rubriques du récapitulatif
 POSTES = OrderedDict([
-    ("achats", ("Achats (énergie, eau, consommables)", ["electricite", "eau", "consommables"])),
+    ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
                   ["commission", "menage", "fibre", "pno", "copro", "comptable", "entretien", "frais_bancaires", "autre"])),
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
     ("financieres", ("Intérêts et frais d'emprunt", ["interets_pret", "assurance_pret"])),
 ])
 RUBRIQUE_POSTE = {r: p for p, (_, rs) in POSTES.items() for r in rs}
+# produits saisis en factures (montants négatifs dans le récapitulatif) : AirCover / indemnités d'assurance (758, autres
+# produits de gestion courante, 2033-B ligne 230) et intérêts reçus (produits financiers, ligne 280)
+PRODUITS = OrderedDict([
+    ("autres_produits", ("Autres produits (remboursements d'assurance, AirCover)", ["indemnite_assur"])),
+    ("produits_financiers", ("Produits financiers (intérêts reçus)", ["produits_fin"])),
+])
+RUBRIQUE_PRODUIT = {r: p for p, (_, rs) in PRODUITS.items() for r in rs}
 DELAI_DEFICIT = 10  # déficits BIC non professionnels : imputables sur les 10 années suivantes
 
 
@@ -94,27 +101,34 @@ def resultat(dossier, annee):
              "dotations": _dotations_bien(bien, annee, est_lmnp(dossier))}
         for p in POSTES:
             b[p] = sum((m for code, m in rub.items() if RUBRIQUE_POSTE[code] == p), ZERO)
+        for p, (_, codes) in PRODUITS.items():
+            b[p] = -sum((sum((c["montant"] for c in d[code].values()), ZERO) for code in codes if code in d), ZERO)
         _soldes(b)
         par_bien.append(b)
         for code, m in rub.items():
             if m:
                 detail[code] = detail.get(code, ZERO) + m
     total = {"ca": sum((b["ca"] for b in par_bien), ZERO), "dotations": sum((b["dotations"] for b in par_bien), ZERO)}
-    for p in POSTES:
+    for p in list(POSTES) + list(PRODUITS):
         total[p] = sum((b[p] for b in par_bien), ZERO)
     _soldes(total)
     ordre = list(RUBRIQUE_POSTE)
     total["detail"] = [{"code": c, "libelle": libelles.get(c, c), "poste": RUBRIQUE_POSTE[c], "montant": detail[c]}
                        for c in sorted(detail, key=ordre.index)]
-    total["vide"] = not total["ca"] and not total["charges"]
+    total["produits_detail"] = [{"code": p, "libelle": lib, "montant": total[p]} for p, (lib, _) in PRODUITS.items() if total[p]]
+    total["vide"] = not total["ca"] and not total["charges"] and not total["produits_exploitation"]
     return {"biens": par_bien, "total": total}
 
 
 def _soldes(x):
     x["valeur_ajoutee"] = x["ca"] - x["achats"] - x["externes"]
     x["ebe"] = x["valeur_ajoutee"] - x["impots"]
-    x["exploitation"] = x["ebe"] - x["dotations"]
-    x["resultat"] = x["exploitation"] - x["financieres"]
+    x.setdefault("autres_produits", ZERO)
+    x.setdefault("produits_financiers", ZERO)
+    x["produits_exploitation"] = x["ca"] + x["autres_produits"]
+    x["exploitation"] = x["ebe"] + x["autres_produits"] - x["dotations"]
+    x["resultat_financier"] = x["produits_financiers"] - x["financieres"]
+    x["resultat"] = x["exploitation"] + x["resultat_financier"]
     x["charges_exploitation"] = x["achats"] + x["externes"] + x["impots"] + x["dotations"]
     x["charges"] = x["charges_exploitation"] + x["financieres"]
     x["caf"] = x["resultat"] + x["dotations"]
@@ -409,12 +423,14 @@ def liasse(dossier, annee, b, res, f):
          ("180", "Total général passif", b["total_passif"])]
     benef = t["resultat"] >= 0
     bb = [("218", "Production vendue – services (loyers)", t["ca"]),
-          ("232", "Total des produits d'exploitation", t["ca"]),
+          ("230", "Autres produits (remboursements d'assurance, AirCover)", t["autres_produits"]),
+          ("232", "Total des produits d'exploitation", t["produits_exploitation"]),
           ("242", "Autres charges externes", t["achats"] + t["externes"]),
           ("244", "Impôts, taxes et versements assimilés", t["impots"]),
           ("254", "Dotations aux amortissements", t["dotations"]),
           ("264", "Total des charges d'exploitation", t["charges_exploitation"]),
           ("270", "Résultat d'exploitation", t["exploitation"]),
+          ("280", "Produits financiers", t["produits_financiers"]),
           ("294", "Charges financières", t["financieres"]),
           ("310", "Bénéfice ou perte", t["resultat"]),
           ("312" if benef else "314", "Résultat comptable reporté (" + ("bénéfice" if benef else "déficit") + ")", abs(t["resultat"])),
