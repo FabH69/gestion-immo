@@ -909,6 +909,4 @@ input.champ-heure { width: 9em; }
 .bloc-treso .treso-orange { color: var(--orange); font-style: normal; font-weight: 600; }
 .bloc-treso small.treso-alerte { color: var(--rouge); font-weight: 600; }
 .bloc-treso small.treso-gris { font-style: italic; }
-.bloc-treso .treso-total { display: flex; justify-content: space-between; padding: 11px 16px; border-top: 2px solid var(--hairline-color); background: var(--darkened-bg); font-size: 14px; }
-.bloc-treso .treso-total b { font-variant-numeric: tabular-nums; }
 .bloc-treso .lc-texte b .pill { padding: 1px 7px; font-size: 10.5px; vertical-align: 2px; }
