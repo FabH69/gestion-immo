@@ -8,7 +8,12 @@ def refaire(apps, schema_editor):
     refaite (comme le bouton « Refaire la répartition de l'historique »)."""
     import calendar
 
+    # base sans bail (base neuve, base de test) : rien à faire. Évite de lire la table des baux avec le modèle actuel,
+    # dont les colonnes ajoutées par les migrations suivantes n'existent pas encore.
     from patrimoine.models import Bail, Lot, Versement
+
+    if not Bail.objects.exists():  # SELECT 1 : sans les colonnes
+        return
     from patrimoine.reprise_historique import NOTE, reconstruire
 
     lots = set()

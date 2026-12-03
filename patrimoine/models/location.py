@@ -81,6 +81,17 @@ class Bail(models.Model):
         "rappel de la révision annuelle", default=True,
         help_text="Décoché : la révision de ce bail n'apparaît plus dans « À faire » (révision volontairement non appliquée).")
     actif = models.BooleanField(default=True)
+    # location nue : durée du bail et congé pour vente (le congé doit être reçu 6 mois au moins avant l'échéance)
+    duree_annees = models.PositiveSmallIntegerField(
+        "durée du bail (location nue)", null=True, blank=True, choices=[(3, "3 ans"), (6, "6 ans")],
+        help_text="Vide : 3 ans si le bailleur est une personne physique ou une SCI (SCI familiale), 6 ans pour une autre "
+                  "société (SARL…). Le bail se renouvelle par tacite reconduction pour la même durée.")
+    rappel_conge_vente = models.BooleanField(
+        "rappel du congé pour vente", default=True,
+        help_text="Location nue : rappel 7 mois avant chaque échéance du bail (1 mois avant la date limite du congé pour vente).")
+    conge_vente_traite = models.DateField(
+        "échéance déjà traitée (congé pour vente)", null=True, blank=True, editable=False,
+        help_text="Échéance pour laquelle le rappel du congé a été coché « Fait » : le rappel passe à l'échéance suivante.")
     # réduction temporaire du loyer (geste commercial, travaux…) : déduite du loyer HC des mois concernés, au prorata des jours
     reduction_montant = models.DecimalField("réduction mensuelle (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     reduction_debut = models.DateField("du", null=True, blank=True)
@@ -285,6 +296,47 @@ class Bail(models.Model):
             lignes.append(ligne)
             n += 1
         return lignes
+
+    DELAI_CONGE_BAILLEUR_MOIS = 6  # loi du 6 juillet 1989, art. 15 : congé du bailleur reçu 6 mois au moins avant le terme
+    PREVENIR_CONGE_MOIS = 1  # rappel 1 mois avant cette date limite
+
+    @property
+    def duree_location_nue(self):
+        """Durée du bail nu en années : celle choisie sur le bail, sinon 3 ans (personne physique, SCI) ou 6 ans (autre société)."""
+        if self.duree_annees:
+            return self.duree_annees
+        from .biens import Proprietaire
+
+        type_proprietaire = self.lot.bien.proprietaire.type if self.lot_id and self.lot.bien.proprietaire_id else None
+        return 6 if type_proprietaire in (Proprietaire.Type.SARL_FAMILLE, Proprietaire.Type.AUTRE) else 3
+
+    def echeances_du_bail(self, apres):
+        """Échéances successives du bail nu (fin de chaque période de 3 ou 6 ans, tacite reconduction) à partir de « apres »."""
+        if self.type != self.Type.NU or not self.date_debut:
+            return
+        mois, n = 12 * self.duree_location_nue, 1
+        while True:
+            echeance = _ajouter_mois(self.date_debut, mois * n) - timedelta(days=1)
+            if echeance >= apres:
+                yield echeance
+            n += 1
+
+    def conge_pour_vente(self, aujourdhui=None):
+        """Prochain congé pour vente possible : {"echeance", "limite", "rappel"} ou None.
+
+        Limite : 6 mois avant l'échéance (le locataire doit avoir reçu le congé) ; rappel : 1 mois avant cette limite.
+        Une échéance dont la limite est passée, ou déjà cochée « Fait », laisse la place à la suivante. Pas de rappel
+        si le locataire part avant l'échéance (date de sortie connue)."""
+        if self.type != self.Type.NU or not self.actif:
+            return None
+        aujourdhui = aujourdhui or date.today()
+        for echeance in self.echeances_du_bail(aujourdhui):
+            limite = _ajouter_mois(echeance, -self.DELAI_CONGE_BAILLEUR_MOIS)  # par prudence, même quantième 6 mois avant
+            if limite < aujourdhui or (self.conge_vente_traite and echeance <= self.conge_vente_traite):
+                continue
+            if self.date_fin and self.date_fin <= echeance:
+                return None
+            return {"echeance": echeance, "limite": limite, "rappel": _ajouter_mois(limite, -self.PREVENIR_CONGE_MOIS)}
 
     @property
     def depot_detenu(self):

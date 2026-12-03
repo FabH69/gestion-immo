@@ -46,15 +46,20 @@ COMPTA = [
 ]
 # données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
 # (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
-AJOUTEES = {"compta": {"justificatifs", "soldes"}}
+AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
+TRESORERIE = [
+    ("lignes", "Nouvelles lignes du relevé à saisir", None),
+    ("soldes", "Solde à date de chaque compte", None),
+]
 
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
 BLOCS = [
     ("chiffres", "Chiffres clés", LARGEUR, CHIFFRES),
+    ("actions", "Actions rapides", LARGEUR, ACTIONS),
     ("compta", "Comptabilité à faire", GAUCHE, COMPTA),
+    ("tresorerie", "Trésorerie", DROITE, TRESORERIE),
     ("a_faire", "À faire", GAUCHE, A_FAIRE),
-    ("actions", "Actions rapides", DROITE, ACTIONS),
     ("notes", "Notes rapides", DROITE, None),
 ]
 _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS}
@@ -69,6 +74,8 @@ def _visible_pour(code, droits):
         return bool(d.get("compta"))
     if code == "a_faire":
         return bool(d.get("outils") or d.get("relocation"))
+    if code == "tresorerie":
+        return bool(d.get("loyers"))
     if code == "actions":
         return any(_donnee_permise(droit, c, droits) for c, _, droit in ACTIONS)
     return True

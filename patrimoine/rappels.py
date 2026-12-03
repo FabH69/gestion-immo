@@ -79,7 +79,8 @@ def _anniversaire_recent(depart, aujourdhui):
 
 # filtres de la page « À faire » : (code, libellé)
 GENRES = [("loyers", "Loyers"), ("revisions", "Révisions"), ("assurances", "Assurances"), ("chaudieres", "Chaudières"),
-          ("dpe", "DPE"), ("entrees", "Entrées et sorties"), ("tresorerie", "Trésorerie"), ("rappels", "Mes rappels")]
+          ("dpe", "DPE"), ("entrees", "Entrées et sorties"),
+          ("conges", "Congés pour vente"), ("tresorerie", "Trésorerie"), ("rappels", "Mes rappels")]
 
 
 def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
@@ -95,7 +96,7 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 "ne_pas_reviser": ne_pas_reviser,
             })
 
-    baux = Bail.objects.filter(actif=True).select_related("lot__bien").prefetch_related("locataires", "revisions_reportees")
+    baux = Bail.objects.filter(actif=True).select_related("lot__bien__proprietaire").prefetch_related("locataires", "revisions_reportees")
     for bail in baux:
         noms = ", ".join(str(l) for l in bail.locataires.all())
         lieu = f"{bail.lot} – {noms}" if noms else str(bail.lot)
@@ -113,6 +114,17 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                     reverse("admin:patrimoine_bail_change", args=[bail.pk]),
                     action=reverse("rappel_fait", args=["assurance", bail.pk]),
                     stop=reverse("ne_plus_rappeler", args=["assurance", bail.pk]), genre="assurances")
+
+        # location nue : congé pour vente à faire recevoir 6 mois avant l'échéance, rappel 1 mois avant cette limite
+        conge = bail.conge_pour_vente(aujourdhui) if bail.rappel_conge_vente else None
+        if conge:
+            ajouter(conge["limite"], f"Congé pour vente : à faire recevoir au locataire avant le {conge['limite']:%d/%m/%Y}",
+                    f"{lieu} · bail nu de {bail.duree_location_nue} ans, échéance le {conge['echeance']:%d/%m/%Y} "
+                    f"(sinon reconduit {bail.duree_location_nue} ans)", "Congé",
+                    reverse("admin:patrimoine_bail_change", args=[bail.pk]),
+                    action=reverse("rappel_fait", args=["conge", bail.pk]),
+                    stop=reverse("ne_plus_rappeler", args=["conge", bail.pk]), genre="conges", important=True,
+                    limite_propre=max(limite, conge["limite"]) if conge["rappel"] <= aujourdhui else None)
 
         if bail.lot.chaudiere_gaz:
             echeance = _anniversaire_recent(bail.lot.date_entretien_chaudiere or bail.date_debut, aujourdhui)

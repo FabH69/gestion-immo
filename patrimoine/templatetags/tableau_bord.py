@@ -64,6 +64,18 @@ def bloc_compta(context):
     return {"visible": True, "lignes": lignes, "annee": annee, "request": request}
 
 
+@register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)
+def bloc_tresorerie(context):
+    """Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi."""
+    from patrimoine import tresorerie
+
+    if not (context.get("droits") or {}).get("loyers"):
+        return {"visible": False}
+    choix = (context.get("choix_accueil") or {}).get("tresorerie")
+    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()),
+            "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
+
+
 @register.simple_tag(takes_context=True)
 def boutons_actions_rapides(context):
     """Accueil, bloc « Actions rapides » : les actions choisies, dans l'ordre et avec le libellé de l'utilisateur."""
@@ -498,6 +510,7 @@ TYPES_A_FAIRE = {
     "Révision": ("révision de loyer à faire", "révisions de loyer à faire", "Traiter"),
     "Assurance": ("attestation d'assurance à demander", "attestations d'assurance à demander", "Demander"),
     "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
+    "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
 }
 

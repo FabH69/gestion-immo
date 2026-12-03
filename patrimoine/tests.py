@@ -5017,8 +5017,8 @@ class PersonnaliserAccueilTests(TestCase):
         self.assertIn("Notes rapides", self._accueil())
 
     def test_tout_masque(self):
-        self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"],
-                          masques=["chiffres", "compta", "a_faire", "actions", "notes"])
+        self._enregistrer(["chiffres", "compta", "a_faire", "tresorerie", "actions", "notes"],
+                          masques=["chiffres", "compta", "a_faire", "tresorerie", "actions", "notes"])
         self.assertIn("Tous les blocs sont masqués", self._accueil())
 
     def test_reglages_abimes_ou_incomplets(self):

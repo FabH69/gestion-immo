@@ -68,6 +68,15 @@ def rappel_fait(request, type_rappel, pk):
             JournalFait.objects.create(titre=f"Révision du loyer du {echeance:%d/%m/%Y} traitée", detail=_lieu(bail), categorie="Révision",
                                        url=reverse("admin:patrimoine_bail_change", args=[pk]))
         messages.success(request, "Révision notée comme traitée.")
+    elif type_rappel == "conge":
+        # congé pour vente délivré, ou décision de ne pas vendre à cette échéance : le rappel passe à l'échéance suivante
+        bail = get_object_or_404(Bail, pk=pk)
+        conge = bail.conge_pour_vente(aujourdhui)
+        if conge:
+            Bail.objects.filter(pk=pk).update(conge_vente_traite=conge["echeance"])
+            JournalFait.objects.create(titre=f"Congé pour vente de l'échéance du {conge['echeance']:%d/%m/%Y} traité", detail=_lieu(bail),
+                                       categorie="Congé", url=reverse("admin:patrimoine_bail_change", args=[pk]))
+        messages.success(request, "Congé pour vente noté comme traité : le rappel reviendra avant l'échéance suivante.")
     elif type_rappel == "rappel":
         rappel = get_object_or_404(Rappel, pk=pk)
         JournalFait.objects.create(titre=rappel.titre, detail=str(rappel.bien or ""), categorie=rappel.get_categorie_display(),
@@ -119,12 +128,13 @@ def ne_plus_rappeler(request, type_rappel, pk):
     Le rappel se réactive sur la fiche du bail (cases « Rappel de la révision annuelle » et « Rappel annuel de l'attestation »)."""
     bail = get_object_or_404(Bail, pk=pk)
     champ, libelle = {"revision": ("rappel_revision", "révision du loyer"),
-                      "assurance": ("rappel_assurance", "attestation d'assurance")}.get(type_rappel, (None, None))
+                      "assurance": ("rappel_assurance", "attestation d'assurance"),
+                      "conge": ("rappel_conge_vente", "congé pour vente")}.get(type_rappel, (None, None))
     if champ:
         Bail.objects.filter(pk=pk).update(**{champ: False})
-        JournalFait.objects.create(titre=f"Rappel de {libelle} désactivé", detail=_lieu(bail), categorie="Révision" if type_rappel == "revision" else "Assurance",
+        JournalFait.objects.create(titre=f"Rappel de {libelle} désactivé", detail=_lieu(bail), categorie={"revision": "Révision", "conge": "Congé"}.get(type_rappel, "Assurance"),
                                    url=reverse("admin:patrimoine_bail_change", args=[pk]))
-        messages.success(request, f"{_lieu(bail)} : la {libelle} ne sera plus rappelée. Pour la réactiver, cochez la case sur la fiche du bail.")
+        messages.success(request, f"{_lieu(bail)} : {'le' if type_rappel == 'conge' else 'la'} {libelle} ne sera plus rappelé{'' if type_rappel == 'conge' else 'e'}. Pour la réactiver, cochez la case sur la fiche du bail.")
     return _retour(request)
 
 
