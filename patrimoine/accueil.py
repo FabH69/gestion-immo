@@ -56,10 +56,10 @@ TRESORERIE = [
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
 BLOCS = [
     ("chiffres", "Chiffres clés", LARGEUR, CHIFFRES),
+    ("actions", "Actions rapides", LARGEUR, ACTIONS),
     ("compta", "Comptabilité à faire", GAUCHE, COMPTA),
-    ("a_faire", "À faire", GAUCHE, A_FAIRE),
     ("tresorerie", "Trésorerie", DROITE, TRESORERIE),
-    ("actions", "Actions rapides", DROITE, ACTIONS),
+    ("a_faire", "À faire", GAUCHE, A_FAIRE),
     ("notes", "Notes rapides", DROITE, None),
 ]
 _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS}
