@@ -31,5 +31,5 @@ def appliquer(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("patrimoine", "0115_compte_tresorerie_virements")]
+    dependencies = [("patrimoine", "0116_conge_pour_vente")]
     operations = [migrations.RunPython(appliquer, migrations.RunPython.noop)]
