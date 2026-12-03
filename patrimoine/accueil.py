@@ -46,7 +46,7 @@ COMPTA = [
 ]
 # données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
 # (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
-AJOUTEES = {"compta": {"justificatifs", "soldes"}}
+AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
