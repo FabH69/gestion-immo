@@ -161,7 +161,7 @@ class ComparatifNue(models.Model):
     # charge de la courte durée → ce qu'elle devient en location nue (modifiable logement par logement)
     TRAITEMENTS_PAR_DEFAUT = {"commission": ("supprimee", 0), "menage": ("supprimee", 0), "consommables": ("supprimee", 0), "petit_materiel": ("charge", 0),
                               "electricite": ("supprimee", 0), "fibre": ("supprimee", 0), "eau": ("recuperable", 100),
-                              "comptable": ("supprimee", 0), "impots_taxes": ("supprimee", 0), "copro": ("partielle", 50),
+                              "comptable": ("supprimee", 0), "honoraires_jur": ("charge", 0), "diagnostics": ("charge", 0), "impots_taxes": ("supprimee", 0), "copro": ("partielle", 50),
                               "pno": ("charge", 0), "taxe_fonciere": ("charge", 0), "entretien": ("charge", 0), "interets_debit": ("charge", 0),
                               "produits_fin": ("charge", 0), "autre": ("charge", 0)}
 
