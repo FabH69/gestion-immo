@@ -219,8 +219,9 @@ def _menu():
             ("cles", "Changements de locataire", a("changementlocataire"), [a("changementlocataire")], []),
         ]),
         ("Courte durée", [
-            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd")],
+            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd"), a("facturesejour")],
              [("Calendrier", r("lcd_calendrier")), ("Suivi mensuel", r("suivi_lcd")), ("Réservations", a("reservationlcd")),
+              ("Factures de séjour", a("facturesejour")),
               ("Charges mensuelles", a("chargelcd")), ("Frais de gestion", a("parametreslcd")), ("Comparatif location nue", r("comparatif_lcd"))]),
         ]),
         ("Argent", [
