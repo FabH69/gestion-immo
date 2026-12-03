@@ -1,5 +1,5 @@
 {% load tableau_bord %}
-        <details class="bq-changer"><summary class="button" title="{% if action == 'rechoisir' %}Recoder cette ligne : l'ancien choix est défait et le nouveau enregistré d'un coup{% endif %}">{% if l.prop.validable %}Changer{% else %}Choisir{% endif %}</summary>
+        <details class="bq-changer"{% if l.erreur %} open{% endif %}><summary class="button" title="{% if action == 'rechoisir' %}Recoder cette ligne : l'ancien choix est défait et le nouveau enregistré d'un coup{% endif %}">{% if l.prop.validable %}Changer{% else %}Choisir{% endif %}</summary>
           <form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><input type="hidden" name="action" value="{{ action }}">
           <div class="grille">
             <div><label>C'est…</label><select name="nature">
@@ -46,7 +46,7 @@
                 </div></details></div>{% endif %}
             {% if l.montant > 0 and lots_lcd %}<div data-pour="conciergerie" class="bq-conciergerie" style="flex-basis:100%"><div style="display:flex;flex-wrap:wrap;gap:8px">
               <label>Logement <select name="lot_conciergerie">{% for x in lots_lcd %}<option value="{{ x.pk }}"{% if x == l.prop.lot %} selected{% endif %}>{{ x.bien }} – {{ x }}</option>{% endfor %}</select></label>
-              <label>Séjours de <input type="month" name="mois_conciergerie" value="{{ l.prop.mois|date:'Y-m' }}"></label>
+              <label>Séjours de <input type="month" name="mois_conciergerie" value="{% if l.prop.mois %}{{ l.prop.mois|date:'Y-m' }}{% else %}{{ l.mois_defaut }}{% endif %}" placeholder="2026-04"></label>
               <label>Brut encaissé (€) <input type="text" inputmode="decimal" name="brut_conciergerie" size="8" value="{{ l.prop.repartition.brut|default_if_none:''|stringformat:'s' }}"></label>
               <label>Commission (€) <input type="text" inputmode="decimal" name="commission_conciergerie" size="7" value="{{ l.prop.repartition.commission|default_if_none:''|stringformat:'s' }}"></label>
               <label>Ménages (€) <input type="text" inputmode="decimal" name="menage_conciergerie" size="7" value="{{ l.prop.repartition.menage|default_if_none:''|stringformat:'s' }}"></label>

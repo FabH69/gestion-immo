@@ -1096,6 +1096,45 @@ class ReversementConciergerieTests(Base):
         self.assertEqual((cree.montant_brut, cree.reference), (D("520.00"), f"RELEVE-{l.pk}"))
         self.assertEqual(PieceComptable.objects.get(piece_mere=None).montant, D("60.00"))
 
+    def test_choix_sans_mois_ni_montants_et_erreur_sous_la_ligne(self):
+        """Choix « reversement de la conciergerie » sans mois saisi : mois précédant le virement, montants proposés ;
+        un montant illisible n'enregistre rien et l'erreur s'affiche sous la ligne, formulaire ouvert."""
+        l = self.ligne("VIR SEPA SAONE VALLEE", "500.00", date(2026, 11, 6))  # libellé sans « conciergerie »
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": "", "brut_conciergerie": "", "commission_conciergerie": "12,3,4"}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual(l.statut, "a_traiter")
+        self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
+        self.assertContains(r, '<details class="bq-changer" open>')
+        self.assertContains(r, 'name="mois_conciergerie" value="2026-10"')
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": ""}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        self.assertNotContains(r, "Pas enregistrée")
+
+    def test_recoder_en_reversement_erreur_sous_la_ligne(self):
+        """« Recoder » une ligne déjà rapprochée en reversement de la conciergerie : un montant illisible laisse la ligne
+        telle quelle et l'erreur s'affiche sous elle ; sans mois, le mois précédant le virement est pris."""
+        l = self.ligne("VIR SEPA SAONE VALLEE", "500.00", date(2026, 11, 6))
+        self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": "2026-09"})
+        l.refresh_from_db()
+        avant = (l.statut, l.nature)
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": "", "commission_conciergerie": "12,3,4"}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), avant)
+        self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": ""}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        self.assertNotContains(r, "Pas enregistrée")
+
 
 class CategorieDepenseTests(Base):
     """« Une dépense à créer » : catégorie comptable choisie (lignes 2044/2072 ou rubriques LMNP), retenue par la règle."""
