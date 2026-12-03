@@ -157,6 +157,9 @@ def _choix_manuel(request, ligne, ctx):
             return None, f"Dépense à créer : indiquez {' et '.join(manque)}."
         if rubrique not in dict(rapprochement.FAMILLES_DEPENSE[rapprochement.famille_depense(bien)][1]):
             return None, f"La catégorie choisie ne s'applique pas à {bien} : choisissez-en une de sa liste."
+        if rapprochement.est_recette(bien, rubrique):
+            return None, ("Cette catégorie est une entrée d'argent (produit, remboursement d'assurance) : "
+                          "elle ne va pas sur une dépense.")
         return P("depense", rapprochement.VERIFIER, "Dépense", bien=bien, fournisseur=post.get("fournisseur", "").strip(),
                  rubrique=rubrique), None
     if nature == "acompte_immo":

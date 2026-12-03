@@ -22,7 +22,7 @@ DUREES = {"terrain": 0, "gros_oeuvre": 50, "facade": 25, "installations": 20, "a
 DECOMPOSITION = [("terrain", 15, 0), ("gros_oeuvre", 40, 50), ("facade", 10, 25), ("installations", 15, 20), ("agencements", 20, 12)]
 
 # rubriques des biens en LMNP / société où un achat de plus de 500 € peut cacher une immobilisation
-RUBRIQUES_A_VERIFIER = ("autre", "consommables")
+RUBRIQUES_A_VERIFIER = ("autre", "consommables", "petit_materiel")
 
 
 def _jour_360(d):

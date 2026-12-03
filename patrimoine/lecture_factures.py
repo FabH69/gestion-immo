@@ -107,6 +107,7 @@ RUBRIQUES = [
     ("eau", ["eau potable", "veolia", "suez", "saur", "assainissement", "m3"]),
     ("fibre", ["fibre", "internet", "livebox", "freebox", "bbox", "sfr box"]),
     ("menage", ["ménage", "menage", "nettoyage", "pressing", "blanchisserie"]),
+    ("petit_materiel", ["petit matériel", "petit materiel", "outillage", "bricolage", "leroy merlin", "castorama"]),
     ("consommables", ["consommables", "papier toilette", "café", "cafe", "produits d'entretien"]),
     ("entretien", ["réparation", "reparation", "dépannage", "depannage", "plombier", "plomberie", "serrurier", "serrurerie",
                    "électricien", "electricien", "chauffagiste", "entretien de la chaudière", "entretien chaudière", "ramonage"]),

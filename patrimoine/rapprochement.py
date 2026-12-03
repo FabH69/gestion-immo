@@ -158,7 +158,8 @@ def proposer(ligne, ctx):
             p = _depuis_regle(ligne, regle, ctx)
             if p:
                 return p
-    p = _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx) or _plateforme(ligne, ctx)
+    p = (_virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx) or _assurance(ligne, ctx)
+         or _plateforme(ligne, ctx))
     if p:
         return p
     if ligne.montant > 0:
@@ -656,6 +657,21 @@ def _interets(ligne, ctx):
     return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
 
 
+def _assurance(ligne, ctx):
+    """Indemnité AirCover (Airbnb) ou d'assurance reçue après des dégâts : produit « Remboursement assurance (AirCover) »
+    (LMNP, société : compte 758) ou recette de la ligne 3 de la 2072 / 2044 (location nue)."""
+    mots = set(ligne.texte.split())
+    if ligne.montant <= 0 or not ("AIRCOVER" in ligne.texte or ({"INDEMNITE", "INDEMNISATION", "SINISTRE"} & mots and "ASSURANCE" in ligne.texte)):
+        return None
+    lcd = [b for b in ctx.biens if any(l.exploitation == "courte" for l in b.lots.all())] if "AIRCOVER" in ligne.texte else []
+    choix = lcd if len(lcd) == 1 else ctx.biens
+    bien = choix[0] if len(choix) == 1 else None
+    rubrique = ("3" if famille_depense(bien) == "foncier" else "indemnite_assur") if bien else "indemnite_assur"
+    return Proposition("avoir", VERIFIER, "Remboursement d'assurance (AirCover)" + (f" – {bien}" if bien else " : choisir le bien"),
+                       "indemnité AirCover / assurance après dégâts : produit, pas une baisse de charge", bien=bien,
+                       fournisseur="Airbnb (AirCover)" if "AIRCOVER" in ligne.texte else "", rubrique=rubrique)
+
+
 def _interets_debit(ligne, ctx):
     """Agios, intérêts débiteurs du découvert : charge financière (rubrique « Intérêts débiteurs »)."""
     mots = set(ligne.texte.split())
@@ -775,9 +791,20 @@ def _courantes_d_abord(choix, courantes):
     return [(c, courantes[c]) for c in courantes] + [(c, l) for c, l in choix if c not in courantes]
 
 
+LIBELLE_ASSURANCE_FONCIER = "Remboursement assurance, AirCover (ligne 3 : recette)"
+# catégories qui sont des entrées d'argent (produits, recettes) : seulement pour « le remboursement d'un avoir »
+CATEGORIES_RECETTES = PieceComptable.PRODUITS | PieceComptable.RECETTES
+
+
+def est_recette(bien, rubrique):
+    """Vrai si la catégorie choisie pour ce bien est un produit (LMNP, société) ou une recette (ligne 3 de la 2072 / 2044)."""
+    f = famille_depense(bien)
+    return (f == "rubrique" and rubrique in PieceComptable.PRODUITS) or (f == "foncier" and rubrique in PieceComptable.RECETTES)
+
+
 FAMILLES_DEPENSE = {
     "foncier": ("Location nue : ligne de la 2044 / 2072", _courantes_d_abord(
-        [c for c in PieceComptable.Ligne.choices if c[0] != "3"],
+        [c for c in PieceComptable.Ligne.choices if c[0] not in PieceComptable.RECETTES] + [("3", LIBELLE_ASSURANCE_FONCIER)],
         {"13": "Charges de copropriété (ligne 13)", "8": "Assurance PNO (ligne 8)",
          "6": "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
          "9": "Travaux, réparations, entretien (ligne 9)"}), "6"),
@@ -786,10 +813,12 @@ FAMILLES_DEPENSE = {
         {"copro": "Charges de copropriété", "pno": "Assurance PNO", "comptable": "Expertise comptable",
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
+         "petit_materiel": "Petit matériel (outillage, petit équipement < 500 € HT)",
          "electricite": "Électricité", "eau": "Eau", "fibre": "Abonnement internet (fibre)",
          "impots_taxes": "CFE (cotisation foncière des entreprises)", "frais_bancaires": "Frais bancaires",
          "entretien": "Réparation, entretien (plombier, électricien…)", "interets_debit": "Intérêts débiteurs, agios",
-         "produits_fin": "Produits financiers (intérêts reçus)"}), "autre"),
+         "produits_fin": "Produits financiers (intérêts reçus)",
+         "indemnite_assur": "Remboursement assurance (AirCover, indemnité après dégâts)"}), "autre"),
     "maison": ("Ma maison", list(PieceComptable.LIBELLES_MAISON.items()), "autre"),
 }
 
@@ -929,10 +958,11 @@ def appliquer(ligne, p):
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
-        produit = p.rubrique in PieceComptable.PRODUITS and p.bien and p.bien.comptabilite in ("lmnp", "societe")
+        produit = bool(p.bien) and est_recette(p.bien, p.rubrique)
+        titre = ("Intérêts reçus" if p.rubrique == "produits_fin" else "Remboursement d'assurance" if produit else "Avoir")
         piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date,
                                               fournisseur=(p.fournisseur or ligne.libelle)[:150],
-                                              libelle=(f"Intérêts reçus : {ligne.libelle}" if produit else f"Avoir : {ligne.libelle}")[:200],
+                                              libelle=f"{titre} : {ligne.libelle}"[:200],
                                               montant=ligne.montant if produit else -ligne.montant,
                                               notes=f"Remboursement reçu sur le relevé de banque{origine}",
                                               **rubrique_depense(p.bien, p.rubrique))

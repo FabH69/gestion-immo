@@ -557,7 +557,8 @@ class PieceComptable(models.Model):
 
     # rubriques des biens en LMNP ou en société (ordre et libellés du tableau de suivi de Fabien)
     RUBRIQUES = [
-        ("Exploitation", [("commission", "Commission"), ("menage", "Ménage"), ("consommables", "Consommables")]),
+        ("Exploitation", [("commission", "Commission"), ("menage", "Ménage"), ("consommables", "Consommables"),
+                          ("petit_materiel", "Petit matériel")]),
         ("Charges du logement", [("electricite", "Électricité"), ("eau", "Eau"), ("fibre", "Fibre"), ("pno", "PNO"),
                                  ("copro", "Charges copro"), ("comptable", "Comptable"), ("entretien", "Réparation / entretien")]),
         ("Impôts et taxes", [("taxe_fonciere", "Taxe foncière"), ("impots_taxes", "CFE")]),
@@ -565,13 +566,16 @@ class PieceComptable(models.Model):
                   ("assurance_pret", "Assurance et frais de prêt")]),
         ("Charges financières", [("interets_debit", "Intérêts débiteurs")]),
         ("Produits financiers", [("produits_fin", "Produits financiers")]),
+        ("Autres produits", [("indemnite_assur", "Remboursement assurance (AirCover)")]),
         ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
         ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)"),
                              ("acompte_immo", "Acompte sur immobilisation (en cours)")]),
     ]
     LIBELLES_RUBRIQUES = {code: libelle for _, rubriques in RUBRIQUES for code, libelle in rubriques}
-    # rubriques de produits (intérêts reçus) : saisies en positif, elles viennent en déduction des charges du récapitulatif
-    PRODUITS = {"produits_fin"}
+    # rubriques de produits (intérêts reçus, indemnités d'assurance) : saisies en positif, elles viennent en déduction des
+    # charges du récapitulatif et comptent en recettes du bilan LMNP. Remboursement d'assurance (AirCover après des dégâts) :
+    # compte 758 (autres produits de gestion courante), 2033-B ligne 230 ; en revenus fonciers, ligne 3 de la 2072 / 2044.
+    PRODUITS = {"produits_fin", "indemnite_assur"}
 
     # catégories des dépenses de la maison (résidence principale, hors comptabilité locative) : page « Ma maison »
     RUBRIQUES_MAISON = [("electricite", "Électricité"), ("chauffage", "Chauffage (gaz, fioul, bois)"), ("eau", "Eau et assainissement"),
