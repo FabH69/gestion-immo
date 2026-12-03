@@ -97,6 +97,13 @@ def solde_actuel(compte):
         if jour > imp.date_fin:
             origine += f", plus les lignes arrivées jusqu'au {jour:%d/%m/%Y}"
         return SoldeActuel(compte, jour, solde.quantize(Decimal("0.01")), origine, derniere)
+    depart = compte.date_solde_initial
+    if depart and compte.solde_initial is not None and (derniere is None or derniere <= depart):
+        return SoldeActuel(compte, depart, compte.solde_initial, f"solde de départ indiqué sur le compte le {depart:%d/%m/%Y}", derniere)
+    if depart and compte.solde_initial is not None:
+        solde = compte.solde_initial + _somme(lignes.filter(date__gt=depart, date__lte=derniere))
+        return SoldeActuel(compte, derniere, solde.quantize(Decimal("0.01")),
+                           f"solde de départ du {depart:%d/%m/%Y} plus les mouvements suivis depuis", derniere)
     if derniere is None:
         return None
     c = soldes.controle(compte, derniere.year)
@@ -238,3 +245,39 @@ def alertes(aujourdhui, jours=ALERTE_JOURS):
         if neg:
             res.append({"compte": compte, "genre": "prevu", "date": neg["date"], "solde": neg["solde"]})
     return res
+
+
+def pour_accueil(aujourdhui, jours=ALERTE_JOURS):
+    """Accueil, bloc « Trésorerie » : par titulaire, chaque compte suivi avec son solde à date, d'où il vient (synchro,
+    relevé, saisie), ses nouvelles lignes de relevé à saisir et l'alerte si le solde prévu passe sous zéro.
+    {"titulaires": [{"nom", "comptes": [...], "total"}], "a_saisir": int, "premier_a_saisir": compte|None, "total"}"""
+    from django.db.models import Count, Q
+
+    comptes = (comptes_suivis().select_related("synchro")
+               .annotate(a_saisir=Count("lignes", filter=Q(lignes__statut="a_traiter")))
+               .order_by("proprietaire__nom", "placement", "nom"))
+    titulaires, a_saisir, premier, total = {}, 0, None, ZERO
+    for c in comptes:
+        depart = solde_actuel(c)
+        synchro = getattr(c, "synchro", None)  # pas de synchro : l'accès lève une AttributeError, getattr rend None
+        ligne = {"compte": c, "solde": depart.solde if depart else None, "date": depart.date if depart else None,
+                 "negatif": bool(depart and depart.negatif), "a_saisir": c.a_saisir, "prevu": None,
+                 "synchro": synchro.derniere_synchro if synchro else None, "retard": False}
+        if depart and not depart.negatif:
+            neg = prevision(c, aujourdhui, jours, depart).premier_negatif
+            if neg:
+                ligne["prevu"] = neg
+        if depart and depart.date and (aujourdhui - depart.date).days > 7 and not c.placement:
+            ligne["retard"] = True  # rien de nouveau depuis plus d'une semaine : relevé à importer ou synchro à refaire
+        t = titulaires.setdefault(c.proprietaire_id, {"nom": str(c.proprietaire), "comptes": [], "total": ZERO, "complet": True})
+        t["comptes"].append(ligne)
+        if depart:
+            t["total"] += depart.solde
+            total += depart.solde
+        else:
+            t["complet"] = False
+        a_saisir += c.a_saisir
+        if c.a_saisir and premier is None:
+            premier = c
+    return {"titulaires": list(titulaires.values()), "a_saisir": a_saisir, "premier_a_saisir": premier, "total": total,
+            "aujourdhui": aujourdhui}

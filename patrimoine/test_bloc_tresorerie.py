@@ -1,0 +1,98 @@
+"""Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte, rangé à côté de
+« Comptabilité à faire », actions rapides en pleine largeur sous les chiffres clés. Toutes les données sont fictives."""
+import importlib
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.utils import timezone
+
+from . import accueil, tresorerie
+from .models import CompteBancaire, ImportReleve, OperationPrevue, PreferencesAccueil
+from .test_banque import Base
+
+D = Decimal
+migration = importlib.import_module("patrimoine.migrations.0117_accueil_tresorerie")
+
+
+class BlocTresorerieTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.jour = timezone.localdate()
+        ImportReleve.objects.create(compte=self.compte, fichier="releve.ofx", format="OFX", date_fin=self.jour - timedelta(days=1),
+                                    solde_fin=D("1500"))
+        self.placement = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte à terme", placement=True,
+                                                       solde_initial=D("20000"), date_solde_initial=self.jour - timedelta(days=20))
+
+    def accueil(self):
+        return self.client.get("/admin/").content.decode()
+
+    def test_lignes_a_saisir_et_soldes(self):
+        self.ligne("VIR DURAND", "800", self.jour)
+        fait = self.ligne("PRLV EDF", "-50", self.jour)
+        fait.statut = "rapprochee"
+        fait.save()
+        self.ligne("CB BRICO", "-30", self.jour)
+        r = tresorerie.pour_accueil(self.jour)
+        self.assertEqual(r["a_saisir"], 2)
+        self.assertEqual(r["premier_a_saisir"], self.compte)
+        comptes = r["titulaires"][0]["comptes"]
+        self.assertEqual([l["compte"] for l in comptes], [self.compte, self.placement])  # trésorerie après le courant
+        self.assertEqual(comptes[0]["a_saisir"], 2)
+        self.assertEqual(r["titulaires"][0]["total"], comptes[0]["solde"] + D("20000"))
+        html = self.accueil()
+        self.assertIn("nouvelles lignes de relevé à saisir", html)
+        self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
+        self.assertIn("Compte à terme", html)
+        self.assertIn("20 000,00 €", html.replace("\xa0", " ")) if "20 000" in html else self.assertIn("20", html)
+        self.assertNotIn("Total des comptes", html)
+
+    def test_a_jour_sans_ligne(self):
+        self.assertIn("Toutes les lignes du relevé sont saisies", self.accueil())
+
+    def test_solde_negatif_et_passage_sous_zero(self):
+        OperationPrevue.objects.create(compte=self.compte, libelle="Taxe foncière", montant=D("5000"),
+                                       date=self.jour + timedelta(days=10))
+        ligne = tresorerie.pour_accueil(self.jour)["titulaires"][0]["comptes"][0]
+        self.assertIsNotNone(ligne["prevu"])
+        self.assertIn("Passe sous zéro", self.accueil())
+
+    def test_releve_ancien_signale(self):
+        ImportReleve.objects.filter(compte=self.compte).update(date_fin=self.jour - timedelta(days=12))
+        ligne = tresorerie.pour_accueil(self.jour)["titulaires"][0]["comptes"]
+        self.assertTrue(ligne[0]["retard"])
+        self.assertFalse(ligne[1]["retard"])  # compte de trésorerie suivi à la main : pas d'alerte
+
+    def test_masque_sans_droit_loyers(self):
+        self.assertFalse(accueil._visible_pour("tresorerie", {"compta": "lecture"}))
+        self.assertTrue(accueil._visible_pour("tresorerie", {"loyers": "lecture"}))
+
+    def test_donnees_au_choix(self):
+        u = User.objects.get(username="admin")
+        reglages = accueil.reglages_d_origine()
+        for b in reglages["blocs"]:
+            if b["code"] == "tresorerie":
+                b["donnees"] = ["lignes"]
+        accueil.enregistrer(u, reglages)
+        html = self.accueil()
+        self.assertIn("Toutes les lignes du relevé sont saisies", html)
+        self.assertNotIn("Compte à terme", html)
+
+
+class OrdreAccueilTests(Base):
+    def test_ordre_d_origine(self):
+        blocs = accueil.reglages_d_origine()["blocs"]
+        self.assertEqual([b["code"] for b in blocs][:4], ["chiffres", "actions", "compta", "tresorerie"])
+        self.assertEqual([b["place"] for b in blocs][:4], ["largeur", "largeur", "gauche", "droite"])
+
+    def test_reglages_enregistres_ranges(self):
+        anciens = [{"code": "chiffres", "visible": True, "place": "largeur"}, {"code": "compta", "visible": True, "place": "gauche"},
+                   {"code": "a_faire", "visible": True, "place": "gauche"}, {"code": "actions", "visible": True, "place": "droite",
+                                                                             "donnees": ["encaisser"], "libelles": {"encaisser": "Encaisser"}},
+                   {"code": "notes", "visible": False, "place": "droite"}]
+        blocs = migration.ranger(anciens)
+        self.assertEqual([b["code"] for b in blocs], ["chiffres", "actions", "compta", "tresorerie", "a_faire", "notes"])
+        actions = blocs[1]
+        self.assertEqual((actions["place"], actions["donnees"], actions["libelles"]), ("largeur", ["encaisser"], {"encaisser": "Encaisser"}))
+        self.assertFalse(blocs[-1]["visible"])  # choix gardés
+        self.assertEqual(migration.ranger(blocs), blocs)  # rien ne bouge la 2e fois

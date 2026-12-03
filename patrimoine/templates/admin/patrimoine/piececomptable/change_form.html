@@ -81,6 +81,8 @@
   function maj() {
     var m = nombre(montant.value), immo = rubrique.value === "immobilisation", gros = amortissable() && m > seuil && aVerifier.indexOf(rubrique.value) >= 0;
     if (bloc) bloc.hidden = !immo;
+    var blocAcompte = document.querySelector("fieldset.acompte-immo");
+    if (blocAcompte) blocAcompte.hidden = rubrique.value !== "acompte_immo";
     if (ligneConfirmee) ligneConfirmee.hidden = !gros || immo;
     alerte.hidden = !gros || immo || (confirmee && confirmee.checked);
     alerte.querySelector(".js-texte").textContent = m.toLocaleString("fr-FR", {minimumFractionDigits: 2}) + " € : plus de " + seuil + " €.";

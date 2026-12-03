@@ -352,6 +352,40 @@ class RapprochementLoyersTests(Base):
         self.assertContains(r, "Loyers 10/2026 + 11/2026")
         self.assertContains(r, "Trésorerie (2072)")
 
+    def _gafsaoui_termine(self):
+        b = self._bail("T1 bis", "Gafsaoui", D("700"), D("70"), 1)
+        b.date_debut, b.date_fin, b.actif = date(2025, 7, 10), date(2026, 3, 20), False
+        b.save()
+        return b
+
+    def test_bail_termine_aujourd_hui_mais_en_cours_a_la_date_du_virement(self):
+        """Bail terminé en 2026 : un virement d'août 2025 est un loyer, pas une « avance (bail terminé) » ; payé en 700 + 70."""
+        b = self._gafsaoui_termine()
+        a = self.ligne("VIR INST Wided Gafsaoui", "700", date(2025, 8, 1))
+        c = self.ligne("VIR INST Wided Gafsaoui", "70", date(2025, 8, 1))
+        pa, pc = self.proposer(a), self.proposer(c)
+        self.assertTrue(pa.titre.startswith("Loyer 08/2025 (en partie)"), pa.titre)
+        self.assertIn("le loyer est complet", pa.pourquoi)
+        self.assertNotIn("Avance", pc.titre)
+        # validées l'une après l'autre avec les propositions affichées : un seul loyer d'août, payé
+        rapprochement.appliquer(a, pa)
+        rapprochement.appliquer(c, pc)
+        e = Echeance.objects.get(bail=b, periode=date(2025, 8, 1))
+        self.assertEqual(e.statut, Echeance.Statut.PAYE)
+
+    def test_deuxieme_virement_reconnu_apres_le_premier(self):
+        b = self._gafsaoui_termine()
+        a = self.ligne("VIR INST Wided Gafsaoui", "700", date(2025, 8, 1))
+        c = self.ligne("VIR INST Wided Gafsaoui", "70", date(2025, 8, 1))
+        rapprochement.appliquer(a, self.proposer(a))
+        p = self.proposer(c)
+        self.assertEqual((p.titre.split(" :")[0], p.bail), ("Loyer 08/2025", b))
+
+    def test_bail_termine_virement_apres_la_fin(self):
+        self._gafsaoui_termine()
+        p = self.proposer(self.ligne("VIR INST Wided Gafsaoui", "770", date(2026, 6, 1)))
+        self.assertNotIn("Loyer", p.titre)
+
     def test_virement_avant_le_bail_pas_une_avance(self):
         """Locataire entré en 2026 sur un lot : ses virements de 2025 (autre logement) ne sont pas des avances sur ce bail."""
         b = self._bail("T1 bis", "Malguid-Auriel", D("700"), D("70"), 5)
@@ -670,8 +704,8 @@ class TresorerieTests(Base):
         autre = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Livret SCI")
         self.ligne("VIR VERS LIVRET", "500", compte=autre)
         p = self.proposer(self.ligne("VIR LIVRET", "-500"))
-        self.assertEqual(p.nature, "tresorerie")
-        self.assertIn("Livret SCI", p.associe)
+        self.assertEqual((p.nature, p.compte_lie), ("virement", autre))  # même titulaire : virement entre comptes, pas un associé
+        self.assertIn("Livret SCI", p.titre)
 
     def test_regle_apprise(self):
         l = self.ligne("VIR SEPA K GARAGE", "65")
@@ -1076,6 +1110,27 @@ class ReversementConciergerieTests(Base):
         self.assertContains(r, 'name="mois_conciergerie" value="2026-10"')
         r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
             "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": ""}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        self.assertNotContains(r, "Pas enregistrée")
+
+    def test_recoder_en_reversement_erreur_sous_la_ligne(self):
+        """« Recoder » une ligne déjà rapprochée en reversement de la conciergerie : un montant illisible laisse la ligne
+        telle quelle et l'erreur s'affiche sous elle ; sans mois, le mois précédant le virement est pris."""
+        l = self.ligne("VIR SEPA SAONE VALLEE", "500.00", date(2026, 11, 6))
+        self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": "2026-09"})
+        l.refresh_from_db()
+        avant = (l.statut, l.nature)
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": "", "commission_conciergerie": "12,3,4"}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), avant)
+        self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": ""}, follow=True)
         l.refresh_from_db()
         self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
         self.assertNotContains(r, "Pas enregistrée")

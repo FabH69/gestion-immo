@@ -255,3 +255,103 @@ class EvenementICS(models.Model):
     @property
     def nuits(self):
         return (self.fin - self.debut).days
+
+
+MENTIONS_FACTURE_SEJOUR = (
+    "TVA non applicable, art. 293 B du code général des impôts.\n"
+    "Taxe de séjour hors champ de la TVA, perçue pour le compte de la commune{commune}.\n"
+    "Pas d'escompte pour paiement anticipé. Clients professionnels : en cas de retard de paiement, pénalités au taux de trois fois "
+    "le taux d'intérêt légal et indemnité forfaitaire de 40 € pour frais de recouvrement (art. L441-10 du code de commerce).")
+
+
+class FactureSejour(models.Model):
+    """Facture remise au voyageur après un séjour en courte durée. Tous les champs sont recopiés depuis la réservation et
+    le propriétaire à la création, puis restent modifiables librement : la facture garde ce qui a été imprimé."""
+
+    class Plateforme(models.TextChoices):
+        AIRBNB = "airbnb", "Airbnb"
+        BOOKING = "booking", "Booking.com"
+        DIRECT = "direct", "Réservation directe"
+
+    reservation = models.ForeignKey(ReservationLCD, on_delete=models.SET_NULL, null=True, blank=True, related_name="factures",
+                                    verbose_name="réservation")
+    lot = models.ForeignKey(Lot, on_delete=models.SET_NULL, null=True, blank=True, related_name="factures_sejour", verbose_name="logement")
+    numero = models.CharField("n° de facture", max_length=30, unique=True,
+                              help_text="Proposé à la suite de la dernière facture de l'année (ex. 2026-005), modifiable")
+    date_emission = models.DateField("date d'émission")
+
+    loueur_nom = models.CharField("nom du loueur", max_length=150, blank=True,
+                                  help_text="Repris automatiquement du propriétaire du logement (SCI, nom propre…) ; modifiable")
+    loueur_activite = models.CharField("activité", max_length=100, blank=True, default="Location meublée de tourisme")
+    loueur_adresse = models.TextField("adresse du loueur", blank=True)
+    loueur_siren = models.CharField("SIREN / SIRET", max_length=20, blank=True)
+    loueur_email = models.CharField("adresse électronique", max_length=150, blank=True)
+
+    client_nom = models.CharField("facturé à", max_length=150, help_text="Voyageur, ou société si le séjour est professionnel")
+    client_adresse = models.TextField("adresse du client", blank=True)
+    client_siren = models.CharField("SIREN du client", max_length=20, blank=True, help_text="À indiquer si le client est un professionnel")
+
+    logement = models.CharField("logement", max_length=150, blank=True, help_text="ex. « Appartement 2 pièces meublé »")
+    logement_adresse = models.CharField("adresse du logement", max_length=255, blank=True)
+    arrivee = models.DateField("arrivée", null=True, blank=True)
+    depart = models.DateField("départ", null=True, blank=True)
+    voyageurs = models.PositiveSmallIntegerField("nombre de voyageurs", default=1)
+    plateforme = models.CharField(max_length=10, choices=Plateforme.choices, default=Plateforme.DIRECT,
+                                  help_text="Le logo d'Airbnb ou de Booking.com apparaît sur la facture")
+    reference = models.CharField("n° de réservation", max_length=40, blank=True)
+
+    reglement = models.TextField("règlement", blank=True,
+                                 help_text="ex. « Facture acquittée : réglée le 05/10/2026 par l'intermédiaire d'Airbnb. »")
+    reglement_virement = models.CharField("si règlement par virement", max_length=255, blank=True,
+                                          help_text="ex. « IBAN FR76 … · BIC … · à régler avant le … » ; laissez vide si la facture est déjà réglée")
+    mentions = models.TextField("mentions légales", blank=True)
+
+    class Meta:
+        verbose_name = "facture de séjour"
+        verbose_name_plural = "factures de séjour"
+        ordering = ["-date_emission", "-numero"]
+
+    def __str__(self):
+        return f"Facture {self.numero} – {self.client_nom}"
+
+    @property
+    def nuits(self):
+        return (self.depart - self.arrivee).days if self.arrivee and self.depart else None
+
+    @property
+    def total(self):
+        return sum((l.montant for l in self.lignes.all()), Decimal("0"))
+
+    @classmethod
+    def numero_suivant(cls, annee):
+        """Numéro suivant pour l'année : 2026-001, 2026-002… (le plus grand numéro « AAAA-NNN » existant + 1)."""
+        rangs = [int(n.split("-", 1)[1]) for n in cls.objects.filter(numero__startswith=f"{annee}-").values_list("numero", flat=True)
+                 if n.split("-", 1)[1].isdigit()]
+        return f"{annee}-{max(rangs, default=0) + 1:03d}"
+
+
+class LigneFactureSejour(models.Model):
+    facture = models.ForeignKey(FactureSejour, on_delete=models.CASCADE, related_name="lignes")
+    ordre = models.PositiveSmallIntegerField(default=0)
+    designation = models.CharField("désignation", max_length=150)
+    detail = models.CharField("précision", max_length=255, blank=True, help_text="Petite ligne sous la désignation")
+    quantite = models.DecimalField("quantité", max_digits=8, decimal_places=2, default=1)
+    unite = models.CharField("unité", max_length=20, blank=True, help_text="ex. « nuits »")
+    prix_unitaire = models.DecimalField("prix unitaire (€)", max_digits=10, decimal_places=2, default=0)
+
+    class Meta:
+        verbose_name = "ligne"
+        ordering = ["ordre", "pk"]
+
+    def __str__(self):
+        return self.designation
+
+    @property
+    def montant(self):
+        return (self.quantite * self.prix_unitaire).quantize(Decimal("0.01"))
+
+    @property
+    def quantite_affichee(self):
+        q = self.quantite.normalize()
+        texte = f"{q:f}".replace(".", ",")
+        return f"{texte} {self.unite}".strip()

@@ -2,7 +2,9 @@
 
 Ordre des règles :
 1. règle apprise (« si le libellé contient … ») ;
-2. virement entre deux comptes de l'appli (même montant de sens opposé, à 3 jours près) ;
+2. virement entre deux comptes de l'appli (même montant de sens opposé, à 3 jours près), ou vers un compte de trésorerie
+   du titulaire dont le numéro ou le nom est dans le libellé : « Depuis ou vers autre compte de trésorerie » (ni
+   recette, ni charge, ni associé ; la ligne en face est créée sur l'autre compte s'il n'a pas de relevé) ;
 3. nom d'un associé du compte : mouvement de trésorerie (apport ou remboursement en compte courant) ;
 3 bis. nom d'une agence de gestion d'un bien du propriétaire : acompte mensuel ou solde du récap annuel (trésorerie,
    jamais un loyer : les loyers de ces biens sont déjà encaissés par l'agence) ;
@@ -65,6 +67,10 @@ class Proposition:
     mois: object = None  # reversement de la conciergerie : mois des séjours
     repartition: dict = field(default_factory=dict)  # reversement de la conciergerie : brut, commission, ménage, autres frais
     facture: object = None  # reversement de la conciergerie : sa facture du mois déjà enregistrée (pièce principale)
+    compte_lie: object = None  # virement entre comptes de trésorerie : l'autre compte
+    contrepartie: object = None  # virement entre comptes : la ligne déjà là sur l'autre compte
+    chantier: str = ""  # acompte sur immobilisation : chantier qui regroupe les acomptes
+    devis_total: object = None  # acompte sur immobilisation : montant total du devis
 
     @property
     def validable(self):
@@ -123,7 +129,10 @@ class Contexte:
         self._echeances_pret = {}
         self.regles = list(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"))
         autres = CompteBancaire.objects.exclude(pk=compte.pk)
-        self.autres_lignes = list(LigneReleve.objects.filter(compte__in=autres).select_related("compte"))
+        self.autres_lignes = list(LigneReleve.objects.filter(compte__in=autres, contrepartie=None).exclude(miroir=True)
+                                  .select_related("compte"))
+        # comptes de trésorerie du même titulaire : cible d'un virement « depuis ou vers autre compte de trésorerie »
+        self.comptes_tresorerie = list(CompteBancaire.objects.filter(proprietaire=p, actif=True).exclude(pk=compte.pk))
         prefetch_related_objects(biens, "immobilisations")  # prix de vente connu (virement du notaire)
         self.biens = biens
         # courte durée : réservations pas encore rapprochées d'un virement de plateforme, logements loués à la nuitée
@@ -165,6 +174,8 @@ def _depuis_regle(ligne, regle, ctx):
         p = _loyer_du_bail(ligne, ctx.bail(regle.bail_id) or regle.bail, True, ctx)
         p.pourquoi = pourquoi
         return p
+    if regle.action == A.VIREMENT and regle.compte_lie_id:
+        return proposition_virement(ligne, regle.compte_lie, SURE, pourquoi)
     if regle.action == A.TRESORERIE:
         return Proposition("tresorerie", SURE, f"{ligne.sens_tresorerie} en compte courant : {regle.associe or 'associé'}",
                            pourquoi, associe=regle.associe, regle=regle)
@@ -289,11 +300,38 @@ def _conciergerie(ligne, ctx):
                        reservations=reservations, facture=facture)
 
 
+def proposition_virement(ligne, compte_lie, certitude=VERIFIER, pourquoi="", contrepartie=None):
+    """Virement depuis ou vers un autre compte de trésorerie du titulaire : ni recette, ni charge, ni associé."""
+    titre = f"Virement {'depuis' if ligne.montant > 0 else 'vers'} {compte_lie.nom} (autre compte de trésorerie)"
+    return Proposition("virement", certitude, titre, pourquoi, compte_lie=compte_lie, contrepartie=contrepartie)
+
+
+def numero_de_compte(compte):
+    """Numéro de compte (11 caractères) tiré de l'IBAN français, ou les 11 derniers chiffres d'un autre IBAN."""
+    iban = re.sub(r"\s", "", compte.iban or "").upper()
+    if iban.startswith("FR") and len(iban) >= 25:
+        return iban[14:25]
+    chiffres = compte.chiffres_iban
+    return chiffres[-11:] if len(chiffres) >= 11 else ""
+
+
 def _virement_interne(ligne, ctx):
     for autre in ctx.autres_lignes:
         if autre.montant == -ligne.montant and abs((autre.date - ligne.date).days) <= 3:
+            if autre.compte.proprietaire_id == ctx.compte.proprietaire_id:
+                return proposition_virement(ligne, autre.compte, SURE, f"même montant de sens opposé le {autre.date:%d/%m/%Y} sur "
+                                            f"{autre.compte.nom}", contrepartie=autre)
             return Proposition("tresorerie", SURE, f"Virement {'depuis' if ligne.montant > 0 else 'vers'} {autre.compte.nom}",
                                "même montant de sens opposé sur un autre de vos comptes", associe=f"Virement interne – {autre.compte.nom}")
+    colle = ligne.texte.replace(" ", "")
+    for c in ctx.comptes_tresorerie:
+        numero = numero_de_compte(c)
+        if numero and numero in colle:
+            return proposition_virement(ligne, c, SURE, f"numéro du compte {c.nom} dans le libellé ; ni recette, ni charge")
+    for c in ctx.comptes_tresorerie:
+        nom = normaliser(c.nom)
+        if c.placement and len(nom) >= 4 and f" {nom} " in f" {ligne.texte} ":
+            return proposition_virement(ligne, c, VERIFIER, f"nom du compte {c.nom} dans le libellé")
     return None
 
 
@@ -510,8 +548,20 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
         return Proposition("loyer", certitude, f"Loyer {periode:%m/%Y}{quand}{caf} : {qui}",
                            f"{base} ; loyer {mot} ({_e(manquant.total)}), pas encore créé : il le sera en validant",
                            bail=bail, parts=[(manquant, m)], mode=mode), True
+    # bail en cours à la date du virement, même s'il est terminé aujourd'hui (un bail « terminé » sans date de fin : on ne sait pas)
+    en_cours = _bail_couvre(bail, ligne.date) and (bail.actif or bail.date_fin is not None)
+    if not restes and manquant is not None and m < manquant.total - ARRONDI and en_cours:
+        # loyer payé en plusieurs virements (700 € + 70 € le même jour) : cette ligne en règle une partie
+        reste = manquant.total - m
+        soeur = LigneReleve.objects.filter(compte=ligne.compte, date=ligne.date, montant=reste,
+                                           statut=LigneReleve.Statut.A_TRAITER).exclude(pk=ligne.pk).exists()
+        complement = (f"avec le virement de {_e(reste)} du même jour, le loyer est complet" if soeur
+                      else f"il restera {_e(reste)} à payer")
+        return Proposition("loyer", VERIFIER, f"Loyer {manquant.periode:%m/%Y} (en partie){caf} : {qui}",
+                           f"{base} ; {_e(m)} sur le loyer de ce mois ({_e(manquant.total)}), pas encore créé : il le sera en "
+                           f"validant ; {complement}", bail=bail, parts=[(manquant, m)], mode=mode), soeur
     if not restes:
-        if not bail.actif:
+        if not bail.actif and not en_cours:
             return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui} (bail terminé)",
                                f"{base} ; ce bail est marqué terminé et n'a plus de loyer à payer : vérifiez sa date de fin "
                                "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode), False
@@ -771,8 +821,10 @@ def rubrique_depense(bien, rubrique=""):
 
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
                  ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
-                 ("tresorerie", "un mouvement de trésorerie"), ("agence", "un acompte de l'agence"),
-                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"), ("ignore", "à ignorer")]
+                 ("tresorerie", "un mouvement de trésorerie"), ("virement", "un virement depuis ou vers un autre compte de trésorerie"),
+                 ("agence", "un acompte de l'agence"),
+                 ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"),
+                 ("acompte_immo", "un acompte sur immobilisation"), ("ignore", "à ignorer")]
 
 
 def controles(ligne, p, ctx):
@@ -815,6 +867,9 @@ def controles(ligne, p, ctx):
     if p.nature == "tresorerie" and p.associe and ctx.compte.liste_associes:
         if normaliser(p.associe) not in ctx.compte.liste_associes:
             alertes.append(f"« {p.associe} » n'est pas dans la liste des associés du compte ({', '.join(ctx.compte.noms_associes)}).")
+    if p.nature == "virement" and p.compte_lie and p.compte_lie.proprietaire_id != ligne.compte.proprietaire_id:
+        alertes.append(f"{p.compte_lie.nom} n'est pas au nom de {ligne.compte.proprietaire} : un virement entre deux titulaires "
+                       "est plutôt un mouvement d'associé.")
     if (p.nature == "depense" and p.bien and m > amortissements.SEUIL and famille_depense(p.bien) == "rubrique"
             and p.rubrique in amortissements.RUBRIQUES_A_VERIFIER):  # meuble, équipement, travaux : pas comptable, copro…
         alertes.append(f"dépense de {_e(m)} : si c'est un équipement ou de gros travaux, elle est peut-être à amortir.")
@@ -825,6 +880,8 @@ def controles(ligne, p, ctx):
 def appliquer(ligne, p):
     """Enregistre la proposition validée. Les dates viennent du relevé : c'est la date du paiement, donc la date fiscale
     en trésorerie (2044, 2072) ; en engagement (IS, BIC), elle solde le loyer ou la facture déjà comptés."""
+    if p.nature == "virement":
+        return _appliquer_virement(ligne, p)
     ligne.nature = p.nature
     ligne.statut = LigneReleve.Statut.RAPPROCHEE
     if p.nature == "loyer":
@@ -837,10 +894,16 @@ def appliquer(ligne, p):
             v = Versement.objects.create(bail=p.bail, date=ligne.date, montant=ligne.montant, mode=p.mode, part_depot=p.part_depot,
                                          notes=f"Relevé : {ligne.libelle}"[:255])
             v.enregistrer_depot()
-            for e, _ in p.parts:
-                if e.pk is None:  # loyer du mois de départ créé à la validation
-                    e.save()
-            v.repartir(p.parts)
+            parts = []
+            for e, x in p.parts:
+                if e.pk is None:  # loyer d'un mois jamais créé : créé à la validation (ou déjà créé par l'autre virement du loyer)
+                    deja = Echeance.objects.filter(bail=e.bail, periode=e.periode, nature=e.nature).first()
+                    if deja:
+                        e = deja
+                    else:
+                        e.save()
+                parts.append((e, x))
+            v.repartir(parts)
             ligne.versement, ligne.cree = v, True
     elif p.nature == "facture":
         ligne.piece, ligne.cree = p.piece, False
@@ -854,6 +917,15 @@ def appliquer(ligne, p):
                                               montant=-ligne.montant, notes="Créée depuis le relevé de banque",
                                               **rubrique_depense(p.bien, p.rubrique))
         ligne.piece, ligne.cree = piece, True
+    elif p.nature == "acompte_immo":
+        # acompte sur travaux ou achat à immobiliser (compte 238) : ni charge ni amorti, il attend la facture définitive
+        chantier = (p.chantier or p.fournisseur or ligne.libelle)[:120]
+        piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date, rubrique="acompte_immo",
+                                              fournisseur=(p.fournisseur or ligne.libelle)[:150],
+                                              libelle=f"Acompte : {chantier}"[:200], montant=-ligne.montant, chantier=chantier,
+                                              devis_total=p.devis_total, notes="Acompte sur immobilisation créé depuis le relevé de banque")
+        ligne.piece, ligne.cree = piece, True
+        ligne.note = f"Immo en cours : {chantier}"[:255]
     elif p.nature == "avoir":
         # remboursement d'un fournisseur : dépense négative dans la catégorie, déduite des charges (jamais un revenu)
         origine = f" (avoir sur la facture {p.piece})" if p.piece else ""
@@ -914,6 +986,49 @@ def appliquer(ligne, p):
     return ligne
 
 
+def ligne_en_face(ligne, compte):
+    """Ligne pas encore traitée de l'autre compte : même montant de sens opposé, à 5 jours près (la plus proche)."""
+    lignes = LigneReleve.objects.filter(compte=compte, statut=LigneReleve.Statut.A_TRAITER, montant=-ligne.montant, contrepartie=None,
+                                        date__range=(ligne.date - timedelta(days=5), ligne.date + timedelta(days=5)))
+    return min(lignes, key=lambda x: (abs((x.date - ligne.date).days), x.pk), default=None)
+
+
+def _appliquer_virement(ligne, p):
+    """Virement entre deux comptes de trésorerie du titulaire : les deux lignes sont reliées. Si l'autre compte n'a pas
+    la ligne (compte qui ne se synchronise pas), elle y est créée : le solde de l'autre compte suit tout seul."""
+    from . import soldes
+
+    autre = p.contrepartie
+    if autre is not None:
+        autre = LigneReleve.objects.filter(pk=autre.pk, contrepartie=None).first()
+        if autre and autre.statut != LigneReleve.Statut.A_TRAITER and autre.nature not in ("tresorerie", "virement", "ignore"):
+            autre = None  # déjà rapprochée d'autre chose (loyer, facture…) : on n'y touche pas
+    autre = autre or ligne_en_face(ligne, p.compte_lie)
+    soldes.verifier(p.compte_lie.pk, autre.date if autre else ligne.date)
+    ligne.nature, ligne.statut, ligne.compte_lie = LigneReleve.Nature.VIREMENT, LigneReleve.Statut.RAPPROCHEE, p.compte_lie
+    ligne.associe = ""
+    releve_couvre = p.compte_lie.imports.filter(date_debut__lte=ligne.date, date_fin__gte=ligne.date).exists()
+    if autre:
+        if autre.statut != LigneReleve.Statut.A_TRAITER:
+            derapprocher_simple(autre)  # codée « mouvement d'associé » ou ignorée par erreur de l'autre côté
+        LigneReleve.objects.filter(pk=autre.pk).update(nature=LigneReleve.Nature.VIREMENT, statut=LigneReleve.Statut.RAPPROCHEE,
+                                                       compte_lie=ligne.compte, contrepartie=ligne)
+        ligne.contrepartie = autre
+    elif releve_couvre:
+        ligne.contrepartie = None  # l'autre compte a un relevé pour ce jour : sa ligne se rapprochera de son côté
+    else:
+        sens = "depuis" if ligne.montant < 0 else "vers"
+        libelle = f"Virement {sens} {ligne.compte.nom}"
+        ligne.contrepartie = LigneReleve.objects.create(
+            compte=p.compte_lie, date=ligne.date, libelle=libelle[:255], montant=-ligne.montant,
+            detail=f"Ligne créée en rapprochant le virement du {ligne.date:%d/%m/%Y} du compte {ligne.compte.nom} : {ligne.libelle}",
+            empreinte=LigneReleve.calculer_empreinte(p.compte_lie.pk, ligne.date, -ligne.montant, f"{libelle} MIROIR {ligne.pk}"),
+            statut=LigneReleve.Statut.RAPPROCHEE, nature=LigneReleve.Nature.VIREMENT, compte_lie=ligne.compte, contrepartie=ligne,
+            miroir=True)
+    ligne.save()
+    return ligne
+
+
 def _appliquer_conciergerie(ligne, p):
     """Brut : les réservations du mois sont marquées versées par ce virement (sans réservation importée, une réservation
     « directe » du mois est créée au brut). Frais : la facture du mois est marquée payée ; sans facture, une dépense
@@ -953,7 +1068,27 @@ def _appliquer_conciergerie(ligne, p):
 
 @transaction.atomic
 def derapprocher(ligne):
-    """Remet la ligne « à traiter » et défait ce que sa validation avait créé."""
+    """Remet la ligne « à traiter » et défait ce que sa validation avait créé. Virement entre comptes : la ligne en face
+    est remise à traiter aussi, ou supprimée si l'appli l'avait créée. Dérapprocher la ligne créée par l'appli revient
+    à dérapprocher le virement d'origine (elle n'existe pas sur un relevé). Renvoie la ligne remise à traiter."""
+    if ligne.nature == LigneReleve.Nature.VIREMENT:
+        from . import soldes
+
+        autre = LigneReleve.objects.filter(pk=ligne.contrepartie_id).first()
+        if autre:
+            soldes.verifier(autre.compte_id, autre.date)
+        if ligne.miroir and autre:
+            ligne.delete()
+            return derapprocher_simple(autre)
+        if autre and autre.miroir:
+            autre.delete()
+        elif autre:
+            derapprocher_simple(autre)
+        return derapprocher_simple(ligne)
+    return derapprocher_simple(ligne)
+
+
+def derapprocher_simple(ligne):
     if ligne.versement_id:
         v = ligne.versement
         if ligne.cree:
@@ -980,7 +1115,12 @@ def derapprocher(ligne):
         ligne.mouvement_depot.delete()
     if ligne.piece_id:
         if ligne.cree:
+            immo = ligne.piece.immo_finale  # acompte déjà repris dans une immobilisation : sa valeur est recalculée
             ligne.piece.delete()
+            if immo is not None:
+                from .immos_en_cours import recalculer
+
+                recalculer(immo)
         else:
             for x in lignes_de_la_facture(ligne.piece):
                 x.date_paiement = ligne.date_paiement_avant
@@ -988,7 +1128,9 @@ def derapprocher(ligne):
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
                                                    bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None,
-                                                   mouvement_depot=None)
+                                                   mouvement_depot=None, compte_lie=None, contrepartie=None)
+    ligne.refresh_from_db()
+    return ligne
 
 
 class PieceRefusee(Exception):
@@ -1180,9 +1322,12 @@ def ajouter_lignes(compte, nom, lu):
     verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
     imp.ecartees = Counter()  # lignes d'une année verrouillée sur ce compte : non importées
     existantes = set(LigneReleve.objects.filter(compte=compte).values_list("empreinte", flat=True))
+    # lignes créées par l'appli en rapprochant un virement sur un autre compte : la vraie ligne du relevé les remplace
+    miroirs = list(LigneReleve.objects.filter(compte=compte, miroir=True))
+    imp.retrouvees = 0
     dispo = Counter()  # (date, montant) des lignes de l'autre source, pas encore retrouvées
     if lu.lignes:
-        autres = LigneReleve.objects.filter(compte=compte, date__gte=imp.date_debut, date__lte=imp.date_fin)
+        autres = LigneReleve.objects.filter(compte=compte, date__gte=imp.date_debut, date__lte=imp.date_fin, miroir=False)
         autres = autres if lu.format == "API" else autres.filter(releve__format="API")
         dispo.update(autres.values_list("date", "montant"))
     for l in lu.lignes:
@@ -1201,6 +1346,15 @@ def ajouter_lignes(compte, nom, lu):
             continue
         elif dispo[(l.date, l.montant)] > 0:
             dispo[(l.date, l.montant)] -= 1
+            continue
+        miroir = min((m for m in miroirs if m.montant == l.montant and abs((m.date - l.date).days) <= 5),
+                     key=lambda m: abs((m.date - l.date).days), default=None)
+        if miroir:
+            miroirs.remove(miroir)
+            LigneReleve.objects.filter(pk=miroir.pk).update(releve=imp, date=l.date, libelle=l.libelle[:255], detail=l.detail,
+                                                            empreinte=empreinte, miroir=False)
+            existantes.add(empreinte)
+            imp.retrouvees += 1
             continue
         if l.date.year in verrouillees:
             imp.ecartees[l.date.year] += 1

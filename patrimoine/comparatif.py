@@ -62,6 +62,8 @@ def courte_duree(lot, annee, jusqua):
             total = sum((c["montant"] for c in mois.values()), ZERO)
             if rubrique in ("pret", "interets_pret", "assurance_pret"):
                 pret += total
+            elif rubrique == "acompte_immo":  # immobilisation en cours : ni charge ni amortie
+                continue
             else:
                 charges[rubrique] += total
     else:

@@ -83,9 +83,13 @@ def _bilan_lignes(calc):
     b, b1 = calc["bilan"], calc["bilan_n1"]
     p, p1 = b["postes"], b1["postes"]
     s = lambda postes, k: sum((x["montant"] for x in postes[k]), ZERO)
+    ec, ec1 = b["immo"].get("en_cours") or ZERO, b1["immo"].get("en_cours") or ZERO
     actif = [{"libelle": "Actif immobilisé", "type": "titre"},
-             {"libelle": "Immobilisations corporelles (registre)", "brut": f(b["immo"]["brut"]), "amort": f(b["immo"]["amort"]),
-              "n": f(b["immo"]["net"]), "n1": f(b1["immo"]["net"]), "type": "detail"}]
+             {"libelle": "Immobilisations corporelles (registre)", "brut": f(b["immo"]["brut"] - ec), "amort": f(b["immo"]["amort"]),
+              "n": f(b["immo"]["net"] - ec), "n1": f(b1["immo"]["net"] - ec1), "type": "detail"}]
+    if ec or ec1:
+        actif.append({"libelle": "Immobilisations en cours, avances et acomptes", "brut": f(ec), "amort": "", "n": f(ec), "n1": f(ec1),
+                      "type": "detail"})
     if s(p, "financieres") or s(p1, "financieres"):
         actif.append({"libelle": "Immobilisations financières (dépôts versés)", "brut": f(s(p, "financieres")), "amort": "",
                       "n": f(s(p, "financieres")), "n1": f(s(p1, "financieres")), "type": "detail"})
@@ -237,6 +241,11 @@ def contexte(calc, parties=None, commentaire=None):
     det = [ligne("Actif", type="titre")]
     for l in b["immo"]["registre"]:
         det.append(ligne(f"{l['immo'].designation} ({l['immo'].bien.nom})", l["vnc"], None, "compte"))
+    if b["immo"].get("en_cours"):
+        from . import immos_en_cours
+
+        for g in immos_en_cours.chantiers(immos_en_cours.en_cours_au_31_12(calc["dossier"], calc["annee"])):
+            det.append(ligne(f"Immobilisation en cours : {g['nom']} ({g['bien'].nom})", g["total"], None, "compte"))
     for k in ("financieres", "creances", "autre_actif", "tresorerie"):
         det += [ligne(x["libelle"], x["montant"], None, "compte") for x in b["postes"][k]]
     det.append(ligne("Total actif", b["total_actif"], calc["bilan_n1"]["total_actif"], "total"))
