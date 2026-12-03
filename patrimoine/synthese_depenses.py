@@ -20,7 +20,7 @@ ZERO = Decimal("0.00")
 
 # (code, libellé, lignes du cerfa 2072 / 2044, rubriques LMNP / société)
 NATURES = [
-    ("gestion", "Gestion, honoraires, commissions", {"6", "7"}, {"commission", "comptable", "frais_bancaires"}),
+    ("gestion", "Gestion, honoraires, commissions", {"6", "7"}, {"commission", "comptable", "honoraires_jur", "diagnostics", "frais_bancaires"}),
     ("menage", "Ménage, consommables, petit matériel", set(), {"menage", "consommables", "petit_materiel"}),
     ("assurance", "Assurance propriétaire (PNO)", {"8"}, {"pno"}),
     ("travaux", "Travaux, réparations, entretien", {"9"}, {"entretien"}),

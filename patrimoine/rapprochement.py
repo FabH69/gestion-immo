@@ -806,11 +806,13 @@ FAMILLES_DEPENSE = {
     "foncier": ("Location nue : ligne de la 2044 / 2072", _courantes_d_abord(
         [c for c in PieceComptable.Ligne.choices if c[0] not in PieceComptable.RECETTES] + [("3", LIBELLE_ASSURANCE_FONCIER)],
         {"13": "Charges de copropriété (ligne 13)", "8": "Assurance PNO (ligne 8)",
-         "6": "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
+         "6": "Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, frais bancaires, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
          "9": "Travaux, réparations, entretien (ligne 9)"}), "6"),
     "rubrique": ("LMNP, société : rubrique comptable", _courantes_d_abord(
         list(PieceComptable.LIBELLES_RUBRIQUES.items()),
         {"copro": "Charges de copropriété", "pno": "Assurance PNO", "comptable": "Expertise comptable",
+         "honoraires_jur": "Honoraires juridiques (avocat, commissaire de justice, conseil)",
+         "diagnostics": "DPE / diagnostics (performance énergétique, électricité, gaz, amiante…)",
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",
          "menage": "Ménage, blanchisserie", "consommables": "Consommables (linge, produits d'accueil)",
          "petit_materiel": "Petit matériel (outillage, petit équipement < 500 € HT)",
