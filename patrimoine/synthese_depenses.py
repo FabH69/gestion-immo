@@ -56,6 +56,11 @@ def _actif(bien, annee):
     return not bien.vendu or (bien.date_vente and bien.date_vente.year >= annee)
 
 
+def connu(bien, annee):
+    """Faux pour une année d'avant l'achat du bien : rien n'est connu, la colonne affiche « — » et sort de la moyenne."""
+    return not bien.date_acquisition or bien.date_acquisition.year <= annee
+
+
 def montants_bien(bien, annee):
     """{nature: montant} d'un bien pour une année, avec « hors » pour le capital des prêts et le non déductible."""
     m = defaultdict(lambda: ZERO)
@@ -83,37 +88,53 @@ def montants_bien(bien, annee):
 
 
 def ecart(avant, apres):
-    """Écart en euros et en % (None si l'année d'avant est à zéro) ; sens : « hausse », « baisse » ou « stable »."""
+    """Écart en euros et en % (None si l'année d'avant est à zéro) ; sens : « hausse », « baisse » ou « stable ».
+    Pas d'écart (None) si l'une des deux années est inconnue (avant l'achat)."""
+    if avant is None or apres is None:
+        return None
     diff = apres - avant
     pct = (diff / avant * 100) if avant else None
     sens = "stable" if abs(diff) < 1 else "hausse" if diff > 0 else "baisse"
     return {"montant": diff, "pct": pct, "sens": sens}
 
 
+def _val(montants, code):
+    return None if montants is None else montants[code]
+
+
 def synthese(annees, biens):
     """Tableau d'évolution : une ligne par nature (avec le détail par bien), une colonne par année, l'écart entre les deux dernières."""
     annees = sorted(annees)
-    par_bien = {b.pk: {a: montants_bien(b, a) for a in annees} for b in biens}
+    par_bien = {b.pk: {a: montants_bien(b, a) if connu(b, a) else None for a in annees} for b in biens}
+    # une année est connue dès qu'un des biens du périmètre est acheté ; avant, « — » partout
+    connues = [any(par_bien[b.pk][a] is not None for b in biens) for a in annees]
+
+    def somme(liste, i):
+        return sum((v for v in liste if v is not None), ZERO) if connues[i] else None
+
     lignes = []
     for code, libelle, _, _ in NATURES:
-        valeurs = [sum((par_bien[b.pk][a][code] for b in biens), ZERO) for a in annees]
+        valeurs = [somme([_val(par_bien[b.pk][a], code) for b in biens], i) for i, a in enumerate(annees)]
         if not any(valeurs):
             continue
         detail = []
         for b in biens:
-            vb = [par_bien[b.pk][a][code] for a in annees]
+            vb = [_val(par_bien[b.pk][a], code) for a in annees]
             if any(vb):
                 detail.append({"bien": b, "valeurs": vb, "ecart": ecart(vb[-2], vb[-1]) if len(vb) > 1 else None})
         lignes.append({"code": code, "libelle": libelle, "valeurs": valeurs, "detail": detail,
                        "ecart": ecart(valeurs[-2], valeurs[-1]) if len(annees) > 1 else None})
-    totaux = [sum((l["valeurs"][i] for l in lignes), ZERO) for i in range(len(annees))]
-    hors = [sum((par_bien[b.pk][a]["hors"] for b in biens), ZERO) for a in annees]
+    totaux = [somme([l["valeurs"][i] for l in lignes], i) for i in range(len(annees))]
+    hors = [somme([_val(par_bien[b.pk][a], "hors") for b in biens], i) for i, a in enumerate(annees)]
+    connus = [t for t in totaux if t is not None]
     hausses = sorted((l for l in lignes if l["ecart"] and l["ecart"]["sens"] == "hausse"), key=lambda l: -l["ecart"]["montant"])
     baisses = sorted((l for l in lignes if l["ecart"] and l["ecart"]["sens"] == "baisse"), key=lambda l: l["ecart"]["montant"])
     en_cours = timezone.localdate().year
     return {"annees": annees, "lignes": lignes, "totaux": totaux, "hors": hors if any(hors) else None,
             "ecart_total": ecart(totaux[-2], totaux[-1]) if len(annees) > 1 else None,
-            "moyenne": sum(totaux, ZERO) / len(totaux) if totaux else ZERO,
+            "moyenne": sum(connus, ZERO) / len(connus) if connus else ZERO,
+            "premiere_connue": next((a for a, c in zip(annees, connues) if c), annees[0] if annees else None),
+            "annees_inconnues": [a for a, c in zip(annees, connues) if not c],
             "plus_forte_hausse": hausses[0] if hausses else None, "plus_forte_baisse": baisses[0] if baisses else None,
             "annee_partielle": en_cours if en_cours in annees else None,
             "periode_partielle": compta.MOIS[compta.dernier_mois(en_cours) - 1] if en_cours in annees else ""}

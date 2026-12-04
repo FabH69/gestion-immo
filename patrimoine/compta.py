@@ -170,12 +170,14 @@ def detail_bien(bien, annee, jusqua=12):
                 if n not in factures["consommables"]:
                     ajouter("consommables", n, m.get("consommables", ZERO), "R")
 
-    # 4. charges du logement sans facture de l'année : estimation des charges mensuelles
+    # 4. charges du logement sans facture de l'année : estimation des charges mensuelles, à partir du mois d'achat du bien
+    achat = bien.date_acquisition
+    premier = 1 if not achat or achat.year < annee else 13 if achat.year > annee else achat.month
     for c in ChargeLCD.objects.filter(lot__bien=bien):
         rubrique = rubrique_de_charge(c.libelle)
         if factures[rubrique]:
             continue
-        for n in range(1, jusqua + 1):
+        for n in range(premier, jusqua + 1):
             if c.active_en(date(annee, n, 1), date(annee, n, calendar.monthrange(annee, n)[1])):
                 ajouter(rubrique, n, c.montant_mensuel, "E")
 
