@@ -153,6 +153,11 @@ def synchroniser(acces, synchro, psu=None, depuis=None):
     imp, _ = rapprochement.ajouter_lignes(synchro.compte, f"Synchro {synchro.banque}", lu)
     synchro.derniere_synchro = timezone.now()
     synchro.dernier_message = f"{imp.nb_nouvelles} nouvelle(s) ligne(s) le {timezone.localtime():%d/%m/%Y à %H:%M}."
+    if synchro.compte.validation_auto and imp.nb_nouvelles:  # option du compte : les sûres validées sans attendre
+        n = rapprochement.valider_sures(synchro.compte, auto=True)
+        imp.validees_auto = n
+        if n:
+            synchro.dernier_message = synchro.dernier_message[:-1] + f", dont {n} sûre(s) validée(s) toute(s) seule(s)."
     synchro.save(update_fields=["derniere_synchro", "dernier_message"])
     return imp
 

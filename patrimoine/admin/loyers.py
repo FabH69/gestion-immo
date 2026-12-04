@@ -913,7 +913,7 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     form = CompteBancaireForm
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
     list_filter = ["mode", "proprietaire"]
-    fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "associes", "solde_initial", "date_solde_initial",
+    fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "validation_auto", "associes", "solde_initial", "date_solde_initial",
               "regle_fiscale_detail", "actif", "notes"]
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
@@ -948,6 +948,32 @@ class CompteBancaireAdmin(admin.ModelAdmin):
         if not n:
             return "–"
         return format_html('<a href="{}?compte={}">{} à traiter</a>', reverse("releve_banque"), obj.pk, n)
+
+
+@admin.register(RegleRapprochement)
+class RegleRapprochementAdmin(admin.ModelAdmin):
+    """Règles apprises sur le relevé (« Retenir » en validant ou en changeant une ligne) : voir, corriger, supprimer.
+    Une ligne dont le libellé contient le motif est proposée en sûre avec ce choix."""
+    list_display = ["motif", "action", "cible", "compte", "nb_lignes"]
+    list_display_links = ["motif"]
+    list_filter = ["compte", "action"]
+    search_fields = ["motif", "fournisseur", "associe"]
+    fields = ["compte", "motif", "action", "bail", "bien", "pret", "rubrique", "associe", "compte_lie", "fournisseur"]
+    list_select_related = ["compte", "bail__lot__bien", "bien", "pret", "compte_lie"]
+
+    @admin.display(description="pour")
+    def cible(self, obj):
+        return obj.bail or obj.bien or obj.pret or obj.compte_lie or obj.associe or obj.fournisseur or "–"
+
+    @admin.display(description="lignes reconnues")
+    def nb_lignes(self, obj):
+        from ..models import normaliser
+
+        return sum(1 for l in obj.compte.lignes.values_list("libelle", flat=True) if obj.motif in normaliser(l))
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = {**(extra_context or {}), "title": "Règles apprises sur le relevé"}
+        return super().changelist_view(request, extra_context)
 
 
 @admin.register(OperationPrevue)

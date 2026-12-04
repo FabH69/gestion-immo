@@ -4750,7 +4750,7 @@ class DossiersComptablesTests(TestCase):
 
     def test_accueil_une_carte_par_dossier(self):
         page = self.client.get("/comptabilite/?annee=2025").content.decode()
-        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "1 à saisir", "À jour",
+        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "1 point à traiter", "1 facture à classer", "À jour",
                       "1 facture importée", "Importée ALFAB", f"/comptabilite/dossier/{self.code}/", "Voir la 2072"):
             self.assertIn(texte, page)
 
@@ -4896,7 +4896,7 @@ class BlocComptaAccueilTests(TestCase):
         PieceComptable.objects.create(bien=self.bien, libelle="Pas encore lue")
         page = self._accueil(timezone.localdate().year)
         self.assertIn("Comptabilité à faire", page)
-        self.assertIn("2 factures à saisir", page)
+        self.assertIn("2 factures à classer", page)
         self.assertIn(f"dossier={self.code}&amp;a_codifier=oui", page)
         self.assertIn(reverse("compta_accueil"), page)
 

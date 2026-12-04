@@ -71,6 +71,7 @@ urlpatterns = [
     path("accueil/personnaliser/", views.personnaliser_accueil, name="personnaliser_accueil"),
     path("annonces/<int:pk>/annonce.pdf", views.annonce_pdf, name="annonce_pdf"),
     path("comptabilite/", views.compta_accueil, name="compta_accueil"),
+    path("comptabilite/a-traiter/", views.a_traiter, name="a_traiter"),
     path("comptabilite/modes-des-comptes/", views.modes_comptes, name="modes_comptes"),
     path("comptabilite/compte/<int:pk>/<int:annee>/", views.controle_solde, name="controle_solde"),
     path("comptabilite/dossier/<str:code>/bilan-d-ouverture/", views.bilan_ouverture, name="bilan_ouverture"),

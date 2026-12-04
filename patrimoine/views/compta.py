@@ -252,6 +252,9 @@ def compta_accueil(request):
         "declarees": DeclarationFaite.objects.filter(annee=annee - 1, active=True).select_related("proprietaire"),
         "lien_import": reverse("admin:patrimoine_piececomptable_import"),
     }
+    for c in cartes:  # badge : sans le droit de voir la banque, factures et attestations seulement
+        c["reste"] = dossiers.reste_a_faire(c, annee)
+        c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
     if acces is None or acces.get("loyers"):
         from ..models import LigneReleve
 
@@ -276,6 +279,10 @@ def compta_accueil(request):
                 if compte.pk not in controles:
                     controles[compte.pk] = soldes.controle(compte, annee)
                 compte.controle = controles[compte.pk]
+        sans_justificatif = dossiers.sorties_sans_justificatif()
+        for c in cartes:
+            c["reste"] = dossiers.reste_a_faire(c, annee, c["comptes"], sans_justificatif)
+            c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
         contexte["parametres"] = True
         contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
         contexte["ouvert"] = request.GET.get("ouvert", "")
@@ -402,3 +409,58 @@ def declaration_revenus_detail(request):
     return render(request, "patrimoine/declaration_revenus_detail.html",
                   {**admin.site.each_context(request), **dr.detail(annee), "annee": annee, "annees": _annees(),
                    "title": f"Détail des montants – revenus {annee}"})
+
+
+@staff_member_required
+def a_traiter(request):
+    """Ma comptabilité › À traiter : lignes de relevé de tous les comptes, factures déposées et justificatifs manquants,
+    au même endroit. Les gestes simples (valider, relier, annuler une validation automatique, « Pas de facture ») se
+    font ici ; un choix détaillé s'ouvre sur la ligne du relevé."""
+    from .. import a_traiter as at, droits, rapprochement, soldes
+    from ..models import LigneReleve
+    from .banque import _ignorer_justificatif
+
+    banque = droits.niveau(request.user, "loyers") != droits.AUCUN
+    factures = droits.niveau(request.user, "compta") != droits.AUCUN
+    peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
+    code = request.GET.get("dossier", "")
+    ici = reverse("a_traiter") + (f"?dossier={code}" if code else "")
+    if request.method == "POST":
+        if not peut_modifier:
+            raise Http404
+        action = request.POST.get("action")
+        if action in ("valider_sures", "relier_tous"):
+            ids = [x for x in request.POST.getlist("lignes") if x.isdigit()]
+            lignes = LigneReleve.objects.filter(pk__in=ids, statut=LigneReleve.Statut.A_TRAITER, compte__actif=True)
+            n = sum(rapprochement.valider_sures(c, lignes.filter(compte=c)) for c in {l.compte for l in lignes.select_related("compte")})
+            messages.success(request, f"{n} ligne(s) {'reliée(s) à leur facture' if action == 'relier_tous' else 'sûre(s) validée(s)'}.")
+            return redirect(ici)
+        ligne = get_object_or_404(LigneReleve.objects.select_related("compte"), pk=request.POST.get("ligne"), compte__actif=True)
+        try:
+            soldes.verifier(ligne.compte_id, ligne.date)
+            if action == "valider" and ligne.statut == LigneReleve.Statut.A_TRAITER:
+                ctx = rapprochement.Contexte(ligne.compte)
+                p = rapprochement.proposer(ligne, ctx)
+                if not p.validable:
+                    messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} : choix incomplet, ouvrez-la sur le relevé pour choisir.")
+                    return redirect(ici)
+                alertes = rapprochement.controles(ligne, p, ctx)
+                rapprochement.appliquer(ligne, p)
+                messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} rapprochée : {p.titre}.")
+                for a in alertes:
+                    messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
+            elif action == "annuler" and ligne.validee_auto:
+                rapprochement.derapprocher(ligne)
+                messages.success(request, f"Validation automatique annulée : la ligne du {ligne.date:%d/%m/%Y} est de nouveau à traiter.")
+            elif action == "pas_de_facture":
+                _ignorer_justificatif(request, ligne, True)
+        except soldes.AnneeVerrouillee as e:
+            messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+        return redirect(ici)
+    contexte = at.contenu(code, banque=banque, factures=factures)
+    contexte.update({"peut_modifier": peut_modifier, "voir_banque": banque, "voir_factures": factures, "ici": ici,
+                     "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + "?a_codifier=oui"
+                     + (f"&dossier={code}" if code else ""),
+                     "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
+                     "jours_auto": at.JOURS_AUTO})
+    return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "À traiter"})
