@@ -576,7 +576,7 @@ def releve(request):
     for l in toutes:
         l.erreur = erreurs.get(str(l.pk), "")
         l.mois_defaut = (l.date.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")  # reversement : mois précédent
-        l.motif_propose = rapprochement.motif_propose(l.libelle)  # « Retenir » coché d'office quand il y a un motif stable
+        l.motif_propose = rapprochement.motif_propose(l.libelle)  # motif proposé pour « Retenir » (case décochée par défaut)
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
     compte_onglets = {"a_verifier": [l for l in a_traiter if l.prop.certitude == rapprochement.VERIFIER],
