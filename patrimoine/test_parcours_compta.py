@@ -282,3 +282,193 @@ class ClotureCompteParatgeTests(TestCase):
         self.assertTrue(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
         cloture.rouvrir(d2044, 2025)
         self.assertFalse(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
+
+
+class DeclarationParcoursTests(Base):
+    """Lot 4 : calendrier fiscal, onglet « Déclaration » du dossier, statut des dossiers sur la 2042, archive zip."""
+
+    def setUp(self):
+        super().setUp()
+        from . import dossiers
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal="sci_ir", comptabilite="foncier")
+        self.dossier = next(d for d in dossiers.tous() if d["formulaire"] == "2072")
+        self.url = f"/comptabilite/dossier/{self.dossier['code']}/declaration/?annee=2025"
+
+    def cloturer(self):
+        return ClotureSaisie.objects.create(dossier=self.dossier["code"], annee=2025)
+
+    def declarer(self, le=date(2026, 5, 15)):
+        from .models import DeclarationFaite
+
+        return DeclarationFaite.objects.create(annee=2025, formulaire="2072", proprietaire=self.proprio, date_declaration=le)
+
+    def test_date_des_declarations_professionnelles(self):
+        from .parcours_declaration import date_pro
+
+        self.assertEqual(date_pro(2026), date(2026, 5, 20))  # 2e jour ouvré après le 1er mai (mardi 5) + 15 jours
+
+    def test_calendrier_suit_les_clotures_et_declarations(self):
+        from .parcours_declaration import calendrier
+
+        def etats(jour):
+            return {e["libelle"]: e["etat"] for e in calendrier(2025, aujourdhui=jour)}
+
+        e = etats(date(2026, 3, 1))
+        self.assertEqual(e["Clôturer 2025"], "ko")  # fin janvier passée, rien de clôturé
+        self.assertEqual(e["2072"], "futur")
+        self.assertIn("Déclaration de revenus 2042", e)
+        self.assertEqual(etats(date(2026, 5, 1))["2072"], "todo")  # moins de 45 jours avant l'échéance
+        self.cloturer()
+        self.assertEqual(etats(date(2026, 3, 1))["Clôturer 2025"], "ok")
+        self.declarer()
+        self.assertEqual(etats(date(2026, 6, 1))["2072"], "ok")
+        self.assertEqual(etats(date(2025, 6, 1))["Clôturer 2025"], "futur")  # année pas finie
+
+    def test_calendrier_en_haut_de_mes_dossiers(self):
+        page = self.client.get("/comptabilite/?annee=2025").content.decode()
+        self.assertIn("Calendrier · revenus 2025", page)
+        self.assertIn("Clôturer 2025", page)
+        self.assertIn(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2025", page)
+
+    def test_onglet_declaration_et_case_cochee(self):
+        r = self.client.get(self.url)
+        codes = [e["code"] for e in r.context["etapes"]]
+        self.assertEqual(codes, ["cloture", "cerfa", "declaree", "2042", "archive"])
+        self.assertContains(r, "Déclaration</a>")  # onglet
+        self.assertEqual(r.context["etapes"][2]["etat"], "vide")  # pas clôturé : pas encore
+        self.cloturer()
+        r = self.client.get(self.url)
+        self.assertEqual(r.context["etapes"][0]["etat"], "ok")
+        self.assertEqual(r.context["etapes"][2]["etat"], "todo")
+        r = self.client.post("/comptabilite/declarations/", {"action": "cocher", "annee": "2025", "formulaire": "2072",
+                                                            "proprietaire": self.proprio.pk, "date": "2026-05-15", "retour": self.url})
+        self.assertRedirects(r, self.url, fetch_redirect_response=False)
+        r = self.client.get(self.url)
+        self.assertEqual(r.context["etapes"][2]["etat"], "ok")
+        self.assertContains(r, "Cochée le 15/05/2026")
+
+    def test_chaine_d_une_societe(self):
+        from . import dossiers
+        from .parcours_declaration import chaine
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal="is", comptabilite="societe")
+        d = next(x for x in dossiers.tous() if x["formulaire"] == "societe")
+        codes = [e["code"] for e in chaine(d, 2025, dossiers.resume(d, 2025))]
+        self.assertEqual(codes[:3], ["cloture", "cerfa", "declaree"])
+        self.assertIn("plaquette", codes)
+        self.assertIn("ag", codes)
+        self.assertNotIn("2042", codes)
+
+    def test_ma_declaration_dit_d_ou_viennent_les_cases(self):
+        page = self.client.get("/comptabilite/ma-declaration-de-revenus/?annee=2025").content.decode()
+        self.assertIn("Vient de :", page)
+        self.assertIn("Montants provisoires", page)
+        self.assertIn("pas encore clôturé", page)
+        self.declarer()
+        page = self.client.get("/comptabilite/ma-declaration-de-revenus/?annee=2025").content.decode()
+        self.assertIn("Déclaré le 15/05/2026", page)
+        self.assertNotIn("Montants provisoires", page)
+
+    def test_archive_zip_de_l_annee(self):
+        import io
+        import tempfile
+        import zipfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            PieceComptable.objects.create(bien=self.bien, date=date(2025, 3, 2), date_paiement=date(2025, 3, 5), fournisseur="Plombier Dupont",
+                                          libelle="Fuite", montant=D("120.50"), ligne="9", fichier=SimpleUploadedFile("f.pdf", b"%PDF-1.4 facture"))
+            self.ligne("CB PLOMBIER", "-120.50", jour=date(2025, 3, 5))
+            r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/archive/?annee=2025")
+        self.assertEqual(r["Content-Type"], "application/zip")
+        self.assertIn("SCI_Lilas_2072_2025.zip", r["Content-Disposition"])
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        noms = z.namelist()
+        self.assertIn("factures/2025-03-05_Plombier_Dupont_1.pdf".replace("_1.pdf", f"_{PieceComptable.objects.get().pk}.pdf"), noms)
+        self.assertIn("120,50", z.read("factures.csv").decode("utf-8-sig"))
+        self.assertIn("CB PLOMBIER", z.read("releve_bancaire.csv").decode("utf-8-sig"))
+        self.assertIn("attestations_emprunt.csv", noms)
+        self.assertIn("Provisoire", z.read("LISEZMOI.txt").decode())
+
+
+class Lot5Tests(Base):
+    """Lot 5 : menu en 5 entrées, photo de facture depuis À traiter, loyers pas vus sur le relevé, page Banque et
+    trésorerie, opérations prévues cochées toutes seules quand la ligne arrive."""
+
+    def test_menu_en_cinq_entrees(self):
+        page = self.client.get("/comptabilite/").content.decode()
+        for libelle in ("À traiter", "Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
+            self.assertIn(libelle, page)
+        self.assertIn("/comptabilite/banque/", page)
+        self.assertIn("Évolution des dépenses", page)  # rangée sous Mes dossiers
+        self.assertContains(self.client.get("/comptabilite/evolution-des-depenses/"), "Mes dossiers")
+
+    def test_loyers_pas_vus_seulement_si_le_releve_va_au_dela(self):
+        from .banque_tresorerie import loyers_pas_vus
+
+        jour = date(2026, 11, 20)
+        self.assertEqual(loyers_pas_vus([self.compte], jour), [])  # aucun relevé : on ne sait pas
+        self.ligne("PRLV EDF", "-10.00", date(2026, 11, 8))
+        lots = {(x["bail"].lot.designation, x["echeance"].periode.month) for x in loyers_pas_vus([self.compte], jour)}
+        self.assertIn(("Garage", 11), lots)  # dû le 1er, relevé jusqu'au 8 : 7 jours
+        self.assertNotIn(("Apt 1er", 11), lots)  # dû le 5, relevé pas encore au 10
+        self.ligne("PRLV EAU", "-12.00", date(2026, 11, 12))
+        self.assertIn(("Apt 1er", 11), {(x["bail"].lot.designation, x["echeance"].periode.month) for x in loyers_pas_vus([self.compte], jour)})
+        self.compte.mode = self.compte.Mode.SAISIE
+        self.compte.save()
+        self.assertEqual(loyers_pas_vus([self.compte], jour), [])
+
+    def test_loyers_pas_vus_dans_a_traiter(self):
+        self.ligne("PRLV EDF", "-10.00", date.today())
+        page = self.client.get("/comptabilite/a-traiter/").content.decode()
+        self.assertIn("Loyers pas vus sur le relevé", page)
+        self.assertIn(f"/impayes/relancer/?bail=", page)
+
+    def test_photo_depuis_a_traiter(self):
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        l = self.ligne("CB BRICOLAGE", "-42.00", date(2026, 11, 8))
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            self.assertContains(self.client.get("/comptabilite/a-traiter/"), "📷 Photo")
+            self.client.post("/comptabilite/a-traiter/", {"ligne": l.pk, "action": "photo",
+                                                          "piece": SimpleUploadedFile("ticket.jpg", b"\xff\xd8\xff photo", content_type="image/jpeg")})
+            l.refresh_from_db()
+            self.assertEqual(l.statut, l.Statut.RAPPROCHEE)
+            self.assertTrue(l.piece.fichier)
+            self.assertEqual(l.piece.montant, D("42.00"))
+
+    def test_operation_prevue_cochee_quand_la_ligne_arrive(self):
+        from . import tresorerie
+        from .models import ImportReleve, OperationPrevue
+
+        jour = date(2026, 11, 20)
+        ImportReleve.objects.create(compte=self.compte, fichier="r.ofx", format="OFX", date_debut=date(2026, 11, 1), date_fin=jour,
+                                    solde_debut=D("0"), solde_fin=D("5000"))
+        OperationPrevue.objects.create(compte=self.compte, libelle="CFE", montant=D("1500"), date=date(2026, 11, 25))
+        OperationPrevue.objects.create(compte=self.compte, libelle="Travaux", montant=D("300"), date=date(2026, 11, 15))
+        OperationPrevue.objects.create(compte=self.compte, libelle="Vieux", montant=D("80"), date=date(2026, 10, 1))
+        self.ligne("PRLV DGFIP CFE", "-1500.00", date(2026, 11, 18))  # arrivée 7 jours en avance
+        p = tresorerie.prevision(self.compte, jour, 60)
+        prevues = [m["libelle"] for m in p.mouvements if m["nature"] == "prevue"]
+        self.assertNotIn("CFE", prevues)
+        self.assertEqual([x["operation"].libelle for x in p.passees], ["CFE"])
+        self.assertIn("Travaux", prevues)  # 5 jours de retard, pas encore vue : toujours attendue
+        self.assertNotIn("Vieux", prevues)
+
+    def test_page_banque_et_tresorerie(self):
+        from .models import ImportReleve
+
+        ImportReleve.objects.create(compte=self.compte, fichier="r.ofx", format="OFX", date_debut=date(2026, 11, 1),
+                                    date_fin=date.today(), solde_debut=D("0"), solde_fin=D("2500"))
+        self.ligne("PRLV EDF", "-10.00", date.today())
+        r = self.client.get("/comptabilite/banque/")
+        self.assertContains(r, "Compte SCI")
+        self.assertContains(r, "1 à classer")
+        self.assertContains(r, "Loyers pas vus sur le relevé")
+        self.assertContains(r, "Prévision")

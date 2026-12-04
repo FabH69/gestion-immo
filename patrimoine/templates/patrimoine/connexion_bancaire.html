@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › Connexion à la banque</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › Connexion à la banque</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Pour que les opérations de vos comptes arrivent toutes seules dans le <a href="{% url 'releve_banque' %}">Relevé de banque</a>, l'appli passe par <b>Enable Banking</b>, un service agréé qui lit vos comptes en lecture seule (règle européenne DSP2). En mode « restreint », c'est <b>gratuit</b> : il ne voit que les comptes que vous avez vous-même liés.</p>
 

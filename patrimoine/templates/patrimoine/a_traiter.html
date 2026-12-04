@@ -17,6 +17,8 @@
 .neg { color: var(--rouge); } .pos { color: var(--ok); }
 .at-compte { padding: 7px 0; border-top: 1px solid var(--hairline-color); font-size: .86rem; }
 .at-compte .h { display: flex; justify-content: space-between; gap: 8px; }
+.at-photo input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.at-photo { position: relative; cursor: pointer; display: inline-flex; align-items: center; }
 .at-vide { background: var(--ok-c); color: var(--ok); padding: 12px 16px; border-radius: 12px; }
 @media (max-width: 700px) {
   .at-paire { grid-template-columns: 1fr; }
@@ -91,7 +93,17 @@
 <section class="bloc-d" id="non-reconnues"><div class="at-titre"><h2>Non reconnues · {{ aucune|length }}</h2><span class="petit-d">à choisir sur le relevé</span></div>
   <table class="liste-d"><tbody>
   {% for l in aucune %}<tr><td>{{ l.date|date:"d/m" }}</td><td class="at-lib">{{ l.libelle|truncatechars:50 }}<small>{{ l.compte.nom }}</small></td>
-    <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td><td><div class="at-gestes"><a class="button" href="{{ l.url }}">Choisir</a></div></td></tr>{% endfor %}
+    <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td><td><div class="at-gestes">{% if l.montant < 0 %}{% if peut_modifier %}<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><input type="hidden" name="action" value="photo"><label class="button at-photo" title="Photo de la facture (le téléphone propose l'appareil photo) ou PDF : jointe à cette sortie">📷 Photo<input type="file" name="piece" accept="image/*,.pdf" onchange="this.form.submit()"></label></form>{% endif %}{% endif %}<a class="button" href="{{ l.url }}">Choisir</a></div></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if loyers %}
+<section class="bloc-d" id="loyers-pas-vus"><div class="at-titre"><h2>Loyers pas vus sur le relevé · {{ loyers|length }}</h2><span class="petit-d">exigibles depuis {{ jours_loyer }} jours ou plus, le relevé est arrivé au-delà</span></div>
+  <table class="liste-d"><tbody>
+  {% for l in loyers %}<tr><td>{{ l.echeance.date_exigibilite|date:"d/m" }}</td><td class="at-lib">{{ l.bail.lot }} · {{ l.locataires|truncatechars:40 }}<small>{{ l.compte.nom }} · {{ l.echeance.periode|date:"F Y" }} · {{ l.jours }} jours</small></td>
+    <td class="m">{{ l.reste|euros:2 }}</td>
+    <td><div class="at-gestes"><a class="button" href="{% url 'relances_impayes' %}?bail={{ l.bail.pk }}">Relancer</a><a class="button" href="{% url 'releve_banque' %}?compte={{ l.compte.pk }}&onglet=aucune">Le chercher sur le relevé</a></div></td></tr>{% endfor %}
   </tbody></table>
 </section>
 {% endif %}
@@ -101,7 +113,7 @@
   <table class="liste-d"><tbody>
   {% for l in justificatifs %}<tr><td>{{ l.date|date:"d/m/Y" }}</td><td class="at-lib">{{ l.libelle|truncatechars:40 }}<small>{{ l.compte.nom }} · {{ l.piece.bien }}</small></td>
     <td class="m neg">{{ l.montant|euros:2 }}</td>
-    <td><div class="at-gestes"><a class="button" href="{{ l.url }}">📎 Joindre</a>{% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="pas_de_facture" title="Pas de facture pour cette sortie : plus d'alerte, avec la date notée (page Contrôles)">Pas de facture</button></form>{% endif %}</div></td></tr>{% endfor %}
+    <td><div class="at-gestes">{% if peut_modifier %}<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><input type="hidden" name="action" value="photo"><label class="button at-photo" title="Photo de la facture (le téléphone propose l'appareil photo) ou PDF : jointe à cette sortie">📷 Photo<input type="file" name="piece" accept="image/*,.pdf" onchange="this.form.submit()"></label></form>{% endif %}<a class="button" href="{{ l.url }}">📎 Sur le relevé</a>{% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="pas_de_facture" title="Pas de facture pour cette sortie : plus d'alerte, avec la date notée (page Contrôles)">Pas de facture</button></form>{% endif %}</div></td></tr>{% endfor %}
   </tbody></table>
 </section>
 {% endif %}
@@ -119,7 +131,7 @@
 
 <aside class="etroit">
 {% if voir_banque %}
-<section class="bloc-d"><h2>Mes comptes</h2>
+<section class="bloc-d"><div class="at-titre"><h2>Mes comptes</h2><a class="petit-d" href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a></div>
   {% for c in comptes %}<div class="at-compte"><div class="h"><a href="{% url 'releve_banque' %}?compte={{ c.pk }}"><b>{{ c.nom }}</b></a><span>{% if c.solde %}{{ c.solde.solde|euros:0 }}{% endif %}</span></div>
     <div class="petit-d">{% if c.solde %}au {{ c.solde.date|date:"d/m/Y" }} · {% endif %}{% if c.validation_auto %}sûres validées toutes seules · {% endif %}{% if c.nb_a_traiter %}{{ c.nb_a_traiter }} à classer{% else %}à jour{% endif %}</div></div>
   {% empty %}<p class="petit-d">Aucun compte bancaire{% if dossier %} pour ce dossier{% endif %}.</p>{% endfor %}

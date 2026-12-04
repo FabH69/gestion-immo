@@ -77,7 +77,7 @@ class EncaisserLeMoisTests(Base):
 
     def test_menu_avec_aides(self):
         r = self.client.get(self.URL)
-        self.assertContains(r, 'class="menu-aide"', count=6)  # + Trésorerie
+        self.assertContains(r, 'class="menu-aide"', count=7)  # + Trésorerie, Règles de rapprochement
         self.assertContains(r, "Mode saisie : un mois à l&#x27;écran")
 
     def test_releve_accessible_depuis_l_accueil_compta(self):
@@ -90,11 +90,11 @@ class EncaisserLeMoisTests(Base):
         from .templatetags.tableau_bord import _menu
 
         groupes = {titre: [l[1] for l in liens] for titre, liens in _menu()}
-        self.assertIn("Banque", groupes["Ma comptabilité"])
+        self.assertIn("Banque et trésorerie", groupes["Ma comptabilité"])
         loyers = next(l for titre, liens in _menu() for l in liens if l[1] == "Loyers")
         self.assertEqual([s[0] for s in loyers[4]][:2], ["Encaisser le mois", "Paiements reçus"])
         r = self.client.get("/loyers/releve-de-banque/")
-        self.assertContains(r, "Ma comptabilité</a> › Banque › Relevé de banque")
+        self.assertContains(r, "Banque et trésorerie</a> › Relevé de banque")
 
 
 class LectureRelevesTests(TestCase):
@@ -859,7 +859,8 @@ class ModesSurAccueilCompta(Base):
         from .templatetags.tableau_bord import _menu
 
         dossiers_menu = next(l for l in dict(_menu())["Ma comptabilité"] if l[0] == "dossiers")
-        self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus"])
+        self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus",
+                                                          "Évolution des dépenses", "Juridique"])
 
     def test_bouton_parametres_sur_chaque_carte(self):
         r = self.client.get("/comptabilite/")

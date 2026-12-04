@@ -276,6 +276,8 @@ AIDES_MENU = {
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
+    "Règles de rapprochement": "Ce que l'appli a appris en cochant « Retenir » sur le relevé : un libellé de banque et ce qu'il "
+                                "faut en faire (fournisseur, rubrique, bien). Supprimer une règle ne touche pas aux lignes déjà rangées.",
     "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
                   "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "
                   "passe sous zéro est signalé sur l'accueil.",
@@ -311,20 +313,23 @@ def _menu_compta():
 
     if lots_conciergerie().exists():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
+    # Ma comptabilité en 5 entrées : À traiter, Mes dossiers (déclarations, évolution, juridique), Factures,
+    # Banque et trésorerie (une carte par compte, relevé, prévision), Réglages compta
+    banque = [r("banque_tresorerie"), r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
+              r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
+              r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")]
+    regles = r("admin:patrimoine_reglerapprochement_changelist")
     return [("a_traiter", "À traiter", r("a_traiter"), [r("a_traiter")], []),
-            ("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
-            ("saisie", "Toutes les factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
-            ("evolution", "Évolution des dépenses", r("evolution_depenses"), [r("evolution_depenses")], []),
-            # juridique des sociétés : rapport de gestion, assemblée annuelle, PV, calendrier
-            ("juridique", "Juridique", r("juridique"), [r("juridique")], []),
-            # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
-            ("banque", "Banque", r("releve_banque"), [r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
-                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
-                                                      r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")],
+            ("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("evolution_depenses"), r("juridique")],
+             [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
+              ("Évolution des dépenses", r("evolution_depenses")), ("Juridique", r("juridique"))]),
+            ("saisie", "Factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
+            ("banque", "Banque et trésorerie", r("banque_tresorerie"), banque,
              [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
-            ("regimes", "Réglages fiscaux", r("regimes_fiscaux"), [r("regimes_fiscaux")], [])]
+            ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles],
+             [("Réglages fiscaux", r("regimes_fiscaux")), ("Règles de rapprochement", regles, "loyers")])]
 
 
 def _parametres_de_la_page(request):

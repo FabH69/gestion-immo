@@ -4606,13 +4606,13 @@ class DeclarationsTests(TestCase):
 
     def test_menu_en_trois_entrees(self):
         page = self.client.get("/admin/").content.decode()
-        for texte in ("Mes dossiers</span>", "Toutes les factures</span>", "Réglages fiscaux</span>"):
+        for texte in ("Mes dossiers</span>", "Factures</span>", "Réglages compta</span>"):
             self.assertIn(texte, page)
-        self.assertLess(page.index("Mes dossiers</span>"), page.index("Toutes les factures</span>"))
+        self.assertLess(page.index("Mes dossiers</span>"), page.index(">Factures</span>"))
         for ancien in ("Revenus fonciers</span>", "Régimes fiscaux</span>", "Déclarations</span>", "Saisie</span>"):
             self.assertNotIn(ancien, page)
         factures = self.client.get("/admin/patrimoine/piececomptable/").content.decode()
-        self.assertIn('class="menu-entree actif"', factures.split("Toutes les factures</span>")[0].rsplit("<a", 1)[1])
+        self.assertIn('class="menu-entree actif"', factures.split(">Factures</span>")[0].rsplit("<a", 1)[1])
         for url in ("/comptabilite/2044/", "/comptabilite/", f"/comptabilite/dossier/2072-{self.sci.pk}/",
                     f"/admin/patrimoine/piececomptable/?dossier=2072-{self.sci.pk}"):
             page = self.client.get(url).content.decode()

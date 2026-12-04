@@ -7,6 +7,9 @@
 <div class="titre-liste titre-compta"><h1>Ma comptabilité</h1>
   <ul class="object-tools"><li><a href="{% url 'declaration_revenus' %}">Ma déclaration de revenus</a></li><li><a href="{% url 'evolution_depenses' %}">Évolution des dépenses</a></li>{% if lien_releve %}<li><a href="{{ lien_releve }}" title="Importer le relevé de la banque et rapprocher loyers, factures et prêts">Relevé de banque{% if releve_a_traiter %} ({{ releve_a_traiter }} à traiter){% endif %}</a></li>{% endif %}<li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul></div>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% if calendrier %}<section class="calendrier-d" aria-label="Calendrier fiscal des revenus {{ annee }}"><div class="cal-titre">Calendrier · revenus {{ annee }}</div>
+  <div class="cal-ligne">{% for e in calendrier %}<a class="cal-d {{ e.etat }}"{% if e.url %} href="{{ e.url }}"{% endif %}><span class="quand">{{ e.quand }}</span><b>{{ e.libelle }}</b><span class="petit-d">{{ e.detail }}</span>
+    <span class="pill-d {% if e.etat == 'futur' %}mute{% else %}{{ e.etat }}{% endif %}">{% if e.etat == "ok" %}Fait{% elif e.etat == "ko" %}En retard{% elif e.etat == "todo" %}Bientôt{% else %}À venir{% endif %}</span></a>{% endfor %}</div></section>{% endif %}
 
 {% if nb_a_saisir or attestations_manquantes %}
 <div class="a-faire-d" role="status"><b>À faire</b>

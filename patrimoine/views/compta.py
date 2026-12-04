@@ -253,9 +253,10 @@ def compta_accueil(request):
         "lien_import": reverse("admin:patrimoine_piececomptable_import"),
         "annee_terminee": annee < timezone.localdate().year,
     }
-    from .. import cloture
+    from .. import cloture, parcours_declaration
     from ..models import ClotureSaisie
 
+    contexte["calendrier"] = parcours_declaration.calendrier(annee, liste)
     closes = dict(ClotureSaisie.objects.filter(annee=annee, active=True).values_list("dossier", "cloturee_le"))
     for c in cartes:
         c["cloturee_le"] = closes.get(c["code"])
@@ -403,7 +404,11 @@ def declaration_revenus(request):
             messages.success(request, f"Déficits {quoi} restant à reporter au 31/12/{au} enregistrés ; "
                                       f"les années suivantes sont recalculées à partir de ces montants.")
         return redirect(reverse("declaration_revenus") + f"?annee={annee}#deficits-{nature}")
-    contexte = {"annee": annee, "annees": _annees(), **dr.aide(annee),
+    from .. import parcours_declaration as pd
+
+    sources = pd.sources_2042(annee)
+    contexte = {"annee": annee, "annees": _annees(), **dr.aide(annee), "sources": sources,
+                "provisoires": [x for v in sources.values() for x in v if x["etat"] == "todo"],
                 "origines_saisie": list(range(annee - dr.DUREE_REPORT, annee))}
     return render(request, "patrimoine/declaration_revenus.html",
                   {**admin.site.each_context(request), **contexte, "title": f"Ma déclaration de revenus {annee}"})
@@ -426,6 +431,7 @@ def a_traiter(request):
     au même endroit. Les gestes simples (valider, relier, annuler une validation automatique, « Pas de facture ») se
     font ici ; un choix détaillé s'ouvre sur la ligne du relevé."""
     from .. import a_traiter as at, droits, rapprochement, soldes
+    from ..banque_tresorerie import JOURS_LOYER
     from ..models import LigneReleve
     from .banque import _ignorer_justificatif
 
@@ -463,6 +469,17 @@ def a_traiter(request):
                 messages.success(request, f"Validation automatique annulée : la ligne du {ligne.date:%d/%m/%Y} est de nouveau à traiter.")
             elif action == "pas_de_facture":
                 _ignorer_justificatif(request, ligne, True)
+            elif action == "photo":
+                f = request.FILES.get("piece")
+                if not f:
+                    messages.error(request, "Choisissez la photo ou le PDF de la facture.")
+                else:
+                    try:
+                        piece = rapprochement.joindre_piece(ligne, f)
+                    except rapprochement.PieceRefusee as e:
+                        messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} : pièce non jointe, {e}. Ouvrez-la sur le relevé.")
+                    else:
+                        messages.success(request, f"Facture jointe à la sortie du {ligne.date:%d/%m/%Y} ({piece}).")
         except soldes.AnneeVerrouillee as e:
             messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
         return redirect(ici)
@@ -471,7 +488,7 @@ def a_traiter(request):
                      "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + "?a_codifier=oui"
                      + (f"&dossier={code}" if code else ""),
                      "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
-                     "jours_auto": at.JOURS_AUTO})
+                     "jours_auto": at.JOURS_AUTO, "jours_loyer": JOURS_LOYER})
     return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "À traiter"})
 
 
@@ -524,3 +541,52 @@ def dossier_cloture(request, code):
                 "libelle_regime": dossier["titre"], "dossiers": dossiers.tous()}
     return render(request, "patrimoine/dossier_cloture.html",
                   {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · clôture {annee}"})
+
+
+def _comptes_du_dossier(dossier):
+    from ..a_traiter import _comptes_par_dossier
+    from .. import dossiers
+
+    liste = dossiers.tous()
+    par_dossier, _ = _comptes_par_dossier(liste)
+    return par_dossier.get(dossier["code"], [])
+
+
+@staff_member_required
+def dossier_declaration(request, code):
+    """Onglet « Déclaration » d'un dossier : la suite après la clôture (cerfa, « Déclaration effectuée le … », 2042,
+    plaquette, assemblée et greffe pour une société, archive de l'année)."""
+    from .. import droits, dossiers, parcours_declaration as pd
+
+    dossier = dossiers.trouver(code)
+    if dossier is None:
+        raise Http404
+    annee = annee_fiscale(request)
+    acces = None if request.user.is_superuser else droits.niveaux(request.user)
+    r = dossiers.resume(dossier, annee, acces)
+    etapes = pd.chaine(dossier, annee, r)
+    contexte = {"annee": annee, "annees": _annees(), "d": r, "etapes": etapes, "dossiers": dossiers.tous(),
+                "faites": sum(1 for e in etapes if e["etat"] == "ok"), "a_compter": sum(1 for e in etapes if e["etat"] != "info"),
+                "aujourdhui": timezone.localdate(), "retour": request.get_full_path(),
+                "peut_modifier": droits.niveau(request.user, "compta") == droits.MODIFICATION,
+                "onglets": dossiers.onglets(dossier, "declaration", annee), "libelle_regime": dossier["titre"]}
+    return render(request, "patrimoine/dossier_declaration.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · déclaration {annee}"})
+
+
+@staff_member_required
+def dossier_archive(request, code):
+    """Archive de l'année d'un dossier en zip : factures (fichiers + tableau), relevé, attestations, aperçu."""
+    from django.http import HttpResponse
+
+    from .. import droits, dossiers, parcours_declaration as pd
+
+    dossier = dossiers.trouver(code)
+    if dossier is None or droits.niveau(request.user, "compta") == droits.AUCUN:
+        raise Http404
+    annee = annee_fiscale(request)
+    comptes = _comptes_du_dossier(dossier) if droits.niveau(request.user, "loyers") != droits.AUCUN else None
+    nom, contenu = pd.archive(dossier, annee, comptes)
+    rep = HttpResponse(contenu, content_type="application/zip")
+    rep["Content-Disposition"] = f'attachment; filename="{nom}"'
+    return rep

@@ -60,7 +60,7 @@ from .finances import (  # noqa: F401
     plus_value,
     suivi_encaissements,
 )
-from .compta import a_traiter, compta_accueil, dossier_cloture, compta_recap, conciergerie_ajouter, controle_conciergerie, declaration_revenus, declaration_revenus_detail, declarations, dossier_compta, evolution_depenses, recap_2044, regimes_fiscaux  # noqa: F401
+from .compta import a_traiter, compta_accueil, dossier_archive, dossier_cloture, dossier_declaration, compta_recap, conciergerie_ajouter, controle_conciergerie, declaration_revenus, declaration_revenus_detail, declarations, dossier_compta, evolution_depenses, recap_2044, regimes_fiscaux  # noqa: F401
 from .outils import (  # noqa: F401
     _lieu,
     a_faire,
@@ -92,6 +92,6 @@ from .gerer_lcd import lcd_accueil, lcd_calendrier, lcd_calendriers  # noqa: F40
 from .essai import essai_demo, essai_entrer, essai_reinitialiser, essai_sortir  # noqa: F401
 from .import_excel import import_excel_page, modele_import_excel  # noqa: F401
 from .maison import ma_maison, maison_entretien_fait, maison_fiche, maison_fiches  # noqa: F401,E402
-from .banque import comptes_courants, controle_solde, encaisser_mois, modes_comptes, releve, tresorerie_prevision  # noqa: F401
+from .banque import banque_tresorerie, comptes_courants, controle_solde, encaisser_mois, modes_comptes, releve, tresorerie_prevision  # noqa: F401
 from .synchro_banque import connexion_bancaire, retour_banque, synchro_compte  # noqa: F401
 from .agence import recap_agence  # noqa: F401,E402
