@@ -4,7 +4,8 @@ plaquette du comptable : fiches du registre des immobilisations et lignes du bil
     python manage.py reprendre_bilan_ouverture deploiement/reprise/h-invest-bilan-31-12-2024.json            # simulation
     python manage.py reprendre_bilan_ouverture deploiement/reprise/h-invest-bilan-31-12-2024.json --enregistrer
 
-- Immobilisations : une fiche existante du dossier de même valeur d'origine est mise à jour (dates, durée, 1re dotation) ;
+- « remplace » : valeurs des fiches globales à supprimer parce que le fichier donne leur détail.
+- Immobilisations : une fiche existante du dossier de même désignation et valeur (ou seule de cette valeur) est mise à jour (dates, durée, 1re dotation) ;
   sinon elle est créée (origine « reprise »). Si elle avait une reprise postérieure à l'année d'ouverture (cumul du
   comptable au 31/12 d'une année que l'appli doit maintenant calculer), la reprise est retirée.
 - Lignes : celles déjà saisies à la main pour cette année sont remplacées (pas celles reprises d'un FEC).
@@ -57,9 +58,26 @@ def reprendre(donnees, enregistrer=False, sortie=print):
     try:
         with transaction.atomic():
             fiches = list(bilan_ouverture.amortissements.immobilisations_dossier(d))
+            # fiches globales remplacées par le détail (ex. « Mobilier 12 839,66 » → une fiche par facture)
+            remplacees = {Decimal(v) for v in donnees.get("remplace", [])}
+            detail = {Decimal(x["valeur"]) for x in donnees.get("immobilisations", [])}
+            for i in [i for i in fiches if i.valeur in remplacees - detail]:
+                sortie(f"  fiche globale {i.designation} {i.valeur} € : supprimée, remplacée par le détail")
+                i.delete()
+                fiches.remove(i)
+            prises = set()
+            nb_valeur = {}
+            for x in donnees.get("immobilisations", []):
+                nb_valeur[Decimal(x["valeur"])] = nb_valeur.get(Decimal(x["valeur"]), 0) + 1
             for x in donnees.get("immobilisations", []):
                 valeur = Decimal(x["valeur"])
-                immo = next((i for i in fiches if i.valeur == valeur), None)
+                libres = [i for i in fiches if i.pk not in prises]
+                immo = next((i for i in libres if i.valeur == valeur and i.designation == x["designation"]), None)
+                if immo is None and nb_valeur[valeur] == 1:
+                    memes = [i for i in libres if i.valeur == valeur]
+                    immo = memes[0] if len(memes) == 1 else None
+                if immo:
+                    prises.add(immo.pk)
                 bien = immo.bien if immo else bien_unique
                 if bien is None:
                     raise CommandError(f"{x['designation']} : le dossier a plusieurs biens, indiquez la fiche à la main.")
@@ -81,9 +99,8 @@ def reprendre(donnees, enregistrer=False, sortie=print):
                         quoi += " (reprise retirée : l'appli calcule depuis la mise en service)"
                 immo.save()
                 sortie(f"  immo {x.get('compte', '')} {immo.designation} {valeur} € : {quoi}")
-            vues = {Decimal(x["valeur"]) for x in donnees.get("immobilisations", [])}
             for i in fiches:
-                if i.valeur not in vues and i.mise_en_service.year <= annee:
+                if i.pk not in prises and i.mise_en_service.year <= annee:
                     sortie(f"  ⚠ fiche déjà dans le registre, absente du fichier : {i.designation} {i.valeur} € "
                            f"(en service le {i.mise_en_service:%d/%m/%Y}) : à supprimer si elle fait doublon")
             supprimees, _ = LigneBilanOuverture.objects.filter(dossier=d["code"], annee=annee, import_fec__isnull=True).delete()

@@ -1,31 +1,296 @@
 {
-  "_source": "Plaquette Dougs 2025 de la SARL H INVEST, colonne 31/12/2024 (détail de l'actif et du passif, au centime). Total du bilan : 325 904,33 €.",
+  "_source": "Plaquette Dougs 2025 de la SARL H INVEST, colonne 31/12/2024 (détail de l'actif et du passif, au centime). Total du bilan : 325 904,33 €. Immobilisations : détail Dougs (une fiche par composant ou facture), mises en service le 01/06/2025, 1re dotation = celle de Dougs pour 2025.",
   "societe": "INVEST",
   "annee": 2025,
   "total_bilan": "325904.33",
   "immobilisations": [
-    {"compte": "211000", "designation": "Terrain du local", "categorie": "terrain", "valeur": "40600.00", "duree": 0,
-     "date_achat": null, "mise_en_service": "2025-03-01"},
-    {"compte": "213100", "designation": "Construction du local (bâtiment + frais d'acquisition)", "categorie": "gros_oeuvre",
-     "valeur": "178324.68", "duree": 30, "date_achat": null, "mise_en_service": "2025-03-01", "premiere_dotation": "4880.61"},
-    {"compte": "213500", "designation": "Aménagement du local", "categorie": "agencements", "valeur": "84849.10", "duree": 14,
-     "date_achat": null, "mise_en_service": "2025-03-01", "premiere_dotation": "4925.90"},
-    {"compte": "218400", "designation": "Mobilier", "categorie": "mobilier", "valeur": "12839.66", "duree": 7,
-     "date_achat": null, "mise_en_service": "2025-03-01", "premiere_dotation": "1490.79"}
+    {
+      "compte": "211000",
+      "designation": "Terrain des 3 biens",
+      "categorie": "terrain",
+      "valeur": "40600.00",
+      "duree": 0,
+      "date_achat": "2024-06-07",
+      "mise_en_service": "2025-06-01"
+    },
+    {
+      "compte": "213100",
+      "designation": "Construction – gros œuvre",
+      "categorie": "gros_oeuvre",
+      "valeur": "106994.81",
+      "duree": 35,
+      "date_achat": "2024-06-07",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1774.78"
+    },
+    {
+      "compte": "213100",
+      "designation": "Construction – façades",
+      "categorie": "facade",
+      "valeur": "17832.47",
+      "duree": 20,
+      "date_achat": "2024-06-07",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "517.65"
+    },
+    {
+      "compte": "213100",
+      "designation": "Construction – agencements intérieurs",
+      "categorie": "agencements",
+      "valeur": "26748.70",
+      "duree": 10,
+      "date_achat": "2024-06-07",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1552.88"
+    },
+    {
+      "compte": "213100",
+      "designation": "Construction – installations techniques (plomberie, électricité)",
+      "categorie": "installations",
+      "valeur": "26748.70",
+      "duree": 15,
+      "date_achat": "2024-06-07",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1035.30"
+    },
+    {
+      "compte": "213500",
+      "designation": "Installation cuisine (facture du 01/10)",
+      "categorie": "agencements",
+      "valeur": "4020.00",
+      "duree": 10,
+      "date_achat": "2024-10-01",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "233.38"
+    },
+    {
+      "compte": "213500",
+      "designation": "Installation cuisine (facture du 14/12)",
+      "categorie": "agencements",
+      "valeur": "4020.01",
+      "duree": 10,
+      "date_achat": "2024-12-14",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "233.38"
+    },
+    {
+      "compte": "213500",
+      "designation": "Travaux – facture n° 1016",
+      "categorie": "agencements",
+      "valeur": "29489.15",
+      "duree": 10,
+      "date_achat": "2024-06-11",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1711.99"
+    },
+    {
+      "compte": "213500",
+      "designation": "Travaux – facture n° 1018",
+      "categorie": "agencements",
+      "valeur": "26352.80",
+      "duree": 10,
+      "date_achat": "2024-08-30",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1529.92"
+    },
+    {
+      "compte": "213500",
+      "designation": "Travaux – facture n° 1019",
+      "categorie": "agencements",
+      "valeur": "12060.00",
+      "duree": 10,
+      "date_achat": "2024-11-29",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "700.14"
+    },
+    {
+      "compte": "213500",
+      "designation": "Travaux Direct Expertise",
+      "categorie": "agencements",
+      "valeur": "792.00",
+      "duree": 10,
+      "date_achat": "2024-09-06",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "45.99"
+    },
+    {
+      "compte": "213500",
+      "designation": "Travaux d'électricité Solibe",
+      "categorie": "agencements",
+      "valeur": "5778.00",
+      "duree": 10,
+      "date_achat": "2024-09-04",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "335.44"
+    },
+    {
+      "compte": "213500",
+      "designation": "Raccordement Enedis",
+      "categorie": "agencements",
+      "valeur": "1740.11",
+      "duree": 10,
+      "date_achat": "2024-08-27",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "101.01"
+    },
+    {
+      "compte": "213500",
+      "designation": "Foncia – remplacement de porte",
+      "categorie": "agencements",
+      "valeur": "597.03",
+      "duree": 10,
+      "date_achat": "2024-09-08",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "34.65"
+    },
+    {
+      "compte": "218400",
+      "designation": "Mobilier Trust REI",
+      "categorie": "mobilier",
+      "valeur": "11672.93",
+      "duree": 5,
+      "date_achat": "2024-12-01",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "1355.34"
+    },
+    {
+      "compte": "218400",
+      "designation": "Mobilier Gifi",
+      "categorie": "mobilier",
+      "valeur": "240.44",
+      "duree": 5,
+      "date_achat": "2024-10-01",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "27.93"
+    },
+    {
+      "compte": "218400",
+      "designation": "Mobilier Gifi (facture du 19/10)",
+      "categorie": "mobilier",
+      "valeur": "332.52",
+      "duree": 5,
+      "date_achat": "2024-10-01",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "38.64"
+    },
+    {
+      "compte": "218400",
+      "designation": "Leroy Merlin (facture du 21/10)",
+      "categorie": "mobilier",
+      "valeur": "59.35",
+      "duree": 5,
+      "date_achat": "2024-10-21",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "6.86"
+    },
+    {
+      "compte": "218400",
+      "designation": "Leroy Merlin (facture du 21/10, 2e)",
+      "categorie": "mobilier",
+      "valeur": "362.45",
+      "duree": 5,
+      "date_achat": "2024-10-21",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "42.07"
+    },
+    {
+      "compte": "218400",
+      "designation": "Conforama (facture du 08/12)",
+      "categorie": "mobilier",
+      "valeur": "171.97",
+      "duree": 5,
+      "date_achat": "2024-12-08",
+      "mise_en_service": "2025-06-01",
+      "premiere_dotation": "19.95"
+    }
   ],
   "lignes": [
-    {"rubrique": "autre_actif", "compte": "275100", "libelle": "275100 Dépôt de garantie versé", "montant": "4152.00"},
-    {"rubrique": "autre_actif", "compte": "409100", "libelle": "409100 Fournisseurs – acompte versé", "montant": "345.00"},
-    {"rubrique": "tresorerie", "compte": "512001", "libelle": "512001 Banque (compte courant)", "montant": "793.89", "banque": "courant"},
-    {"rubrique": "tresorerie", "compte": "512002", "libelle": "512002 Banque (compte excédent)", "montant": "4000.00", "banque": "excedent"},
-    {"rubrique": "capitaux", "compte": "101300", "libelle": "101300 Capital social", "montant": "1000.00"},
-    {"rubrique": "capitaux", "compte": "129000", "libelle": "Résultat de l'exercice 2024 (perte)", "montant": "-23998.66"},
-    {"rubrique": "associes", "compte": "455001", "libelle": "455001 Compte courant d'associé (Fabien)", "montant": "20055.99"},
-    {"rubrique": "associes", "compte": "455003", "libelle": "455003 Compte courant d'associé (Alice)", "montant": "20000.15"},
-    {"rubrique": "associes", "compte": "455002", "libelle": "455002 Compte courant d'associé (Clément)", "montant": "418.87"},
-    {"rubrique": "associes", "compte": "455004", "libelle": "455004 Compte courant d'associé (Nathan)", "montant": "418.88"},
-    {"rubrique": "emprunts", "compte": "164001", "libelle": "164001 Emprunt bancaire", "montant": "300000.00", "bien": true},
-    {"rubrique": "emprunts", "compte": "168100", "libelle": "168100 Autres emprunts (intérêts du différé)", "montant": "6311.70", "bien": true},
-    {"rubrique": "dettes", "compte": "408100", "libelle": "408100 Fournisseurs – factures non parvenues", "montant": "1697.40"}
+    {
+      "rubrique": "autre_actif",
+      "compte": "275100",
+      "libelle": "275100 Dépôt de garantie versé",
+      "montant": "4152.00"
+    },
+    {
+      "rubrique": "autre_actif",
+      "compte": "409100",
+      "libelle": "409100 Fournisseurs – acompte versé",
+      "montant": "345.00"
+    },
+    {
+      "rubrique": "tresorerie",
+      "compte": "512001",
+      "libelle": "512001 Banque (compte courant)",
+      "montant": "793.89",
+      "banque": "courant"
+    },
+    {
+      "rubrique": "tresorerie",
+      "compte": "512002",
+      "libelle": "512002 Banque (compte excédent)",
+      "montant": "4000.00",
+      "banque": "excedent"
+    },
+    {
+      "rubrique": "capitaux",
+      "compte": "101300",
+      "libelle": "101300 Capital social",
+      "montant": "1000.00"
+    },
+    {
+      "rubrique": "capitaux",
+      "compte": "129000",
+      "libelle": "Résultat de l'exercice 2024 (perte)",
+      "montant": "-23998.66"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455001",
+      "libelle": "455001 Compte courant d'associé (Fabien)",
+      "montant": "20055.99"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455003",
+      "libelle": "455003 Compte courant d'associé (Alice)",
+      "montant": "20000.15"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455002",
+      "libelle": "455002 Compte courant d'associé (Clément)",
+      "montant": "418.87"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455004",
+      "libelle": "455004 Compte courant d'associé (Nathan)",
+      "montant": "418.88"
+    },
+    {
+      "rubrique": "emprunts",
+      "compte": "164001",
+      "libelle": "164001 Emprunt bancaire",
+      "montant": "300000.00",
+      "bien": true
+    },
+    {
+      "rubrique": "emprunts",
+      "compte": "168100",
+      "libelle": "168100 Autres emprunts (intérêts du différé)",
+      "montant": "6311.70",
+      "bien": true
+    },
+    {
+      "rubrique": "dettes",
+      "compte": "408100",
+      "libelle": "408100 Fournisseurs – factures non parvenues",
+      "montant": "1697.40"
+    }
+  ],
+  "remplace": [
+    "178324.68",
+    "84849.10",
+    "12839.66"
   ]
 }
