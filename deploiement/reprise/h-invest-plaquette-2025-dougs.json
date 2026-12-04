@@ -1,0 +1,36 @@
+{
+  "_source": "Plaquette Dougs 2025 de la SARL H INVEST (comptes annuels du 01/01/2025 au 31/12/2025, détail des comptes au centime).",
+  "societe": "INVEST",
+  "annee": 2025,
+  "resultat": {
+    "ca": ["Chiffre d'affaires (706 16 908,17 + 708 1 148,65)", "18056.82"],
+    "achats": ["Achats (606100 énergie 662,66 + 606300 petits équipements 318,80)", "981.46"],
+    "externes": ["Services extérieurs (613 loyer/charges 1 205,06, 615 entretien 669,30, 616 assurance 1 258,40, 6222 commissions 2 335,43, 6226 honoraires 555,60, 626 poste/internet 578,21, 627 frais bancaires 396,99)", "6998.99"],
+    "impots": ["Impôts et taxes (6312 : 1 189,08)", "1189.08"],
+    "dotations": ["Dotations aux amortissements (681120)", "11297.30"],
+    "produits_financiers": ["Produits financiers (761 intérêts du compte excédent)", "8.06"],
+    "financieres": ["Intérêts des emprunts (661100)", "14391.88"],
+    "resultat": ["Résultat de l'exercice", "-16793.83"]
+  },
+  "bilan": {
+    "immo_brut": ["Immobilisations corporelles brutes (211 + 2131 + 2135 + 2184)", "316613.44"],
+    "immo_amort": ["Amortissements cumulés (2813 + 2818)", "11297.30"],
+    "financieres": ["Immobilisations financières (275100 dépôt de garantie versé)", "4152.00"],
+    "creances": ["Créances (418100 clients, factures à établir)", "1349.00"],
+    "tresorerie": ["Disponibilités (512001 947,75 + 512002 4 088,06)", "5035.81"],
+    "total_actif": ["Total actif", "315852.95"],
+    "capital_social": ["Capital social", "1000.00"],
+    "report": ["Report à nouveau (perte 2024)", "-23998.66"],
+    "resultat": ["Résultat 2025", "-16793.83"],
+    "associes": ["Comptes courants d'associés (455001 22 017,00 + 455002 418,87 + 455003 21 822,49 + 455004 418,88)", "44677.24"],
+    "emprunts": ["Emprunts (164001, intérêts du différé inclus)", "308098.40"],
+    "depots": ["Dépôts de garantie reçus (165000)", "2600.00"],
+    "dettes": ["Fournisseurs, factures non parvenues (408100)", "269.80"],
+    "total_passif": ["Total passif", "315852.95"]
+  },
+  "fiscal": {
+    "deduit": ["Amortissements déduits (Dougs : 591,30 ; plafond art. 39 C strict : 0)", "591.30"],
+    "ard_fin": ["Amortissements non déduits reportés (ARD) au 31/12/2025", "10706.00"],
+    "fiscal": ["Résultat fiscal (déficit BIC non professionnel)", "-6088.00"]
+  }
+}

@@ -136,3 +136,26 @@ class RepriseJsonTests(TestCase):
         call_command("reprendre_bilan_ouverture", str(FICHIER), "--enregistrer", stdout=out)
         self.assertIn("Enregistré", out.getvalue())
         self.assertEqual(Immobilisation.objects.count(), 20)
+
+
+class ComparerPlaquetteTests(RepriseJsonTests):
+    REF = Path(settings.BASE_DIR) / "deploiement" / "reprise" / "h-invest-plaquette-2025-dougs.json"
+
+    def test_ecarts_listes_poste_par_poste(self):
+        from .management.commands.comparer_plaquette import comparer
+
+        self.lancer()
+        out = []
+        ecarts = comparer(json.loads(self.REF.read_text(encoding="utf-8")), sortie=out.append)
+        texte = "\n".join(out)
+        self.assertIn("COMPTE DE RÉSULTAT", texte)
+        self.assertIn("BILAN AU 31/12/2025", texte)
+        postes = {e[1] for e in ecarts}
+        self.assertNotIn("immo_brut", postes)  # registre repris : 316 613,44 des deux côtés
+        self.assertNotIn("dotations", postes)  # 11 297,30 des deux côtés
+        self.assertIn("ca", postes)  # aucune recette saisie dans ce test
+
+    def test_commande(self):
+        out = io.StringIO()
+        call_command("comparer_plaquette", str(self.REF), stdout=out)
+        self.assertIn("écart", out.getvalue())
