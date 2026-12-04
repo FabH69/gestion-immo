@@ -251,7 +251,15 @@ def compta_accueil(request):
         "carte_attestation": next((c for c in cartes for e in c["etapes"] if e["libelle"] == "Emprunts" and e["etat"] == "ko"), None),
         "declarees": DeclarationFaite.objects.filter(annee=annee - 1, active=True).select_related("proprietaire"),
         "lien_import": reverse("admin:patrimoine_piececomptable_import"),
+        "annee_terminee": annee < timezone.localdate().year,
     }
+    from .. import cloture
+    from ..models import ClotureSaisie
+
+    closes = dict(ClotureSaisie.objects.filter(annee=annee, active=True).values_list("dossier", "cloturee_le"))
+    for c in cartes:
+        c["cloturee_le"] = closes.get(c["code"])
+        c["lien_cloture"] = reverse("dossier_cloture", args=[c["code"]]) + f"?annee={annee}"
     for c in cartes:  # badge : sans le droit de voir la banque, factures et attestations seulement
         c["reste"] = dossiers.reste_a_faire(c, annee)
         c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
@@ -282,6 +290,7 @@ def compta_accueil(request):
         sans_justificatif = dossiers.sorties_sans_justificatif()
         for c in cartes:
             c["reste"] = dossiers.reste_a_faire(c, annee, c["comptes"], sans_justificatif)
+            c["mois"] = cloture.mois_du_dossier(c["comptes"], annee) if c["comptes"] else None
             c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
         contexte["parametres"] = True
         contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
@@ -464,3 +473,54 @@ def a_traiter(request):
                      "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
                      "jours_auto": at.JOURS_AUTO})
     return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "À traiter"})
+
+
+@staff_member_required
+def dossier_cloture(request, code):
+    """Onglet « Clôture » d'un dossier : la checklist de l'année dans l'ordre, la revue par rapport à l'année d'avant
+    et le bouton unique « Clôturer l'exercice » (ou « Rouvrir »)."""
+    from .. import cloture, droits, dossiers
+    from ..models import ClotureSaisie, ControleIgnore
+
+    dossier = dossiers.trouver(code)
+    if dossier is None:
+        raise Http404
+    annee = annee_fiscale(request)
+    ici = reverse("dossier_cloture", args=[code]) + f"?annee={annee}"
+    peut_modifier = droits.niveau(request.user, "compta") == droits.MODIFICATION
+    if request.method == "POST":
+        if not peut_modifier:
+            raise Http404
+        action = request.POST.get("action")
+        if action == "normal":
+            cle = request.POST.get("cle", "")[:60]
+            if cle.startswith(f"{code}:{annee}:"):
+                ControleIgnore.objects.get_or_create(code=cloture.CODE_REVUE, cle=cle,
+                                                     defaults={"libelle": request.POST.get("texte", "")[:200]})
+                messages.success(request, "Noté comme normal : ce point ne ressortira plus (trace dans Contrôles).")
+        elif action == "cloturer":
+            if cloture.peut_cloturer(cloture.etapes(dossier, annee), annee):
+                cl = cloture.cloturer(dossier, annee)
+                n = cl.comptes.count()
+                messages.success(request, f"Exercice {annee} clôturé : saisie des biens bloquée"
+                                          + (f", {n} compte{'s' if n > 1 else ''} bancaire{'s' if n > 1 else ''} verrouillé{'s' if n > 1 else ''}" if n else "")
+                                          + ". Prochaine étape : la déclaration.")
+            else:
+                messages.error(request, "Il reste une étape bloquante : terminez-la avant de clôturer.")
+        elif action == "rouvrir":
+            if cloture.rouvrir(dossier, annee):
+                messages.success(request, f"Exercice {annee} rouvert : la saisie est de nouveau modifiable (la clôture reste dans l'historique).")
+        return redirect(ici)
+    r = dossiers.resume(dossier, annee)
+    etapes = cloture.etapes(dossier, annee, r)
+    faites = sum(1 for e in etapes if e["etat"] in ("ok", "na"))
+    contexte = {"annee": annee, "annees": _annees(), "d": r, "etapes": etapes, "faites": faites,
+                "pct": int(faites * 100 / len(etapes)) if etapes else 100,
+                "nb_bloquantes": sum(1 for e in etapes if e["bloquant"]), "nb_a_verifier": sum(1 for e in etapes if e["etat"] == "todo"),
+                "revue": cloture.revue(dossier, annee), "cloture": ClotureSaisie.active_de(code, annee),
+                "historique": ClotureSaisie.objects.filter(dossier=code, annee=annee, active=False)[:5],
+                "peut_cloturer": cloture.peut_cloturer(etapes, annee), "annee_en_cours": annee >= timezone.localdate().year,
+                "peut_modifier": peut_modifier, "onglets": dossiers.onglets(dossier, "cloture", annee),
+                "libelle_regime": dossier["titre"], "dossiers": dossiers.tous()}
+    return render(request, "patrimoine/dossier_cloture.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · clôture {annee}"})

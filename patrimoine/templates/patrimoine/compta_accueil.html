@@ -24,6 +24,7 @@
       <div><div class="qui">{{ c.titre }}</div><div class="petit-d">{{ c.sous_titre }} · {{ c.cerfa }}</div></div>
       {% if c.declaree %}<span class="pill-d lock">{{ c.statut.1 }}</span>{% elif c.reste %}{% with n=c.reste|length %}<a class="pill-d {% if c.reste_bloquant %}ko{% else %}todo{% endif %}" href="{{ c.reste.0.url }}" title="{% for r in c.reste %}{{ r.texte }}{% if not forloop.last %} · {% endif %}{% endfor %}">{{ n }} point{{ n|pluralize }} à traiter</a>{% endwith %}{% else %}<span class="pill-d ok">À jour</span>{% endif %}
     </div>
+    {% if c.mois %}<div class="mois-d" title="Banque mois par mois : vert rapproché, orange lignes à classer, rouge écart de solde">{% for m in c.mois %}<span class="{{ m.etat }}" title="{{ m.nom }}">{{ m.mois }}</span>{% endfor %}</div>{% endif %}
     {% if c.reste and not c.declaree %}<ul class="reste-d">{% for r in c.reste %}<li{% if r.bloquant %} class="bloquant"{% endif %}><a href="{{ r.url }}">{{ r.texte }}</a></li>{% endfor %}</ul>{% endif %}
     {% if parametres %}
     <details class="param-d"{% if ouvert == c.code %} open{% endif %}>
@@ -55,7 +56,7 @@
       <div><span>Montant des factures</span><b>{{ c.charges|floatformat:"0g" }} €</b></div>
       {% if c.resultat is not None %}<div><span>Résultat provisoire</span><b>{{ c.resultat|floatformat:"0g" }} €</b></div>{% endif %}
     </div>
-    <div class="boutons"><a href="{{ c.url }}" class="button default">Ouvrir</a><a href="{{ c.lien }}" class="button">{{ c.libelle_lien }}</a></div>
+    <div class="boutons"><a href="{{ c.url }}" class="button default">Ouvrir</a><a href="{{ c.lien }}" class="button">{{ c.libelle_lien }}</a>{% if annee_terminee %}<a href="{{ c.lien_cloture }}" class="button">{% if c.cloturee_le %}🔒 Clôturé{% else %}Clôturer {{ annee }}{% endif %}</a>{% endif %}</div>
   </section>
   {% endfor %}
 </div>
