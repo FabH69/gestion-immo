@@ -34,7 +34,7 @@ def contenu(dossier_code=None, banque=True, factures=True):
         ids = {c.pk for c in par_dossier.get(choisi["code"], [])}
         comptes = [c for c in comptes if c.pk in ids]
     res = {"jumelees": [], "sures": [], "a_verifier": [], "aucune": [], "justificatifs": [], "auto": [], "comptes": [],
-           "factures": [], "nb_factures": 0, "dossier": choisi}
+           "factures": [], "nb_factures": 0, "dossier": choisi, "loyers": []}
     if banque:
         from . import tresorerie
 
@@ -65,6 +65,9 @@ def contenu(dossier_code=None, banque=True, factures=True):
             res["auto"] += list(compte.lignes.filter(validee_auto__gte=depuis).select_related("compte").order_by("-date", "-pk"))
         ids_comptes = {c.pk for c in comptes}
         biens = biens_par_dossier.get(choisi["code"]) if choisi else None
+        from .banque_tresorerie import loyers_pas_vus
+
+        res["loyers"] = loyers_pas_vus(comptes)
         res["justificatifs"] = [l for l in dossiers.sorties_sans_justificatif()
                                 if l.compte_id in ids_comptes and (biens is None or l.piece.bien_id in biens)]
         for l in res["justificatifs"] + res["auto"]:
@@ -78,7 +81,7 @@ def contenu(dossier_code=None, banque=True, factures=True):
     res["sures_jumelees"] = [l for l in res["jumelees"] if l.prop.certitude == rapprochement.SURE and l.prop.validable]
     res["total_tous"] = nombre(banque, factures)
     res["total"] = (len(res["jumelees"]) + len(res["sures"]) + len(res["a_verifier"]) + len(res["aucune"])
-                    + len(res["justificatifs"]) + res["nb_factures"])
+                    + len(res["justificatifs"]) + res["nb_factures"] + len(res["loyers"]))
     # pastilles des filtres : un compte partagé entre deux dossiers compte ses lignes dans les deux
     res["filtres"] = []
     for d in liste:

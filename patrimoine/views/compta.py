@@ -431,6 +431,7 @@ def a_traiter(request):
     au même endroit. Les gestes simples (valider, relier, annuler une validation automatique, « Pas de facture ») se
     font ici ; un choix détaillé s'ouvre sur la ligne du relevé."""
     from .. import a_traiter as at, droits, rapprochement, soldes
+    from ..banque_tresorerie import JOURS_LOYER
     from ..models import LigneReleve
     from .banque import _ignorer_justificatif
 
@@ -468,6 +469,17 @@ def a_traiter(request):
                 messages.success(request, f"Validation automatique annulée : la ligne du {ligne.date:%d/%m/%Y} est de nouveau à traiter.")
             elif action == "pas_de_facture":
                 _ignorer_justificatif(request, ligne, True)
+            elif action == "photo":
+                f = request.FILES.get("piece")
+                if not f:
+                    messages.error(request, "Choisissez la photo ou le PDF de la facture.")
+                else:
+                    try:
+                        piece = rapprochement.joindre_piece(ligne, f)
+                    except rapprochement.PieceRefusee as e:
+                        messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} : pièce non jointe, {e}. Ouvrez-la sur le relevé.")
+                    else:
+                        messages.success(request, f"Facture jointe à la sortie du {ligne.date:%d/%m/%Y} ({piece}).")
         except soldes.AnneeVerrouillee as e:
             messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
         return redirect(ici)
@@ -476,7 +488,7 @@ def a_traiter(request):
                      "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + "?a_codifier=oui"
                      + (f"&dossier={code}" if code else ""),
                      "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
-                     "jours_auto": at.JOURS_AUTO})
+                     "jours_auto": at.JOURS_AUTO, "jours_loyer": JOURS_LOYER})
     return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "À traiter"})
 
 

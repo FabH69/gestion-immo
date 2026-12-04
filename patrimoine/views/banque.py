@@ -7,6 +7,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -807,3 +808,25 @@ def tresorerie_prevision(request):
                 "total_final": sum((p.solde_final for p in connus), Decimal(0)) if len(connus) > 1 else None,
                 "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION}
     return render(request, "patrimoine/tresorerie.html", contexte)
+
+
+@staff_member_required
+def banque_tresorerie(request):
+    """Ma comptabilité › Banque et trésorerie : une carte par compte (solde à date, lignes à classer, frise des 12 mois,
+    point bas des 60 prochains jours, loyers pas vus sur le relevé, opérations prévues retrouvées ou à venir)."""
+    from .. import banque_tresorerie as bt
+
+    if droits.niveau(request.user, "loyers") == droits.AUCUN:
+        raise Http404
+    aujourdhui = timezone.localdate()
+    comptes = list(tresorerie.comptes_suivis().select_related("synchro").order_by("proprietaire__nom", "placement", "nom"))
+    cartes = bt.cartes(comptes, aujourdhui)
+    titulaires = {}
+    for c in cartes:
+        titulaires.setdefault(c["compte"].proprietaire_id, {"nom": str(c["compte"].proprietaire), "cartes": []})["cartes"].append(c)
+    contexte = {**admin.site.each_context(request), "title": "Banque et trésorerie", "titulaires": list(titulaires.values()),
+                "aujourdhui": aujourdhui, "horizon": bt.HORIZON_CARTE, "jours_loyer": bt.JOURS_LOYER,
+                "nb_a_classer": sum(c["a_classer"] for c in cartes),
+                "nb_loyers": sum(len(c["loyers_pas_vus"]) for c in cartes),
+                "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION}
+    return render(request, "patrimoine/banque_tresorerie.html", contexte)

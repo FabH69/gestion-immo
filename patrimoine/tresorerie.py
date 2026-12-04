@@ -47,6 +47,7 @@ class Prevision:
     mouvements: list = field(default_factory=list)  # [{"date", "libelle", "detail", "nature", "montant", "solde"}]
     retards: int = 0  # loyers déjà en retard, pas comptés
     retards_montant: Decimal = ZERO
+    passees: list = field(default_factory=list)  # opérations prévues retrouvées sur le relevé : [{"operation", "date", "ligne"}]
 
     @property
     def solde_final(self):
@@ -210,9 +211,7 @@ def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
     du = depart.date
     biens = list(compte.biens_geres())
     elements = _loyers(compte, biens, du, jusqua, p) + _prets(compte, biens, du, jusqua) + _depenses(biens, du, jusqua)
-    for op in compte.operations_prevues.all():
-        for jour in op.dates(du, jusqua):
-            elements.append((jour, op.libelle, op.notes, "prevue", op.montant_signe))
+    elements += _operations_prevues(compte, du, jusqua, p)
     # même jour : les entrées d'abord (un loyer et une échéance le 5 : le solde du soir est le même)
     elements.sort(key=lambda x: (x[0], x[4] < 0, x[1]))
     solde = depart.solde
@@ -222,6 +221,37 @@ def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
         p.mouvements.append({"date": jour, "libelle": libelle, "detail": detail, "nature": nature, "montant": montant,
                              "solde": solde, "en_retard": jour < aujourdhui})
     return p
+
+
+TOLERANCE_JOURS = 10  # une opération prévue est retrouvée sur le relevé jusqu'à 10 jours avant ou après sa date
+
+
+def _meme_montant(ligne, attendu):
+    return (ligne > 0) == (attendu > 0) and abs(ligne - attendu) <= max(Decimal("1"), abs(attendu) * Decimal("0.02"))
+
+
+def _operations_prevues(compte, du, jusqua, p):
+    """Passages des opérations prévues. Une ligne du relevé de même sens et de même montant (à 2 % près), à 10 jours
+    près, coche le passage tout seul : il sort de la prévision (même arrivé en avance) et va dans p.passees. Un passage
+    des 10 derniers jours pas encore vu reste attendu ; plus ancien et jamais vu, il est oublié comme avant."""
+    ops = list(compte.operations_prevues.all())
+    if not ops:
+        return []
+    debut = du - timedelta(days=TOLERANCE_JOURS)
+    lignes = list(compte.lignes.filter(date__gte=debut - timedelta(days=TOLERANCE_JOURS), date__lte=jusqua + timedelta(days=TOLERANCE_JOURS))
+                  .order_by("date", "pk"))
+    utilisees, res = set(), []
+    for op in ops:
+        for jour in op.dates(debut, jusqua):
+            ligne = min((l for l in lignes if l.pk not in utilisees and abs((l.date - jour).days) <= TOLERANCE_JOURS
+                         and _meme_montant(l.montant, op.montant_signe)), key=lambda l: abs((l.date - jour).days), default=None)
+            if ligne:
+                utilisees.add(ligne.pk)
+                p.passees.append({"operation": op, "date": jour, "ligne": ligne})
+            elif jour > debut:
+                res.append((jour, op.libelle, op.notes, "prevue", op.montant_signe))
+    p.passees.sort(key=lambda x: x["ligne"].date, reverse=True)
+    return res
 
 
 def comptes_suivis():

@@ -6,7 +6,7 @@
   .cc-total td { font-weight: 700; border-top: 2px solid var(--hairline-color); }
   @media print { #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
 </style>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Apports et remboursements validés sur les relevés de banque de {{ titulaire }}, avec le solde cumulé : ce que la société doit à chaque associé. Jamais une recette ni une charge.</p>
 <form method="get" class="bq-barre">

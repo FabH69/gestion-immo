@@ -58,6 +58,7 @@ urlpatterns = [
     path("loyers/encaisser-le-mois/", views.encaisser_mois, name="encaisser_mois"),
     path("loyers/releve-de-banque/", views.releve, name="releve_banque"),
     path("loyers/tresorerie/", views.tresorerie_prevision, name="tresorerie_prevision"),
+    path("comptabilite/banque/", views.banque_tresorerie, name="banque_tresorerie"),
     path("loyers/releve-de-banque/retour-banque/", views.retour_banque, name="retour_banque"),
     path("loyers/releve-de-banque/<int:pk>/synchro/", views.synchro_compte, name="synchro_compte"),
     path("reglages/connexion-banque/", views.connexion_bancaire, name="connexion_bancaire"),
