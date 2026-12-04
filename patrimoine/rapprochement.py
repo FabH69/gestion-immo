@@ -1476,3 +1476,29 @@ def fin_exercice(proprietaire, annee):
     return {"annee": annee, "creances": creances, "total_creances": sum((r for _, r in creances), Decimal(0)),
             "dettes": dettes, "total_dettes": sum((p.montant for p in dettes), Decimal(0))}
 
+
+
+def motif_propose(libelle):
+    """Motif proposé pour « Retenir » : la plus longue suite de mots sans chiffres du libellé (dates, références, numéros
+    de mandat changent d'un mois à l'autre ; la règle cherche le motif d'un seul tenant), 30 caractères au plus.
+    Vide si le libellé n'a pas de mot stable."""
+    from .models import normaliser
+
+    suites, suite = [], []
+    for m in normaliser(libelle).split():
+        if any(ch.isdigit() for ch in m):
+            suites.append(suite)
+            suite = []
+        else:
+            suite.append(m)
+    suites.append(suite)
+    meilleur = ""
+    for mots in suites:
+        motif = ""
+        for m in mots:
+            if len(motif) + len(m) + 1 > 30:
+                break
+            motif = f"{motif} {m}".strip()
+        if len(motif) > len(meilleur):
+            meilleur = motif
+    return meilleur if len(meilleur) >= 3 else ""

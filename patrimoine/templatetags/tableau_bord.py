@@ -407,7 +407,7 @@ def menu_lateral(context):
                     pastille = controles.nombre_a_traiter(user)  # contrôles qui ont au moins une ligne
             lignes.append({"icone": icone(ico), "libelle": libelle, "url": url, "actif": actif and not actif_trouve,
                            "pastille": pastille, "pastille_douce": ico in ("dossiers", "reglages"),
-                           "pastille_titre": "factures à saisir" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages" else "",
+                           "pastille_titre": "factures à classer" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages" else "",
                            "sous": sous_liens})
             actif_trouve |= actif
         if lignes:

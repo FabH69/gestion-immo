@@ -252,6 +252,9 @@ def compta_accueil(request):
         "declarees": DeclarationFaite.objects.filter(annee=annee - 1, active=True).select_related("proprietaire"),
         "lien_import": reverse("admin:patrimoine_piececomptable_import"),
     }
+    for c in cartes:  # badge : sans le droit de voir la banque, factures et attestations seulement
+        c["reste"] = dossiers.reste_a_faire(c, annee)
+        c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
     if acces is None or acces.get("loyers"):
         from ..models import LigneReleve
 
@@ -276,6 +279,10 @@ def compta_accueil(request):
                 if compte.pk not in controles:
                     controles[compte.pk] = soldes.controle(compte, annee)
                 compte.controle = controles[compte.pk]
+        sans_justificatif = dossiers.sorties_sans_justificatif()
+        for c in cartes:
+            c["reste"] = dossiers.reste_a_faire(c, annee, c["comptes"], sans_justificatif)
+            c["reste_bloquant"] = any(r["bloquant"] for r in c["reste"])
         contexte["parametres"] = True
         contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
         contexte["ouvert"] = request.GET.get("ouvert", "")

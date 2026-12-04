@@ -38,7 +38,7 @@ LIENS_ACTIONS = {code: lien for code, _, _, lien, _ in CATALOGUE_ACTIONS}
 ACTIONS_D_ORIGINE = [code for code, *_, origine in CATALOGUE_ACTIONS if origine]
 LIBELLE_MAX = 40
 COMPTA = [
-    ("factures", "Factures à saisir, par dossier", None),
+    ("factures", "Factures à classer, par dossier", None),
     ("hors_dossier", "Factures sur un bien hors dossier", None),
     ("attestations", "Attestations d'emprunt manquantes", None),
     ("justificatifs", "Sorties du relevé sans justificatif", None),
@@ -49,7 +49,7 @@ COMPTA = [
 AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 TRESORERIE = [
-    ("lignes", "Nouvelles lignes du relevé à saisir", None),
+    ("lignes", "Nouvelles lignes du relevé à classer", None),
     ("soldes", "Solde à date de chaque compte", None),
 ]
 

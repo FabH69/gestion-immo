@@ -396,7 +396,16 @@ def releve(request):
         return render(request, "patrimoine/releve.html", contexte)
     # filtre « Année » : seules les lignes de cette année (onglets, compteurs, « Valider les sûres ») ; vide = toutes
     annees = sorted({d.year for d in compte.lignes.dates("date", "year")}, reverse=True)
-    an = next((a for a in annees if str(a) == request.GET.get("an")), None)
+    # même année que les autres pages de comptabilité : ?an=2025 la change pour toutes, ?an=toutes (ou vide) montre tout ;
+    # sans paramètre, l'année fiscale gardée en session (si le compte a des lignes cette année-là), sinon toutes
+    from ..declarations import annee_fiscale
+
+    if "an" in request.GET:
+        an = next((a for a in annees if str(a) == request.GET["an"]), None)
+        if an:
+            request.session["annee_fiscale"] = an
+    else:
+        an = next((a for a in annees if a == annee_fiscale(request)), None)
     # recherche : mots du libellé (ou du détail) et/ou montant (« 47 », « 47,00 », « -3,27 » : au signe près)
     cherche = request.GET.get("q", "").strip()
     filtre = Q(date__year=an) if an else Q()
@@ -406,7 +415,7 @@ def releve(request):
         if montant is not None:
             f |= Q(montant=montant) | Q(montant=-montant)
         filtre &= f
-    suite = (f"&an={an}" if an else "") + (f"&q={quote(cherche)}" if cherche else "")
+    suite = (f"&an={an}" if an else "&an=toutes") + (f"&q={quote(cherche)}" if cherche else "")
     retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{suite}"
     if request.method == "POST" and peut_modifier:
         action = request.POST.get("action")
@@ -557,6 +566,7 @@ def releve(request):
     for l in toutes:
         l.erreur = erreurs.get(str(l.pk), "")
         l.mois_defaut = (l.date.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")  # reversement : mois précédent
+        l.motif_propose = rapprochement.motif_propose(l.libelle)  # « Retenir » coché d'office quand il y a un motif stable
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
     compte_onglets = {"a_verifier": [l for l in a_traiter if l.prop.certitude == rapprochement.VERIFIER],
@@ -577,7 +587,13 @@ def releve(request):
         l.a_justifier = l.a_justifier and not l.justif_ignore
         l.joindre = rapprochement.peut_joindre(l) and not (l.piece_id and l.piece.fichier)
     sans_justificatif = sum(1 for l in toutes if l.a_justifier)
-    annee = an or int(request.GET.get("annee") or (timezone.localdate().year - (1 if timezone.localdate().month <= 4 else 0)))
+    annee = an or annee_fiscale(request)
+    # lignes à classer d'une autre année que celle affichée : signalées pour ne rien laisser de côté
+    ailleurs = {}
+    if an:
+        for d in compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER).exclude(date__year=an).values_list("date", flat=True):
+            ailleurs[d.year] = ailleurs.get(d.year, 0) + 1
+    contexte["a_classer_ailleurs"] = sorted(ailleurs.items())
     contexte.update({
         "onglets": [(c, t, len(compte_onglets[c])) for c, t in ONGLETS], "onglet": onglet, "lignes": compte_onglets.get(onglet, []),
         "nb_sures": len(compte_onglets["sures"]), "sans_justificatif": sans_justificatif, "imports": compte.imports.all()[:5],
@@ -595,6 +611,7 @@ def releve(request):
         "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
         "solde_actuel": tresorerie.solde_actuel(compte),
+        "nb_regles": compte.regles.count(),
         **contexte_releve(request, compte),
     })
     for l in toutes:
@@ -726,7 +743,16 @@ def comptes_courants(request, proprietaire):
     titulaire = get_object_or_404(Proprietaire, pk=proprietaire)
     annees = sorted({d.year for d in LigneReleve.objects.filter(compte__proprietaire=titulaire, nature="tresorerie")
                      .dates("date", "year")}, reverse=True)
-    an = next((a for a in annees if str(a) == request.GET.get("an")), None)
+    # même année que les autres pages de comptabilité : ?an=2025 la change pour toutes, ?an=toutes (ou vide) montre tout ;
+    # sans paramètre, l'année fiscale gardée en session (si le compte a des lignes cette année-là), sinon toutes
+    from ..declarations import annee_fiscale
+
+    if "an" in request.GET:
+        an = next((a for a in annees if str(a) == request.GET["an"]), None)
+        if an:
+            request.session["annee_fiscale"] = an
+    else:
+        an = next((a for a in annees if a == annee_fiscale(request)), None)
     associe = request.GET.get("associe") or None
     comptes = rapprochement.detail_comptes_courants(titulaire, associe, an)
     if request.GET.get("format") == "csv":
