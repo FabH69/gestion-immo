@@ -269,3 +269,26 @@ class RepriseFECTests(TestCase):
         _, imp = self._deposer()
         self.client.post(f"{self.url}{imp.pk}/annuler/")
         self.assertFalse(ImportFEC.objects.exists())
+
+    def test_import_en_preparation_dit_quoi_faire(self):
+        _, imp = self._deposer()
+        r = self.client.get(self.url)
+        self.assertContains(r, "Continuer la reprise")
+        self.assertContains(r, f"{self.url}{imp.pk}/#enregistrer")
+        self.assertContains(r, "Abandonner")
+        r = self.client.get(f"{self.url}{imp.pk}/")
+        self.assertContains(r, "Import en préparation : rien n'est encore repris")
+        self.assertContains(r, 'id="enregistrer"')
+        self.client.post(f"{self.url}{imp.pk}/", self._formulaire(imp, action="enregistrer"))
+        imp.refresh_from_db()
+        self.assertNotContains(self.client.get(self.url), "Continuer la reprise")
+        self.assertNotContains(self.client.get(f"{self.url}{imp.pk}/"), "Import en préparation")
+
+    def test_simulation_en_echec_affiche_la_raison(self):
+        _, imp = self._deposer()
+        imp.fichier.delete(save=False)
+        with self.assertLogs("patrimoine.views.reprise_fec", "ERROR"):
+            r = self.client.get(f"{self.url}{imp.pk}/", follow=True)
+        self.assertRedirects(r, self.url)
+        self.assertContains(r, "La simulation de « 123456789FEC20251231.txt » a échoué")
+        self.assertContains(r, "Abandonner")
