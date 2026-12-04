@@ -44,6 +44,8 @@ def _de_l_annee(qs, annee):
 
 def pieces(dossier, annee=None):
     qs = PieceComptable.objects.filter(bien__in=biens(dossier)).select_related("bien")
+    if annee and dossier["formulaire"] in ("2031", "societe"):  # engagement : l'année de la facture, pas du paiement
+        return qs.filter(Q(date__year=annee) | Q(date__isnull=True, date_paiement__year=annee))
     return _de_l_annee(qs, annee) if annee else qs
 
 

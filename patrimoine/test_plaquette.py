@@ -187,3 +187,39 @@ class AutresProduitsTests(PlaquetteBase):
         cases = {l["case"]: l["montant"] for bloc in calc["liasse"] for l in bloc["lignes"]}
         self.assertEqual((cases["230"], cases["232"], cases["280"]), (D(500), D(500), D(20)))
         self.assertNotIn("indemnite_assur", [x["code"] for x in t["detail"]])  # pas dans les charges
+
+
+class EngagementTests(PlaquetteBase):
+    """SARL de famille (2031) : les charges comptent à la date de la facture, pas du paiement ; ce qui n'est pas payé au 31/12
+    va en dettes ; les dépôts de garantie du bilan viennent des baux."""
+
+    def test_facture_2024_payee_en_2025_hors_charges_2025(self):
+        PieceComptable.objects.create(bien=self.bien, rubrique="comptable", montant=D(500), date=date(2024, 12, 20),
+                                      date_paiement=date(2025, 1, 10))
+        self.facture("pno", "300")
+        self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["externes"], D(300))
+        self.assertEqual(dossiers.pieces(self.dossier, 2025).count(), 1)
+
+    def test_facture_de_decembre_payee_en_janvier_dans_les_dettes(self):
+        PieceComptable.objects.create(bien=self.bien, rubrique="comptable", montant=D(600), date=date(2025, 12, 15),
+                                      date_paiement=date(2026, 1, 5))
+        calc = pq.calculer(self.dossier, 2025)
+        self.assertEqual(calc["t"]["externes"], D(600))
+        b = calc["bilan"]
+        self.assertEqual(sum(x["montant"] for x in b["postes"]["dettes"]), D(600))
+        self.assertEqual(b["ecart"], 0)
+
+    def test_dettes_du_bilan_d_avant_soldees(self):
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.DETTES, libelle="Factures non parvenues",
+                                           montant=D("1697.40"))
+        b = pq.calculer(self.dossier, 2025)["bilan"]
+        self.assertEqual(b["postes"]["dettes"], [])
+
+    def test_depots_de_garantie_depuis_les_baux(self):
+        from .models import Bail, MouvementDepot
+
+        bail = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=date(2025, 3, 1), loyer_hc=D(1300))
+        MouvementDepot.objects.create(bail=bail, date=date(2025, 3, 1), montant=D(2600))
+        b = pq.calculer(self.dossier, 2025)["bilan"]
+        self.assertEqual(sum(x["montant"] for x in b["postes"]["depots"]), D(2600))
+        self.assertEqual(b["ecart"], 0)

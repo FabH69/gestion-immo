@@ -207,6 +207,24 @@ def _depuis_lignes(lignes):
     return b
 
 
+def _factures_a_payer(dossier, fin):
+    from .models import PieceComptable
+
+    qs = (PieceComptable.objects.filter(bien__in=dossiers.biens(dossier), preremplie=False, date__lte=fin, date_paiement__gt=fin)
+          .exclude(rubrique__in=list(PieceComptable.PRODUITS)).exclude(montant=None))
+    return sum((p.montant for p in qs), ZERO)
+
+
+def _depots_detenus(dossier, fin):
+    """Dépôts de garantie détenus au 31/12 (encaissements − retenues − restitutions), ou None si aucun mouvement."""
+    from .models import MouvementDepot
+
+    ms = list(MouvementDepot.objects.filter(bail__lot__bien__in=dossiers.biens(dossier), date__lte=fin))
+    if not ms:
+        return None
+    return sum((m.montant_signe for m in ms), ZERO)
+
+
 def bilan(dossier, annee, _cache=None):
     """Bilan au 31/12/annee. source : « arrete » (bilan d'ouverture de l'année suivante, celui du comptable),
     « calcule » (à partir de l'année d'avant) ou « vide » (rien avant)."""
@@ -270,6 +288,14 @@ def bilan(dossier, annee, _cache=None):
         dispo = soldes.disponibilites(dossier, annee)
         if dispo and dispo["controles"]:
             b["tresorerie"] = [{"libelle": c.compte.nom, "montant": c.final or ZERO} for c in dispo["controles"]]
+        # dettes fournisseurs : factures datées de l'année ou avant, payées après le 31/12 (les dettes du bilan d'avant
+        # sont soldées dans l'année) ; dépôts de garantie : ce que l'appli détient au 31/12 sur les baux du dossier
+        fin_annee = date(annee, 12, 31)
+        a_payer = _factures_a_payer(dossier, fin_annee)
+        b["dettes"] = [{"libelle": "Factures à payer au 31/12 (fournisseurs, factures non parvenues)", "montant": a_payer}] if a_payer else []
+        depots = _depots_detenus(dossier, fin_annee)
+        if depots is not None:
+            b["depots"] = [{"libelle": "Dépôts de garantie reçus des locataires", "montant": depots}] if depots else []
         # emprunts : capital restant dû des prêts de l'appli
         from .fec import _prets
 

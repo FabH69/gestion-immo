@@ -137,10 +137,13 @@ def detail_bien(bien, annee, jusqua=12):
             case["montant"] += Decimal(montant)
             case["sources"].add(source)
 
-    # 1. factures codées (le mois de la prestation s'il est indiqué, sinon le paiement, sinon la facture)
+    # 1. factures codées : le mois de la prestation s'il est indiqué ; sinon, en trésorerie (2044, 2072) la date du paiement,
+    # en engagement (LMNP, sociétés : 2031, IS) la date de la facture (une facture de décembre payée en janvier compte en
+    # décembre : c'est une « facture non parvenue » / à payer au bilan)
     factures = defaultdict(set)
+    engagement = bien.comptabilite in ("lmnp", "societe")
     for p in PieceComptable.objects.filter(bien=bien, preremplie=False).exclude(rubrique="").exclude(montant=None):
-        jour = p.mois_concerne or p.date_paiement or p.date
+        jour = p.mois_concerne or ((p.date or p.date_paiement) if engagement else (p.date_paiement or p.date))
         if jour and jour.year == annee and jour.month <= jusqua:
             ajouter(p.rubrique, jour.month, -p.montant if p.rubrique in PieceComptable.PRODUITS else p.montant, "F")
             factures[p.rubrique].add(jour.month)
