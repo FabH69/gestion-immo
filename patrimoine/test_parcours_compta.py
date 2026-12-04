@@ -282,3 +282,113 @@ class ClotureCompteParatgeTests(TestCase):
         self.assertTrue(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
         cloture.rouvrir(d2044, 2025)
         self.assertFalse(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
+
+
+class DeclarationParcoursTests(Base):
+    """Lot 4 : calendrier fiscal, onglet « Déclaration » du dossier, statut des dossiers sur la 2042, archive zip."""
+
+    def setUp(self):
+        super().setUp()
+        from . import dossiers
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal="sci_ir", comptabilite="foncier")
+        self.dossier = next(d for d in dossiers.tous() if d["formulaire"] == "2072")
+        self.url = f"/comptabilite/dossier/{self.dossier['code']}/declaration/?annee=2025"
+
+    def cloturer(self):
+        return ClotureSaisie.objects.create(dossier=self.dossier["code"], annee=2025)
+
+    def declarer(self, le=date(2026, 5, 15)):
+        from .models import DeclarationFaite
+
+        return DeclarationFaite.objects.create(annee=2025, formulaire="2072", proprietaire=self.proprio, date_declaration=le)
+
+    def test_date_des_declarations_professionnelles(self):
+        from .parcours_declaration import date_pro
+
+        self.assertEqual(date_pro(2026), date(2026, 5, 20))  # 2e jour ouvré après le 1er mai (mardi 5) + 15 jours
+
+    def test_calendrier_suit_les_clotures_et_declarations(self):
+        from .parcours_declaration import calendrier
+
+        def etats(jour):
+            return {e["libelle"]: e["etat"] for e in calendrier(2025, aujourdhui=jour)}
+
+        e = etats(date(2026, 3, 1))
+        self.assertEqual(e["Clôturer 2025"], "ko")  # fin janvier passée, rien de clôturé
+        self.assertEqual(e["2072"], "futur")
+        self.assertIn("Déclaration de revenus 2042", e)
+        self.assertEqual(etats(date(2026, 5, 1))["2072"], "todo")  # moins de 45 jours avant l'échéance
+        self.cloturer()
+        self.assertEqual(etats(date(2026, 3, 1))["Clôturer 2025"], "ok")
+        self.declarer()
+        self.assertEqual(etats(date(2026, 6, 1))["2072"], "ok")
+        self.assertEqual(etats(date(2025, 6, 1))["Clôturer 2025"], "futur")  # année pas finie
+
+    def test_calendrier_en_haut_de_mes_dossiers(self):
+        page = self.client.get("/comptabilite/?annee=2025").content.decode()
+        self.assertIn("Calendrier · revenus 2025", page)
+        self.assertIn("Clôturer 2025", page)
+        self.assertIn(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2025", page)
+
+    def test_onglet_declaration_et_case_cochee(self):
+        r = self.client.get(self.url)
+        codes = [e["code"] for e in r.context["etapes"]]
+        self.assertEqual(codes, ["cloture", "cerfa", "declaree", "2042", "archive"])
+        self.assertContains(r, "Déclaration</a>")  # onglet
+        self.assertEqual(r.context["etapes"][2]["etat"], "vide")  # pas clôturé : pas encore
+        self.cloturer()
+        r = self.client.get(self.url)
+        self.assertEqual(r.context["etapes"][0]["etat"], "ok")
+        self.assertEqual(r.context["etapes"][2]["etat"], "todo")
+        r = self.client.post("/comptabilite/declarations/", {"action": "cocher", "annee": "2025", "formulaire": "2072",
+                                                            "proprietaire": self.proprio.pk, "date": "2026-05-15", "retour": self.url})
+        self.assertRedirects(r, self.url, fetch_redirect_response=False)
+        r = self.client.get(self.url)
+        self.assertEqual(r.context["etapes"][2]["etat"], "ok")
+        self.assertContains(r, "Cochée le 15/05/2026")
+
+    def test_chaine_d_une_societe(self):
+        from . import dossiers
+        from .parcours_declaration import chaine
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal="is", comptabilite="societe")
+        d = next(x for x in dossiers.tous() if x["formulaire"] == "societe")
+        codes = [e["code"] for e in chaine(d, 2025, dossiers.resume(d, 2025))]
+        self.assertEqual(codes[:3], ["cloture", "cerfa", "declaree"])
+        self.assertIn("plaquette", codes)
+        self.assertIn("ag", codes)
+        self.assertNotIn("2042", codes)
+
+    def test_ma_declaration_dit_d_ou_viennent_les_cases(self):
+        page = self.client.get("/comptabilite/ma-declaration-de-revenus/?annee=2025").content.decode()
+        self.assertIn("Vient de :", page)
+        self.assertIn("Montants provisoires", page)
+        self.assertIn("pas encore clôturé", page)
+        self.declarer()
+        page = self.client.get("/comptabilite/ma-declaration-de-revenus/?annee=2025").content.decode()
+        self.assertIn("Déclaré le 15/05/2026", page)
+        self.assertNotIn("Montants provisoires", page)
+
+    def test_archive_zip_de_l_annee(self):
+        import io
+        import tempfile
+        import zipfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            PieceComptable.objects.create(bien=self.bien, date=date(2025, 3, 2), date_paiement=date(2025, 3, 5), fournisseur="Plombier Dupont",
+                                          libelle="Fuite", montant=D("120.50"), ligne="9", fichier=SimpleUploadedFile("f.pdf", b"%PDF-1.4 facture"))
+            self.ligne("CB PLOMBIER", "-120.50", jour=date(2025, 3, 5))
+            r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/archive/?annee=2025")
+        self.assertEqual(r["Content-Type"], "application/zip")
+        self.assertIn("SCI_Lilas_2072_2025.zip", r["Content-Disposition"])
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        noms = z.namelist()
+        self.assertIn("factures/2025-03-05_Plombier_Dupont_1.pdf".replace("_1.pdf", f"_{PieceComptable.objects.get().pk}.pdf"), noms)
+        self.assertIn("120,50", z.read("factures.csv").decode("utf-8-sig"))
+        self.assertIn("CB PLOMBIER", z.read("releve_bancaire.csv").decode("utf-8-sig"))
+        self.assertIn("attestations_emprunt.csv", noms)
+        self.assertIn("Provisoire", z.read("LISEZMOI.txt").decode())

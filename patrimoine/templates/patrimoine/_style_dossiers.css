@@ -51,3 +51,12 @@ table.liste-d td.m { text-align: right; white-space: nowrap; }
 .mois-d span.todo { background: var(--orange-c); color: var(--orange); }
 .mois-d span.ko { background: var(--rouge-c); color: var(--rouge); }
 .mois-d span.vide { background: var(--darkened-bg); color: var(--body-quiet-color); }
+.calendrier-d { margin: 0 0 14px; }
+.cal-titre { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--body-quiet-color); font-weight: 600; margin: 0 0 6px; }
+.cal-ligne { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
+a.cal-d { flex: 0 0 190px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hairline-color); border-left: 4px solid var(--border-color); background: var(--body-bg); color: var(--body-fg); text-decoration: none; }
+a.cal-d:hover b { text-decoration: underline; }
+a.cal-d .quand { font-size: .75rem; color: var(--body-quiet-color); }
+a.cal-d b { font-size: .88rem; }
+a.cal-d .pill-d { align-self: flex-start; margin-top: 2px; }
+a.cal-d.ok { border-left-color: var(--ok); } a.cal-d.todo { border-left-color: var(--orange); } a.cal-d.ko { border-left-color: var(--rouge); }
