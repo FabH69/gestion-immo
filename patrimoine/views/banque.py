@@ -407,6 +407,40 @@ def _ignorer_justificatif(request, ligne, ignorer):
     controles.oublier()
 
 
+# filtre « Catégorie » du relevé : groupes dans l'ordre du menu déroulant
+GROUPES_CATEGORIES = ["Catégorie de la dépense ou recette", "Ligne de la déclaration 2072 / 2044", "Type de mouvement"]
+_LIBELLES_RUBRIQUES = {code: libelle for _, rubriques in PieceComptable.CHOIX_RUBRIQUES for code, libelle in rubriques}
+
+
+def _categories_ligne(ligne):
+    """[(clé, groupe, titre)] des catégories d'une ligne du relevé : sa nature (loyer, prêt…) et, pour une facture ou une
+    dépense, la rubrique ou la ligne 2072 de la pièce (et de ses parts si elle est scindée) ; ligne à traiter : d'après la
+    proposition de l'appli."""
+    p = getattr(ligne, "prop", None) if ligne.statut == LigneReleve.Statut.A_TRAITER else None
+    nature = p.nature if p else ligne.nature
+    cats = []
+    if nature:
+        cats.append((f"n:{nature}", GROUPES_CATEGORIES[2], dict(LigneReleve.Nature.choices).get(nature, nature)))
+    pieces = []
+    piece = p.piece if p else ligne.piece
+    if piece is not None:
+        pieces = [piece] + list(piece.parts.all())
+    # pièce d'un bien en LMNP, en société ou de la maison : sa rubrique ; en revenus fonciers : sa ligne 2072
+    rubriques = [x.rubrique for x in pieces if x.rubrique and x.par_rubrique] + ([p.rubrique] if p and p.rubrique and not piece else [])
+    lignes_2072 = [x.ligne for x in pieces if x.ligne and not x.par_rubrique]
+    for r in dict.fromkeys(rubriques):
+        cats.append((f"r:{r}", GROUPES_CATEGORIES[0], _LIBELLES_RUBRIQUES.get(r, r)))
+    for n in dict.fromkeys(lignes_2072):
+        cats.append((f"l:{n}", GROUPES_CATEGORIES[1], dict(PieceComptable.Ligne.choices).get(n, n)))
+    return cats
+
+
+def _choix_categories(categories):
+    """[(groupe, [(clé, titre)])] pour le menu « Catégorie », triés par titre dans chaque groupe."""
+    return [(g, sorted(((c, t) for c, (gg, t) in categories.items() if gg == g), key=lambda x: x[1].lower()))
+            for g in GROUPES_CATEGORIES if any(gg == g for gg, _ in categories.values())]
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
     compte = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None) or next(
@@ -437,7 +471,8 @@ def releve(request):
         if montant is not None:
             f |= Q(montant=montant) | Q(montant=-montant)
         filtre &= f
-    suite = (f"&an={an}" if an else "&an=toutes") + (f"&q={quote(cherche)}" if cherche else "")
+    suite = (f"&an={an}" if an else "&an=toutes") + (f"&q={quote(cherche)}" if cherche else "") + (
+        f"&cat={quote(request.GET['cat'])}" if request.GET.get("cat") else "")
     retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{suite}"
     if request.method == "POST" and peut_modifier:
         action = request.POST.get("action")
@@ -570,7 +605,7 @@ def releve(request):
     for b in ctx.biens:
         b.famille_depense = rapprochement.famille_depense(b)
     toutes = list(compte.lignes.filter(filtre).select_related("versement__bail__lot", "piece__bien", "pret", "bien", "mouvement_depot__bail__lot",
-                                                              "compte_lie").order_by("-date", "-pk"))
+                                                              "compte_lie").prefetch_related("piece__parts__bien").order_by("-date", "-pk"))
     a_traiter = [l for l in toutes if l.statut == LigneReleve.Statut.A_TRAITER]
     erreurs = request.session.pop("erreurs_releve", {})
     for l in toutes:
@@ -579,6 +614,18 @@ def releve(request):
         l.motif_propose = rapprochement.motif_propose(l.libelle)  # motif proposé pour « Retenir » (case décochée par défaut)
     for l in a_traiter:
         l.prop = rapprochement.proposer(l, ctx)
+    # filtre « Catégorie » : type de mouvement ou catégorie de la dépense (rubrique, ligne 2072), choisi parmi celles présentes
+    categories = {}
+    for l in toutes:
+        l.categories = _categories_ligne(l)
+        for cle, groupe, titre in l.categories:
+            categories[cle] = (groupe, titre)
+    categorie = request.GET.get("cat", "")
+    if categorie not in categories:
+        categorie = ""
+    if categorie:
+        toutes = [l for l in toutes if any(c[0] == categorie for c in l.categories)]
+        a_traiter = [l for l in a_traiter if any(c[0] == categorie for c in l.categories)]
     compte_onglets = {"a_verifier": [l for l in a_traiter if l.prop.certitude == rapprochement.VERIFIER],
                       "sures": [l for l in a_traiter if l.prop.certitude == rapprochement.SURE],
                       "aucune": [l for l in a_traiter if l.prop.certitude == rapprochement.AUCUNE],
@@ -615,6 +662,9 @@ def releve(request):
         "chantiers_en_cours": sorted({immos_en_cours.nom_chantier(a) for a in immos_en_cours.acomptes(
             [b for b in ctx.biens if b.famille_depense == "rubrique"])}),
         "retour_ici": request.get_full_path(), "annees": annees, "an": an, "cherche": cherche,
+        "categorie": categorie, "categorie_titre": categories[categorie][1] if categorie else "",
+        "choix_categories": _choix_categories(categories),
+        "total_categorie": sum((l.montant for l in compte_onglets.get(onglet, [])), Decimal(0)) if categorie else None,
         "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
