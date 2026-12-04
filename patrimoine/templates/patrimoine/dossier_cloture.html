@@ -1,0 +1,60 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.cl-barre { height: 8px; border-radius: 99px; background: var(--darkened-bg); overflow: hidden; margin: 6px 0 4px; }
+.cl-barre i { display: block; height: 100%; background: var(--primary); }
+.cl-etape { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--hairline-color); }
+.cl-rond { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; }
+.cl-rond.ok, .cl-rond.na { background: var(--ok-c); color: var(--ok); }
+.cl-rond.todo { background: var(--orange-c); color: var(--orange); }
+.cl-rond.ko { background: var(--rouge-c); color: var(--rouge); }
+.cl-rond.vide { background: var(--darkened-bg); color: var(--body-quiet-color); }
+.cl-t { font-weight: 600; font-size: .92rem; }
+.cl-d { font-size: .82rem; color: var(--body-quiet-color); }
+.cl-point { font-size: .86rem; padding: 8px 0; border-top: 1px solid var(--hairline-color); }
+.cl-point form { display: inline; }
+.cl-point .button { padding: 2px 10px; font-size: .78rem; margin-left: 4px; }
+@media (max-width: 600px) { .cl-etape { grid-template-columns: 30px 1fr; } .cl-etape > :last-child { grid-column: 2; justify-self: start; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ d.url }}">{{ d.titre }}</a> › Clôture {{ annee }}</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ d.titre }} · Clôturer {{ annee }}</h1>
+  <label class="petit-d">Changer de dossier
+    <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_cloture' x.code %}?annee={{ annee }}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label></div>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }} · on avance de haut en bas ; chaque lien ramène ici avec le bouton Retour.</p>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+<div class="deux-col-d">
+<div class="large">
+<section class="bloc-d">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>{{ faites }} étape{{ faites|pluralize }} sur {{ etapes|length }} terminée{{ faites|pluralize }}</h2>
+    <span class="petit-d">{% if nb_bloquantes %}{{ nb_bloquantes }} bloquante{{ nb_bloquantes|pluralize }}{% endif %}{% if nb_bloquantes and nb_a_verifier %} · {% endif %}{% if nb_a_verifier %}{{ nb_a_verifier }} à vérifier{% endif %}</span></div>
+  <div class="cl-barre"><i style="width:{{ pct }}%"></i></div>
+  {% for e in etapes %}
+  <div class="cl-etape"><div class="cl-rond {{ e.etat }}">{% if e.etat == "ok" or e.etat == "na" %}✓{% elif e.etat == "ko" %}!{% else %}?{% endif %}</div>
+    <div><div class="cl-t">{{ e.titre }}</div><div class="cl-d">{{ e.texte }}</div></div>
+    <div>{% if e.etat == "ok" or e.etat == "na" %}<span class="pill-d ok">{% if e.etat == "na" %}Sans objet{% else %}Fait{% endif %}</span>{% elif e.url %}<a class="pill-d {{ e.etat }}" href="{{ e.url }}{% if e.url|slice:":7" == "/admin/" %}{% if '?' in e.url %}&{% else %}?{% endif %}next={{ request.get_full_path|urlencode }}{% endif %}">{% if e.bloquant %}À faire{% else %}Voir{% endif %}</a>{% else %}<span class="pill-d {{ e.etat }}">À voir</span>{% endif %}</div></div>
+  {% endfor %}
+  <div class="cl-etape"><div class="cl-rond {% if cloture %}ok{% else %}vide{% endif %}">{% if cloture %}✓{% else %}{{ etapes|length|add:1 }}{% endif %}</div>
+    <div><div class="cl-t">{% if cloture %}Exercice {{ annee }} clôturé le {{ cloture.cloturee_le|date:"d/m/Y" }}{% else %}Clôturer l'exercice {{ annee }}{% endif %}</div>
+      <div class="cl-d">{% if cloture %}Saisie des biens bloquée{% with n=cloture.comptes.count %}{% if n %}, {{ n }} compte{{ n|pluralize }} bancaire{{ n|pluralize }} verrouillé{{ n|pluralize }}{% endif %}{% endwith %}. Prochaine étape : <a href="{{ d.lien }}">{{ d.libelle_lien }}</a> puis « Déclaration effectuée le … ».{% elif annee_en_cours %}L'année n'est pas terminée : la clôture sera possible à partir du 1er janvier.{% else %}Un seul geste : bloque la saisie des biens du dossier (factures, attestations) et verrouille ses comptes bancaires pour {{ annee }}. Un compte partagé avec un autre dossier est verrouillé quand les deux sont clôturés. Réversible.{% endif %}</div></div>
+    <div>{% if peut_modifier %}<form method="post">{% csrf_token %}{% if cloture %}<button class="button" name="action" value="rouvrir">Rouvrir</button>{% elif peut_cloturer %}<button class="button default" name="action" value="cloturer">Clôturer {{ annee }}</button>{% else %}<button class="button" disabled title="{% if annee_en_cours %}L'année n'est pas terminée{% else %}Il reste une étape bloquante{% endif %}">Clôturer {{ annee }}</button>{% endif %}</form>{% endif %}</div></div>
+  {% if historique %}<p class="petit-d" style="margin:8px 0 0">Historique : {% for h in historique %}clôturé le {{ h.cloturee_le|date:"d/m/Y" }}, rouvert le {{ h.rouverte_le|date:"d/m/Y" }}{% if not forloop.last %} ; {% endif %}{% endfor %}.</p>{% endif %}
+</section>
+</div>
+<aside class="etroit" style="display:flex;flex-direction:column;gap:16px">
+<section class="bloc-d" id="revue"><h2>Revue {{ annee }} / {{ annee|add:"-1" }}</h2>
+  {% for p in revue %}<div class="cl-point">🔍 {{ p.texte }}
+    {% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="cle" value="{{ p.cle }}"><input type="hidden" name="texte" value="{{ p.texte }}"><button class="button" name="action" value="normal">C'est normal</button></form>{% endif %}
+    <a class="button" href="{{ p.url }}">Voir</a></div>
+  {% empty %}<p class="petit-d">Rien d'inhabituel : pas de dépense habituelle absente, pas de forte hausse.</p>{% endfor %}
+</section>
+<section class="bloc-d"><h2>Aperçu {{ d.cerfa }} · {{ annee }}</h2>
+  <div class="apercu-d">{% for libelle, montant, fort in d.apercu %}<div{% if fort %} class="fort"{% endif %}><span>{{ libelle }}</span><b>{{ montant|floatformat:"0g" }} €</b></div>{% endfor %}</div>
+  <p class="petit-d" style="margin:6px 0 0">{% if cloture %}clôturé{% else %}provisoire tant que {{ annee }} n'est pas clôturée{% endif %} · <a href="{{ d.lien }}">{{ d.libelle_lien }} complète</a></p>
+</section>
+</aside>
+</div>
+{% endblock %}

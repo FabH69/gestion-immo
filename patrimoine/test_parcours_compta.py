@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.test import TestCase
 
 from . import rapprochement
-from .models import Pret, PieceComptable, RegleRapprochement
+from .models import Bien, ClotureSaisie, Pret, PieceComptable, RegleRapprochement
 from .test_banque import Base
 
 D = Decimal
@@ -180,3 +180,105 @@ class ValidationAutoTests(Base):
         self.assertIsNotNone(ligne.validee_auto)
         self.assertEqual(imp.validees_auto, 1)
         self.assertIn("1 sûre(s) validée(s)", synchro.dernier_message)
+
+
+class ClotureTests(Base):
+    """Lot 3 : onglet Clôture du dossier, Trouver l'écart, Clôturer l'exercice (un seul verrou), revue N / N-1, frise."""
+
+    def setUp(self):
+        super().setUp()
+        from . import dossiers
+
+        Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal="sci_ir", comptabilite="foncier")
+        self.dossier = next(d for d in dossiers.tous() if d["formulaire"] == "2072")
+        self.url = f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2025"
+
+    def releve_2025(self, solde_fin="1000.00"):
+        from .models import ImportReleve
+
+        ImportReleve.objects.create(compte=self.compte, fichier="dec.ofx", format="OFX", date_debut=date(2025, 12, 1),
+                                    date_fin=date(2025, 12, 31), solde_debut=D("1000.00"), solde_fin=D(solde_fin))
+        self.compte.solde_initial, self.compte.date_solde_initial = D("1000.00"), date(2025, 1, 1)
+        self.compte.save()
+
+    def test_lignes_a_classer_bloquent(self):
+        self.releve_2025()
+        self.ligne("CB TRUC", "-17.00", jour=date(2025, 6, 3))
+        r = self.client.get(self.url)
+        banque = next(e for e in r.context["etapes"] if e["code"] == "banque")
+        self.assertTrue(banque["bloquant"])
+        self.assertFalse(r.context["peut_cloturer"])
+        self.client.post(self.url, {"action": "cloturer"})
+        self.assertFalse(ClotureSaisie.objects.exists())
+
+    def test_trouver_l_ecart(self):
+        from . import cloture
+
+        self.releve_2025(solde_fin="990.00")
+        self.assertEqual(cloture.premier_ecart(self.compte, 2025)[1], D("-10.00"))
+        soldes_ = next(e for e in self.client.get(self.url).context["etapes"] if e["code"] == "soldes")
+        self.assertTrue(soldes_["bloquant"])
+        self.assertIn("31/12/2025", soldes_["texte"])
+
+    def test_cloturer_un_seul_geste_puis_rouvrir(self):
+        from django.core.exceptions import ValidationError
+
+        from .models import ExerciceBancaire, SaisieBloquee
+
+        self.releve_2025()
+        r = self.client.get(self.url)
+        self.assertTrue(r.context["peut_cloturer"], [e for e in r.context["etapes"] if e["bloquant"]])
+        self.client.post(self.url, {"action": "cloturer"})
+        cl = ClotureSaisie.objects.get(active=True)
+        self.assertTrue(SaisieBloquee.objects.filter(bien=self.bien, annee=2025, cloture=cl, active=True).exists())
+        self.assertTrue(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
+        piece = PieceComptable(bien=self.bien, date=date(2025, 5, 1), fournisseur="X", montant=D("50"), ligne="9")
+        with self.assertRaisesMessage(ValidationError, "Exercice 2025 clôturé"):
+            piece.full_clean()
+        self.assertContains(self.client.get("/comptabilite/?annee=2025"), "🔒 Clôturé")
+        self.client.post(self.url, {"action": "rouvrir"})
+        self.assertFalse(SaisieBloquee.objects.filter(bien=self.bien, annee=2025, active=True).exists())
+        self.assertFalse(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
+        self.assertTrue(ClotureSaisie.objects.filter(active=False).exists())
+
+    def test_annee_en_cours_pas_de_cloture(self):
+        r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2026")
+        self.assertFalse(r.context["peut_cloturer"])
+        self.assertContains(r, "L'année n'est pas terminée")
+
+    def test_revue_et_c_est_normal(self):
+        PieceComptable.objects.create(bien=self.bien, date=date(2024, 3, 1), date_paiement=date(2024, 3, 1), fournisseur="Assureur",
+                                      montant=D("300"), ligne="8")
+        r = self.client.get(self.url)
+        self.assertEqual(len(r.context["revue"]), 1)
+        self.assertIn("rien en 2025", r.context["revue"][0]["texte"])
+        self.client.post(self.url, {"action": "normal", "cle": r.context["revue"][0]["cle"]})
+        self.assertEqual(self.client.get(self.url).context["revue"], [])
+
+    def test_frise_des_mois(self):
+        from . import cloture
+
+        self.ligne("CB TRUC", "-17.00", jour=date(2026, 3, 3))
+        self.ligne("VIR X", "10.00", jour=date(2026, 2, 3)).__class__.objects.filter(libelle="VIR X").update(statut="rapprochee")
+        mois = cloture.mois_du_dossier([self.compte], 2026, aujourdhui=date(2026, 6, 30))
+        self.assertEqual([m["etat"] for m in mois[:7]], ["vide", "ok", "todo", "vide", "vide", "vide", "vide"])
+        self.assertEqual(mois[11]["etat"], "vide")
+
+
+class ClotureCompteParatgeTests(TestCase):
+    def test_compte_partage_verrouille_quand_les_deux_sont_clotures(self):
+        from . import cloture, dossiers
+        from .models import Bien, CompteBancaire, ExerciceBancaire, Proprietaire
+
+        p = Proprietaire.objects.create(nom="Moi", type=Proprietaire.Type.NOM_PROPRE)
+        commun = {"proprietaire": p, "adresse": "1 rue", "code_postal": "69000", "ville": "Lyon"}
+        Bien.objects.create(nom="Nu", regime_fiscal="nu", comptabilite="foncier", **commun)
+        Bien.objects.create(nom="Meublé", comptabilite="lmnp", **commun)
+        compte = CompteBancaire.objects.create(proprietaire=p, nom="Compte perso", solde_initial=D("0"), date_solde_initial=date(2025, 1, 1))
+        d2044, d2031 = dossiers.trouver("2044"), dossiers.trouver("2031")
+        cloture.cloturer(d2044, 2025)
+        self.assertFalse(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
+        cloture.cloturer(d2031, 2025)
+        self.assertTrue(ExerciceBancaire.est_verrouillee(compte.pk, 2025))
+        cloture.rouvrir(d2044, 2025)
+        self.assertFalse(ExerciceBancaire.est_verrouillee(compte.pk, 2025))

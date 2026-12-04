@@ -46,3 +46,8 @@ table.liste-d td.m { text-align: right; white-space: nowrap; }
 .reste-d li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
 .reste-d li.bloquant::before { background: var(--rouge); }
 .reste-d a { color: var(--body-fg); }
+.mois-d { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin: 8px 0 0; }
+.mois-d span { text-align: center; font-size: .68rem; font-weight: 600; padding: 4px 0; border-radius: 6px; background: var(--ok-c); color: var(--ok); }
+.mois-d span.todo { background: var(--orange-c); color: var(--orange); }
+.mois-d span.ko { background: var(--rouge-c); color: var(--rouge); }
+.mois-d span.vide { background: var(--darkened-bg); color: var(--body-quiet-color); }

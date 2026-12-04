@@ -444,6 +444,8 @@ class SaisieBloquee(models.Model):
     active = models.BooleanField("bloque la saisie", default=True)
     bloquee_le = models.DateTimeField("bloquée le", auto_now_add=True)
     debloquee_le = models.DateTimeField("débloquée le", null=True, blank=True)
+    cloture = models.ForeignKey("ClotureSaisie", on_delete=models.SET_NULL, null=True, blank=True, related_name="blocages",
+                                help_text="Blocage posé par « Clôturer l'exercice » du dossier (retiré en le rouvrant)")
 
     class Meta:
         verbose_name = "saisie bloquée (par bien)"
@@ -455,9 +457,15 @@ class SaisieBloquee(models.Model):
 
     @property
     def motif(self):
+        if self.cloture_id:
+            return f"Exercice {self.annee} clôturé ({self.bien.nom})"
         return f"Saisie {self.annee} de {self.bien.nom} bloquée"
 
-    comment_debloquer = "cliquez sur « Débloquer » au-dessus de ce bien sur l'annexe 2072 ou sur son dossier comptable"
+    @property
+    def comment_debloquer(self):
+        if self.cloture_id:
+            return "rouvrez l'exercice sur l'onglet « Clôture » du dossier (Ma comptabilité)"
+        return "cliquez sur « Débloquer » au-dessus de ce bien sur l'annexe 2072 ou sur son dossier comptable"
 
     @classmethod
     def bloquees(cls, annee):
@@ -862,3 +870,31 @@ class DepenseRecurrente(models.Model):
     @classmethod
     def generer_toutes(cls, jusqua=None):
         return sum(r.generer(jusqua) for r in cls.objects.filter(active=True).select_related("bien"))
+
+
+class ClotureSaisie(models.Model):
+    """« Clôturer l'exercice » d'un dossier de Ma comptabilité : un seul geste qui verrouille d'un coup les comptes
+    bancaires du dossier (ExerciceBancaire) et bloque la saisie de ses biens (SaisieBloquee : factures, attestations).
+    Un compte partagé avec un autre dossier n'est verrouillé que quand tous ses dossiers sont clôturés. Rouvrir retire
+    seulement ce que la clôture a posé, et garde la ligne dans l'historique. La déclaration (« Déclarée le … ») vient
+    ensuite, à part."""
+
+    dossier = models.CharField(max_length=30, help_text="Code du dossier : 2044, 2031, 2072-<id> ou societe-<id>")
+    annee = models.PositiveSmallIntegerField("exercice")
+    active = models.BooleanField(default=True)
+    cloturee_le = models.DateTimeField("clôturé le", auto_now_add=True)
+    rouverte_le = models.DateTimeField("rouvert le", null=True, blank=True)
+    comptes = models.ManyToManyField("CompteBancaire", blank=True, related_name="+",
+                                     help_text="Comptes verrouillés par cette clôture")
+
+    class Meta:
+        verbose_name = "exercice clôturé"
+        verbose_name_plural = "exercices clôturés"
+        ordering = ["-annee", "dossier", "-cloturee_le"]
+
+    def __str__(self):
+        return f"{self.dossier} {self.annee} clôturé le {self.cloturee_le:%d/%m/%Y}"
+
+    @classmethod
+    def active_de(cls, code, annee):
+        return cls.objects.filter(dossier=code, annee=annee, active=True).first()

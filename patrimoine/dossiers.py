@@ -148,7 +148,8 @@ def amortissable(dossier):
 
 def onglets(dossier, actif, annee):
     r = resume_liens(dossier, annee)
-    liste = [("accueil", "Vue d'ensemble", r["url"]), ("factures", "Factures", r["lien_factures"]),
+    liste = [("accueil", "Vue d'ensemble", r["url"]), ("cloture", f"Clôture {annee}", reverse("dossier_cloture", args=[dossier["code"]]) + f"?annee={annee}"),
+             ("factures", "Factures", r["lien_factures"]),
              ("a_saisir", "À classer", r["lien_a_saisir"]), ("ajouter", "Ajouter des factures", r["lien_import"])]
     if amortissable(dossier):
         liste.append(("immobilisations", "Immobilisations", reverse("immobilisations", args=[dossier["code"]]) + f"?annee={annee}"))
