@@ -53,6 +53,11 @@ class CompteBancaire(models.Model):
         help_text="Cochez les biens dont les loyers, factures et prêts passent par ce compte : le relevé ne propose que "
                   "ceux-là. Rien de coché : tous les biens du titulaire. Un même propriétaire peut avoir plusieurs comptes, "
                   "chacun pour un ou plusieurs biens.")
+    validation_auto = models.BooleanField(
+        "valider les lignes sûres toutes seules", default=False,
+        help_text="Après chaque synchro avec la banque, les lignes que l'appli reconnaît à coup sûr (loyer exact, échéance de "
+                  "prêt, règle apprise…) sont validées sans attendre. Elles restent listées dans « À traiter » (validées "
+                  "toutes seules) et chacune s'annule en un clic.")
     placement = models.BooleanField(
         "compte de trésorerie (épargne, placement)", default=False,
         help_text="Compte où vous mettez la trésorerie en trop (livret, compte à terme, compte titres…) : aucun loyer, "
@@ -237,6 +242,8 @@ class LigneReleve(models.Model):
     date_paiement_avant = models.DateField(null=True, blank=True, editable=False,
                                            help_text="Date de paiement de la facture avant le rapprochement, remise si on dérapproche")
     note = models.CharField(max_length=255, blank=True)
+    validee_auto = models.DateTimeField("validée toute seule le", null=True, blank=True, editable=False,
+                                        help_text="Ligne sûre validée par l'appli après la synchro (option du compte)")
 
     class Meta:
         verbose_name = "ligne de relevé"

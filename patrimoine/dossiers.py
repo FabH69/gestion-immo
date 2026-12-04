@@ -149,7 +149,7 @@ def amortissable(dossier):
 def onglets(dossier, actif, annee):
     r = resume_liens(dossier, annee)
     liste = [("accueil", "Vue d'ensemble", r["url"]), ("factures", "Factures", r["lien_factures"]),
-             ("a_saisir", "À saisir", r["lien_a_saisir"]), ("ajouter", "Ajouter des factures", r["lien_import"])]
+             ("a_saisir", "À classer", r["lien_a_saisir"]), ("ajouter", "Ajouter des factures", r["lien_import"])]
     if amortissable(dossier):
         liste.append(("immobilisations", "Immobilisations", reverse("immobilisations", args=[dossier["code"]]) + f"?annee={annee}"))
     if dossier["formulaire"] != "2044":  # le nom propre en revenus fonciers ne tient pas de comptabilité
@@ -181,7 +181,7 @@ def a_faire(annee):
         n = a_saisir(d).count()
         if n:
             lignes.append({"titre": d["titre"], "detail": f"{d['sous_titre']} · {d['cerfa']}",
-                           "texte": f"{n} facture{'s' if n > 1 else ''} à saisir", "url": resume_liens(d, annee)["lien_a_saisir"],
+                           "texte": f"{n} facture{'s' if n > 1 else ''} à classer", "url": resume_liens(d, annee)["lien_a_saisir"],
                            "genre": "factures"})
     hors = compta.a_codifier().exclude(bien_id__in=ids_dossiers).count()
     if hors:
@@ -195,3 +195,51 @@ def a_faire(annee):
                 lignes.append({"titre": d["titre"], "detail": f"Prêts {annee} · {d['cerfa']}",
                                "texte": emprunts["texte"], "url": emprunts["url"], "retour": True, "genre": "attestations"})
     return lignes
+
+
+def reste_a_faire(carte, annee, comptes=None, sans_justificatif=None, aujourdhui=None):
+    """Badge d'une carte de Mes dossiers : tout ce qui reste à faire, pas seulement les factures déposées.
+    [{"texte", "url", "bloquant"}] : factures à classer, lignes de relevé à classer sur les comptes du dossier, sorties sans
+    justificatif sur ses biens, et pour une année terminée pas encore déclarée : attestations d'emprunt manquantes et soldes
+    au 31/12 pas vérifiés. Un compte partagé entre deux dossiers compte ses lignes à classer dans les deux.
+    comptes : comptes bancaires du dossier, chacun avec a_traiter et controle (None : pas le droit de voir la banque)."""
+    from django.utils import timezone
+
+    aujourdhui = aujourdhui or timezone.localdate()
+    pl = lambda n, mot: f"{n} {mot}{'s' if n > 1 else ''}"
+    items = []
+    if carte["nb_a_saisir"]:
+        items.append({"texte": f"{pl(carte['nb_a_saisir'], 'facture')} à classer", "url": carte["lien_a_saisir"], "bloquant": False})
+    if comptes:
+        avec = [c for c in comptes if getattr(c, "a_traiter", 0)]
+        n = sum(c.a_traiter for c in avec)
+        if n:
+            items.append({"texte": f"{pl(n, 'ligne')} de relevé à classer",
+                          "url": reverse("releve_banque") + f"?compte={avec[0].pk}", "bloquant": False})
+    if sans_justificatif:
+        ids = set(biens(carte).values_list("pk", flat=True))
+        lignes = [l for l in sans_justificatif if l.piece.bien_id in ids]
+        if lignes:
+            from .controles import _url_ligne_releve
+
+            items.append({"texte": f"{pl(len(lignes), 'sortie')} sans justificatif", "url": _url_ligne_releve(lignes[0]),
+                          "bloquant": False})
+    if annee < aujourdhui.year and not carte.get("declaree"):
+        emprunts = next((e for e in carte["etapes"] if e["libelle"] == "Emprunts"), None)
+        if emprunts and emprunts["etat"] == "ko":
+            items.append({"texte": emprunts["texte"], "url": emprunts["url"] + "?next=" + reverse("compta_accueil"), "bloquant": True})
+        for c in comptes or []:
+            s = getattr(c, "controle", None)
+            if s is not None and not s.verrouille and s.etat[0] != "ok":
+                texte = f"écart au 31/12 ({s.etat[1][6:]})" if s.etat[0] == "ko" else "solde du 31/12 à vérifier"
+                items.append({"texte": f"{c.nom} : {texte}",
+                              "url": reverse("controle_solde", args=[c.pk, annee]), "bloquant": True})
+    return items
+
+
+def sorties_sans_justificatif():
+    """Sorties du relevé sans fichier joint et pas écartées (« Pas de facture », tracé) : pour les badges des cartes."""
+    from .controles import _ignores, _sorties_sans_justificatif
+
+    ignores = _ignores("releve_justif")
+    return [l for l in _sorties_sans_justificatif() if f"ligne:{l.pk}" not in ignores]

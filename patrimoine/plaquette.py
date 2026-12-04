@@ -478,7 +478,7 @@ def controles(dossier, annee, b, t=None):
         out.append({"libelle": "Acomptes sur immobilisations de plus de 12 mois", "ok": False,
                     "texte": f"{len(anciens)} sans facture définitive"})
     nb = dossiers.a_saisir(dossier).count()
-    out.append({"libelle": "Factures à saisir", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à saisir"})
+    out.append({"libelle": "Factures à classer", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à classer"})
     premiere = _premiere_annee(dossier)
     out.append({"libelle": "Bilan d'ouverture", "ok": premiere is not None,
                 "texte": f"au 31/12/{premiere - 1}" if premiere else "à saisir"})

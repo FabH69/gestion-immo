@@ -41,7 +41,7 @@ class BlocTresorerieTests(Base):
         self.assertEqual(comptes[0]["a_saisir"], 2)
         self.assertEqual(r["titulaires"][0]["total"], comptes[0]["solde"] + D("20000"))
         html = self.accueil()
-        self.assertIn("nouvelles lignes de relevé à saisir", html)
+        self.assertIn("nouvelles lignes de relevé à classer", html)
         self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
         self.assertIn("Compte à terme", html)
         self.assertIn("20 000,00 €", html.replace("\xa0", " ")) if "20 000" in html else self.assertIn("20", html)

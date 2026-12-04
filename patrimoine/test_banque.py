@@ -1182,7 +1182,7 @@ class CategorieDepenseTests(Base):
                              {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
                               "repartir": "1"})
         piece = PieceComptable.objects.get()
-        retour = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier#ligne-{l.pk}"
+        retour = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier&an={l.date.year}#ligne-{l.pk}"
         self.assertEqual(r.url, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/?next=" + quote(retour, safe="/"))
         r = self.client.post(r.url, {"nb": 2, "bien_0": self.bien.pk, "code_0": "13", "montant_0": "200",
                                      "bien_1": self.bien.pk, "code_1": "6", "montant_1": "100"})
@@ -1448,8 +1448,16 @@ class FiltreAnneeTests(Base):
         a = self.ligne("PRLV ANCIEN", "-10.00", jour=date(2025, 3, 2))
         b = self.ligne("PRLV RECENT", "-12.00", jour=date(2026, 3, 2))
         url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
-        r = self.client.get(url)
+        r = self.client.get(url + "&an=toutes")
         self.assertEqual([l.pk for l in r.context["lignes"]], [b.pk, a.pk])
+        # sans « an » : l'année fiscale des autres pages de comptabilité, et les lignes à classer ailleurs signalées
+        self.client.get("/comptabilite/?annee=2025")
+        r = self.client.get(url)
+        self.assertEqual([l.pk for l in r.context["lignes"]], [a.pk])
+        self.assertEqual(r.context["a_classer_ailleurs"], [(2026, 1)])
+        self.assertContains(r, "voir toutes les années")
+        self.client.get(url + "&an=2026")  # choisie sur le relevé : gardée pour toute la comptabilité
+        self.assertEqual(self.client.session["annee_fiscale"], 2026)
         self.assertEqual(r.context["annees"], [2026, 2025])
         self.assertContains(r, "Année des mouvements")
         r = self.client.get(url + "&an=2025")
@@ -1468,14 +1476,14 @@ class RechercheTests(Base):
         a = self.ligne("VIR MME PICOT VIREMENT", "47.00", jour=date(2026, 6, 2))
         b = self.ligne("PRLV EDF", "-47.00", jour=date(2025, 6, 2))
         c = self.ligne("F INT/FRAIS", "-3.27", jour=date(2026, 4, 2))
-        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes&an=toutes"
         pks = lambda r: {l.pk for l in r.context["lignes"]}
         self.assertEqual(pks(self.client.get(url + "&q=picot")), {a.pk})
         self.assertEqual(pks(self.client.get(url + "&q=47")), {a.pk, b.pk})
         self.assertEqual(pks(self.client.get(url + "&q=-3,27")), {c.pk})
         self.assertEqual(pks(self.client.get(url + "&q=47,00&an=2025")), {b.pk})
         r = self.client.get(url + "&q=picot")
-        self.assertContains(r, "onglet=faites&q=picot")
+        self.assertContains(r, "onglet=faites&an=toutes&q=picot")
         r = self.client.post(url + "&q=picot", {"action": "derapprocher", "ligne": a.pk})
         self.assertIn("&q=picot", r["Location"])
 

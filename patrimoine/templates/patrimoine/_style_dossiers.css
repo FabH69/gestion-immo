@@ -41,3 +41,8 @@ table.liste-d td.m { text-align: right; white-space: nowrap; }
 .modes-radio { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .modes-radio label { white-space: nowrap; cursor: pointer; }
 .aide-mode { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: var(--body-bg); border: 1px solid var(--border-color); font-size: 12px; font-weight: 600; cursor: help; }
+.reste-d { list-style: none; margin: 8px 0 0; padding: 0; font-size: .82rem; }
+.reste-d li { list-style: none; margin: 0; padding: 2px 0 2px 14px; position: relative; }
+.reste-d li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
+.reste-d li.bloquant::before { background: var(--rouge); }
+.reste-d a { color: var(--body-fg); }
