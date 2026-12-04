@@ -568,7 +568,8 @@ class PieceComptable(models.Model):
                   ("assurance_pret", "Assurance et frais de prêt")]),
         ("Charges financières", [("interets_debit", "Intérêts débiteurs")]),
         ("Produits financiers", [("produits_fin", "Produits financiers")]),
-        ("Autres produits", [("indemnite_assur", "Remboursement assurance (AirCover)")]),
+        ("Autres produits", [("indemnite_assur", "Remboursement assurance (AirCover)"),
+                             ("retenue_depot", "Retenue sur dépôt de garantie (dégradations)")]),
         ("Autre", [("frais_bancaires", "Frais bancaires"), ("autre", "Autre")]),
         ("Immobilisations", [("immobilisation", "Immobilisation (à amortir)"),
                              ("acompte_immo", "Acompte sur immobilisation (en cours)")]),
@@ -577,7 +578,9 @@ class PieceComptable(models.Model):
     # rubriques de produits (intérêts reçus, indemnités d'assurance) : saisies en positif, elles viennent en déduction des
     # charges du récapitulatif et comptent en recettes du bilan LMNP. Remboursement d'assurance (AirCover après des dégâts) :
     # compte 758 (autres produits de gestion courante), 2033-B ligne 230 ; en revenus fonciers, ligne 3 de la 2072 / 2044.
-    PRODUITS = {"produits_fin", "indemnite_assur"}
+    # Retenue sur le dépôt de garantie pour des dégradations : indemnité du locataire, même compte 758 (ligne 3 de la 2072 /
+    # 213 de la 2044 en location nue) ; les travaux de remise en état restent des charges.
+    PRODUITS = {"produits_fin", "indemnite_assur", "retenue_depot"}
 
     # catégories des dépenses de la maison (résidence principale, hors comptabilité locative) : page « Ma maison »
     RUBRIQUES_MAISON = [("electricite", "Électricité"), ("chauffage", "Chauffage (gaz, fioul, bois)"), ("eau", "Eau et assainissement"),

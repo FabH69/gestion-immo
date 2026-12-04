@@ -133,8 +133,8 @@ def mouvements_saisis(compte, annee):
 
     biens = list(compte.biens_geres())
     loyers = _somme(Versement.objects.filter(bail__lot__bien__in=biens, annule=False, date__year=annee)
-                    .exclude(mode=ModePaiement.AGENCE))
-    factures = _somme(PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__isnull=False).filter(
+                    .exclude(mode__in=(ModePaiement.AGENCE, ModePaiement.DEPOT)))
+    factures = _somme(PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__isnull=False, retenues_depot=None).filter(
         Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)))
     echeances = ZERO
     for pret in prets_du_compte(compte, biens):

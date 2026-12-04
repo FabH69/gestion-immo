@@ -193,6 +193,11 @@ class ModePaiement(models.TextChoices):
     ESPECES = "especes", "Espèces"
     CAF = "caf", "CAF / APL"
     AGENCE = "agence", "Encaissé par l'agence"
+    DEPOT = "depot", "Retenue sur le dépôt de garantie"
+
+
+# modes proposés à la saisie d'un paiement : la retenue sur le dépôt se fait depuis « Restituer le dépôt »
+MODES_SAISIE = [c for c in ModePaiement.choices if c[0] != ModePaiement.DEPOT]
 
 
 class Versement(models.Model):
@@ -238,12 +243,13 @@ class Versement(models.Model):
         return self.montant - self.montant_reparti - (self.part_depot or 0) - (self.rembourse or 0)
 
     def annuler(self, motif=""):
-        """Annule le paiement : ses parts sont retirées des loyers (qui redeviennent à payer), sa part de dépôt aussi."""
+        """Annule le paiement : ses parts sont retirées des loyers (qui redeviennent à payer), sa part de dépôt aussi
+        (retenue sur le dépôt : le dépôt redevient détenu)."""
         self.paiements.all().delete()
         getattr(self, "_prefetched_objects_cache", {}).pop("paiements", None)
-        self.mouvements_depot.all().delete()
         self.annule, self.motif_annulation = True, motif or self.motif_annulation
         self.save(update_fields=["annule", "motif_annulation"])
+        self.mouvements_depot.all().delete()
 
     def enregistrer_depot(self):
         """Crée le mouvement « encaissement » du dépôt de garantie pour la part de dépôt de ce paiement."""
@@ -350,6 +356,15 @@ class MouvementDepot(models.Model):
     montant = models.DecimalField("montant (€)", max_digits=10, decimal_places=2, help_text="Toujours positif")
     mode = models.CharField(max_length=20, choices=Paiement.Mode.choices, default=Paiement.Mode.VIREMENT)
     justification = models.CharField("motif", max_length=255, blank=True, help_text="Motif de la retenue (ex. casse d'une lampe) et justificatif : devis ou facture")
+    motif_retenue = models.CharField("retenue pour", max_length=12, blank=True, choices=[
+        ("impayes", "Loyers ou charges impayés"), ("degradations", "Dégradations, remise en état")],
+        help_text="Impayés : la retenue paie les loyers dus (recette loyer) ; dégradations : produit (compte 758) en LMNP "
+                  "ou société, recette ligne 3 de la 2072 / 213 de la 2044 en location nue")
+    restitution = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="retenues",
+                                    editable=False, help_text="Restitution saisie en même temps que cette retenue")
+    piece = models.ForeignKey("PieceComptable", on_delete=models.SET_NULL, null=True, blank=True, related_name="retenues_depot",
+                              editable=False, verbose_name="produit en compta",
+                              help_text="Retenue pour dégradations : produit ou recette créé dans la compta du bien")
 
     class Meta:
         verbose_name = "mouvement de dépôt de garantie"
@@ -362,6 +377,21 @@ class MouvementDepot(models.Model):
     @property
     def montant_signe(self):
         return self.montant if self.type == self.Type.ENCAISSEMENT else -self.montant
+
+
+@receiver(post_delete, sender=MouvementDepot)
+def _retenue_supprimee(sender, instance, **kwargs):
+    """Retenue supprimée (ou sa restitution, ou la ligne du relevé) : le paiement des loyers qu'elle faisait et le produit
+    créé en compta disparaissent avec elle."""
+    if instance.type != MouvementDepot.Type.RETENUE:
+        return
+    if instance.versement_id:
+        Versement.objects.filter(pk=instance.versement_id, mode=ModePaiement.DEPOT, annule=False).delete()
+    if instance.piece_id:
+        from .finances import PieceComptable
+        piece = PieceComptable.objects.filter(pk=instance.piece_id).first()
+        if piece and not piece.est_verrouillee():
+            piece.delete()
 
 
 class EncaissementHistorique(models.Model):
