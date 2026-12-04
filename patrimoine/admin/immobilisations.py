@@ -9,7 +9,7 @@ from .. import amortissements
 from ..models import Bien, DeclarationFaite, Immobilisation, Lot, ReportAmortissements
 from .communs import euros_liste
 
-CHAMPS_DU_PLAN = ("valeur", "duree", "mise_en_service", "annee_reprise", "amortissements_anterieurs", "date_sortie")
+CHAMPS_DU_PLAN = ("valeur", "duree", "mise_en_service", "premiere_dotation", "annee_reprise", "amortissements_anterieurs", "date_sortie")
 
 
 class ImmobilisationForm(forms.ModelForm):
@@ -39,6 +39,8 @@ class ImmobilisationForm(forms.ModelForm):
             self.add_error("valeur", "La valeur d'origine doit être positive.")
         if d.get("valeur") is not None and (d.get("amortissements_anterieurs") or 0) > d["valeur"]:
             self.add_error("amortissements_anterieurs", "Plus que la valeur d'origine.")
+        if d.get("valeur") is not None and (d.get("premiere_dotation") or 0) > d["valeur"]:
+            self.add_error("premiere_dotation", "Plus que la valeur d'origine.")
         if d.get("date_sortie") and d.get("mise_en_service") and d["date_sortie"] < d["mise_en_service"]:
             self.add_error("date_sortie", "Avant la mise en service.")
         if (d.get("amortissements_anterieurs") or 0) and not d.get("annee_reprise"):
@@ -57,7 +59,7 @@ class ImmobilisationAdmin(admin.ModelAdmin):
     fieldsets = [
         ("Identification", {"fields": ["designation", ("bien", "lot"), ("categorie", "numero"), "origine", "piece"]}),
         ("Acquisition", {"fields": [("fournisseur", "date_achat"), ("valeur", "mise_en_service"), "garantie_jusqua"]}),
-        ("Amortissement", {"fields": ["duree", ("annee_reprise", "amortissements_anterieurs")],
+        ("Amortissement", {"fields": ["duree", "premiere_dotation", ("annee_reprise", "amortissements_anterieurs")],
                            "description": "Linéaire, au prorata la première année (année de 360 jours). Reprise : laissez vide si l'appli "
                                           "doit tout calculer depuis la mise en service ; sinon indiquez la première année calculée "
                                           "par l'appli et le cumul du comptable au 31/12 de l'année d'avant."}),

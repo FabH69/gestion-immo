@@ -116,6 +116,8 @@ def bilan(dossier, annee):
     reg, _ = amortissements.registre(dossier, annee)
     reg = [{**l, "amort": l["anterieurs"], "net": l["valeur"] - l["anterieurs"]} for l in reg
            if l["immo"].mise_en_service.year < annee and not l["sortie"]]
+    reg += [{**l, "amort": ZERO, "net": l["valeur"]}  # achetées avant, mises en service (louées) pendant ou après l'année
+            for l in amortissements.acquises_pas_en_service(dossier, annee - 1)]
     immo_brut = sum((l["valeur"] for l in reg), ZERO)
     immo_amort = sum((l["amort"] for l in reg), ZERO)
     immo_net = immo_brut - immo_amort
@@ -138,6 +140,7 @@ def bilan(dossier, annee):
     return {"annee": annee, "fin": fin, "lignes": lignes, "rubriques": rubriques, "registre": reg, "par_bien": par_bien,
             "biens": [x["bien"] for x in par_bien["biens"]], "par_bien_rubriques": PAR_BIEN,
             "immo_brut": immo_brut, "immo_amort": immo_amort, "immo_net": immo_net, "nb_immos": len(reg),
+            "pas_en_service": [l for l in reg if l.get("pas_en_service")],
             "actif": actif, "passif": passif, "ecart": actif - passif, "vide": not lignes and not reg,
             "prets": prets, "emprunts_appli": emprunts_appli, "ecart_emprunts": emprunts - emprunts_appli if prets else None,
             "comptes": comptes, "comptes_sans_ligne": sans_ligne,

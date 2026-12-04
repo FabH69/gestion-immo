@@ -214,7 +214,7 @@ def bilan(dossier, annee, _cache=None):
     if annee in cache:
         return cache[annee]
     reg, tot = amortissements.registre(dossier, annee)
-    reg = [l for l in reg if not l["sortie"]]
+    reg = [l for l in reg if not l["sortie"]] + amortissements.acquises_pas_en_service(dossier, annee)
     from . import immos_en_cours
 
     en_cours = immos_en_cours.total_au_31_12(dossier, annee)  # acomptes versés (238) : à l'actif, ni amortis ni en charge

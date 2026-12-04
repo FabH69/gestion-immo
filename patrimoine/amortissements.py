@@ -2,6 +2,7 @@
 registre d'un dossier, report des amortissements non déduits (LMNP) et alertes sur les factures de plus de 500 €.
 
 Convention : linéaire, prorata temporis sur une année de 360 jours (mois de 30 jours) la première année et l'année de sortie."""
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
@@ -47,6 +48,8 @@ def plan(immo):
         dotation = annuel
         if annee == debut.year:
             dotation = annuel * (360 - _jour_360(debut)) / 360
+            if immo.premiere_dotation is not None and not (fin and annee == fin.year):
+                dotation = immo.premiere_dotation  # chiffre du tableau du comptable (prorata en jours réels…)
         if fin and annee == fin.year:
             jours = _jour_360(fin) + 1 - (_jour_360(debut) if annee == debut.year else 0)
             dotation = annuel * max(jours, 0) / 360
@@ -80,6 +83,17 @@ def immobilisations_dossier(dossier):
     from . import dossiers
 
     return Immobilisation.objects.filter(bien__in=dossiers.biens(dossier)).select_related("bien", "lot", "piece")
+
+
+def acquises_pas_en_service(dossier, annee):
+    """Immobilisations achetées au plus tard le 31/12/annee mais mises en service après : à l'actif du bilan à leur
+    valeur d'origine, sans amortissement (un local acheté en 2024 et loué à partir de mars 2025)."""
+    fin = date(annee, 12, 31)
+    return [{"immo": i, "valeur": i.valeur, "anterieurs": ZERO, "dotation": ZERO, "vnc": i.valeur, "sortie": False,
+             "pas_en_service": True}
+            for i in immobilisations_dossier(dossier).filter(date_achat__isnull=False, date_achat__lte=fin,
+                                                            mise_en_service__gt=fin)
+            if not (i.date_sortie and i.date_sortie <= fin)]
 
 
 def registre(dossier, annee):
