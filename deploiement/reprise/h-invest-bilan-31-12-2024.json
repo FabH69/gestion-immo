@@ -22,8 +22,8 @@
     {"rubrique": "capitaux", "compte": "129000", "libelle": "Résultat de l'exercice 2024 (perte)", "montant": "-23998.66"},
     {"rubrique": "associes", "compte": "455001", "libelle": "455001 Compte courant d'associé (Fabien)", "montant": "20055.99"},
     {"rubrique": "associes", "compte": "455003", "libelle": "455003 Compte courant d'associé (Alice)", "montant": "20000.15"},
-    {"rubrique": "associes", "compte": "455002", "libelle": "455002 Compte courant d'associé (Nathan ou Clément)", "montant": "418.87"},
-    {"rubrique": "associes", "compte": "455004", "libelle": "455004 Compte courant d'associé (Clément ou Nathan)", "montant": "418.88"},
+    {"rubrique": "associes", "compte": "455002", "libelle": "455002 Compte courant d'associé (Clément)", "montant": "418.87"},
+    {"rubrique": "associes", "compte": "455004", "libelle": "455004 Compte courant d'associé (Nathan)", "montant": "418.88"},
     {"rubrique": "emprunts", "compte": "164001", "libelle": "164001 Emprunt bancaire", "montant": "300000.00", "bien": true},
     {"rubrique": "emprunts", "compte": "168100", "libelle": "168100 Autres emprunts (intérêts du différé)", "montant": "6311.70", "bien": true},
     {"rubrique": "dettes", "compte": "408100", "libelle": "408100 Fournisseurs – factures non parvenues", "montant": "1697.40"}
