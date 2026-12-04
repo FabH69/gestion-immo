@@ -54,6 +54,9 @@ class Immobilisation(models.Model):
     amortissements_anterieurs = models.DecimalField("amortissements cumulés avant la reprise (€)", max_digits=12, decimal_places=2,
                                                     default=Decimal(0),
                                                     help_text="Cumul du tableau du comptable au 31/12 de l'année précédant la reprise")
+    premiere_dotation = models.DecimalField("dotation de la 1re année (€)", max_digits=12, decimal_places=2, null=True, blank=True,
+                                            help_text="Montant du tableau du comptable pour l'année de mise en service (prorata "
+                                                      "calculé autrement, en jours réels par exemple). Vide : calculée par l'appli")
     garantie_jusqua = models.DateField("garantie jusqu'au", null=True, blank=True)
     date_sortie = models.DateField("date de sortie", null=True, blank=True)
     motif_sortie = models.CharField("motif de sortie", max_length=12, choices=MotifSortie.choices, blank=True)
