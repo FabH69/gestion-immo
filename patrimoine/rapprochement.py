@@ -128,7 +128,7 @@ class Contexte:
         prets = Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p))
         if not self.tous_les_biens:  # prêt d'un autre bien : sur un autre compte ; prêt sans bien : gardé
             prets = prets.filter(Q(bien__in=biens) | Q(bien=None))
-        self.prets = list(prets.distinct())
+        self.prets = list(prets.distinct().select_related("bien").prefetch_related("lots_finances__lot__bien"))
         self._echeances_pret = {}
         self.regles = list(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"))
         autres = CompteBancaire.objects.exclude(pk=compte.pk)
@@ -187,7 +187,8 @@ def _depuis_regle(ligne, regle, ctx):
         return Proposition("depense", SURE, f"Dépense « {regle.fournisseur or ligne.libelle} » – {regle.bien}", pourquoi,
                            bien=regle.bien, rubrique=regle.rubrique, fournisseur=regle.fournisseur, regle=regle)
     if regle.action == A.PRET and regle.pret:
-        return Proposition("pret", SURE, f"Échéance du prêt {regle.pret}", pourquoi, pret=regle.pret, regle=regle)
+        return Proposition("pret", SURE, f"Échéance du prêt {regle.pret}", pourquoi, pret=regle.pret, regle=regle,
+                           bien=bien_du_pret(regle.pret))
     if regle.action == A.DEPOT and regle.bail:
         return depot_du_bail(ligne, ctx.bail(regle.bail_id) or regle.bail, SURE, pourquoi)
     if regle.action == A.IGNORER:
@@ -727,6 +728,14 @@ def _rejet(ligne, ctx):
     return None
 
 
+def bien_du_pret(pret):
+    """Bien financé par le prêt : son bien, sinon celui de ses lots financés s'ils sont tous du même bien."""
+    if pret.bien_id:
+        return pret.bien
+    biens = {pl.lot.bien for pl in pret.lots_finances.all()}
+    return biens.pop() if len(biens) == 1 else None
+
+
 def _pret(ligne, ctx):
     m = -ligne.montant
     texte = ligne.texte
@@ -734,12 +743,13 @@ def _pret(ligne, ctx):
     for pret in ctx.prets:
         ref = normaliser(pret.reference)
         if ref and ref in texte:
-            return Proposition("pret", SURE, f"Échéance du prêt {pret.banque} n° {pret.reference}", "n° de prêt dans le libellé", pret=pret)
+            return Proposition("pret", SURE, f"Échéance du prêt {pret.banque} n° {pret.reference}", "n° de prêt dans le libellé", pret=pret,
+                               bien=bien_du_pret(pret))
     for pret in ctx.prets:
         for d, montant in ctx.echeances_pret(pret):
             if montant == m and abs((d - ligne.date).days) <= 10:
                 return Proposition("pret", SURE if evoque else VERIFIER, f"Échéance du {d:%d/%m/%Y} du prêt {pret.banque} {pret.reference}".strip(),
-                                   "montant de l'échéancier du prêt", pret=pret)
+                                   "montant de l'échéancier du prêt", pret=pret, bien=bien_du_pret(pret))
     return None
 
 
