@@ -1753,3 +1753,39 @@ class HonorairesJuridiquesTests(Base):
         piece = PieceComptable.objects.get()
         self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("600.00"), "Honoraires juridiques"))
         self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["honoraires_jur"][10]["montant"], D("600.00"))
+
+
+class BienDuPretTests(Base):
+    """Échéance de prêt reconnue au montant : le bien financé est pré-rempli (plusieurs prêts le même jour)."""
+
+    def setUp(self):
+        super().setUp()
+        self.bien2 = Bien.objects.create(proprietaire=self.proprio, nom="Les Roses", adresse="2 rue", code_postal="69000", ville="Lyon")
+
+    def _pret(self, bien, ref, montant, **kw):
+        return Pret.objects.create(proprietaire=self.proprio, bien=bien, banque="Crédit Mutuel", reference=ref, montant=D(montant),
+                                   taux=D("2"), duree_mois=120, date_premiere_echeance=date(2026, 1, 5), **kw)
+
+    def _montant(self, pret):
+        e = pret.echeancier()[10]
+        return str(-(e["mensualite"] + e["assurance"]))
+
+    def test_chaque_echeance_prend_le_bien_de_son_pret(self):
+        lilas, roses = self._pret(self.bien, "A1", "10000"), self._pret(self.bien2, "B2", "50000")
+        for pret, bien in ((lilas, self.bien), (roses, self.bien2)):
+            p = self.proposer(self.ligne("PRLV CREDIT MUTUEL", self._montant(pret), date(2026, 11, 5)))
+            self.assertEqual((p.nature, p.pret, p.bien), ("pret", pret, bien))
+
+    def test_pret_sans_bien_pris_de_ses_lots_finances(self):
+        from .models import PretLot
+
+        pret = self._pret(None, "C3", "20000")
+        PretLot.objects.create(pret=pret, lot=self.bail.lot)
+        p = self.proposer(self.ligne("PRLV CREDIT MUTUEL", self._montant(pret), date(2026, 11, 5)))
+        self.assertEqual((p.pret, p.bien), (pret, self.bien))
+
+    def test_bien_preselectionne_dans_le_releve(self):
+        roses = self._pret(self.bien2, "B2", "50000")
+        self.ligne("PRLV CREDIT MUTUEL", self._montant(roses), date(2026, 11, 5))
+        html = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes").content.decode()
+        self.assertIn(f'<option value="{self.bien2.pk}" selected>Les Roses (Lyon)</option>', html)
