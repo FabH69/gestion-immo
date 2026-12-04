@@ -33,7 +33,8 @@ RUBRIQUE_POSTE = {r: p for p, (_, rs) in POSTES.items() for r in rs}
 # produits saisis en factures (montants négatifs dans le récapitulatif) : AirCover / indemnités d'assurance (758, autres
 # produits de gestion courante, 2033-B ligne 230) et intérêts reçus (produits financiers, ligne 280)
 PRODUITS = OrderedDict([
-    ("autres_produits", ("Autres produits (remboursements d'assurance, AirCover)", ["indemnite_assur"])),
+    ("autres_produits", ("Autres produits (remboursements d'assurance, AirCover, retenues sur dépôts de garantie)",
+                         ["indemnite_assur", "retenue_depot"])),
     ("produits_financiers", ("Produits financiers (intérêts reçus)", ["produits_fin"])),
 ])
 RUBRIQUE_PRODUIT = {r: p for p, (_, rs) in PRODUITS.items() for r in rs}

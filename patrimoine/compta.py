@@ -254,6 +254,7 @@ def recapitulatif(regime, annee, bien_choisi=None, par_mois=False):
 
 NOTES = {"produits_fin": "intérêts reçus : produit, déduit du total des charges",
          "indemnite_assur": "AirCover, indemnités d'assurance : produit (compte 758), déduit du total des charges",
+         "retenue_depot": "retenue sur dépôt de garantie pour dégradations : produit (compte 758), déduit du total des charges",
          "pret": "part capital des mensualités (non déductible)",
          "immobilisation": "achats à amortir (non déductibles : seule la dotation de l'année compte)",
          "acompte_immo": "acomptes sur immobilisations en cours (ni charge ni amortis avant la facture définitive)",

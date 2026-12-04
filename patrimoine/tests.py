@@ -3296,7 +3296,7 @@ class FichesTests(TestCase):
                                                                      "motif": "", "mode": "virement"})
         self.assertEqual(MouvementDepot.objects.count(), 1)  # retenue sans motif : refusé
         self.client.post(f"/baux/{self.bail.pk}/depot/restituer/", {"date": "2026-11-09", "montant": "460", "retenue": "100",
-                                                                     "motif": "lampe cassée", "mode": "virement"})
+                                                                     "motif": "lampe cassée", "mode": "virement", "pour": "degradations"})
         self.assertEqual(self.bail.depot_detenu, Decimal("0"))
         self.assertEqual(MouvementDepot.objects.filter(type="retenue").get().justification, "lampe cassée")
 
