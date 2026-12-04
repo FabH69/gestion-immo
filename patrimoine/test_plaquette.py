@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.urls import reverse
 
 from . import dossiers, juridique, plaquette as pq
 from .models import (Associe, Bien, ClotureExercice, EditionPlaquette, Immobilisation, LigneBilanOuverture, Lot, PieceComptable,
@@ -187,3 +188,60 @@ class AutresProduitsTests(PlaquetteBase):
         cases = {l["case"]: l["montant"] for bloc in calc["liasse"] for l in bloc["lignes"]}
         self.assertEqual((cases["230"], cases["232"], cases["280"]), (D(500), D(500), D(20)))
         self.assertNotIn("indemnite_assur", [x["code"] for x in t["detail"]])  # pas dans les charges
+
+
+class SaisieIncompleteTests(PlaquetteBase):
+    """Plaquette d'une année où des lignes du relevé ou des factures restent à saisir : alerte, lien, édition bloquée sauf
+    « Éditer quand même un projet » (PDF marqué Provisoire)."""
+    def setUp(self):
+        super().setUp()
+        from .models import CompteBancaire, LigneReleve
+
+        self.url = f"/comptabilite/dossier/{self.code}/plaquette/?annee=2025"
+        self.compte = CompteBancaire.objects.create(proprietaire=self.sarl, nom="Compte SARL", banque="Banque fictive",
+                                                    mode=CompteBancaire.Mode.RELEVE)
+        for i, (jour, lib, m) in enumerate(((date(2025, 3, 2), "VIR TRUST REI", "869.16"), (date(2025, 5, 4), "PRLV ENEDIS", "-418.68"),
+                                           (date(2026, 1, 5), "PRLV ENEDIS", "-50"))):
+            LigneReleve.objects.create(compte=self.compte, date=jour, libelle=lib, montant=D(m),
+                                       empreinte=LigneReleve.calculer_empreinte(self.compte.pk, jour, D(m), lib, i))
+
+    def editer(self, **extra):
+        return self.client.post(self.url, {"action": "editer", "annee": "2025", "partie_garde": "1", "partie_comptes": "1", **extra})
+
+    def test_alerte_avec_le_nombre_et_le_lien_vers_le_releve_de_l_annee(self):
+        m = pq.calculer(self.dossier, 2025)["incomplet"]
+        self.assertEqual((m["nb_lignes"], m["vide"]), (2, False))  # la ligne de 2026 ne compte pas
+        r = self.client.get(self.url)
+        self.assertContains(r, "Saisie incomplète pour 2025")
+        self.assertContains(r, f"{reverse('releve_banque')}?compte={self.compte.pk}&amp;an=2025")
+        self.assertContains(r, "2 lignes du relevé de banque 2025 pas encore saisies")
+        self.assertContains(r, "Éditer quand même un projet")
+        self.assertContains(self.client.get(f"/comptabilite/dossier/{self.code}/plaquette/efi/?annee=2025"), "Saisie incomplète pour 2025")
+
+    def test_edition_bloquee_puis_projet_provisoire(self):
+        r = self.editer()
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(EditionPlaquette.objects.count(), 0)
+        r = self.editer(quand_meme="1")
+        self.assertEqual(r["Content-Type"], "application/pdf")
+        self.assertEqual(EditionPlaquette.objects.count(), 1)
+
+    def test_lignes_saisies_plus_d_alerte(self):
+        from .models import LigneReleve
+
+        LigneReleve.objects.filter(date__year=2025).update(statut=LigneReleve.Statut.IGNOREE)
+        m = pq.calculer(self.dossier, 2025)["incomplet"]
+        self.assertTrue(m["vide"])
+        r = self.client.get(self.url)
+        self.assertNotContains(r, "Saisie incomplète")
+        self.assertEqual(self.editer()["Content-Type"], "application/pdf")
+
+    def test_facture_a_classer_compte_aussi(self):
+        from .models import LigneReleve
+
+        LigneReleve.objects.all().delete()
+        PieceComptable.objects.create(bien=self.bien, montant=D(100), date=date(2025, 6, 1))  # déposée, pas classée
+        m = pq.incomplet(self.dossier, 2025)
+        self.assertEqual((m["nb_lignes"], m["nb_factures"]), (0, 1))
+        self.assertContains(self.client.get(self.url), "1 facture déposée pas encore classée")
+        self.assertEqual(self.editer().status_code, 302)
