@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0122_validation_auto_releve"),
+        ("patrimoine", "0123_retenue_depot_imputation"),
     ]
 
     operations = [
