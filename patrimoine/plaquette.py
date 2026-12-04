@@ -452,7 +452,20 @@ def _fr(v):
     return f"{v:,.2f} €".replace(",", "\u202f").replace(".", ",").replace("-", "−")
 
 
-def controles(dossier, annee, b, t=None):
+def incomplet(dossier, annee):
+    """Ce qui reste à saisir avant d'éditer la plaquette de l'année : lignes du relevé pas encore classées (« À vérifier »,
+    « Sûres » ou « Non reconnues ») sur les comptes du dossier, et factures déposées pas encore classées.
+    {"lignes": [{compte, nb, url}], "nb_lignes", "nb_factures", "url_factures", "vide"}."""
+    from . import cloture
+
+    lignes = cloture.lignes_a_classer(dossier, annee)
+    nb_factures = dossiers.a_saisir(dossier).count()
+    nb_lignes = sum(x["nb"] for x in lignes)
+    return {"lignes": lignes, "nb_lignes": nb_lignes, "nb_factures": nb_factures,
+            "url_factures": dossiers.resume_liens(dossier, annee)["lien_a_saisir"], "vide": not nb_lignes and not nb_factures}
+
+
+def controles(dossier, annee, b, t=None, manque=None):
     from . import soldes
 
     out = [{"libelle": "Bilan équilibré (actif = passif)", "ok": abs(b["ecart"]) < 1,
@@ -478,8 +491,13 @@ def controles(dossier, annee, b, t=None):
     if anciens:
         out.append({"libelle": "Acomptes sur immobilisations de plus de 12 mois", "ok": False,
                     "texte": f"{len(anciens)} sans facture définitive"})
-    nb = dossiers.a_saisir(dossier).count()
-    out.append({"libelle": "Factures à classer", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à classer"})
+    manque = manque or incomplet(dossier, annee)
+    n = manque["nb_lignes"]
+    out.append({"libelle": f"Lignes du relevé de banque {annee} à saisir", "ok": n == 0,
+                "texte": "aucune" if not n else f"{n} à saisir", "url": manque["lignes"][0]["url"] if n else ""})
+    nb = manque["nb_factures"]
+    out.append({"libelle": "Factures à classer", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à classer",
+                "url": manque["url_factures"] if nb else ""})
     premiere = _premiere_annee(dossier)
     out.append({"libelle": "Bilan d'ouverture", "ok": premiere is not None,
                 "texte": f"au 31/12/{premiere - 1}" if premiere else "à saisir"})
@@ -509,7 +527,8 @@ def calculer(dossier, annee):
         t = {**t, "resultat": b["resultat"]}
     f = fiscalite(dossier, annee, t)
     resultat_affecte = b["resultat"] if b["source"] == "arrete" else t["resultat"]
-    return {"resultat_affecte": resultat_affecte, "dossier": dossier, "annee": annee, "bilan": b, "bilan_n1": b1, "res": res, "t": t, "t1": t1, "fisc": f,
+    manque = incomplet(dossier, annee)
+    return {"incomplet": manque, "resultat_affecte": resultat_affecte, "dossier": dossier, "annee": annee, "bilan": b, "bilan_n1": b1, "res": res, "t": t, "t1": t1, "fisc": f,
             "cases_2042": cases_2042(dossier, f), "liasse": liasse(dossier, annee, b, t, f),
             "affectation": affectation(dossier, annee, resultat_affecte, b),
-            "alerte_capitaux": alerte_capitaux(dossier, b), "controles": controles(dossier, annee, b, res["total"])}
+            "alerte_capitaux": alerte_capitaux(dossier, b), "controles": controles(dossier, annee, b, res["total"], manque)}

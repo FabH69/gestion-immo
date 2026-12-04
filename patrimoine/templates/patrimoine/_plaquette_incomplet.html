@@ -1,0 +1,9 @@
+{% comment %}Plaquette des comptes et Déclarer en EFI : ce qui reste à saisir pour l'année (m = plaquette.incomplet).{% endcomment %}
+{% if not m.vide %}<div class="pq-incomplet" style="border-left:4px solid #b42318;background:#fff4f2;padding:10px 12px;border-radius:6px;margin:0 0 14px">
+  <b>⚠ Saisie incomplète pour {{ annee }} : la plaquette serait fausse.</b>
+  <ul style="margin:6px 0 4px 18px;padding:0">
+    {% for x in m.lignes %}<li>{{ x.compte.nom }} : <a href="{{ x.url }}">{{ x.nb }} ligne{{ x.nb|pluralize }} du relevé de banque {{ annee }} pas encore saisie{{ x.nb|pluralize }} ›</a></li>{% endfor %}
+    {% if m.nb_factures %}<li><a href="{{ m.url_factures }}">{{ m.nb_factures }} facture{{ m.nb_factures|pluralize }} déposée{{ m.nb_factures|pluralize }} pas encore classée{{ m.nb_factures|pluralize }} ›</a></li>{% endif %}
+  </ul>
+  <span class="petit-d">Saisissez-les (ou choisissez « Ignorer » sur le relevé si ce n'est pas une opération du dossier), puis revenez ici.</span>
+</div>{% endif %}
