@@ -236,7 +236,7 @@ class PretAdmin(admin.ModelAdmin):
                 # avenant : on garde les échéances passées avant le nouveau tableau
                 anciennes = [l for l in pret.lignes_banque() if l["date"] < lignes[0]["date"]]
                 lignes = [{"rang": l["numero"], "date": l["date"], "capital": l["capital"], "interets": l["interets"],
-                           "assurance": l["assurance"], "restant": l["restant"]} for l in anciennes] + lignes
+                           "assurance": l["assurance"], "restant": l["restant"], "reportes": l["reportes"]} for l in anciennes] + lignes
                 for i, l in enumerate(lignes, 1):
                     l["rang"] = i
             n = ta.enregistrer(pret, lignes)

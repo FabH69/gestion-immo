@@ -223,3 +223,93 @@ class EngagementTests(PlaquetteBase):
         b = pq.calculer(self.dossier, 2025)["bilan"]
         self.assertEqual(sum(x["montant"] for x in b["postes"]["depots"]), D(2600))
         self.assertEqual(b["ecart"], 0)
+
+
+# Tableau Caisse d'Épargne d'un prêt de 300 000 € en différé total (intérêts reportés puis ajoutés au capital le 05/06/2025) :
+# (date, capital, intérêts, accessoires, capital restant dû, intérêts reportés)
+TABLEAU_DIFFERE = [
+    ("2024-05-22", "0", "0", "4050", "300000", "0"), ("2024-05-31", "0", "0", "402", "300000", "0"),
+    ("2024-07-05", "0", "0", "78.12", "300000", "1056.80"), ("2024-08-05", "0", "0", "54.50", "300000", "2031.65"),
+    ("2024-09-05", "0", "0", "54.50", "300000", "3007.50"), ("2024-10-05", "0", "0", "54.50", "300000", "4105.26"),
+    ("2024-11-05", "0", "0", "54.50", "300000", "5207.22"), ("2024-12-05", "0", "0", "54.50", "300000", "6311.70"),
+    ("2025-01-05", "0", "0", "54.50", "300000", "7489.20"), ("2025-02-05", "0", "0", "54.50", "300000", "8666.70"),
+    ("2025-03-05", "0", "0", "54.50", "300000", "9844.20"), ("2025-04-05", "0", "0", "54.50", "300000", "11021.70"),
+    ("2025-05-05", "0", "0", "54.50", "300000", "12199.20"), ("2025-06-05", "0", "0", "54.50", "313262.02", "114.68"),
+    ("2025-07-05", "852.20", "1344.23", "54.50", "312409.82", "0"), ("2025-08-05", "855.54", "1226.21", "54.50", "311554.28", "0"),
+    ("2025-09-05", "858.90", "1222.85", "54.50", "310695.38", "0"), ("2025-10-05", "862.27", "1219.48", "54.50", "309833.11", "0"),
+    ("2025-11-05", "865.66", "1216.09", "54.50", "308967.45", "0"), ("2025-12-05", "869.05", "1212.70", "54.50", "308098.40", "0"),
+]
+
+
+class DiffereTests(PlaquetteBase):
+    """Prêt en différé total : les intérêts sont une charge de l'année où ils courent (reportés puis capitalisés)."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import LigneEcheancier, Pret
+
+        LigneBilanOuverture.objects.filter(dossier=self.code, rubrique=R.EMPRUNTS).delete()
+        self.pret = Pret.objects.create(proprietaire=self.sarl, bien=self.bien, banque="Caisse d'Épargne", reference="861288E",
+                                        montant=D(300000), taux=D("4.71"), duree_mois=240, date_premiere_echeance=date(2024, 5, 22))
+        for i, (j, cap, intr, acc, rest, rep) in enumerate(TABLEAU_DIFFERE, 1):
+            LigneEcheancier.objects.create(pret=self.pret, rang=i, date=date.fromisoformat(j), capital=D(cap), interets=D(intr),
+                                           assurance=D(acc), restant=D(rest), interets_reportes=D(rep))
+
+    def test_interets_de_l_annee_comme_le_comptable(self):
+        par_an = {}
+        for jour, m in self.pret.interets_courus():
+            par_an[jour.year] = par_an.get(jour.year, D(0)) + m
+        self.assertEqual(par_an, {2024: D("6311.70"), 2025: D("14391.88")})  # payés 7 441,56 + capitalisés 6 950,32
+        self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["financieres"], D("14391.88") + 12 * D("54.50"))
+
+    def test_bilan_emprunt_avec_interets_capitalises_et_courus(self):
+        b = pq.calculer(self.dossier, 2025)["bilan"]
+        self.assertEqual([x["montant"] for x in b["postes"]["emprunts"]], [D("308098.40")])
+        self.assertEqual(self.pret.interets_reportes_au(date(2024, 12, 31)), D("6311.70"))
+
+    def test_commande_remplit_les_reportes(self):
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from .management.commands.interets_reportes import appliquer
+
+        self.pret.lignes.update(interets_reportes=0)
+        donnees = json.loads((Path(settings.BASE_DIR) / "deploiement/reprise/h-invest-pret-interets-reportes.json").read_text("utf-8"))
+        out = []
+        courus = appliquer(donnees, enregistrer=False, sortie=out.append)
+        self.assertEqual(courus[2025], D("14391.88"))
+        self.assertFalse(self.pret.lignes.exclude(interets_reportes=0).exists())  # simulation
+        appliquer(donnees, enregistrer=True, sortie=out.append)
+        self.assertEqual(self.pret.lignes.get(date=date(2024, 12, 5)).interets_reportes, D("6311.70"))
+
+    def test_lecture_colonne_reportes_caisse_d_epargne(self):
+        from . import tableaux_amortissement as ta
+
+        l = ta.lire_ligne("013 05/05/2025 54,50 0,00 0,00 54,50 300 000,00 12 199,20 0,00")
+        self.assertEqual((l["restant"], l["reportes"]), (D("300000.00"), D("12199.20")))
+
+
+class CreancesTests(PlaquetteBase):
+    def test_loyer_de_decembre_paye_en_janvier(self):
+        from .models import Bail, Echeance, Versement
+
+        bail = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=date(2025, 1, 1), loyer_hc=D(800))
+        dec = Echeance.objects.create(bail=bail, periode=date(2025, 12, 1), loyer_hc=D(800), date_exigibilite=date(2025, 12, 5))
+        Versement.objects.create(bail=bail, date=date(2026, 1, 8), montant=D(800)).repartir([(dec, D(800))])
+        calc = pq.calculer(self.dossier, 2025)
+        self.assertEqual(calc["t"]["ca"], D(800))  # compte en 2025, mois loué
+        self.assertEqual(sum(x["montant"] for x in calc["bilan"]["postes"]["creances"]), D(800))
+
+    def test_reversement_conciergerie_de_decembre(self):
+        from .models import EncaissementLCD
+
+        self.lot.exploitation = "courte"
+        self.lot.save()
+        EncaissementLCD.objects.create(lot=self.lot, mois=date(2025, 12, 1), ca=D("1349"), menage=D("269.80"))
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.CREANCES, libelle="Acompte", montant=D(345))
+        b = pq.calculer(self.dossier, 2025)["bilan"]
+        self.assertEqual(sum(x["montant"] for x in b["postes"]["creances"]), D("1349"))
+        self.assertEqual(sum(x["montant"] for x in b["postes"]["dettes"]), D("269.80"))
+        self.assertEqual(b["ecart"], 0)

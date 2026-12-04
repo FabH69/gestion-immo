@@ -185,11 +185,13 @@ def detail_bien(bien, annee, jusqua=12):
                 ajouter(rubrique, n, c.montant_mensuel, "E")
 
     # 5. prêts du bien : capital remboursé, intérêts et assurance de chaque échéance
+    # (en engagement, les intérêts courus : un différé compte les intérêts reportés ou ajoutés au capital l'année où ils courent)
     for pret in bien.prets.all():
+        courus = dict(pret.interets_courus()) if engagement else {}
         for e in pret.echeancier():
             if e["date"].year == annee and e["date"].month <= jusqua:
                 ajouter("pret", e["date"].month, e["capital"], "P")
-                ajouter("interets_pret", e["date"].month, e["interets"], "P")
+                ajouter("interets_pret", e["date"].month, courus.get(e["date"], e["interets"]), "P")
                 ajouter("assurance_pret", e["date"].month, e["assurance"] or ZERO, "P")
     return d
 
