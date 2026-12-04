@@ -52,6 +52,8 @@ def revue(dossier, annee):
     for ligne in tableau["lignes"]:
         for d in ligne["detail"]:
             avant, apres = d["valeurs"][0], d["valeurs"][1]
+            if avant is None or apres is None:  # bien acheté dans l'année : pas d'année d'avant à comparer
+                continue
             cle = f"{dossier['code']}:{annee}:{ligne['code']}:{d['bien'].pk}"
             if cle in vus:
                 continue

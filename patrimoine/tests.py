@@ -4868,6 +4868,53 @@ class EvolutionDepensesTests(TestCase):
         self.assertIn(f"<option selected>{t - 1}</option>", page)
 
 
+    def _achete_mi_2024(self):
+        from .models import ChargeLCD
+
+        self.s.date_acquisition = date(2024, 7, 1)
+        self.s.save()
+        lot = Lot.objects.create(bien=self.s, designation="Studio", type=Lot.Type.APPARTEMENT)
+        ChargeLCD.objects.create(lot=lot, libelle="Électricité", montant_mensuel=Decimal("100"))  # sans date de début
+
+    def test_annees_avant_achat_vides_et_hors_moyenne(self):
+        from . import synthese_depenses as sd
+
+        self._achete_mi_2024()
+        r = sd.synthese([2022, 2023, 2024, 2025], [self.s])
+        lignes = {l["code"]: l for l in r["lignes"]}
+        # avant l'achat : rien de connu (ni estimation, ni PNO saisie par erreur en 2023)
+        self.assertEqual(lignes["energie"]["valeurs"], [None, None, Decimal("600"), Decimal("1200")])  # juillet → décembre 2024
+        self.assertEqual(r["totaux"][:2], [None, None])
+        self.assertEqual(r["annees_inconnues"], [2022, 2023])
+        self.assertEqual(r["premiere_connue"], 2024)
+        self.assertEqual(r["moyenne"], (r["totaux"][2] + r["totaux"][3]) / 2)
+        # 2023 → 2024 : pas d'écart (2023 inconnue)
+        self.assertIsNone(sd.synthese([2023, 2024], [self.s])["ecart_total"])
+
+    def test_bien_achete_plus_tard_dans_un_perimetre(self):
+        from . import synthese_depenses as sd
+
+        self._achete_mi_2024()
+        r = sd.synthese([2023, 2024], [self.a, self.s])
+        assurance = {d["bien"].pk: d["valeurs"] for d in {l["code"]: l for l in r["lignes"]}["assurance"]["detail"]}
+        self.assertEqual(assurance[self.s.pk], [None, Decimal("100")])  # Studio pas encore acheté en 2023
+        self.assertEqual(assurance[self.a.pk], [Decimal("600"), Decimal("800")])
+        self.assertEqual({l["code"]: l for l in r["lignes"]}["assurance"]["valeurs"], [Decimal("600"), Decimal("900")])
+
+    def test_page_tiret_avant_achat(self):
+        self._achete_mi_2024()
+        page = self.client.get(f"{reverse('evolution_depenses')}?bien={self.s.pk}&debut=2022&fin=2025").content.decode()
+        self.assertIn("Moyenne annuelle 2024–2025", page)
+        self.assertIn("—</span>", page)
+        self.assertIn("bien pas encore acheté (2022, 2023)", page)
+
+    def test_estimations_lmnp_a_partir_du_mois_d_achat(self):
+        from . import compta
+
+        self._achete_mi_2024()
+        self.assertEqual(sorted(compta.detail_bien(self.s, 2024, 12)["electricite"]), [7, 8, 9, 10, 11, 12])
+        self.assertNotIn("electricite", compta.detail_bien(self.s, 2023, 12))
+
 class BlocComptaAccueilTests(TestCase):
     """Tableau de bord : bloc « Comptabilité à faire » avec un lien vers le dossier concerné, masqué quand tout est à jour."""
 
