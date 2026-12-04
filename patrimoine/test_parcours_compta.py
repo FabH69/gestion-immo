@@ -1,5 +1,5 @@
 """Parcours compta, lot 1 : un seul mot (« à classer »), une seule année (relevé compris), badge honnête des cartes de
-Mes dossiers, « Retenir » coché d'office et page des règles apprises. Données fictives."""
+Mes dossiers, « Retenir » (décoché par défaut) et page des règles apprises. Données fictives."""
 from datetime import date
 from decimal import Decimal
 
@@ -69,11 +69,12 @@ class RetenirTests(Base):
         self.assertEqual(rapprochement.motif_propose("123 456"), "")
         self.assertLessEqual(len(rapprochement.motif_propose("VIREMENT EN VOTRE FAVEUR DE MONSIEUR DUPONTEL JEAN")), 30)
 
-    def test_retenir_coche_et_regle_creee(self):
+    def test_retenir_decoche_par_defaut_et_regle_creee(self):
         l = self.ligne("PRLV SEPA SYNDIC COPRO 0423", "-300.00")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune&an=toutes")
         html = r.content.decode()
-        self.assertIn('name="retenir" value="1" checked', html)
+        self.assertIn('name="retenir" value="1">', html)
+        self.assertNotIn('name="retenir" value="1" checked', html)
         self.assertIn('value="PRLV SEPA SYNDIC COPRO"', html)
         self.assertIn("Règles apprises sur ce compte (0)", html)
         self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
@@ -83,6 +84,13 @@ class RetenirTests(Base):
         self.assertEqual(regle.motif, "PRLV SEPA SYNDIC COPRO")
         suivante = self.ligne("PRLV SEPA SYNDIC COPRO 0524", "-300.00", jour=date(2026, 12, 2))
         self.assertEqual(self.proposer(suivante).certitude, rapprochement.SURE)
+
+    def test_sans_cocher_retenir_aucune_regle(self):
+        l = self.ligne("PRLV SEPA SYNDIC COPRO 0423", "-300.00")
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
+                          "motif": "PRLV SEPA SYNDIC COPRO"})
+        self.assertFalse(RegleRapprochement.objects.exists())
 
     def test_page_des_regles(self):
         RegleRapprochement.objects.create(compte=self.compte, motif="EDF", action=RegleRapprochement.Action.DEPENSE, bien=self.bien)
