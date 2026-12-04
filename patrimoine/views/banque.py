@@ -449,9 +449,7 @@ def releve(request):
             return redirect(retour)
         ctx = rapprochement.Contexte(compte)
         if action == "valider_sures":
-            n = 0
-            verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
-            lignes = compte.lignes.filter(filtre, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk")
+            lignes = compte.lignes.filter(filtre, statut=LigneReleve.Statut.A_TRAITER)
             if request.POST.get("choix"):
                 # cases cochées dans la liste : seules ces lignes sûres sont validées
                 cochees = [x for x in request.POST.getlist("sures") if x.isdigit()]
@@ -459,17 +457,7 @@ def releve(request):
                     messages.error(request, "Aucune ligne cochée : cochez les lignes sûres à valider.")
                     return redirect(retour)
                 lignes = lignes.filter(pk__in=cochees)
-            for ligne in lignes:
-                if ligne.date.year in verrouillees:
-                    continue
-                p = rapprochement.proposer(ligne, ctx)
-                if p.certitude == rapprochement.SURE and p.validable:
-                    try:
-                        rapprochement.appliquer(ligne, p)
-                    except soldes.AnneeVerrouillee:
-                        continue  # virement vers un compte dont l'année est verrouillée : laissé à traiter
-                    ctx = rapprochement.Contexte(compte)  # un loyer payé ou une facture reliée ne se propose plus
-                    n += 1
+            n = rapprochement.valider_sures(compte, lignes)
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
             return redirect(retour)
         ligne = get_object_or_404(LigneReleve, pk=request.POST.get("ligne"), compte=compte)

@@ -171,6 +171,7 @@ ICONES = {
     "chaudiere": '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-7.5z"/>',
     "declarations": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15l2.5 2.5L16 12"/>',
     "dossiers": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "a_traiter": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
     "saisie": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     "evolution": '<path d="M4 20V10M10 20V6M16 20v-8M22 20H2"/><path d="m3 7 6-4 6 5 6-4"/>',
     "juridique": '<path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
@@ -310,7 +311,8 @@ def _menu_compta():
 
     if lots_conciergerie().exists():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
-    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
+    return [("a_traiter", "À traiter", r("a_traiter"), [r("a_traiter")], []),
+            ("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
             ("saisie", "Toutes les factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
             ("evolution", "Évolution des dépenses", r("evolution_depenses"), [r("evolution_depenses")], []),
             # juridique des sociétés : rapport de gestion, assemblée annuelle, PV, calendrier
@@ -377,7 +379,7 @@ def menu_lateral(context):
     module_du_lien = {"biens": "biens", "locataires": "locataires", "baux": "baux", "loyers": "loyers",
                       "candidatures": "relocation", "annonces": "relocation", "cles": "relocation", "lcd": "lcd",
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
-                      "dossiers": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
+                      "dossiers": "compta", "a_traiter": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
                       "rappels": "outils"}
     groupes, actif_trouve = [], False
     for titre, liens in _menu():
@@ -388,7 +390,11 @@ def menu_lateral(context):
             actif = any(_correspond(p, chemin, params) for p in prefixes)
             pastille = pastilles.get(libelle)
             if ico == "dossiers":
-                pastille = compta.a_codifier().count()  # factures importées pas encore saisies
+                pastille = None  # le compte de ce qui reste est sur « À traiter »
+            if ico == "a_traiter":
+                from patrimoine import a_traiter
+
+                pastille = a_traiter.nombre(banque=bool(acces.get("loyers")), factures=bool(acces.get("compta")))
             if ico == "regimes":
                 from patrimoine import regimes
 
@@ -406,8 +412,8 @@ def menu_lateral(context):
 
                     pastille = controles.nombre_a_traiter(user)  # contrôles qui ont au moins une ligne
             lignes.append({"icone": icone(ico), "libelle": libelle, "url": url, "actif": actif and not actif_trouve,
-                           "pastille": pastille, "pastille_douce": ico in ("dossiers", "reglages"),
-                           "pastille_titre": "factures à classer" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages" else "",
+                           "pastille": pastille, "pastille_douce": ico in ("a_traiter", "reglages"),
+                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "a_traiter" else "contrôles à regarder" if ico == "reglages" else "",
                            "sous": sous_liens})
             actif_trouve |= actif
         if lignes:

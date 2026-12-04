@@ -1,0 +1,134 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.at-sous { color: var(--body-quiet-color); margin: 0 0 12px; }
+.at-filtres { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.at-grille { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.at-grille > .large { flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.at-grille > .etroit { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.at-titre { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.at-titre h2 { margin: 0 !important; }
+.at-lib small { display: block; color: var(--body-quiet-color); font-size: .78rem; }
+.at-paire { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--hairline-color); font-size: .86rem; }
+.at-paire .bout { background: var(--darkened-bg); border-radius: 10px; padding: 7px 10px; min-width: 0; }
+.at-gestes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.at-gestes form { margin: 0; }
+.at-gestes .button, .at-gestes a.button { padding: 4px 10px; font-size: .8rem; }
+.neg { color: var(--rouge); } .pos { color: var(--ok); }
+.at-compte { padding: 7px 0; border-top: 1px solid var(--hairline-color); font-size: .86rem; }
+.at-compte .h { display: flex; justify-content: space-between; gap: 8px; }
+.at-vide { background: var(--ok-c); color: var(--ok); padding: 12px 16px; border-radius: 12px; }
+@media (max-width: 700px) {
+  .at-paire { grid-template-columns: 1fr; }
+  .at-gestes { justify-content: flex-start; }
+  table.liste-d thead { display: none; }
+  table.liste-d tr { display: block; border-bottom: 1px solid var(--hairline-color); padding: 6px 0; }
+  table.liste-d td { display: block; border: 0; padding: 2px 0; }
+  table.liste-d td.m { text-align: left; }
+}
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › À traiter</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>À traiter</h1>
+  {% if voir_factures %}<ul class="object-tools"><li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul>{% endif %}</div>
+<p class="at-sous">Tout ce qui attend un geste, banque et factures mélangées. Les lignes déjà rapprochées sont rangées, rien à refaire.</p>
+
+{% if auto %}
+<details class="a-faire-d vide" style="display:block">
+  <summary><b>{{ auto|length }} ligne{{ auto|length|pluralize }} sûre{{ auto|length|pluralize }} validée{{ auto|length|pluralize }} toute{{ auto|length|pluralize }} seule{{ auto|length|pluralize }}</b> après la synchro ({{ jours_auto }} derniers jours) : voir, et annuler si besoin.</summary>
+  <table class="liste-d" style="margin-top:8px"><tbody>{% for l in auto %}
+    <tr><td>{{ l.date|date:"d/m" }}</td><td class="at-lib"><a href="{{ l.url }}">{{ l.libelle|truncatechars:50 }}</a><small>{{ l.compte.nom }} · {{ l.get_nature_display }}</small></td>
+      <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td>
+      <td>{% if peut_modifier %}<form method="post" class="at-gestes">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="annuler">Annuler</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</details>
+{% endif %}
+
+<div class="at-filtres" role="group" aria-label="Dossier">
+  <a href="{% url 'a_traiter' %}" class="chip{% if not dossier %} actif{% endif %}">Tous les dossiers <b>{{ total_tous|default:"" }}</b></a>
+  {% for f in filtres %}<a href="?dossier={{ f.code }}" class="chip{% if f.actif %} actif{% endif %}">{{ f.titre }}{% if f.n %} <b>{{ f.n }}</b>{% endif %}</a>{% endfor %}
+</div>
+
+<div class="at-grille"><div class="large">
+{% if not total %}<div class="at-vide">Rien à traiter{% if dossier %} pour {{ dossier.titre }}{% endif %} : tout est rangé.</div>{% endif %}
+
+{% if jumelees %}
+<section class="bloc-d" id="jumelees"><div class="at-titre"><h2>Facture et paiement trouvés ensemble · {{ jumelees|length }}</h2>
+  {% if peut_modifier and sures_jumelees|length > 1 %}<form method="post">{% csrf_token %}{% for l in sures_jumelees %}<input type="hidden" name="lignes" value="{{ l.pk }}">{% endfor %}<button class="button default" name="action" value="relier_tous">Relier les {{ sures_jumelees|length }} sûres</button></form>{% endif %}</div>
+  <div class="petit-d">Une facture déjà dans la compta et une sortie du relevé du même montant.</div>
+  {% for l in jumelees %}
+  <div class="at-paire">
+    <div class="bout">📄 <b>{{ l.prop.piece.fournisseur|default:l.prop.piece.libelle|truncatechars:40 }}</b>{% if l.prop.piece.date %} · facture du {{ l.prop.piece.date|date:"d/m/Y" }}{% endif %}<br><span class="petit-d">{{ l.prop.piece.bien }}{% if l.prop.certitude != "sure" %} · {{ l.prop.pourquoi }}{% endif %}</span></div>
+    <div class="bout">🏦 {{ l.libelle|truncatechars:40 }} <b class="neg">{{ l.montant|euros:2 }}</b><br><span class="petit-d">{{ l.compte.nom }} · {{ l.date|date:"d/m/Y" }}</span></div>
+    <div class="at-gestes">{% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="valider">Relier</button></form>{% endif %}<a class="button" href="{{ l.url }}">Autre choix</a></div>
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if sures %}
+<section class="bloc-d" id="sures"><div class="at-titre"><h2>Sûres · {{ sures|length }}</h2>
+  {% if peut_modifier and sures|length > 1 %}<form method="post">{% csrf_token %}{% for l in sures %}<input type="hidden" name="lignes" value="{{ l.pk }}">{% endfor %}<button class="button default" name="action" value="valider_sures">Valider les {{ sures|length }}</button></form>{% endif %}</div>
+  <table class="liste-d"><thead><tr><th>Date</th><th>Ligne de banque</th><th>L'appli propose</th><th style="text-align:right">Montant</th><th></th></tr></thead><tbody>
+  {% for l in sures %}<tr><td>{{ l.date|date:"d/m" }}</td><td class="at-lib">{{ l.libelle|truncatechars:40 }}<small>{{ l.compte.nom }}</small></td><td class="at-lib">{{ l.prop.titre }}<small>{{ l.prop.pourquoi }}</small></td>
+    <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td>
+    <td><div class="at-gestes">{% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="valider">Valider</button></form>{% endif %}<a class="button" href="{{ l.url }}">Changer</a></div></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if a_verifier %}
+<section class="bloc-d" id="a-verifier"><div class="at-titre"><h2>À vérifier · {{ a_verifier|length }}</h2><span class="petit-d">une proposition, un doute</span></div>
+  <table class="liste-d"><thead><tr><th>Date</th><th>Ligne de banque</th><th>L'appli propose</th><th style="text-align:right">Montant</th><th></th></tr></thead><tbody>
+  {% for l in a_verifier %}<tr><td>{{ l.date|date:"d/m" }}</td><td class="at-lib">{{ l.libelle|truncatechars:40 }}<small>{{ l.compte.nom }}</small></td><td class="at-lib">{{ l.prop.titre }}<small>{{ l.prop.pourquoi }}</small></td>
+    <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td>
+    <td><div class="at-gestes">{% if peut_modifier and l.prop.validable %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="valider">Valider</button></form>{% endif %}<a class="button" href="{{ l.url }}">Changer</a></div></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if aucune %}
+<section class="bloc-d" id="non-reconnues"><div class="at-titre"><h2>Non reconnues · {{ aucune|length }}</h2><span class="petit-d">à choisir sur le relevé</span></div>
+  <table class="liste-d"><tbody>
+  {% for l in aucune %}<tr><td>{{ l.date|date:"d/m" }}</td><td class="at-lib">{{ l.libelle|truncatechars:50 }}<small>{{ l.compte.nom }}</small></td>
+    <td class="m {% if l.montant < 0 %}neg{% else %}pos{% endif %}">{{ l.montant|euros:2 }}</td><td><div class="at-gestes"><a class="button" href="{{ l.url }}">Choisir</a></div></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if justificatifs %}
+<section class="bloc-d" id="justificatifs"><div class="at-titre"><h2>Sorties sans justificatif · {{ justificatifs|length }}</h2><span class="petit-d">rapprochées, sans facture jointe</span></div>
+  <table class="liste-d"><tbody>
+  {% for l in justificatifs %}<tr><td>{{ l.date|date:"d/m/Y" }}</td><td class="at-lib">{{ l.libelle|truncatechars:40 }}<small>{{ l.compte.nom }} · {{ l.piece.bien }}</small></td>
+    <td class="m neg">{{ l.montant|euros:2 }}</td>
+    <td><div class="at-gestes"><a class="button" href="{{ l.url }}">📎 Joindre</a>{% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="pas_de_facture" title="Pas de facture pour cette sortie : plus d'alerte, avec la date notée (page Contrôles)">Pas de facture</button></form>{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if nb_factures %}
+<section class="bloc-d" id="factures"><div class="at-titre"><h2>Factures déposées à classer · {{ nb_factures }}</h2><a class="button" href="{{ lien_factures }}">Classer</a></div>
+  <table class="liste-d"><tbody>
+  {% for p in factures %}<tr><td>{{ p.date|date:"d/m/Y"|default:"–" }}</td><td class="at-lib"><a href="{% url 'admin:patrimoine_piececomptable_change' p.pk %}">{{ p.fournisseur|default:p.libelle|default:"Pièce"|truncatechars:40 }}</a><small>{{ p.bien.nom|default:"bien à choisir" }}</small></td>
+    <td class="m">{% if p.montant %}{{ p.montant|floatformat:"2g" }} €{% else %}–{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if nb_factures > factures|length %}<p class="petit-d"><a href="{{ lien_factures }}">Voir les {{ nb_factures }}</a></p>{% endif %}
+</section>
+{% endif %}
+</div>
+
+<aside class="etroit">
+{% if voir_banque %}
+<section class="bloc-d"><h2>Mes comptes</h2>
+  {% for c in comptes %}<div class="at-compte"><div class="h"><a href="{% url 'releve_banque' %}?compte={{ c.pk }}"><b>{{ c.nom }}</b></a><span>{% if c.solde %}{{ c.solde.solde|euros:0 }}{% endif %}</span></div>
+    <div class="petit-d">{% if c.solde %}au {{ c.solde.date|date:"d/m/Y" }} · {% endif %}{% if c.validation_auto %}sûres validées toutes seules · {% endif %}{% if c.nb_a_traiter %}{{ c.nb_a_traiter }} à classer{% else %}à jour{% endif %}</div></div>
+  {% empty %}<p class="petit-d">Aucun compte bancaire{% if dossier %} pour ce dossier{% endif %}.</p>{% endfor %}
+  <p class="petit-d" style="margin:8px 0 0">Pour que les lignes sûres se valident toutes seules après la synchro, cochez l'option sur la fiche du compte (Banque › Comptes bancaires).</p>
+</section>
+{% endif %}
+{% if voir_factures %}
+<section class="bloc-d"><h2>Déposer</h2><p class="petit-d">PDF ou photo : l'appli lit fournisseur, date et montant, puis la relie au paiement quand il arrive sur le relevé.</p>
+  <a class="button" href="{{ lien_import }}">Déposer des factures</a></section>
+{% endif %}
+</aside></div>
+{% endblock %}

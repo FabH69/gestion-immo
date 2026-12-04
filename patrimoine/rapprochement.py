@@ -1160,7 +1160,7 @@ def derapprocher_simple(ligne):
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
                                                    bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None,
-                                                   mouvement_depot=None, compte_lie=None, contrepartie=None)
+                                                   mouvement_depot=None, compte_lie=None, contrepartie=None, validee_auto=None)
     ligne.refresh_from_db()
     return ligne
 
@@ -1502,3 +1502,32 @@ def motif_propose(libelle):
         if len(motif) > len(meilleur):
             meilleur = motif
     return meilleur if len(meilleur) >= 3 else ""
+
+
+def valider_sures(compte, lignes=None, auto=False):
+    """Valide les lignes à traiter que l'appli reconnaît à coup sûr (et complètes). lignes : queryset à parcourir
+    (par défaut toutes les lignes à traiter du compte). Les années verrouillées et les virements vers un compte
+    verrouillé sont laissés. auto=True : validation après la synchro, datée dans validee_auto. Renvoie le nombre validé."""
+    from django.utils import timezone
+
+    from . import soldes
+    from .models import ExerciceBancaire
+
+    if lignes is None:
+        lignes = compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER)
+    verrouillees = ExerciceBancaire.annees_verrouillees(compte.pk)
+    ctx, n = Contexte(compte), 0
+    for ligne in lignes.order_by("date", "pk"):
+        if ligne.date.year in verrouillees:
+            continue
+        p = proposer(ligne, ctx)
+        if p.certitude == SURE and p.validable:
+            try:
+                appliquer(ligne, p)
+            except soldes.AnneeVerrouillee:
+                continue
+            if auto:
+                LigneReleve.objects.filter(pk=ligne.pk).update(validee_auto=timezone.now())
+            ctx = Contexte(compte)  # un loyer payé ou une facture reliée ne se propose plus
+            n += 1
+    return n
