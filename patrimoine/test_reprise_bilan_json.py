@@ -61,16 +61,16 @@ class RepriseJsonTests(TestCase):
 
     def test_bilan_equilibre_et_egal_a_la_plaquette(self):
         b, texte = self.lancer()
-        self.assertEqual(Immobilisation.objects.count(), 4)
+        self.assertEqual(Immobilisation.objects.count(), 20)
         self.assertEqual(LigneBilanOuverture.objects.filter(dossier=self.code, annee=2025).count(), 13)
         self.assertEqual(b["immo_net"], D("316613.44"))
         self.assertEqual(b["immo_amort"], 0)
         self.assertEqual(b["actif"], D("325904.33"))
         self.assertEqual(b["ecart"], 0)
         self.assertIn("✓ identique", texte)
-        # date d'achat prise du bien : à l'actif au 31/12/2024 alors qu'en service en mars 2025
-        self.assertEqual(len(b["pas_en_service"]), 4)
-        self.assertEqual(Immobilisation.objects.get(valeur=D("12839.66")).date_achat, date(2024, 6, 14))
+        # achetées en 2024 : à l'actif au 31/12/2024 alors qu'en service le 01/06/2025
+        self.assertEqual(len(b["pas_en_service"]), 20)
+        self.assertEqual(Immobilisation.objects.get(valeur=D("11672.93")).date_achat, date(2024, 12, 1))
 
     def test_dotations_2025_egales_a_dougs(self):
         self.lancer()
@@ -81,19 +81,36 @@ class RepriseJsonTests(TestCase):
     def test_relancer_ne_double_rien(self):
         self.lancer()
         self.lancer()
-        self.assertEqual(Immobilisation.objects.count(), 4)
+        self.assertEqual(Immobilisation.objects.count(), 20)
         self.assertEqual(LigneBilanOuverture.objects.filter(dossier=self.code, annee=2025).count(), 13)
 
-    def test_fiche_existante_reprise_2026_retiree(self):
-        Immobilisation.objects.create(bien=self.bien, designation="Mobilier repris", categorie="mobilier", valeur=D("12839.66"),
-                                      duree=7, mise_en_service=date(2025, 3, 1), annee_reprise=2026,
-                                      amortissements_anterieurs=D("1490.79"))
+    def test_fiches_globales_remplacees_par_le_detail(self):
+        for des, cat, v, du in (("Terrain", "terrain", "40600.00", 0), ("Construction", "gros_oeuvre", "178324.68", 30),
+                                ("Aménagement", "agencements", "84849.10", 14), ("Mobilier", "mobilier", "12839.66", 7)):
+            Immobilisation.objects.create(bien=self.bien, designation=des, categorie=cat, valeur=D(v), duree=du,
+                                          mise_en_service=date(2025, 3, 1), annee_reprise=2026, amortissements_anterieurs=D(0))
         _, texte = self.lancer()
-        i = Immobilisation.objects.get(valeur=D("12839.66"))
-        self.assertIsNone(i.annee_reprise)
-        self.assertEqual(i.designation, "Mobilier repris")
-        self.assertEqual(amortissements.dotation(i, 2025), D("1490.79"))
-        self.assertIn("reprise retirée", texte)
+        self.assertEqual(Immobilisation.objects.count(), 20)
+        self.assertFalse(Immobilisation.objects.filter(valeur__in=[D("178324.68"), D("84849.10"), D("12839.66")]).exists())
+        terrain = Immobilisation.objects.get(valeur=D("40600.00"))
+        self.assertEqual((terrain.designation, terrain.mise_en_service), ("Terrain", date(2025, 6, 1)))
+        self.assertIsNone(terrain.annee_reprise)
+        self.assertEqual(texte.count("remplacée par le détail"), 3)
+        self.assertNotIn("⚠", texte)
+
+    def test_par_compte_et_annees_suivantes(self):
+        self.lancer()
+        d = dossiers.trouver(self.code)
+        reg, _ = amortissements.registre(d, 2025)
+        par_cat = {}
+        for l in reg:
+            par_cat[l["immo"].categorie] = par_cat.get(l["immo"].categorie, D(0)) + l["dotation"]
+        self.assertEqual(par_cat["mobilier"], D("1490.79"))
+        # deux composants de même valeur (agencements 10 ans, installations 15 ans) gardent chacun leur fiche
+        self.assertEqual(Immobilisation.objects.filter(valeur=D("26748.70")).count(), 2)
+        f1016 = Immobilisation.objects.get(designation="Travaux – facture n° 1016")
+        self.assertEqual(amortissements.dotation(f1016, 2026), D("2948.92"))
+        self.assertEqual(amortissements.plan(f1016)[-1]["cumul"], D("29489.15"))
 
     def test_banque_rattachee_par_mot_du_nom(self):
         c1 = CompteBancaire.objects.create(proprietaire=self.sarl, nom="Compte courant H INVEST", banque="Caisse d'Épargne")
@@ -118,4 +135,4 @@ class RepriseJsonTests(TestCase):
         self.assertIn("Simulation", out.getvalue())
         call_command("reprendre_bilan_ouverture", str(FICHIER), "--enregistrer", stdout=out)
         self.assertIn("Enregistré", out.getvalue())
-        self.assertEqual(Immobilisation.objects.count(), 4)
+        self.assertEqual(Immobilisation.objects.count(), 20)
