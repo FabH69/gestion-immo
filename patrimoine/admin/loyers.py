@@ -846,7 +846,7 @@ class RegleRapprochementInline(admin.TabularInline):
     form = RegleRapprochementForm
     extra = 0
     fk_name = "compte"
-    fields = ["motif", "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
+    fields = ["motif", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     def get_formset(self, request, obj=None, **kwargs):

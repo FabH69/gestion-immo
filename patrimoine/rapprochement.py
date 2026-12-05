@@ -987,6 +987,23 @@ def assurance_deja_dans_pret(bien, annee):
     return None
 
 
+def alerte_assurance_pret(pret, jour):
+    """Avertissement de doublon qui dit d'où vient l'assurance déjà comptée par le prêt et quoi faire."""
+    echeances = [e for e in pret.echeancier() if e["date"].year == jour.year and e["assurance"]]
+    proche = min(echeances, key=lambda e: abs((e["date"] - jour).days))
+    montant = f"{_e(proche['assurance'])} le {proche['date']:%d/%m/%Y}"
+    debut = f"le prêt {pret} compte déjà une assurance dans son échéancier ({montant}) : cette dépense la compterait deux fois. "
+    if pret.lignes.exists():
+        return debut + ("Elle vient du tableau de la banque importé (colonne assurance), pas du champ « assurance mensuelle ». "
+                        "Si c'est la même assurance que cette ligne, passez la règle en « Ignorer » ; sinon, retirez le "
+                        "tableau de la banque sur la fiche du prêt.")
+    if pret.taux_assurance:
+        taux = f"{pret.taux_assurance:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+        return debut + (f"Elle vient du champ « assurance en % du capital restant dû » ({taux} %), "
+                        "pas de « assurance mensuelle ». Si l'assurance est prélevée à part, videz ce % sur la fiche du prêt.")
+    return debut + "Si l'assurance est prélevée à part, mettez « assurance mensuelle » à 0 sur le prêt ; sinon, ignorez cette ligne."
+
+
 def controles(ligne, p, ctx):
     """Contrôles de cohérence avant d'enregistrer un choix : ce qui mérite un second regard (n'empêche pas l'enregistrement)."""
     alertes, m = [], abs(ligne.montant)
@@ -1007,8 +1024,7 @@ def controles(ligne, p, ctx):
     if p.nature == "depense" and p.bien and list(rubrique_depense(p.bien, p.rubrique).values())[0] in RUBRIQUES_ASSURANCE_PRET:
         doublon = assurance_deja_dans_pret(p.bien, ligne.date.year)
         if doublon:
-            alertes.append(f"le prêt {doublon} compte déjà une assurance dans son échéancier : cette dépense la compterait "
-                           "deux fois. Si l'assurance est prélevée à part, mettez-la à 0 sur le prêt ; sinon, ignorez cette ligne.")
+            alertes.append(alerte_assurance_pret(doublon, ligne.date))
     if p.nature == "avoir" and p.piece and p.piece.montant is not None and m > p.piece.montant:
         alertes.append(f"l'avoir ({_e(m)}) dépasse la facture d'origine ({_e(p.piece.montant)}).")
     if p.nature == "pret" and p.pret:

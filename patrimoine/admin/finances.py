@@ -96,7 +96,7 @@ class PretAdmin(admin.ModelAdmin):
     readonly_fields = ["calculs"]
     fieldsets = [
         (None, {"fields": ["proprietaire", "bien", "banque", ("reference", "type"), "objet"]}),
-        ("Conditions", {"fields": [("montant", "taux", "duree_mois"), "date_premiere_echeance", "assurance_mensuelle", "taux_assurance"]}),
+        ("Conditions", {"fields": [("montant", "taux", "duree_mois"), "date_premiere_echeance", "assurance_mensuelle", "taux_assurance", "assurance_deleguee"]}),
         ("Recalage sur la banque", {"fields": [("capital_constate", "capital_constate_le")],
                                      "description": "Facultatif : capital restant dû indiqué par la banque à une date, si le calcul s'en écarte."}),
         ("Calculs", {"fields": ["calculs"]}),
@@ -187,6 +187,9 @@ class PretAdmin(admin.ModelAdmin):
         elif change and "taux_assurance" in modifies and not obj.taux_assurance and "assurance_mensuelle" not in modifies:
             obj.assurance_mensuelle = 0
         super().save_model(request, obj, form, change)
+        if change and modifies & {"assurance_deleguee"} and obj.assurance_deleguee:
+            messages.info(request, "Assurance déléguée : l'échéancier ne compte plus d'assurance mensuelle (frais au déblocage gardés). "
+                                   "Comptez l'assurance avec ses prélèvements sur le relevé (catégorie « Assurance et frais de prêt »).")
         if change and modifies & {"taux_assurance", "assurance_mensuelle", "montant", "taux", "duree_mois", "date_premiere_echeance"} \
                 and obj.lignes.exists():
             messages.warning(request, format_html(
