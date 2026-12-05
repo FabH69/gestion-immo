@@ -159,6 +159,7 @@ def onglets(dossier, actif, annee):
     if dossier["formulaire"] != "2044":  # le nom propre en revenus fonciers ne tient pas de comptabilité
         liste.append(("fec", "Reprise FEC", reverse("reprise_fec", args=[dossier["code"]])))
     if dossier["formulaire"] in ("2031", "societe"):  # dossiers qui ont un bilan : reprise par saisie du bilan d'ouverture
+        liste.append(("fnp", "Factures non parvenues", reverse("factures_non_parvenues", args=[dossier["code"]]) + f"?annee={annee}"))
         liste.append(("ouverture", "Bilan d'ouverture", reverse("bilan_ouverture", args=[dossier["code"]])))
         liste.append(("plaquette", "Plaquette des comptes", reverse("plaquette", args=[dossier["code"]]) + f"?annee={annee}"))
     return [{"code": c, "libelle": l, "url": u, "compte": None, "actif": c == actif} for c, l, u in liste]

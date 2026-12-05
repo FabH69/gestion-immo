@@ -146,6 +146,17 @@ def etapes(dossier, annee, carte=None):
     f = e.get("Factures")
     if f:
         ajouter("factures", "Factures de l'année classées", "ok" if f["etat"] == "ok" else "ko", f["texte"], f["url"], True)
+    # 4 bis. Factures non parvenues (LMNP, sociétés) : rappel, ne bloque pas
+    from . import fnp
+
+    if fnp.concerne(dossier):
+        liste = fnp.actives(dossier, annee)
+        url = reverse("factures_non_parvenues", args=[dossier["code"]]) + f"?annee={annee}"
+        if liste:
+            texte = f"{len(liste)} saisie{'s' if len(liste) > 1 else ''}, {_fr(sum((f.montant for f in liste), ZERO))} en dettes au 31/12."
+        else:
+            texte = f"Aucune saisie. Une facture de {annee} pas encore reçue (comptable, eau, ménage…) ? Ajoutez-la ici."
+        ajouter("fnp", "Factures non parvenues", "ok", texte, url)
     # 5. Justificatifs
     ids = set(dossiers.biens(dossier, annee).values_list("pk", flat=True))
     sans = [l for l in dossiers.sorties_sans_justificatif() if l.date.year == annee and l.piece.bien_id in ids]

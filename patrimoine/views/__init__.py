@@ -83,6 +83,7 @@ from .outils import (  # noqa: F401
 from .controles import controle_ignorer, controles  # noqa: F401
 from .depot import depot_bail  # noqa: F401
 from .immobilisations import decomposer as decomposer_bien, en_cours as immos_en_cours, immobilisations, reprise as reprise_immobilisations  # noqa: F401
+from .fnp import factures_non_parvenues  # noqa: F401
 from .plaquette import plaquette, plaquette_edition, plaquette_efi  # noqa: F401
 from .juridique import juridique, juridique_document  # noqa: F401
 from .reprise_fec import bilan_ouverture, reprise_fec, reprise_fec_annuler, reprise_fec_detail  # noqa: F401
