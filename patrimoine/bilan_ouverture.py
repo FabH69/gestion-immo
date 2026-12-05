@@ -187,7 +187,31 @@ def depuis_fec(dossier, imp, annee):
                                            libelle=f"{s.compte} {s.libelle}".strip()[:200], compte_fec=s.compte, bien=bien,
                                            montant=montant_rubrique(rubrique, solde), import_fec=imp)
         n += 1
+    if _ligne_resultat(dossier, imp, annee):
+        n += 1
     return n
+
+
+def _ligne_resultat(dossier, imp, annee):
+    """Le résultat de l'exercice du FEC (produits − charges) n'est dans aucun compte de bilan avant son affectation
+    (il ne passe en 12x qu'aux à-nouveaux de l'exercice suivant) : on l'ajoute aux capitaux propres, sinon l'actif et le
+    passif d'ouverture diffèrent exactement de ce résultat."""
+    from . import fec
+
+    try:
+        _, a = fec.relire(imp)
+    except (OSError, ValueError, fec.ErreurFEC):
+        return False
+    deja = any(c.startswith("12") and (c_["debit"] != c_["debit_an"] or c_["credit"] != c_["credit_an"])
+               for c, c_ in a["comptes"].items())
+    if deja or not a["resultat"]:
+        return False
+    fin = imp.date_cloture or a["fin"]
+    LigneBilanOuverture.objects.create(
+        dossier=dossier["code"], annee=annee, rubrique=R.CAPITAUX, import_fec=imp, compte_fec="12",
+        libelle=f"Résultat de l'exercice {fin.year} ({'bénéfice' if a['resultat'] > 0 else 'perte'}, selon le FEC)",
+        montant=a["resultat"])
+    return True
 
 
 def _decimal(texte):

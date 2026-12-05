@@ -160,3 +160,53 @@ class FECDeuxBiensTests(TestCase):
         l1.refresh_from_db()
         self.assertEqual(l1.bien, self.a)
         self.assertEqual(bo.rubrique_du_compte("275100", D("4152")), "autre_actif")
+
+
+@override_settings(PRIVE_ROOT=tempfile.mkdtemp())
+class FECPremierExerciceLMNPTests(TestCase):
+    """LMNP, premier exercice (2024) : pas d'à-nouveaux, la perte de l'année n'est dans aucun compte de bilan."""
+
+    def test_bilan_d_ouverture_equilibre_avec_la_perte(self):
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        moi = Proprietaire.objects.create(nom="Moi", type=Proprietaire.Type.NOM_PROPRE)
+        b = Bien.objects.create(proprietaire=moi, nom="Studio", adresse="5 rue des Lilas", code_postal="69380", ville="Alix",
+                                regime_fiscal=Bien.RegimeFiscal.LMNP)
+        Lot.objects.create(bien=b, designation="T2", type="appartement")
+
+        def od(num, jour, compte, lib, debit="0,00", credit="0,00"):
+            return "\t".join(["OD", "Opérations diverses", num, jour, compte, lib, "", "", "1", jour, lib, debit, credit,
+                              "", "", jour, "", "EUR"])
+        lignes = [od("1", "20240301", "2131000000", "Constructions", "100000,00"),
+                  od("1", "20240301", "1641000000", "Emprunt", credit="90000,00"),
+                  od("1", "20240301", "1080000000", "Compte de l'exploitant", credit="10000,00"),
+                  od("2", "20241231", "6611600000", "Intérêts", "3000,00"),
+                  od("2", "20241231", "1080000000", "Compte de l'exploitant", credit="3000,00"),
+                  od("3", "20241231", "1080000000", "Compte de l'exploitant", "4000,00"),
+                  od("3", "20241231", "7060000000", "Loyers", credit="4000,00"),
+                  od("4", "20241231", "6811200000", "Dotations", "2500,00"),
+                  od("4", "20241231", "2813100000", "Amortissements", credit="2500,00")]
+        contenu = ("﻿" + ENTETE + "\r\n" + "\r\n".join(lignes) + "\r\n").encode("utf-8")
+        url = "/comptabilite/dossier/2031/reprise-fec/"
+        self.client.post(url, {"fichier": SimpleUploadedFile("123456789FEC20241231.TXT", contenu)})
+        imp = ImportFEC.objects.get()
+        d = {"charges": "on", "recettes": "on", "annee_reprise": "2025", "action": "enregistrer"}
+        for compte, c in imp.correspondances.items():
+            d[f"c_{compte}"], d[f"b_{compte}"] = c["cible"], c["bien"]
+        for compte, r in fec.fiches(imp.reglages_immos).items():
+            p = f"i_{compte}_"
+            d.update({f"{p}designation": r["designation"], f"{p}categorie": r["categorie"], f"{p}bien": r["bien"],
+                      f"{p}mise_en_service": r["mise_en_service"], f"{p}duree": str(r["duree"]), f"{p}inclure": "on"})
+        self.client.post(f"{url}{imp.pk}/", d)
+        imp.refresh_from_db()
+        self.assertEqual(imp.etat, ImportFEC.Etat.IMPORTE)
+        self.assertEqual(bo.depuis_fec(fec_dossier(), imp, 2025), 3)
+        resultat = LigneBilanOuverture.objects.get(rubrique="capitaux")
+        self.assertEqual(resultat.montant, D("-1500.00"))  # 4 000 de loyers − 3 000 d'intérêts − 2 500 de dotations
+        b_ = bo.bilan(fec_dossier(), 2025)
+        self.assertEqual(sum((r["total"] for r in b_["rubriques"] if not r["actif"]), D(0)), D("97500.00"))  # = actif net
+
+
+def fec_dossier():
+    from . import dossiers
+
+    return dossiers.trouver("2031")
