@@ -138,6 +138,21 @@ class RepriseJsonTests(TestCase):
         self.assertEqual(Immobilisation.objects.count(), 20)
 
 
+class Bilan2025Tests(RepriseJsonTests):
+    """2026 part du bilan Dougs au 31/12/2025 : le registre de l'appli donne les immobilisations, le fichier le reste."""
+
+    def test_bilan_31_12_2025_equilibre_comme_dougs(self):
+        self.lancer()
+        donnees = json.loads((Path(settings.BASE_DIR) / "deploiement/reprise/h-invest-bilan-31-12-2025.json").read_text("utf-8"))
+        out = []
+        b = reprendre(donnees, enregistrer=True, sortie=out.append)
+        texte = "\n".join(out)
+        self.assertNotIn("absente du fichier", texte)
+        self.assertEqual((b["actif"], b["passif"], b["ecart"]), (D("315852.95"), D("315852.95"), 0))
+        bilan = plaquette.calculer(dossiers.trouver(self.code), 2025)["bilan"]
+        self.assertEqual((bilan["source"], bilan["resultat"]), ("arrete", D("-16793.83")))
+
+
 class ComparerPlaquetteTests(RepriseJsonTests):
     REF = Path(settings.BASE_DIR) / "deploiement" / "reprise" / "h-invest-plaquette-2025-dougs.json"
 
