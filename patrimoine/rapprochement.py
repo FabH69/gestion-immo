@@ -878,6 +878,60 @@ def categories_depense(biens):
     return [(f, t, choix) for f, (t, choix, _) in FAMILLES_DEPENSE.items() if f in presentes]
 
 
+def categories_regle(biens):
+    """Choix groupés de la catégorie d'une règle « Dépense de ce bien » : les mêmes listes que le relevé, pour les familles
+    de comptabilité de ces biens (toutes si aucun bien)."""
+    familles = categories_depense(biens) if biens else [(f, t, c) for f, (t, c, _) in FAMILLES_DEPENSE.items()]
+    return [("", "– d'après la facture jointe (sinon « Autre ») –")] + [(titre, list(choix)) for _, titre, choix in familles]
+
+
+def libelle_categorie(bien, code):
+    """Libellé d'une catégorie (rubrique ou ligne 2044 / 2072) tel qu'affiché dans le relevé ; « » si inconnue."""
+    familles = [famille_depense(bien)] if bien else list(FAMILLES_DEPENSE)
+    for f in familles:
+        libelle = dict(FAMILLES_DEPENSE[f][1]).get(code)
+        if libelle:
+            return libelle
+    return code
+
+
+def erreur_categorie_regle(bien, code):
+    """Message si la catégorie ne vaut pas pour ce bien (ligne 2072 sur un bien en LMNP, rubrique sur une location nue…)."""
+    if not bien or not code:
+        return ""
+    f = famille_depense(bien)
+    if code in dict(FAMILLES_DEPENSE[f][1]) or (f == "foncier" and code == "frais_bancaires"):
+        return ""
+    return f"{bien} : choisissez dans « {FAMILLES_DEPENSE[f][0]} »."
+
+
+RUBRIQUES_ASSURANCE_PRET = {"assurance_pret", "17"}
+
+
+def recoder_depenses_regle(regle):
+    """La catégorie d'une règle « Dépense de ce bien » a changé : les dépenses déjà créées depuis le relevé par cette règle
+    (lignes du compte dont le libellé contient le motif, même bien) prennent la nouvelle catégorie. Les factures d'une année
+    déclarée ou clôturée et les factures scindées ne bougent pas. Renvoie (nb recodées, nb laissées)."""
+    if regle.action != RegleRapprochement.Action.DEPENSE or not regle.bien_id or not regle.rubrique:
+        return 0, 0
+    code = rubrique_depense(regle.bien, regle.rubrique)
+    faites = laissees = 0
+    lignes = (LigneReleve.objects.filter(compte=regle.compte, nature=LigneReleve.Nature.DEPENSE, piece__bien=regle.bien)
+              .select_related("piece__bien"))
+    for ligne in lignes:
+        piece = ligne.piece
+        if not regle.correspond(ligne) or all(getattr(piece, k) == v for k, v in code.items()):
+            continue
+        if piece.parts.exists() or piece.est_verrouillee():
+            laissees += 1
+            continue
+        for k, v in code.items():
+            setattr(piece, k, v)
+        piece.save(update_fields=list(code))
+        faites += 1
+    return faites, laissees
+
+
 def rubrique_depense(bien, rubrique=""):
     """Codification d'une dépense créée depuis le relevé : rubrique (LMNP, société) ou ligne 2072/2044."""
     if bien.comptabilite in ("lmnp", "societe"):
@@ -898,6 +952,15 @@ NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("f
                  ("acompte_immo", "un acompte sur immobilisation"), ("ignore", "à ignorer")]
 
 
+def assurance_deja_dans_pret(bien, annee):
+    """Premier prêt de ce bien dont l'échéancier (assurance mensuelle, % du capital ou tableau de la banque) compte déjà
+    une assurance cette année-là : une dépense « assurance de prêt » en plus ferait doublon. None sinon."""
+    for pret in bien.prets.all():
+        if any(e["assurance"] for e in pret.echeancier() if e["date"].year == annee):
+            return pret
+    return None
+
+
 def controles(ligne, p, ctx):
     """Contrôles de cohérence avant d'enregistrer un choix : ce qui mérite un second regard (n'empêche pas l'enregistrement)."""
     alertes, m = [], abs(ligne.montant)
@@ -915,6 +978,11 @@ def controles(ligne, p, ctx):
             r = p.repartition
             alertes.append(f"brut {_e(r.get('brut'))} − commission {_e(r.get('commission'))} − ménage {_e(r.get('menage'))} − autres "
                            f"{_e(r.get('autres'))} = {_e(ligne.montant + ecart)}, le virement fait {_e(ligne.montant)} (écart {_e(ecart)}).")
+    if p.nature == "depense" and p.bien and list(rubrique_depense(p.bien, p.rubrique).values())[0] in RUBRIQUES_ASSURANCE_PRET:
+        doublon = assurance_deja_dans_pret(p.bien, ligne.date.year)
+        if doublon:
+            alertes.append(f"le prêt {doublon} compte déjà une assurance dans son échéancier : cette dépense la compterait "
+                           "deux fois. Si l'assurance est prélevée à part, mettez-la à 0 sur le prêt ; sinon, ignorez cette ligne.")
     if p.nature == "avoir" and p.piece and p.piece.montant is not None and m > p.piece.montant:
         alertes.append(f"l'avoir ({_e(m)}) dépasse la facture d'origine ({_e(p.piece.montant)}).")
     if p.nature == "pret" and p.pret:

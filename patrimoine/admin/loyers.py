@@ -797,16 +797,72 @@ class RevisionLoyerAdmin(admin.ModelAdmin):
                            f"{reverse('revision_loyer', args=[obj.bail_id])}?revision={obj.pk}", reverse("lettre_revision", args=[obj.pk]))
 
 
+class RegleRapprochementForm(forms.ModelForm):
+    """Règle du relevé : pour « Dépense de ce bien », la catégorie se choisit dans la même liste que sur le relevé
+    (rubrique en LMNP / société, « N · libellé » de la 2044 / 2072 en location nue) et l'emporte sur la facture jointe."""
+
+    class Meta:
+        model = RegleRapprochement
+        fields = "__all__"
+
+    def __init__(self, *args, biens=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .. import rapprochement
+
+        choix = rapprochement.categories_regle(biens)
+        actuel = self.instance.rubrique if self.instance.pk else ""
+        codes = {c for g, liste in choix[1:] for c, _ in liste}
+        if actuel and actuel not in codes:
+            choix.append((actuel, rapprochement.libelle_categorie(self.instance.bien, actuel)))
+        self.fields["rubrique"] = forms.ChoiceField(
+            label="catégorie", choices=choix, required=False,
+            help_text="Pour « Dépense de ce bien » : catégorie de la dépense créée (elle l'emporte sur la lecture de la "
+                      "facture jointe). La changer recode aussi les dépenses déjà créées par cette règle.")
+
+    def clean(self):
+        donnees = super().clean()
+        from .. import rapprochement
+
+        if donnees.get("action") == RegleRapprochement.Action.DEPENSE:
+            erreur = rapprochement.erreur_categorie_regle(donnees.get("bien"), donnees.get("rubrique"))
+            if erreur:
+                self.add_error("rubrique", erreur)
+        return donnees
+
+
+def _recoder_regle(request, regle):
+    from .. import rapprochement
+
+    faites, laissees = rapprochement.recoder_depenses_regle(regle)
+    if faites or laissees:
+        texte = f"Règle « {regle.motif} » : {faites} dépense(s) déjà créée(s) passée(s) en « {regle.libelle_rubrique} »"
+        if laissees:
+            texte += f", {laissees} laissée(s) telle(s) quelle(s) (année déclarée ou clôturée, ou facture scindée)"
+        messages.success(request, texte + ".")
+
+
 class RegleRapprochementInline(admin.TabularInline):
     model = RegleRapprochement
+    form = RegleRapprochementForm
     extra = 0
     fk_name = "compte"
-    fields = ["motif", "action", "bail", "bien", "pret", "associe", "compte_lie", "fournisseur"]
+    fields = ["motif", "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     def get_formset(self, request, obj=None, **kwargs):
-        """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire)."""
+        """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire) ; la catégorie
+        dans les listes des biens du compte."""
         formset = super().get_formset(request, obj, **kwargs)
+        if obj:
+            from ..models import Bien
+
+            biens = list(obj.biens.all()) or list(Bien.objects.filter(proprietaire=obj.proprietaire))
+
+            class AvecBiens(formset):
+                def get_form_kwargs(self, index):
+                    return {**super().get_form_kwargs(index), "biens": biens}
+
+            formset = AvecBiens
         noms = list(obj.noms_associes) if obj else []
         deja = list(obj.regles.exclude(associe="").values_list("associe", flat=True)) if obj else []
         choix = [("", "–")] + [(n, n) for n in dict.fromkeys(noms + deja)]
@@ -918,6 +974,13 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
 
+    def save_formset(self, request, form, formset, change):
+        super().save_formset(request, form, formset, change)
+        if formset.model is RegleRapprochement:  # catégorie d'une règle changée : dépenses déjà créées recodées
+            for f in formset.forms:
+                if f.instance.pk and f.has_changed() and {"rubrique", "bien"} & set(f.changed_data):
+                    _recoder_regle(request, f.instance)
+
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("proprietaire").prefetch_related("biens")
 
@@ -958,12 +1021,19 @@ class RegleRapprochementAdmin(admin.ModelAdmin):
     list_display_links = ["motif"]
     list_filter = ["compte", "action"]
     search_fields = ["motif", "fournisseur", "associe"]
-    fields = ["compte", "motif", "action", "bail", "bien", "pret", "rubrique", "associe", "compte_lie", "fournisseur"]
+    form = RegleRapprochementForm
+    fields = ["compte", "motif", "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
     list_select_related = ["compte", "bail__lot__bien", "bien", "pret", "compte_lie"]
 
     @admin.display(description="pour")
     def cible(self, obj):
-        return obj.bail or obj.bien or obj.pret or obj.compte_lie or obj.associe or obj.fournisseur or "–"
+        cible = obj.bail or obj.bien or obj.pret or obj.compte_lie or obj.associe or obj.fournisseur or "–"
+        return f"{cible} · {obj.libelle_rubrique}" if obj.libelle_rubrique else cible
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "rubrique" in form.changed_data or "bien" in form.changed_data:
+            _recoder_regle(request, obj)
 
     @admin.display(description="lignes reconnues")
     def nb_lignes(self, obj):

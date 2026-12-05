@@ -1,0 +1,102 @@
+"""Règles du relevé « Dépense de ce bien » : choix de la catégorie (ex. ADIS, assurance de prêt). Données fictives."""
+from datetime import date
+from decimal import Decimal
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+
+from . import rapprochement
+from .admin.loyers import RegleRapprochementForm
+from .models import Bien, CompteBancaire, LigneReleve, PieceComptable, Pret, Proprietaire, RegleRapprochement
+
+D = Decimal
+A = RegleRapprochement.Action
+
+
+class RegleCategorieTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        self.proprio = Proprietaire.objects.create(nom="M. Fictif")
+        self.lmnp = Bien.objects.create(proprietaire=self.proprio, nom="Studio meublé", adresse="1 rue", code_postal="69000",
+                                        ville="Lyon", regime_fiscal="lmnp")
+        self.nu = Bien.objects.create(proprietaire=self.proprio, nom="Maison nue", adresse="2 rue", code_postal="69000",
+                                      ville="Lyon", regime_fiscal="nu")
+        self.compte = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte perso", banque="Banque fictive",
+                                                    mode=CompteBancaire.Mode.RELEVE)
+
+    def ligne(self, libelle="PRLV SEPA ADIS ASSURANCE", montant="-18.40", jour=date(2026, 11, 8)):
+        return LigneReleve.objects.create(compte=self.compte, date=jour, libelle=libelle, montant=D(montant),
+                                          empreinte=LigneReleve.calculer_empreinte(self.compte.pk, jour, D(montant), libelle,
+                                                                                   LigneReleve.objects.count()))
+
+    def regle(self, bien, rubrique=""):
+        return RegleRapprochement.objects.create(compte=self.compte, motif="ADIS", action=A.DEPENSE, bien=bien, rubrique=rubrique)
+
+    def test_page_du_compte_propose_la_categorie_groupee(self):
+        self.regle(self.lmnp, "assurance_pret")
+        r = self.client.get(f"/admin/patrimoine/comptebancaire/{self.compte.pk}/change/")
+        self.assertContains(r, 'name="regles-0-rubrique"')
+        self.assertContains(r, 'optgroup label="LMNP, société : rubrique comptable"')
+        self.assertContains(r, 'optgroup label="Location nue : ligne de la 2044 / 2072"')
+        self.assertContains(r, '<option value="assurance_pret" selected>')
+        self.assertContains(r, "« ADIS » → Dépense de ce bien · Assurance et frais de prêt")
+
+    def test_categorie_de_la_regle_l_emporte(self):
+        self.regle(self.lmnp, "assurance_pret")
+        l = self.ligne()
+        p = rapprochement.proposer(l, rapprochement.Contexte(self.compte))
+        self.assertEqual((p.nature, p.rubrique, p.certitude), ("depense", "assurance_pret", rapprochement.SURE))
+        rapprochement.appliquer(l, p)
+        self.assertEqual(PieceComptable.objects.get().rubrique, "assurance_pret")
+
+    @override_settings(PRIVE_ROOT="/tmp/test-regle-categorie")
+    def test_categorie_de_la_regle_l_emporte_sur_la_facture_jointe(self):
+        self.regle(self.lmnp, "assurance_pret")
+        l = self.ligne()
+        with mock.patch("patrimoine.lecture_factures.texte_pdf", return_value="ADIS\nCotisation d'assurance\nTotal 18,40 €"):
+            self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "joindre", "ligne": l.pk, "piece": SimpleUploadedFile("a.pdf", b"%PDF fictif")}, follow=True)
+        self.assertEqual(PieceComptable.objects.get().rubrique, "assurance_pret")
+
+    def test_lecture_assurance_emprunteur_avant_pno(self):
+        from .lecture_factures import analyser
+
+        texte = "ADIS\nAssurance des emprunteurs\nCotisation d'assurance du mois\nTotal 18,40 €"
+        self.assertEqual(analyser(texte, par_rubrique=True)["rubrique"], "assurance_pret")
+        self.assertEqual(analyser(texte)["ligne"], "17")
+
+    def test_categorie_controlee_selon_le_bien(self):
+        f = RegleRapprochementForm({"compte": self.compte.pk, "motif": "ADIS", "action": A.DEPENSE, "bien": self.lmnp.pk,
+                                    "rubrique": "17"})
+        self.assertFalse(f.is_valid())
+        self.assertIn("LMNP, société", str(f.errors["rubrique"]))
+        f = RegleRapprochementForm({"compte": self.compte.pk, "motif": "ADIS", "action": A.DEPENSE, "bien": self.nu.pk,
+                                    "rubrique": "17"})
+        self.assertTrue(f.is_valid(), f.errors)
+        self.assertEqual(str(f.save()), "« ADIS » → Dépense de ce bien · 17 · Intérêts et frais d'emprunt, assurance emprunteur (hors échéancier du prêt)")
+
+    def test_changer_la_categorie_recode_les_depenses_deja_creees(self):
+        regle = self.regle(self.lmnp, "pno")
+        l = self.ligne()
+        rapprochement.appliquer(l, rapprochement.proposer(l, rapprochement.Contexte(self.compte)))
+        self.assertEqual(PieceComptable.objects.get().rubrique, "pno")
+        r = self.client.post(f"/admin/patrimoine/reglerapprochement/{regle.pk}/change/",
+                             {"compte": self.compte.pk, "motif": "ADIS", "action": A.DEPENSE, "bien": self.lmnp.pk,
+                              "rubrique": "assurance_pret"}, follow=True)
+        self.assertContains(r, "1 dépense(s) déjà créée(s) passée(s) en « Assurance et frais de prêt »")
+        self.assertEqual(PieceComptable.objects.get().rubrique, "assurance_pret")
+
+    def test_alerte_doublon_si_le_pret_compte_deja_l_assurance(self):
+        self.regle(self.lmnp, "assurance_pret")
+        pret = Pret.objects.create(proprietaire=self.proprio, bien=self.lmnp, banque="Banque", reference="P1", montant=D("100000"),
+                                   taux=D("2"), duree_mois=240, date_premiere_echeance=date(2026, 1, 5), assurance_mensuelle=D("18.40"))
+        l = self.ligne()
+        ctx = rapprochement.Contexte(self.compte)
+        alertes = rapprochement.controles(l, rapprochement.proposer(l, ctx), ctx)
+        self.assertTrue(any("compte déjà une assurance" in a for a in alertes), alertes)
+        pret.assurance_mensuelle = D(0)
+        pret.save()
+        alertes = rapprochement.controles(l, rapprochement.proposer(l, ctx), ctx)
+        self.assertFalse(any("compte déjà une assurance" in a for a in alertes), alertes)
