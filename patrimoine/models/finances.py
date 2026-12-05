@@ -928,3 +928,39 @@ class ClotureSaisie(models.Model):
     @classmethod
     def active_de(cls, code, annee):
         return cls.objects.filter(dossier=code, annee=annee, active=True).first()
+
+
+class FactureNonParvenue(models.Model):
+    """Facture non parvenue (compte 408100) d'un dossier qui tient une comptabilité d'engagement (LMNP, sociétés) :
+    une charge de l'exercice dont la facture n'est pas encore arrivée au 31/12 (honoraires du comptable, eau, ménage…).
+    Elle compte dans les charges de l'exercice (rubrique choisie) et en dette fournisseur au bilan du 31/12 ; elle est
+    extournée au 1er janvier suivant, pour que la vraie facture, saisie l'année d'après, ne soit pas comptée deux fois.
+    Si la vraie facture rattachée est datée de l'exercice lui-même, elle suffit : la facture non parvenue ne compte plus."""
+
+    dossier = models.CharField(max_length=30, help_text="Code du dossier : 2031 ou societe-<id>")
+    annee = models.PositiveSmallIntegerField("exercice")
+    date = models.DateField("date de la charge", help_text="Date de la prestation ; le 31/12 si elle couvre l'année")
+    rubrique = models.CharField("catégorie", max_length=15)
+    fournisseur = models.CharField(max_length=150)
+    libelle = models.CharField("objet", max_length=200, blank=True)
+    montant = models.DecimalField("montant TTC (€)", max_digits=10, decimal_places=2)
+    bien = models.ForeignKey(Bien, null=True, blank=True, on_delete=models.PROTECT, related_name="factures_non_parvenues",
+                             help_text="Vide : charge commune du dossier (rattachée au premier bien)")
+    facture = models.ForeignKey(PieceComptable, null=True, blank=True, on_delete=models.SET_NULL, related_name="fnp",
+                                verbose_name="facture reçue", help_text="La vraie facture, quand elle est arrivée")
+    creee_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "facture non parvenue"
+        verbose_name_plural = "factures non parvenues"
+        ordering = ["-annee", "fournisseur", "pk"]
+
+    def __str__(self):
+        return f"FNP {self.annee} – {self.fournisseur} – {self.montant} €"
+
+    @property
+    def neutralisee(self):
+        """La vraie facture rattachée est datée de l'exercice (ou avant) : elle compte déjà dans l'exercice."""
+        f = self.facture
+        jour = f and (f.mois_concerne or f.date or f.date_paiement)
+        return bool(jour and jour.year <= self.annee)
