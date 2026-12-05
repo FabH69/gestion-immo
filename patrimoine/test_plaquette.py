@@ -261,7 +261,9 @@ class DiffereTests(PlaquetteBase):
         for jour, m in self.pret.interets_courus():
             par_an[jour.year] = par_an.get(jour.year, D(0)) + m
         self.assertEqual(par_an, {2024: D("6311.70"), 2025: D("14391.88")})  # payés 7 441,56 + capitalisés 6 950,32
-        self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["financieres"], D("14391.88") + 12 * D("54.50"))
+        t = pq.calculer(self.dossier, 2025)["t"]
+        self.assertEqual(t["financieres"], D("14391.88"))
+        self.assertEqual(t["externes"], 12 * D("54.50"))  # assurance emprunteur : 616, charges externes
 
     def test_bilan_emprunt_avec_interets_capitalises_et_courus(self):
         b = pq.calculer(self.dossier, 2025)["bilan"]
@@ -371,3 +373,16 @@ class SaisieIncompleteTests(PlaquetteBase):
         self.assertEqual((m["nb_lignes"], m["nb_factures"]), (0, 1))
         self.assertContains(self.client.get(self.url), "1 facture déposée pas encore classée")
         self.assertEqual(self.editer().status_code, 302)
+
+    def test_premiere_annee_loyer_de_decembre_d_avant_recu_en_janvier(self):
+        from .models import Bail, Echeance, Versement
+
+        bail = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=date(2024, 1, 1), loyer_hc=D(800))
+        dec = Echeance.objects.create(bail=bail, periode=date(2024, 12, 1), loyer_hc=D(800), date_exigibilite=date(2024, 12, 5))
+        Versement.objects.create(bail=bail, date=date(2025, 1, 8), montant=D(800)).repartir([(dec, D(800))])
+        # 2025 = 1re année de l'appli (bilan d'ouverture 2025) : ce loyer n'est dans aucun bilan, il compte en 2025
+        from . import lmnp
+
+        self.assertEqual(sum(r["montant"] for r in lmnp._recettes_baux(self.lot, 2025) if "encaissés" in r["libelle"]), D(800))
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2024, rubrique=R.CAPITAUX, libelle="Capital", montant=D(1000))
+        self.assertFalse(any("encaissés" in r["libelle"] for r in lmnp._recettes_baux(self.lot, 2025)))

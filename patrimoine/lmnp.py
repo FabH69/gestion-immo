@@ -2,6 +2,8 @@
 from datetime import date
 from decimal import Decimal
 
+from django.db.models import Q
+
 from .models import ChargeLMNP, EncaissementLCD, Lot, Paiement
 
 ZERO = Decimal(0)
@@ -20,6 +22,18 @@ def _a_un_bail_dans_l_annee(lot, annee):
         .filter(Q(date_fin__isnull=True) | Q(date_fin__gte=date(annee, 1, 1))).exists()
 
 
+def _premiere_annee(lot, annee):
+    """L'année est la 1re tenue dans l'appli pour le dossier du bien : bilan d'ouverture saisi pour elle, aucun avant."""
+    from . import dossiers
+    from .models import LigneBilanOuverture
+
+    d = dossiers.dossier_du_bien(lot.bien_id)
+    if d is None:
+        return False
+    annees = set(LigneBilanOuverture.objects.filter(dossier=d["code"]).values_list("annee", flat=True))
+    return annee in annees and min(annees) == annee
+
+
 def _recettes_baux(lot, annee):
     """Loyers des baux : paiements enregistrés, complétés mois par mois par le suivi repris (comme l'état des loyers
     encaissés et la 2072). Sans aucun paiement ni suivi repris, estimation selon les baux."""
@@ -29,10 +43,15 @@ def _recettes_baux(lot, annee):
     recettes = []
     # BIC (engagement) : un loyer compte l'année du mois loué, même payé plus tard (décembre versé en janvier → décembre ;
     # au bilan, c'est une créance au 31/12)
-    paiements = list(Paiement.objects.filter(echeance__bail__lot=lot, echeance__periode__year=annee).select_related("echeance"))
+    # 1re année tenue dans l'appli (bilan d'ouverture repris du comptable, sans créance pour ces loyers) : les loyers
+    # d'avant reçus dans l'année comptent aussi, sinon ils ne seraient comptés nulle part
+    q = Q(echeance__periode__year=annee)
+    if _premiere_annee(lot, annee):
+        q |= Q(date__year=annee, echeance__periode__lt=date(annee, 1, 1))
+    paiements = list(Paiement.objects.filter(q, echeance__bail__lot=lot).select_related("echeance"))
     historiques = list(EncaissementHistorique.objects.filter(lot=lot, mois__year=annee))
     if paiements:
-        payes = {p.echeance.periode.month for p in paiements}
+        payes = {p.echeance.periode.month for p in paiements if p.echeance.periode.year == annee}
         recettes.append(_ligne("Loyers et charges encaissés", sum((p.montant for p in paiements), ZERO),
                                f"Paiements enregistrés ({_nb_mois(payes)})"))
         repris = [h for h in historiques if h.mois.month not in payes]

@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
-from patrimoine import plaquette
+from patrimoine import dossiers, plaquette
 from patrimoine.management.commands.reprendre_bilan_ouverture import trouver_dossier
 
 SEUIL = Decimal("1.00")  # en dessous : arrondis
@@ -39,6 +39,32 @@ def valeurs_appli(dossier, annee):
     }, c
 
 
+def detail_ca(dossier, annee):
+    """Lignes de recettes de chaque lot avec leur source, et pour la courte durée les mois sans rien (ni encaissement
+    saisi, ni réservation importée) : ce sont les fichiers Airbnb / Booking ou les relevés de conciergerie qui manquent."""
+    from patrimoine import lmnp
+    from patrimoine.lcd import suivi_annuel
+    from patrimoine.models import EncaissementLCD
+
+    noms = "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.".split()
+    out = []
+    for bien in dossiers.biens(dossier, annee):
+        for lot in bien.lots.all():
+            courte = lot.exploitation == "courte" or lot.reservations_lcd.exists()
+            recettes = lmnp._recettes_baux(lot, annee) if not courte or lmnp._a_un_bail_dans_l_annee(lot, annee) else []
+            if courte:
+                recettes += lmnp._courte_duree(lot, annee)[0]
+            out.append(f"  {bien} › {lot.designation} : {_fr(sum((Decimal(r['montant']) for r in recettes), Decimal(0)))}")
+            for r in recettes:
+                out.append(f"      {r['libelle'][:50]:<50} {_fr(Decimal(r['montant'])):>12}  ({r['source']})")
+            if courte:
+                saisis = set(EncaissementLCD.objects.filter(lot=lot, mois__year=annee).values_list("mois__month", flat=True))
+                vides = [noms[m["mois"] - 1] for m in suivi_annuel(lot, annee) if m["mois"] not in saisis and not m["brut"]]
+                if vides:
+                    out.append(f"      ⚠ mois sans encaissement ni réservation : {', '.join(vides)}")
+    return out
+
+
 def comparer(donnees, sortie=print):
     d = trouver_dossier(donnees.get("dossier") or donnees["societe"])
     annee = int(donnees["annee"])
@@ -60,6 +86,9 @@ def comparer(donnees, sortie=print):
             sortie(f"  {libelle[:62]:<62} {_fr(ref):>13} {_fr(val):>13} {_fr(ecart):>11}{marque}")
             if marque:
                 ecarts.append((partie, cle, libelle, ref, val, ecart))
+    sortie("\nDÉTAIL DE L'APPLI (chiffre d'affaires par lot et source)")
+    for ligne in detail_ca(d, annee):
+        sortie(ligne)
     sortie("\nDÉTAIL DE L'APPLI (charges par rubrique)")
     for x in c["t"].get("detail", []):
         sortie(f"  {x['libelle'][:62]:<62} {_fr(x['montant']):>13}  → {x['poste']}")

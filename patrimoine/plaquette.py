@@ -25,9 +25,10 @@ R = LigneBilanOuverture.Rubrique
 POSTES = OrderedDict([
     ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
-                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre"])),
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
+                   "assurance_pret"])),  # assurance emprunteur : 616 assurances (charges externes), pas une charge financière
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
-    ("financieres", ("Intérêts et frais d'emprunt", ["interets_pret", "assurance_pret"])),
+    ("financieres", ("Intérêts des emprunts", ["interets_pret"])),
 ])
 RUBRIQUE_POSTE = {r: p for p, (_, rs) in POSTES.items() for r in rs}
 # produits saisis en factures (montants négatifs dans le récapitulatif) : AirCover / indemnités d'assurance (758, autres

@@ -155,6 +155,19 @@ class ComparerPlaquetteTests(RepriseJsonTests):
         self.assertNotIn("dotations", postes)  # 11 297,30 des deux côtés
         self.assertIn("ca", postes)  # aucune recette saisie dans ce test
 
+    def test_mois_de_courte_duree_manquants(self):
+        from .management.commands.comparer_plaquette import detail_ca
+        from .models import EncaissementLCD
+
+        lot = self.bien.lots.get()
+        lot.exploitation = "courte"
+        lot.save()
+        for m in range(1, 11):  # novembre et décembre manquent
+            EncaissementLCD.objects.create(lot=lot, mois=date(2025, m, 1), ca=D(1000))
+        texte = "\n".join(detail_ca(dossiers.trouver(self.code), 2025))
+        self.assertIn("10 000,00", texte)
+        self.assertIn("mois sans encaissement ni réservation : nov., déc.", texte)
+
     def test_commande(self):
         out = io.StringIO()
         call_command("comparer_plaquette", str(self.REF), stdout=out)
