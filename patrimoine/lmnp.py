@@ -27,10 +27,12 @@ def _recettes_baux(lot, annee):
     from .models import EncaissementHistorique
 
     recettes = []
-    paiements = list(Paiement.objects.filter(echeance__bail__lot=lot, date__year=annee))
+    # BIC (engagement) : un loyer compte l'année du mois loué, même payé plus tard (décembre versé en janvier → décembre ;
+    # au bilan, c'est une créance au 31/12)
+    paiements = list(Paiement.objects.filter(echeance__bail__lot=lot, echeance__periode__year=annee).select_related("echeance"))
     historiques = list(EncaissementHistorique.objects.filter(lot=lot, mois__year=annee))
     if paiements:
-        payes = {p.date.month for p in paiements}
+        payes = {p.echeance.periode.month for p in paiements}
         recettes.append(_ligne("Loyers et charges encaissés", sum((p.montant for p in paiements), ZERO),
                                f"Paiements enregistrés ({_nb_mois(payes)})"))
         repris = [h for h in historiques if h.mois.month not in payes]

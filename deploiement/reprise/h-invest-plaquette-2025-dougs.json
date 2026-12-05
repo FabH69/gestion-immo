@@ -2,6 +2,10 @@
   "_source": "Plaquette Dougs 2025 de la SARL H INVEST (comptes annuels du 01/01/2025 au 31/12/2025, détail des comptes au centime).",
   "societe": "INVEST",
   "annee": 2025,
+  "ecarts_attendus": [
+    "CA et créances : loyers de décembre 2025 reçus en janvier 2026, mis en créances clients par l'appli, comptés en 2026 par Dougs (choix validé le 04/12/2026). L'écart s'annule en 2026.",
+    "Fiscalité : l'appli applique le plafond de l'article 39 C strictement (0 amortissement déduit), Dougs en a déduit 591,30."
+  ],
   "resultat": {
     "ca": ["Chiffre d'affaires (706 16 908,17 + 708 1 148,65)", "18056.82"],
     "achats": ["Achats (606100 énergie 662,66 + 606300 petits équipements 318,80)", "981.46"],

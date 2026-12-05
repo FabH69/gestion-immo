@@ -64,6 +64,10 @@ def comparer(donnees, sortie=print):
     for x in c["t"].get("detail", []):
         sortie(f"  {x['libelle'][:62]:<62} {_fr(x['montant']):>13}  → {x['poste']}")
     sortie(f"\n{len(ecarts)} écart(s) d'au moins {SEUIL} €." if ecarts else "\nAucun écart : l'appli colle avec le comptable.")
+    if donnees.get("ecarts_attendus"):
+        sortie("\nÉCARTS ATTENDUS (connus et acceptés)")
+        for e in donnees["ecarts_attendus"]:
+            sortie(f"  - {e}")
     return ecarts
 
 

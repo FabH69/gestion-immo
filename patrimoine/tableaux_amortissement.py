@@ -32,7 +32,8 @@ def lire_ligne(texte):
         # Caisse d'Épargne : échéance, capital, intérêts, accessoires, capital restant dû…
         if a[0] == 0:
             return None  # ligne de mise en place sans montant
-        return {"rang": int(rang) if rang else None, "date": d, "capital": a[1], "interets": a[2], "assurance": a[3], "restant": a[4]}
+        return {"rang": int(rang) if rang else None, "date": d, "capital": a[1], "interets": a[2], "assurance": a[3], "restant": a[4],
+                "reportes": a[5]}
     if len(a) >= 5 and a[1] + a[2] + a[3] == a[4]:
         # Crédit Mutuel : capital avant l'échéance, capital, intérêts, assurance, échéance
         return {"rang": int(rang) if rang else None, "date": d, "capital": a[1], "interets": a[2], "assurance": a[3],
@@ -100,5 +101,6 @@ def enregistrer(pret, lignes):
     pret.lignes.all().delete()
     LigneEcheancier.objects.bulk_create([
         LigneEcheancier(pret=pret, rang=l["rang"], date=l["date"], capital=l["capital"], interets=l["interets"],
-                        assurance=l["assurance"] or ZERO, restant=l["restant"]) for l in lignes])
+                        assurance=l["assurance"] or ZERO, restant=l["restant"], interets_reportes=l.get("reportes") or ZERO)
+        for l in lignes])
     return len(lignes)

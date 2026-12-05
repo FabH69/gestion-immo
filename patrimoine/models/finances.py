@@ -123,7 +123,8 @@ class Pret(models.Model):
         if not self.pk:
             return []
         return [{"numero": l.rang, "date": l.date, "mensualite": l.capital + l.interets, "interets": l.interets,
-                 "capital": l.capital, "assurance": l.assurance, "restant": l.restant} for l in self.lignes.all()]
+                 "capital": l.capital, "assurance": l.assurance, "restant": l.restant, "reportes": l.interets_reportes}
+                for l in self.lignes.all()]
 
     def _echeance_courante(self):
         """Échéance habituelle du tableau de la banque : la plus fréquente des 12 prochaines (ou des dernières si le prêt
@@ -189,6 +190,33 @@ class Pret(models.Model):
                 "restant": restant,
             })
         return lignes
+
+    def interets_courus(self):
+        """Intérêts de chaque échéance en comptabilité d'engagement (LMNP, sociétés) : intérêts payés + intérêts ajoutés au
+        capital pendant un différé + variation des intérêts reportés (dus mais pas encore payés ni capitalisés).
+        Ex. différé total : rien n'est payé, les intérêts s'accumulent (reportés) puis sont ajoutés au capital ; ils sont
+        une charge de l'année où ils courent, pas de celle où ils sont payés. Liste de (date, montant)."""
+        lignes = self.echeancier()
+        if not lignes:
+            return []
+        restant = lignes[0]["restant"] + lignes[0]["capital"]
+        reportes = Decimal(0)
+        out = []
+        for l in lignes:
+            capitalises = max(Decimal(0), l["restant"] - (restant - l["capital"]))
+            r = l.get("reportes") or Decimal(0)
+            out.append((l["date"], l["interets"] + capitalises + r - reportes))
+            restant, reportes = l["restant"], r
+        return out
+
+    def interets_reportes_au(self, a_date):
+        """Intérêts reportés (courus, pas encore payés ni capitalisés) après la dernière échéance passée à cette date."""
+        r = Decimal(0)
+        for l in self.lignes_banque():
+            if l["date"] > a_date:
+                break
+            r = l["reportes"]
+        return r
 
     def capital_restant_du(self, a_date):
         """Capital restant dû après les échéances passées à cette date (incluse)."""
@@ -303,6 +331,8 @@ class LigneEcheancier(models.Model):
     interets = models.DecimalField("intérêts", max_digits=12, decimal_places=2)
     assurance = models.DecimalField("assurance et frais", max_digits=12, decimal_places=2, default=0)
     restant = models.DecimalField("capital restant dû après l'échéance", max_digits=12, decimal_places=2)
+    interets_reportes = models.DecimalField("intérêts reportés après l'échéance", max_digits=12, decimal_places=2, default=0,
+                                            help_text="Différé : intérêts dus pas encore payés ni ajoutés au capital (colonne « intérêts reportés »)")
 
     class Meta:
         verbose_name = "ligne du tableau d'amortissement"

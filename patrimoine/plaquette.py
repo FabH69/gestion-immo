@@ -207,6 +207,48 @@ def _depuis_lignes(lignes):
     return b
 
 
+def _factures_a_payer(dossier, fin):
+    from .models import PieceComptable
+
+    qs = (PieceComptable.objects.filter(bien__in=dossiers.biens(dossier), preremplie=False, date__lte=fin, date_paiement__gt=fin)
+          .exclude(rubrique__in=list(PieceComptable.PRODUITS)).exclude(montant=None))
+    return sum((p.montant for p in qs), ZERO)
+
+
+def _creances(dossier, fin):
+    """À recevoir au 31/12 : loyers de l'année payés après le 31/12, et reversement de décembre de la conciergerie
+    (courte durée, versé en janvier) pour son chiffre d'affaires. En face, les charges de décembre retenues par la
+    conciergerie (commission, frais, ménage sans facture) sont à payer. Renvoie (créances, dettes)."""
+    from .models import EncaissementLCD, Paiement, PieceComptable
+
+    biens = dossiers.biens(dossier)
+    loyers = sum((p.montant for p in Paiement.objects.filter(echeance__bail__lot__bien__in=biens, echeance__periode__lte=fin,
+                                                             date__gt=fin)), ZERO)
+    lcd_ca, lcd_charges = ZERO, ZERO
+    for e in EncaissementLCD.objects.filter(lot__bien__in=biens, mois=date(fin.year, 12, 1)).select_related("lot"):
+        lcd_ca += e.ca + e.aircover + e.regul
+        menage_facture = PieceComptable.objects.filter(bien=e.lot.bien, rubrique="menage", preremplie=False,
+                                                       date__year=fin.year, date__month=12).exists()
+        lcd_charges += e.commission + e.frais + (ZERO if menage_facture else e.menage)
+    creances = []
+    if loyers:
+        creances.append({"libelle": "Loyers de l'année payés après le 31/12", "montant": loyers})
+    if lcd_ca:
+        creances.append({"libelle": "Conciergerie : reversement de décembre à recevoir (chiffre d'affaires)", "montant": lcd_ca})
+    dettes = [{"libelle": "Conciergerie : charges de décembre (commission, ménage)", "montant": lcd_charges}] if lcd_charges else []
+    return creances, dettes
+
+
+def _depots_detenus(dossier, fin):
+    """Dépôts de garantie détenus au 31/12 (encaissements − retenues − restitutions), ou None si aucun mouvement."""
+    from .models import MouvementDepot
+
+    ms = list(MouvementDepot.objects.filter(bail__lot__bien__in=dossiers.biens(dossier), date__lte=fin))
+    if not ms:
+        return None
+    return sum((m.montant_signe for m in ms), ZERO)
+
+
 def bilan(dossier, annee, _cache=None):
     """Bilan au 31/12/annee. source : « arrete » (bilan d'ouverture de l'année suivante, celui du comptable),
     « calcule » (à partir de l'année d'avant) ou « vide » (rien avant)."""
@@ -270,6 +312,17 @@ def bilan(dossier, annee, _cache=None):
         dispo = soldes.disponibilites(dossier, annee)
         if dispo and dispo["controles"]:
             b["tresorerie"] = [{"libelle": c.compte.nom, "montant": c.final or ZERO} for c in dispo["controles"]]
+        # dettes fournisseurs : factures datées de l'année ou avant, payées après le 31/12 (les dettes du bilan d'avant
+        # sont soldées dans l'année) ; dépôts de garantie : ce que l'appli détient au 31/12 sur les baux du dossier
+        fin_annee = date(annee, 12, 31)
+        a_payer = _factures_a_payer(dossier, fin_annee)
+        b["dettes"] = [{"libelle": "Factures à payer au 31/12 (fournisseurs, factures non parvenues)", "montant": a_payer}] if a_payer else []
+        # créances : celles du bilan d'avant sont encaissées dans l'année ; restent les loyers et le reversement de décembre
+        b["creances"], dettes_lcd = _creances(dossier, fin_annee)
+        b["dettes"] += dettes_lcd
+        depots = _depots_detenus(dossier, fin_annee)
+        if depots is not None:
+            b["depots"] = [{"libelle": "Dépôts de garantie reçus des locataires", "montant": depots}] if depots else []
         # emprunts : capital restant dû des prêts de l'appli
         from .fec import _prets
 
@@ -277,6 +330,8 @@ def bilan(dossier, annee, _cache=None):
         if prets:
             fin = date(annee, 12, 31)
             b["emprunts"] = [{"libelle": str(p), "montant": p.capital_restant_du(fin)} for p in prets if p.capital_restant_du(fin)]
+            b["emprunts"] += [{"libelle": f"Intérêts courus non échus – {p}", "montant": p.interets_reportes_au(fin)}
+                              for p in prets if p.interets_reportes_au(fin)]
         b["capitaux"].append({"libelle": "Résultat de l'exercice", "montant": res_n, "genre": "resultat"})
         # équilibre : compte de l'exploitant (LMNP) ou comptes courants d'associés
         actif = immo["net"] + sum((x["montant"] for k in ("financieres", "creances", "autre_actif", "tresorerie") for x in b[k]), ZERO)
