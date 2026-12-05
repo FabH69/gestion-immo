@@ -162,11 +162,11 @@ class ComparerPlaquetteTests(RepriseJsonTests):
         lot = self.bien.lots.get()
         lot.exploitation = "courte"
         lot.save()
-        for m in range(1, 11):  # novembre et décembre manquent
+        for m in (6, 7, 8, 10):  # mis en service en juin : janvier-mai normal ; septembre, novembre et décembre manquent
             EncaissementLCD.objects.create(lot=lot, mois=date(2025, m, 1), ca=D(1000))
         texte = "\n".join(detail_ca(dossiers.trouver(self.code), 2025))
-        self.assertIn("10 000,00", texte)
-        self.assertIn("mois sans encaissement ni réservation : nov., déc.", texte)
+        self.assertIn("4 000,00", texte)
+        self.assertIn("mois sans encaissement ni réservation : sept., nov., déc.", texte)
 
     def test_commande(self):
         out = io.StringIO()

@@ -386,3 +386,19 @@ class SaisieIncompleteTests(PlaquetteBase):
         self.assertEqual(sum(r["montant"] for r in lmnp._recettes_baux(self.lot, 2025) if "encaissés" in r["libelle"]), D(800))
         LigneBilanOuverture.objects.create(dossier=self.code, annee=2024, rubrique=R.CAPITAUX, libelle="Capital", montant=D(1000))
         self.assertFalse(any("encaissés" in r["libelle"] for r in lmnp._recettes_baux(self.lot, 2025)))
+
+
+class ExtourneFnpTests(PlaquetteBase):
+    def test_facture_non_parvenue_du_bilan_d_ouverture_pas_comptee_deux_fois(self):
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.DETTES,
+                                           libelle="408100 Fournisseurs – factures non parvenues", montant=D(500))
+        self.facture("comptable", "600", jour=date(2025, 3, 10))  # honoraires 2024 facturés en 2025
+        t = pq.calculer(self.dossier, 2025)["t"]
+        self.assertEqual(t["externes"], D(100))
+        self.assertIn("extourne_fnp", [x["code"] for x in t["detail"]])
+        self.assertEqual(pq.calculer(self.dossier, 2025)["bilan"]["ecart"], 0)
+
+    def test_dette_fournisseur_ordinaire_pas_extournee(self):
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.DETTES, libelle="401 Fournisseurs", montant=D(500))
+        self.facture("comptable", "600", jour=date(2025, 3, 10))
+        self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["externes"], D(600))
