@@ -384,8 +384,13 @@ class SaisieIncompleteTests(PlaquetteBase):
         from . import lmnp
 
         self.assertEqual(sum(r["montant"] for r in lmnp._recettes_baux(self.lot, 2025) if "encaissés" in r["libelle"]), D(800))
-        LigneBilanOuverture.objects.create(dossier=self.code, annee=2024, rubrique=R.CAPITAUX, libelle="Capital", montant=D(1000))
-        self.assertFalse(any("encaissés" in r["libelle"] for r in lmnp._recettes_baux(self.lot, 2025)))
+        # 2026 sans bilan d'ouverture du comptable : le loyer de décembre 2025 reçu en janvier 2026 reste en 2025 (créance)
+        dec25 = Echeance.objects.create(bail=bail, periode=date(2025, 12, 1), loyer_hc=D(800), date_exigibilite=date(2025, 12, 5))
+        Versement.objects.create(bail=bail, date=date(2026, 1, 8), montant=D(800)).repartir([(dec25, D(800))])
+        self.assertFalse(any("encaissés" in r["libelle"] for r in lmnp._recettes_baux(self.lot, 2026)))
+        # bilan d'ouverture 2026 repris du comptable (sans cette créance) : il compte en 2026
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2026, rubrique=R.CAPITAUX, libelle="Capital", montant=D(1000))
+        self.assertEqual(sum(r["montant"] for r in lmnp._recettes_baux(self.lot, 2026) if "encaissés" in r["libelle"]), D(800))
 
 
 class ExtourneFnpTests(PlaquetteBase):
@@ -400,5 +405,32 @@ class ExtourneFnpTests(PlaquetteBase):
 
     def test_dette_fournisseur_ordinaire_pas_extournee(self):
         LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.DETTES, libelle="401 Fournisseurs", montant=D(500))
+        self.facture("comptable", "600", jour=date(2025, 3, 10))
+        self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["externes"], D(600))
+
+
+class AjustementTests(PlaquetteBase):
+    def test_ajustements_calent_le_resultat_sur_le_comptable(self):
+        from .management.commands.ajuster_sur_plaquette import ajuster
+        from .models import AjustementComptable
+
+        self.facture("taxe_fonciere", "890")
+        donnees = {"societe": "Fictive", "comptable": "Cabinet 2025", "annee": 2025, "ajustements_exclus": ["dotations", "resultat"],
+                   "resultat": {"impots": ["Impôts et taxes", "1189.08"], "ca": ["CA", "500.00"], "dotations": ["Dotations", "1"]}}
+        out = []
+        ajuster(donnees, enregistrer=False, sortie=out.append)
+        self.assertFalse(AjustementComptable.objects.exists())
+        ajuster(donnees, enregistrer=True, sortie=out.append)
+        ajuster(donnees, enregistrer=True, sortie=out.append)  # relancé : remplace, ne cumule pas
+        self.assertEqual(sorted((a.poste, a.montant) for a in AjustementComptable.objects.all()), [("ca", D(500)), ("impots", D("299.08"))])
+        calc = pq.calculer(self.dossier, 2025)
+        t = calc["t"]
+        self.assertEqual((t["impots"], t["ca"], t["dotations"]), (D("1189.08"), D(500), D(5000)))
+        self.assertIn("Ajustement selon le comptable – écart avec la plaquette Cabinet 2025", [x["libelle"] for x in t["detail"]])
+        self.assertEqual(calc["bilan"]["ecart"], 0)
+
+    def test_ligne_408_de_la_conciergerie_pas_extournee(self):
+        LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique=R.DETTES,
+                                           libelle="408100 Conciergerie : ménage de décembre à payer", montant=D("269.80"))
         self.facture("comptable", "600", jour=date(2025, 3, 10))
         self.assertEqual(pq.calculer(self.dossier, 2025)["t"]["externes"], D(600))

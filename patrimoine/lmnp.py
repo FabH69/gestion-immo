@@ -22,16 +22,16 @@ def _a_un_bail_dans_l_annee(lot, annee):
         .filter(Q(date_fin__isnull=True) | Q(date_fin__gte=date(annee, 1, 1))).exists()
 
 
-def _premiere_annee(lot, annee):
-    """L'année est la 1re tenue dans l'appli pour le dossier du bien : bilan d'ouverture saisi pour elle, aucun avant."""
+def _ouverture_du_comptable(lot, annee):
+    """Le bilan d'ouverture de l'année vient du comptable (saisi ou repris : 1re année dans l'appli, ou année calée sur
+    ses comptes) : les loyers d'avant reçus dans l'année n'y sont pas en créance, ils comptent dans l'année."""
     from . import dossiers
     from .models import LigneBilanOuverture
 
     d = dossiers.dossier_du_bien(lot.bien_id)
     if d is None:
         return False
-    annees = set(LigneBilanOuverture.objects.filter(dossier=d["code"]).values_list("annee", flat=True))
-    return annee in annees and min(annees) == annee
+    return LigneBilanOuverture.objects.filter(dossier=d["code"], annee=annee).exists()
 
 
 def _recettes_baux(lot, annee):
@@ -43,10 +43,10 @@ def _recettes_baux(lot, annee):
     recettes = []
     # BIC (engagement) : un loyer compte l'année du mois loué, même payé plus tard (décembre versé en janvier → décembre ;
     # au bilan, c'est une créance au 31/12)
-    # 1re année tenue dans l'appli (bilan d'ouverture repris du comptable, sans créance pour ces loyers) : les loyers
-    # d'avant reçus dans l'année comptent aussi, sinon ils ne seraient comptés nulle part
+    # bilan d'ouverture de l'année repris du comptable (sans créance pour ces loyers) : les loyers d'avant reçus dans
+    # l'année comptent aussi, sinon ils ne seraient comptés nulle part
     q = Q(echeance__periode__year=annee)
-    if _premiere_annee(lot, annee):
+    if _ouverture_du_comptable(lot, annee):
         q |= Q(date__year=annee, echeance__periode__lt=date(annee, 1, 1))
     paiements = list(Paiement.objects.filter(q, echeance__bail__lot=lot).select_related("echeance"))
     historiques = list(EncaissementHistorique.objects.filter(lot=lot, mois__year=annee))

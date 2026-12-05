@@ -282,6 +282,9 @@ def contexte(calc, parties=None, commentaire=None):
                    "(année de 360 jours) à partir de la mise en service.",
                    "Les intérêts d'emprunt, y compris ceux d'un différé ajoutés au capital, sont des charges financières de l'année où ils "
                    "courent ; l'assurance emprunteur est une charge externe."]
+    if t.get("ajustements"):
+        c["regles"].append("Écritures d'ajustement passées pour caler l'exercice sur les comptes du comptable (pièces absentes de "
+                           "l'appli) : " + " ; ".join(f"{a['libelle']} {a['montant']:+.2f} €".replace(".", ",") for a in t["ajustements"]) + ".")
     if not fisc["ir"]:
         c["regles"][0] += " La société est soumise à l'impôt sur les sociétés."
     elif not lmnp:

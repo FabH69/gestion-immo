@@ -28,8 +28,8 @@ def valeurs_appli(dossier, annee):
     t, b, f = c["t"], c["bilan"], c["fisc"]
     p = b["postes"]
     return {
-        "resultat": {k: t.get(k, Decimal(0)) for k in ("ca", "achats", "externes", "impots", "dotations", "produits_financiers",
-                                                        "financieres", "resultat")},
+        "resultat": {k: t.get(k, Decimal(0)) for k in ("ca", "autres_produits", "achats", "externes", "impots", "dotations",
+                                                        "produits_financiers", "financieres", "resultat")},
         "bilan": {"immo_brut": b["immo"]["brut"], "immo_amort": b["immo"]["amort"], "financieres": _somme(p, "financieres"),
                   "creances": _somme(p, "creances") + _somme(p, "autre_actif"), "tresorerie": _somme(p, "tresorerie"),
                   "total_actif": b["total_actif"], "capital_social": b["capital_social"], "report": b["report"],
@@ -98,6 +98,10 @@ def comparer(donnees, sortie=print):
     sortie("\nDÉTAIL DE L'APPLI (charges par rubrique)")
     for x in c["t"].get("detail", []):
         sortie(f"  {x['libelle'][:62]:<62} {_fr(x['montant']):>13}  → {x['poste']}")
+    if c["t"].get("ajustements"):
+        sortie("\nAJUSTEMENTS SELON LE COMPTABLE (déjà passés)")
+        for a in c["t"]["ajustements"]:
+            sortie(f"  {a['libelle'][:62]:<62} {_fr(a['montant']):>13}")
     sortie(f"\n{len(ecarts)} écart(s) d'au moins {SEUIL} €." if ecarts else "\nAucun écart : l'appli colle avec le comptable.")
     if donnees.get("ecarts_attendus"):
         sortie("\nÉCARTS ATTENDUS (connus et acceptés)")

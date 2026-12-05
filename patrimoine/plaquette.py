@@ -91,12 +91,15 @@ def _dotations_bien(bien, annee, lmnp_dossier):
 def _extourne_fnp(dossier, annee):
     """Factures non parvenues (408) du bilan d'ouverture de l'année, saisi depuis le bilan du comptable."""
     lignes = LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee, rubrique=R.DETTES)
-    return sum((l.montant for l in lignes if "408" in l.libelle or "non parvenu" in l.libelle.lower()), ZERO)
+    # sauf la part de la conciergerie (ménage, commission de décembre) : elle est dans le suivi courte durée de l'année d'avant
+    return sum((l.montant for l in lignes if ("408" in l.libelle or "non parvenu" in l.libelle.lower())
+                and "conciergerie" not in l.libelle.lower()), ZERO)
 
 
-def resultat(dossier, annee):
+def resultat(dossier, annee, ajustements=True):
     """Compte de résultat de l'année : par bien et au total (CA, achats, services extérieurs, impôts, dotations,
-    charges financières, résultats intermédiaires) et le détail par rubrique."""
+    charges financières, résultats intermédiaires) et le détail par rubrique. ajustements=False : sans les écritures
+    d'ajustement selon le comptable (pour les recalculer)."""
     from .compta import detail_bien
     from .models import PieceComptable
 
@@ -122,6 +125,14 @@ def resultat(dossier, annee):
     if extourne and par_bien:
         par_bien[0]["externes"] -= extourne
         _soldes(par_bien[0])
+    # écritures d'ajustement selon le comptable (année calée sur ses comptes quand des pièces manquent)
+    from .models import AjustementComptable
+
+    ajusts = list(AjustementComptable.objects.filter(dossier=dossier["code"], annee=annee)) if ajustements and par_bien else []
+    for a in ajusts:
+        par_bien[0][a.poste] = par_bien[0].get(a.poste, ZERO) + a.montant
+    if ajusts:
+        _soldes(par_bien[0])
     total = {"ca": sum((b["ca"] for b in par_bien), ZERO), "dotations": sum((b["dotations"] for b in par_bien), ZERO)}
     for p in list(POSTES) + list(PRODUITS):
         total[p] = sum((b[p] for b in par_bien), ZERO)
@@ -132,6 +143,11 @@ def resultat(dossier, annee):
     if extourne and par_bien:
         total["detail"].append({"code": "extourne_fnp", "libelle": "Extourne des factures non parvenues du bilan d'ouverture (408)",
                                 "poste": "externes", "montant": -extourne})
+    for a in ajusts:
+        if a.poste in POSTES:
+            total["detail"].append({"code": f"ajust_{a.pk}", "libelle": f"Ajustement selon le comptable – {a.libelle}",
+                                    "poste": a.poste, "montant": a.montant})
+    total["ajustements"] = [{"poste": a.poste, "libelle": f"{a.get_poste_display()} : {a.libelle}", "montant": a.montant} for a in ajusts]
     total["produits_detail"] = [{"code": p, "libelle": lib, "montant": total[p]} for p, (lib, _) in PRODUITS.items() if total[p]]
     total["vide"] = not total["ca"] and not total["charges"] and not total["produits_exploitation"]
     return {"biens": par_bien, "total": total}

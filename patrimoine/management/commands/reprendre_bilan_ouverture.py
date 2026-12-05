@@ -99,7 +99,8 @@ def reprendre(donnees, enregistrer=False, sortie=print):
                         quoi += " (reprise retirée : l'appli calcule depuis la mise en service)"
                 immo.save()
                 sortie(f"  immo {x.get('compte', '')} {immo.designation} {valeur} € : {quoi}")
-            for i in fiches:
+            # « immobilisations_du_registre » : le registre de l'appli est déjà à jour (bilan d'une année suivante)
+            for i in [] if donnees.get("immobilisations_du_registre") else fiches:
                 if i.pk not in prises and i.mise_en_service.year <= annee:
                     sortie(f"  ⚠ fiche déjà dans le registre, absente du fichier : {i.designation} {i.valeur} € "
                            f"(en service le {i.mise_en_service:%d/%m/%Y}) : à supprimer si elle fait doublon")
