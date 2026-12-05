@@ -303,7 +303,17 @@ class RegleRapprochement(models.Model):
         ordering = ["compte", "motif"]
 
     def __str__(self):
-        return f"« {self.motif} » → {self.get_action_display()}"
+        categorie = self.libelle_rubrique
+        return f"« {self.motif} » → {self.get_action_display()}" + (f" · {categorie}" if categorie else "")
+
+    @property
+    def libelle_rubrique(self):
+        """Catégorie de la dépense choisie sur la règle, telle qu'affichée dans la liste « Catégorie » du relevé."""
+        if self.action != self.Action.DEPENSE or not self.rubrique:
+            return ""
+        from ..rapprochement import libelle_categorie
+
+        return libelle_categorie(self.bien, self.rubrique)
 
     def correspond(self, ligne):
         motif = normaliser(self.motif)
