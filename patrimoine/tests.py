@@ -4915,6 +4915,83 @@ class EvolutionDepensesTests(TestCase):
         self.assertEqual(sorted(compta.detail_bien(self.s, 2024, 12)["electricite"]), [7, 8, 9, 10, 11, 12])
         self.assertNotIn("electricite", compta.detail_bien(self.s, 2023, 12))
 
+    def test_par_mois_une_annee(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2024], sd.biens_du_perimetre())
+        lignes = {l["code"]: l["annees"][0] for l in r["lignes"]}
+        self.assertEqual(lignes["assurance"]["mois"][1], Decimal("900"))  # février : 800 (2072) + 100 (LMNP)
+        self.assertEqual(lignes["taxes"]["mois"][4], Decimal("1000"))  # mai
+        self.assertEqual(lignes["copro"]["mois"][5], Decimal("250"))  # juin, régularisation retranchée
+        self.assertEqual(lignes["gestion"]["a_l_annee"], Decimal("20"))  # forfait de 20 € : sans mois
+        self.assertTrue(r["avec_annee"])
+        # le total du mois par mois redonne le total de la vue par année
+        annuel = sd.synthese([2024], sd.biens_du_perimetre())
+        self.assertEqual(r["totaux"][0]["total"], annuel["totaux"][0])
+        self.assertEqual(r["hors"][0]["mois"][6], Decimal("400"))  # non déductible en juillet
+
+    def test_par_mois_trois_annees_au_plus(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2021, 2022, 2023, 2024], sd.biens_du_perimetre())
+        self.assertEqual(r["annees"], [2022, 2023, 2024])
+        assurance = {l["code"]: l for l in r["lignes"]}["assurance"]["annees"]
+        self.assertEqual([a["total"] for a in assurance], [Decimal("0"), Decimal("700"), Decimal("900")])
+
+    def test_par_mois_annee_en_cours_mois_futurs_vides(self):
+        from . import synthese_depenses as sd
+
+        t = timezone.localdate()
+        r = sd.par_mois([t.year], [self.a])
+        if t.month < 12:
+            self.assertIsNone(r["totaux"][0]["mois"][11])
+        self.assertIsNotNone(r["totaux"][0]["mois"][t.month - 1])
+
+    def test_page_par_mois_et_comparaison(self):
+        url = reverse("evolution_depenses")
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2024").content.decode()
+        for texte in ("Par mois", "Dépenses mois par mois · 2023, 2024", "Comparer avec", "à l'année", "févr.",
+                      "Total des dépenses", "Hors charges", 'name="vue" value="mois"'):
+            self.assertIn(texte, page)
+        # filtre bien gardé
+        page = self.client.get(f"{url}?vue=mois&annee=2024&bien={self.s.pk}").content.decode()
+        self.assertNotIn("Taxe foncière et impôts", page)
+        self.assertIn(f"bien={self.s.pk}&amp;vue=mois", page)
+        # trois comparaisons demandées : on garde l'année + 2
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2022&comparer=2021").content.decode()
+        self.assertIn("Dépenses mois par mois · 2022, 2023, 2024", page)
+
+
+    def test_detail_case_factures_et_releve(self):
+        from . import synthese_depenses as sd
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        pno = PieceComptable.objects.get(bien=self.a, libelle="PNO", date__year=2024)
+        compte = CompteBancaire.objects.create(proprietaire=self.alfab, nom="Compte SCI", mode=CompteBancaire.Mode.RELEVE)
+        LigneReleve.objects.create(compte=compte, date=date(2024, 2, 3), libelle="PRLV ASSUREUR", montant=Decimal("-800"), piece=pno)
+        d = sd.detail_case(sd.biens_du_perimetre(), 2024, 2, "assurance")
+        self.assertEqual(d["total"], Decimal("900"))
+        self.assertEqual(sorted(l["montant"] for l in d["lignes"]), [Decimal("100"), Decimal("800")])
+        self.assertEqual(d["autres"], [])
+        # forfait de 20 € : pas une facture, montré dans « autres sources »
+        d = sd.detail_case([self.a], 2024, 0, "gestion")
+        self.assertEqual(d["lignes"], [])
+        self.assertEqual(d["autres"][0]["montant"], Decimal("20"))
+        self.assertIn("Forfait", d["autres"][0]["sources"][0][0])
+        # tout le mois de juillet : le non déductible n'est pas une dépense, il est dans « hors »
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "tout")["total"], Decimal("0"))
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "hors")["total"], Decimal("400"))
+        # page : lien vers la fiche de la facture et vers la ligne du relevé
+        page = self.client.get(f"{reverse('evolution_depenses_detail')}?annee=2024&mois=2&nature=assurance").content.decode()
+        self.assertIn("Assurance propriétaire (PNO) · février 2024", page)
+        self.assertIn(reverse("admin:patrimoine_piececomptable_change", args=[pno.pk]), page)
+        self.assertIn(f"compte={compte.pk}&amp;an=2024&amp;onglet=toutes&amp;q=800", page)
+        self.assertIn("pas rapprochée", page)  # la PNO du studio
+        # le tableau mois par mois pointe vers ce détail, filtres compris
+        page = self.client.get(f"{reverse('evolution_depenses')}?vue=mois&annee=2024&bien={self.a.pk}").content.decode()
+        self.assertIn(f"detail/?bien={self.a.pk}&amp;nature=assurance&amp;annee=2024&amp;mois=2", page)
+
+
 class BlocComptaAccueilTests(TestCase):
     """Tableau de bord : bloc « Comptabilité à faire » avec un lien vers le dossier concerné, masqué quand tout est à jour."""
 

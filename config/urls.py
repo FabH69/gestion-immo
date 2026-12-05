@@ -96,6 +96,7 @@ urlpatterns = [
     path("comptabilite/ma-declaration-de-revenus/", views.declaration_revenus, name="declaration_revenus"),
     path("comptabilite/ma-declaration-de-revenus/detail/", views.declaration_revenus_detail, name="declaration_revenus_detail"),
     path("comptabilite/evolution-des-depenses/", views.evolution_depenses, name="evolution_depenses"),
+    path("comptabilite/evolution-des-depenses/detail/", views.evolution_depenses_detail, name="evolution_depenses_detail"),
     path("maison/", views.ma_maison, name="ma_maison"),
     path("maison/entretien/<int:pk>/fait/", views.maison_entretien_fait, name="maison_entretien_fait"),
     path("maison/fiches/", views.maison_fiches, name="maison_fiches"),

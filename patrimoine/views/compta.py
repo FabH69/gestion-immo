@@ -1,6 +1,7 @@
 """Comptabilité par régime : récapitulatifs par rubrique (LMNP, société), récapitulatif 2044 et contrôle des factures
 de la conciergerie."""
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -351,9 +352,12 @@ def evolution_depenses(request):
 
     t = timezone.localdate().year
 
+    def entier_valeur(v, t):
+        return int(v) if v.isdigit() and t - 15 <= int(v) <= t else None
+
     def entier(nom, defaut):
-        v = request.GET.get(nom, "")
-        return int(v) if v.isdigit() and t - 15 <= int(v) <= t else defaut
+        v = entier_valeur(request.GET.get(nom, ""), t)
+        return defaut if v is None else v
 
     fin = entier("fin", t - 1)  # par défaut la dernière année complète : l'année en cours fausserait l'écart
     debut = min(entier("debut", fin - 3), fin)
@@ -368,9 +372,57 @@ def evolution_depenses(request):
     biens = sd.biens_du_perimetre(dossier, proprietaire, bien)
     contexte = {"dossiers": liste, "dossier": dossier, "proprietaires": proprietaires, "proprietaire": proprietaire,
                 "biens_choix": biens_choix, "bien": bien, "debut": annees[0], "fin": fin, "choix_annees": range(t, t - 16, -1),
-                "biens": biens, **sd.synthese(annees, biens)}
+                "biens": biens}
+    # vue « Par mois » : une année choisie, mois par mois, et jusqu'à 2 autres années en comparaison (3 au plus)
+    vue = "mois" if request.GET.get("vue") == "mois" else "annees"
+    filtres = {k: request.GET[k] for k in ("dossier", "proprietaire", "bien") if request.GET.get(k)}
+    contexte["lien_annees"] = "?" + urlencode(filtres)
+    contexte["lien_mois"] = "?" + urlencode({**filtres, "vue": "mois"})
+    contexte["lien_detail"] = reverse("evolution_depenses_detail") + "?" + urlencode(filtres)
+    if vue == "mois":
+        annee = entier("annee", t)
+        comparer = []
+        for v in request.GET.getlist("comparer")[:sd.MAX_ANNEES_COMPAREES - 1]:
+            a = entier_valeur(v, t)
+            if a is not None and a != annee and a not in comparer:
+                comparer.append(a)
+        comparer += [None] * (sd.MAX_ANNEES_COMPAREES - 1 - len(comparer))
+        contexte.update({"vue": "mois", "annee": annee, "comparer": comparer,
+                         **sd.par_mois([annee] + [a for a in comparer if a], biens)})
+    else:
+        contexte.update({"vue": "annees", **sd.synthese(annees, biens)})
     return render(request, "patrimoine/evolution_depenses.html",
                   {**admin.site.each_context(request), **contexte, "title": "Évolution des dépenses"})
+
+
+@staff_member_required
+def evolution_depenses_detail(request):
+    """Évolution des dépenses › Par mois : ce qui compose une case (catégorie × mois × année) — les factures, avec un lien
+    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts, estimations…)."""
+    from .. import dossiers, synthese_depenses as sd
+    from ..models import Proprietaire
+
+    t = timezone.localdate().year
+    a = request.GET.get("annee", "")
+    annee = int(a) if a.isdigit() and t - 15 <= int(a) <= t else t
+    m = request.GET.get("mois", "")
+    mois = int(m) if m.isdigit() and 0 <= int(m) <= 12 else None
+    natures = {code: libelle for code, libelle, _, _ in sd.NATURES} | {"hors": sd.HORS[1], "tout": "Toutes les dépenses"}
+    code = request.GET.get("nature") if request.GET.get("nature") in natures else "tout"
+    dossier = dossiers.trouver(request.GET.get("dossier"))
+    tous_biens = sd.biens_du_perimetre(dossier)
+    proprietaire = next((b.proprietaire for b in tous_biens if str(b.proprietaire_id) == request.GET.get("proprietaire")), None)
+    bien = next((b for b in tous_biens if str(b.pk) == request.GET.get("bien")
+                 and (proprietaire is None or b.proprietaire_id == proprietaire.pk)), None)
+    biens = sd.biens_du_perimetre(dossier, proprietaire, bien)
+    filtres = {k: request.GET[k] for k in ("dossier", "proprietaire", "bien") if request.GET.get(k)}
+    periode = "toute l'année" if mois is None else "sans mois (à l'année)" if mois == 0 else compta.MOIS[mois - 1]
+    contexte = {"annee": annee, "mois": mois, "periode": periode, "libelle": natures[code], "code": code,
+                "perimetre": bien.nom if bien else proprietaire.nom if proprietaire else dossier["titre"] if dossier else "tous les biens",
+                "retour": reverse("evolution_depenses") + "?" + urlencode({**filtres, "vue": "mois", "annee": annee}),
+                "ici": request.get_full_path(), **sd.detail_case(biens, annee, mois, code)}
+    return render(request, "patrimoine/evolution_depenses_detail.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{natures[code]} · {periode} {annee}"})
 
 
 @staff_member_required

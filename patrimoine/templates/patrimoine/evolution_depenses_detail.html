@@ -1,0 +1,52 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+table.tab-det { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.tab-det th { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--body-quiet-color); padding: 6px 8px; border-bottom: 1px solid var(--border-color); background: none; text-align: left; }
+table.tab-det td { padding: 8px; border-bottom: 1px solid var(--hairline-color); vertical-align: top; }
+table.tab-det .mt { text-align: right; white-space: nowrap; }
+table.tab-det tr.total-det td { font-weight: 700; border-top: 2px solid var(--border-color); }
+.sans-releve { color: var(--body-quiet-color); font-size: .82rem; }
+@media (max-width: 767px) { table.tab-det .bien-det { display: none; } table.tab-det td, table.tab-det th { padding: 7px 4px; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ retour }}">Évolution des dépenses</a> › Détail</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ libelle }} · {{ periode }} {{ annee }}</h1></div>
+<p><a href="{{ retour }}">← Retour au tableau mois par mois</a> · {{ perimetre }}</p>
+
+<section class="bloc-d">
+  <h2>Factures{% if lignes %} ({{ lignes|length }}){% endif %}</h2>
+  {% if lignes %}
+  <div style="overflow-x:auto">
+  <table class="tab-det">
+    <thead><tr><th>Date</th><th>Facture</th><th class="bien-det">Bien</th><th>Relevé de banque</th><th class="mt">Montant</th></tr></thead>
+    <tbody>
+    {% for l in lignes %}<tr>
+      <td>{{ l.piece.date_paiement|default:l.piece.date|date:"d/m/Y" }}</td>
+      <td><a href="{% url 'admin:patrimoine_piececomptable_change' l.piece.pk %}?next={{ ici|urlencode }}">{% if l.piece.fournisseur %}{{ l.piece.fournisseur }} – {% endif %}{{ l.piece.libelle|default:"Facture" }}</a>{% if l.piece.fichier %} 📎{% endif %}</td>
+      <td class="bien-det">{{ l.bien.nom }}</td>
+      <td>{% for r in l.releve %}<a href="{% url 'releve_banque' %}?compte={{ r.compte_id }}&amp;an={{ r.date.year }}&amp;onglet=toutes&amp;q={{ r.montant|stringformat:'s'|cut:'-' }}">{{ r.date|date:"d/m/Y" }} · {{ r.compte }}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="sans-releve">pas rapprochée</span>{% endfor %}</td>
+      <td class="mt">{{ l.montant|floatformat:"2g" }} €</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p>Aucune facture pour cette case.</p>{% endif %}
+</section>
+
+{% if autres %}
+<section class="bloc-d">
+  <h2>Autres sources</h2>
+  <table class="tab-det">
+    <thead><tr><th>Bien</th><th>D'où vient le montant</th><th class="mt">Montant</th></tr></thead>
+    <tbody>
+    {% for a in autres %}<tr><td>{{ a.bien.nom }}</td>
+      <td>{% for libelle, url in a.sources %}{% if url %}<a href="{{ url }}">{{ libelle }}</a>{% else %}{{ libelle }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}Écart d'arrondi ou montant déclaré à l'année{% endfor %}</td>
+      <td class="mt">{{ a.montant|floatformat:"2g" }} €</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<table class="tab-det"><tbody><tr class="total-det"><td>Total de la case</td><td class="mt">{{ total|floatformat:"2g" }} €</td></tr></tbody></table>
+{% endblock %}
