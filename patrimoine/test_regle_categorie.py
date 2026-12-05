@@ -100,3 +100,30 @@ class RegleCategorieTests(TestCase):
         pret.save()
         alertes = rapprochement.controles(l, rapprochement.proposer(l, ctx), ctx)
         self.assertFalse(any("compte déjà une assurance" in a for a in alertes), alertes)
+
+    def _alerte(self):
+        l = self.ligne()
+        ctx = rapprochement.Contexte(self.compte)
+        return " ".join(a for a in rapprochement.controles(l, rapprochement.proposer(l, ctx), ctx) if "compte déjà une assurance" in a)
+
+    def test_alerte_dit_si_l_assurance_vient_du_pourcentage(self):
+        self.regle(self.lmnp, "assurance_pret")
+        Pret.objects.create(proprietaire=self.proprio, bien=self.lmnp, banque="Caisse", reference="P2", montant=D("92234"),
+                            taux=D("1.5"), duree_mois=240, date_premiere_echeance=date(2026, 1, 10), taux_assurance=D("0.36"))
+        alerte = self._alerte()
+        self.assertIn("assurance en % du capital restant dû » (0,36 %)", alerte)
+        self.assertIn("videz ce %", alerte)
+
+    def test_alerte_dit_si_l_assurance_vient_du_tableau_de_la_banque(self):
+        from .models import LigneEcheancier
+
+        self.regle(self.lmnp, "assurance_pret")
+        pret = Pret.objects.create(proprietaire=self.proprio, bien=self.lmnp, banque="Caisse", reference="P3", montant=D("92234"),
+                                   taux=D("1.5"), duree_mois=240, date_premiere_echeance=date(2026, 1, 10))
+        LigneEcheancier.objects.create(pret=pret, rang=3, date=date(2026, 3, 10), capital=D("300"), interets=D("110"),
+                                       assurance=D("18.40"), restant=D("91000"))
+        alerte = self._alerte()
+        self.assertIn("(18,40 € le 10/03/2026)", alerte)
+        self.assertIn("tableau de la banque importé (colonne assurance)", alerte)
+        LigneEcheancier.objects.filter(pret=pret).update(assurance=0)
+        self.assertEqual(self._alerte(), "")
