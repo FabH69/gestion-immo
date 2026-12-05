@@ -49,6 +49,10 @@ fi
 if [ -f donnees/Copro.csv ] && [ ! -f "$HOME/.gestion-immo-syndics-importes" ]; then
   "$VENV/bin/python" manage.py importer_airtable --copros donnees/Copro.csv --appliquer | tail -1 && touch "$HOME/.gestion-immo-syndics-importes"
 fi
+# factures de conciergerie importées avant que leur modèle soit reconnu : relues et réparties une seule fois
+if [ ! -f "$HOME/.gestion-immo-conciergerie-relue" ]; then
+  "$VENV/bin/python" manage.py relire_conciergerie --appliquer | tail -1 && touch "$HOME/.gestion-immo-conciergerie-relue"
+fi
 # mises à jour de données ponctuelles (ne créent que ce qui manque)
 for maj in donnees/maj_*.py; do
   [ -f "$maj" ] && { une_fois "$maj" "$VENV/bin/python" manage.py shell -c "exec(open('$maj', encoding='utf-8').read())" || echo "    ATTENTION : $maj n'a pas pu s'appliquer (il sera retenté à la prochaine mise à jour)"; }

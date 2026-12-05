@@ -2932,6 +2932,45 @@ class ComptaEtConciergerieTests(TestCase):
         autre.refresh_from_db()
         self.assertEqual((autre.rubrique, autre.montant), ("entretien", Decimal("80.00")))
 
+    def test_facture_mal_lue_relue_au_rapprochement_et_par_la_commande(self):
+        """Facture de conciergerie importée avant que son modèle soit reconnu (fournisseur « MMA » du pied de page, un seul
+        montant en Ménage) : valider le virement du relevé la relit et la répartit ; la commande relire_conciergerie fait
+        de même pour celles qui attendent encore."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from . import rapprochement
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        ancienne = PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 11-26", montant=Decimal("421.00"), rubrique="menage",
+                                                 fournisseur="MMA", date=date(2026, 11, 30), fichier=self.pdf(FACTURE_CONCIERGERIE_MOIS, "f169.pdf"))
+        compte = CompteBancaire.objects.create(proprietaire=self.bien.proprietaire, nom="Compte", mode=CompteBancaire.Mode.RELEVE)
+        ligne = LigneReleve.objects.create(compte=compte, date=date(2026, 12, 2), libelle="CONCIERGERIE EXEMPLE VIREMENT DE CHASSELAY",
+                                           montant=Decimal("-421.00"))
+        p = rapprochement.proposer(ligne, rapprochement.Contexte(compte))
+        self.assertEqual((p.nature, p.piece), ("facture", ancienne))
+        rapprochement.appliquer(ligne, p)
+        ancienne.refresh_from_db()
+        self.assertEqual((ancienne.rubrique, ancienne.montant, ancienne.fournisseur), ("commission", Decimal("211.00"), "Conciergerie Exemple"))
+        self.assertEqual({x.rubrique: (x.montant, x.date_paiement) for x in PieceComptable.objects.all()},
+                         {"commission": (Decimal("211.00"), date(2026, 12, 2)), "menage": (Decimal("196.00"), date(2026, 12, 2)),
+                          "consommables": (Decimal("14.00"), date(2026, 12, 2))})
+        # commande : liste sans --appliquer, relit avec, puis plus rien à relire
+        PieceComptable.objects.all().delete()
+        PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 11-26", montant=Decimal("910.07"), rubrique="menage",
+                                      fournisseur="MMA", fichier=self.pdf(FACTURE_CONCIERGERIE_MOIS, "f169.pdf"))
+        sortie = StringIO()
+        call_command("relire_conciergerie", stdout=sortie)
+        self.assertIn("à relire (ajoutez --appliquer) : 1", sortie.getvalue())
+        self.assertEqual(PieceComptable.objects.count(), 1)
+        call_command("relire_conciergerie", "--appliquer", stdout=sortie)
+        self.assertIn("relue(s) et répartie(s) : 1", sortie.getvalue())
+        self.assertEqual(sum(x.montant for x in PieceComptable.objects.all()), Decimal("421.00"))
+        sortie = StringIO()
+        call_command("relire_conciergerie", "--appliquer", stdout=sortie)
+        self.assertIn(": 0", sortie.getvalue())
+
     def test_rubrique_reparation_entretien(self):
         from . import conciergerie
         from .lecture_factures import analyser
