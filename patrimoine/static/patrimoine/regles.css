@@ -1,0 +1,8 @@
+/* Règles apprises du relevé (fiche du compte bancaire) : colonnes resserrées pour voir Bien et Catégorie sans défiler */
+#regles-group input[name$="-motif"] { width: 8em; }
+#regles-group select { width: auto; max-width: 13em; min-width: 0; }
+#regles-group select[name$="-rubrique"] { max-width: 16em; }
+#regles-group input[name$="-fournisseur"] { width: 8em; }
+#regles-group td, #regles-group th { padding-left: 4px; padding-right: 4px; }
+#regles-group .related-widget-wrapper-link, #regles-group .related-widget-wrapper .view-related { display: none; }
+#regles-group td.original p { white-space: normal; }
