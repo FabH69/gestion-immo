@@ -849,6 +849,9 @@ class RegleRapprochementInline(admin.TabularInline):
     fields = ["motif", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
+    class Media:
+        css = {"all": ["patrimoine/regles.css"]}
+
     def get_formset(self, request, obj=None, **kwargs):
         """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire) ; la catégorie
         dans les listes des biens du compte."""
