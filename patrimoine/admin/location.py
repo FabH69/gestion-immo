@@ -454,6 +454,21 @@ def refaire_repartition_historique(modeladmin, request, lots):
         modeladmin.message_user(request, f"Aucun paiement repris de l'historique pour {noms} : rien à refaire.", messages.INFO)
 
 
+def _signaler_depot_recu_avant(request, bail):
+    """Dépôt de garantie arrivé sur le relevé avant la création du bail : la ligne attend, on la montre avec un lien."""
+    from urllib.parse import urlencode
+
+    from ..rapprochement import lignes_depot_en_attente
+
+    for ligne in lignes_depot_en_attente(bail):
+        lien = reverse("releve_banque") + "?" + urlencode({"compte": ligne.compte_id, "q": f"{ligne.montant:.2f}".replace(".", ","),
+                                                           "an": ligne.date.year})
+        messages.info(request, format_html(
+            "Le relevé du compte {} a une ligne de {} € du {} (« {} ») qui ressemble au dépôt de garantie de ce bail. "
+            '<a href="{}">La rattacher au bail</a>', ligne.compte, f"{ligne.montant:.2f}".replace(".", ","),
+            ligne.date.strftime("%d/%m/%Y"), ligne.libelle, lien))
+
+
 @admin.register(Bail)
 class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
@@ -463,6 +478,10 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     @admin.action(description="Refaire la répartition de l'historique (logements cochés, après une correction des baux)")
     def refaire_historique(self, request, queryset):
         refaire_repartition_historique(self, request, Lot.objects.filter(baux__in=queryset).distinct())
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        _signaler_depot_recu_avant(request, form.instance)
     onglets = [
         ("general", "Général", [None, "Clauses particulières"], []),
         ("argent", "Argent", ["Conditions financières", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
