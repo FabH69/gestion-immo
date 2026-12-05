@@ -59,7 +59,9 @@ def detail_ca(dossier, annee):
                 out.append(f"      {r['libelle'][:50]:<50} {_fr(Decimal(r['montant'])):>12}  ({r['source']})")
             if courte:
                 saisis = set(EncaissementLCD.objects.filter(lot=lot, mois__year=annee).values_list("mois__month", flat=True))
-                vides = [noms[m["mois"] - 1] for m in suivi_annuel(lot, annee) if m["mois"] not in saisis and not m["brut"]]
+                actifs = [m["mois"] for m in suivi_annuel(lot, annee) if m["mois"] in saisis or m["brut"]]
+                # avant le 1er mois loué (mise en service en cours d'année) : rien d'anormal
+                vides = [noms[m - 1] for m in range(min(actifs, default=13), 13) if m not in actifs]
                 if vides:
                     out.append(f"      ⚠ mois sans encaissement ni réservation : {', '.join(vides)}")
     return out
@@ -89,6 +91,10 @@ def comparer(donnees, sortie=print):
     sortie("\nDÉTAIL DE L'APPLI (chiffre d'affaires par lot et source)")
     for ligne in detail_ca(d, annee):
         sortie(ligne)
+    if c["t"].get("produits_detail"):
+        sortie("\nDÉTAIL DE L'APPLI (autres produits, hors chiffre d'affaires)")
+        for x in c["t"]["produits_detail"]:
+            sortie(f"  {x['libelle'][:62]:<62} {_fr(x['montant']):>13}")
     sortie("\nDÉTAIL DE L'APPLI (charges par rubrique)")
     for x in c["t"].get("detail", []):
         sortie(f"  {x['libelle'][:62]:<62} {_fr(x['montant']):>13}  → {x['poste']}")

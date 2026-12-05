@@ -88,6 +88,12 @@ def _dotations_bien(bien, annee, lmnp_dossier):
     return dot
 
 
+def _extourne_fnp(dossier, annee):
+    """Factures non parvenues (408) du bilan d'ouverture de l'année, saisi depuis le bilan du comptable."""
+    lignes = LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee, rubrique=R.DETTES)
+    return sum((l.montant for l in lignes if "408" in l.libelle or "non parvenu" in l.libelle.lower()), ZERO)
+
+
 def resultat(dossier, annee):
     """Compte de résultat de l'année : par bien et au total (CA, achats, services extérieurs, impôts, dotations,
     charges financières, résultats intermédiaires) et le détail par rubrique."""
@@ -110,6 +116,12 @@ def resultat(dossier, annee):
         for code, m in rub.items():
             if m:
                 detail[code] = detail.get(code, ZERO) + m
+    # factures non parvenues du bilan d'ouverture repris du comptable (408) : la facture arrive dans l'année et y est
+    # saisie, mais la charge était déjà dans l'exercice d'avant → extourne (sinon comptée deux fois)
+    extourne = _extourne_fnp(dossier, annee)
+    if extourne and par_bien:
+        par_bien[0]["externes"] -= extourne
+        _soldes(par_bien[0])
     total = {"ca": sum((b["ca"] for b in par_bien), ZERO), "dotations": sum((b["dotations"] for b in par_bien), ZERO)}
     for p in list(POSTES) + list(PRODUITS):
         total[p] = sum((b[p] for b in par_bien), ZERO)
@@ -117,6 +129,9 @@ def resultat(dossier, annee):
     ordre = list(RUBRIQUE_POSTE)
     total["detail"] = [{"code": c, "libelle": libelles.get(c, c), "poste": RUBRIQUE_POSTE[c], "montant": detail[c]}
                        for c in sorted(detail, key=ordre.index)]
+    if extourne and par_bien:
+        total["detail"].append({"code": "extourne_fnp", "libelle": "Extourne des factures non parvenues du bilan d'ouverture (408)",
+                                "poste": "externes", "montant": -extourne})
     total["produits_detail"] = [{"code": p, "libelle": lib, "montant": total[p]} for p, (lib, _) in PRODUITS.items() if total[p]]
     total["vide"] = not total["ca"] and not total["charges"] and not total["produits_exploitation"]
     return {"biens": par_bien, "total": total}

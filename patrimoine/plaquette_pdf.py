@@ -276,10 +276,12 @@ def contexte(calc, parties=None, commentaire=None):
     c["detail_resultat"] = dr
     # annexe
     c["regles"] = ["Les comptes sont établis selon le plan comptable général, en coûts historiques, à partir de la comptabilité tenue dans l'appli.",
-                   "Les loyers sont comptés au mois de la location ; les charges d'après les factures de l'exercice (date de la prestation, sinon du paiement).",
+                   "Les loyers sont comptés au mois de la location ; les charges à la date de la facture (ou de la prestation). Ce qui reste "
+                   "à recevoir ou à payer au 31/12 figure en créances et en dettes.",
                    "Les biens sont décomposés par composants. Le terrain n'est pas amorti. Les amortissements sont linéaires, au prorata temporis "
                    "(année de 360 jours) à partir de la mise en service.",
-                   "Les frais d'emprunt et l'assurance emprunteur sont des charges financières de l'exercice."]
+                   "Les intérêts d'emprunt, y compris ceux d'un différé ajoutés au capital, sont des charges financières de l'année où ils "
+                   "courent ; l'assurance emprunteur est une charge externe."]
     if not fisc["ir"]:
         c["regles"][0] += " La société est soumise à l'impôt sur les sociétés."
     elif not lmnp:
