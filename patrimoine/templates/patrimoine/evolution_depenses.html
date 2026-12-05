@@ -18,6 +18,14 @@ table.tab-ev td:first-child { text-align: left; white-space: normal; }
 table.tab-ev td.ecart, table.tab-ev th.ecart { background: var(--darkened-bg); }
 table.tab-ev tr.total-ev td { font-weight: 700; border-top: 2px solid var(--border-color); }
 table.tab-ev tr.hors-ev td { color: var(--body-quiet-color); font-style: italic; }
+table.tab-mois td.annee-m { color: var(--body-quiet-color); font-size: .8rem; text-align: left; }
+table.tab-mois tbody.nature-m tr:first-child td { border-top: 1px solid var(--border-color); }
+table.tab-mois td.tot-m, table.tab-mois th.tot-m { font-weight: 700; background: var(--darkened-bg); }
+table.tab-mois td.vide-m { color: var(--body-quiet-color); }
+table.tab-mois td { text-align: right; white-space: nowrap; }
+table.tab-mois td.nat-m { text-align: left; white-space: normal; vertical-align: top; min-width: 150px; }
+table.tab-mois tr.total-ev td { border-top: 0; }
+table.tab-mois tr.total-ev:first-child td { border-top: 2px solid var(--border-color); }
 .note-ev { font-size: .8rem; color: var(--body-quiet-color); margin: 8px 0 0; }
 @media (max-width: 767px) {
   .filtres-ev select { min-width: 0; width: 100%; max-width: none; }
@@ -31,6 +39,7 @@ table.tab-ev tr.hors-ev td { color: var(--body-quiet-color); font-style: italic;
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Évolution des dépenses</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Évolution des dépenses</h1></div>
+<nav class="onglets-page" aria-label="Présentation"><a href="{{ lien_annees }}"{% if vue == "annees" %} class="actif" aria-current="page"{% endif %}>Par année</a><a href="{{ lien_mois }}"{% if vue == "mois" %} class="actif" aria-current="page"{% endif %}>Par mois</a></nav>
 
 <form method="get" class="filtres-ev" aria-label="Filtres">
   <label>Dossier<select name="dossier" onchange="this.form.proprietaire.value='';this.form.bien.value='';this.form.submit()">
@@ -45,15 +54,21 @@ table.tab-ev tr.hors-ev td { color: var(--body-quiet-color); font-style: italic;
     <option value="">Tous les biens</option>
     {% for b in biens_choix %}<option value="{{ b.pk }}"{% if b == bien %} selected{% endif %}>{{ b.nom }}</option>{% endfor %}
   </select></label>
-  <label>Années<span class="annees-ev">
+  {% if vue == "mois" %}<input type="hidden" name="vue" value="mois">
+  <label>Année<select name="annee" onchange="this.form.submit()">{% for a in choix_annees %}<option{% if a == annee %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  {% for c in comparer %}<label>{% if forloop.first %}Comparer avec{% else %}et avec{% endif %}<select name="comparer" onchange="this.form.submit()">
+    <option value="">—</option>{% for a in choix_annees %}{% if a != annee %}<option{% if a == c %} selected{% endif %}>{{ a }}</option>{% endif %}{% endfor %}
+  </select></label>{% endfor %}
+  {% else %}<label>Années<span class="annees-ev">
     <select name="debut" onchange="this.form.submit()" aria-label="De">{% for a in choix_annees %}<option{% if a == debut %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
     à
     <select name="fin" onchange="this.form.submit()" aria-label="À">{% for a in choix_annees %}<option{% if a == fin %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
-  </span></label>
+  </span></label>{% endif %}
   <noscript><button type="submit" class="button">Afficher</button></noscript>
 </form>
 
-{% if not biens %}<p>Aucun bien dans ce périmètre : renseignez le régime fiscal des biens dans les <a href="{% url 'regimes_fiscaux' %}">Réglages fiscaux</a>.</p>
+{% if vue == "mois" %}{% include "patrimoine/_evolution_depenses_mois.html" %}
+{% elif not biens %}<p>Aucun bien dans ce périmètre : renseignez le régime fiscal des biens dans les <a href="{% url 'regimes_fiscaux' %}">Réglages fiscaux</a>.</p>
 {% elif not lignes %}<p>Aucune dépense saisie sur {{ annees.0 }} à {{ fin }} pour ce périmètre.</p>
 {% else %}
 {% with derniere=annees|last %}

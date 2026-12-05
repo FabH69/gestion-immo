@@ -1,0 +1,40 @@
+{% if not biens %}<p>Aucun bien dans ce périmètre : renseignez le régime fiscal des biens dans les <a href="{% url 'regimes_fiscaux' %}">Réglages fiscaux</a>.</p>
+{% elif not lignes %}<p>Aucune dépense saisie en {{ annees|join:", " }} pour ce périmètre.</p>
+{% else %}
+<div class="tuiles-ev">
+  {% for t in totaux %}<div class="tuile-ev"><span>Dépenses {{ t.annee }}{% if t.annee == annee_partielle %} (jusqu'à {{ periode_partielle }}){% endif %}</span><b>{% if t.total is None %}—{% else %}{{ t.total|floatformat:"0g" }} €{% endif %}</b><small>{{ biens|length }} bien{{ biens|length|pluralize }}</small></div>{% endfor %}
+</div>
+<section class="bloc-d">
+  <h2>Dépenses mois par mois · {{ annees|join:", " }}</h2>
+  <div style="overflow-x:auto">
+  <table class="tab-ev tab-mois">
+    <thead><tr><th>Catégorie</th>{% if annees|length > 1 %}<th>Année</th>{% endif %}
+      {% for m in mois_titres %}<th>{{ m }}</th>{% endfor %}{% if avec_annee %}<th title="Montants sans mois : forfait de 20 € par local, charges saisies à l'année, attestation de la banque">à l'année</th>{% endif %}<th class="tot-m">Total</th></tr></thead>
+    {% for l in lignes %}
+    <tbody class="nature-m">
+      {% for r in l.annees %}<tr>{% if forloop.first %}<td class="nat-m" rowspan="{{ l.annees|length }}">{{ l.libelle }}</td>{% endif %}{% if annees|length > 1 %}<td class="annee-m" style="text-align:left">{{ r.annee }}</td>{% endif %}
+        {% for v in r.mois %}<td{% if v is None or not v %} class="vide-m"{% endif %}>{% if v is None %}{% elif v %}{{ v|floatformat:"0g" }}{% else %}·{% endif %}</td>{% endfor %}
+        {% if avec_annee %}<td{% if not r.a_l_annee %} class="vide-m"{% endif %}>{% if r.a_l_annee %}{{ r.a_l_annee|floatformat:"0g" }}{% endif %}</td>{% endif %}
+        <td class="tot-m">{% if r.total is None %}<span title="Bien pas encore acheté">—</span>{% else %}{{ r.total|floatformat:"0g" }} €{% endif %}</td></tr>{% endfor %}
+    </tbody>
+    {% endfor %}
+    <tbody class="nature-m">
+      {% for r in totaux %}<tr class="total-ev">{% if forloop.first %}<td class="nat-m" rowspan="{{ totaux|length }}">Total des dépenses</td>{% endif %}{% if annees|length > 1 %}<td class="annee-m" style="text-align:left">{{ r.annee }}</td>{% endif %}
+        {% for v in r.mois %}<td>{% if v is not None %}{{ v|floatformat:"0g" }}{% endif %}</td>{% endfor %}
+        {% if avec_annee %}<td>{% if r.a_l_annee %}{{ r.a_l_annee|floatformat:"0g" }}{% endif %}</td>{% endif %}
+        <td class="tot-m">{% if r.total is None %}—{% else %}{{ r.total|floatformat:"0g" }} €{% endif %}</td></tr>{% endfor %}
+    </tbody>
+    {% if hors %}<tbody class="nature-m">
+      {% for r in hors %}<tr class="hors-ev">{% if forloop.first %}<td class="nat-m" rowspan="{{ hors|length }}">Hors charges (capital des prêts, non déductible)</td>{% endif %}{% if annees|length > 1 %}<td class="annee-m" style="text-align:left">{{ r.annee }}</td>{% endif %}
+        {% for v in r.mois %}<td>{% if v %}{{ v|floatformat:"0g" }}{% endif %}</td>{% endfor %}
+        {% if avec_annee %}<td>{% if r.a_l_annee %}{{ r.a_l_annee|floatformat:"0g" }}{% endif %}</td>{% endif %}
+        <td class="tot-m">{% if r.total %}{{ r.total|floatformat:"0g" }} €{% endif %}</td></tr>{% endfor %}
+    </tbody>{% endif %}
+  </table>
+  </div>
+  {% if annees_inconnues %}<p class="note-ev">— : bien pas encore acheté ({{ annees_inconnues|join:", " }}).</p>{% endif %}
+  {% if annee_partielle %}<p class="note-ev">{{ annee_partielle }} : année en cours, mois suivants laissés vides (jusqu'à {{ periode_partielle }}).</p>{% endif %}
+  {% if avec_annee %}<p class="note-ev">« à l'année » : montants sans mois (forfait de 20 € par local, charges saisies à l'année, écart entre l'attestation de la banque et l'échéancier).</p>{% endif %}
+  <p class="note-ev">Mois du paiement de chaque facture (2044, 2072) ou de la facture (LMNP, société), comme dans les déclarations. Montants en euros. Jusqu'à 3 années comparées.</p>
+</section>
+{% endif %}

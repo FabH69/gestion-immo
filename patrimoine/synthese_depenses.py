@@ -138,3 +138,98 @@ def synthese(annees, biens):
             "plus_forte_hausse": hausses[0] if hausses else None, "plus_forte_baisse": baisses[0] if baisses else None,
             "annee_partielle": en_cours if en_cours in annees else None,
             "periode_partielle": compta.MOIS[compta.dernier_mois(en_cours) - 1] if en_cours in annees else ""}
+
+
+# --- vue mensuelle : une année (ou jusqu'à 3 côte à côte), mois par mois -------------------------------------------------
+MAX_ANNEES_COMPAREES = 3
+
+
+def _mois_de(p):
+    jour = p.date_paiement or p.date
+    return jour.month if jour else 0
+
+
+def montants_bien_par_mois(bien, annee):
+    """{nature: [13 montants]} d'un bien pour une année : l'index 0 reçoit ce qui n'a pas de mois (forfait de 20 € par
+    local, charges LMNP saisies à l'année, écart entre l'attestation de la banque et l'échéancier), 1 à 12 les mois.
+    La somme des 13 cases redonne toujours le montant annuel de montants_bien."""
+    annuel = montants_bien(bien, annee)
+    m = defaultdict(lambda: [ZERO] * 13)
+    if not _actif(bien, annee):
+        return m
+    if bien.comptabilite in compta.PAR_RUBRIQUE:
+        for rubrique, mois in compta.detail_bien(bien, annee, compta.dernier_mois(annee)).items():
+            if rubrique in PieceComptable.PRODUITS:
+                continue
+            code = "hors" if rubrique in ("pret", "acompte_immo") else PAR_RUBRIQUE.get(rubrique, "autres")
+            for n, case in mois.items():
+                m[code][n] += case["montant"]
+    else:
+        from .annexe2072 import _annee_q
+
+        par_ligne = {**PAR_LIGNE, "9b": "travaux"}
+        for p in PieceComptable.objects.filter(_annee_q(annee), bien=bien).exclude(montant=None):
+            if p.ligne == "non" or p.a_codifier or p.ligne not in par_ligne:
+                continue
+            m[par_ligne[p.ligne]][_mois_de(p)] += -abs(p.montant) if p.ligne == "14" else p.montant
+        for pret in bien.prets.all():
+            for e in pret.echeancier():
+                if e["date"].year == annee:
+                    m["interets"][e["date"].month] += e["interets"] + (e["assurance"] or ZERO)
+                    m["hors"][e["date"].month] += e["capital"]
+    non = PieceComptable.objects.filter(bien=bien, ligne="non").exclude(compta.MANQUE)
+    for p in non.filter(Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)):
+        m["hors"][_mois_de(p)] += p.montant
+    # ce qui n'a pas pu être placé sur un mois (forfait, attestation de la banque…) va dans « à l'année »
+    for code in set(annuel) | set(m):
+        reste = annuel[code] - sum(m[code], ZERO)
+        if reste:
+            m[code][0] += reste
+    return m
+
+
+def par_mois(annees, biens):
+    """Tableau mensuel : une ligne par nature et par année (jusqu'à 3 années comparées), une colonne par mois, le total.
+    Les mois pas encore passés de l'année en cours et les années d'avant l'achat restent vides (None)."""
+    annees = sorted(set(annees))[-MAX_ANNEES_COMPAREES:]
+    donnees = {}
+    for a in annees:
+        presents = [b for b in biens if connu(b, a)]
+        par_bien = [montants_bien_par_mois(b, a) for b in presents]
+        dernier = compta.dernier_mois(a)
+        donnees[a] = {"connue": bool(presents), "dernier": dernier,
+                      "m": {code: [sum((pb[code][n] for pb in par_bien), ZERO) for n in range(13)]
+                            for code in [n[0] for n in NATURES] + ["hors"]}}
+    avec_annee = any(donnees[a]["m"][code][0] for a in annees for code in donnees[a]["m"])
+
+    def ligne(a, code):
+        d = donnees[a]
+        if not d["connue"]:
+            return {"annee": a, "mois": [None] * 12, "a_l_annee": None, "total": None}
+        v = d["m"][code]
+        return {"annee": a, "mois": [v[n] if n <= d["dernier"] else None for n in range(1, 13)], "a_l_annee": v[0],
+                "total": sum(v, ZERO)}
+
+    lignes = []
+    for code, libelle, _, _ in NATURES:
+        rangs = [ligne(a, code) for a in annees]
+        if any(r["total"] for r in rangs):
+            lignes.append({"code": code, "libelle": libelle, "annees": rangs})
+
+    def total(a):
+        rangs = [l["annees"][annees.index(a)] for l in lignes]
+        d = donnees[a]
+        if not d["connue"]:
+            return ligne(a, "hors") | {"annee": a}
+        mois = [sum((r["mois"][i] or ZERO for r in rangs), ZERO) if i + 1 <= d["dernier"] else None for i in range(12)]
+        return {"annee": a, "mois": mois, "a_l_annee": sum((r["a_l_annee"] or ZERO for r in rangs), ZERO),
+                "total": sum((r["total"] or ZERO for r in rangs), ZERO)}
+
+    totaux = [total(a) for a in annees]
+    hors = [ligne(a, "hors") for a in annees]
+    en_cours = timezone.localdate().year
+    return {"annees": annees, "lignes": lignes, "totaux": totaux, "hors": hors if any(h["total"] for h in hors) else None,
+            "avec_annee": avec_annee, "mois_titres": compta.MOIS_COURTS,
+            "annees_inconnues": [a for a in annees if not donnees[a]["connue"]],
+            "annee_partielle": en_cours if en_cours in annees else None,
+            "periode_partielle": compta.MOIS[compta.dernier_mois(en_cours) - 1] if en_cours in annees else ""}

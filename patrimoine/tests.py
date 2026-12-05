@@ -4915,6 +4915,53 @@ class EvolutionDepensesTests(TestCase):
         self.assertEqual(sorted(compta.detail_bien(self.s, 2024, 12)["electricite"]), [7, 8, 9, 10, 11, 12])
         self.assertNotIn("electricite", compta.detail_bien(self.s, 2023, 12))
 
+    def test_par_mois_une_annee(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2024], sd.biens_du_perimetre())
+        lignes = {l["code"]: l["annees"][0] for l in r["lignes"]}
+        self.assertEqual(lignes["assurance"]["mois"][1], Decimal("900"))  # février : 800 (2072) + 100 (LMNP)
+        self.assertEqual(lignes["taxes"]["mois"][4], Decimal("1000"))  # mai
+        self.assertEqual(lignes["copro"]["mois"][5], Decimal("250"))  # juin, régularisation retranchée
+        self.assertEqual(lignes["gestion"]["a_l_annee"], Decimal("20"))  # forfait de 20 € : sans mois
+        self.assertTrue(r["avec_annee"])
+        # le total du mois par mois redonne le total de la vue par année
+        annuel = sd.synthese([2024], sd.biens_du_perimetre())
+        self.assertEqual(r["totaux"][0]["total"], annuel["totaux"][0])
+        self.assertEqual(r["hors"][0]["mois"][6], Decimal("400"))  # non déductible en juillet
+
+    def test_par_mois_trois_annees_au_plus(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2021, 2022, 2023, 2024], sd.biens_du_perimetre())
+        self.assertEqual(r["annees"], [2022, 2023, 2024])
+        assurance = {l["code"]: l for l in r["lignes"]}["assurance"]["annees"]
+        self.assertEqual([a["total"] for a in assurance], [Decimal("0"), Decimal("700"), Decimal("900")])
+
+    def test_par_mois_annee_en_cours_mois_futurs_vides(self):
+        from . import synthese_depenses as sd
+
+        t = timezone.localdate()
+        r = sd.par_mois([t.year], [self.a])
+        if t.month < 12:
+            self.assertIsNone(r["totaux"][0]["mois"][11])
+        self.assertIsNotNone(r["totaux"][0]["mois"][t.month - 1])
+
+    def test_page_par_mois_et_comparaison(self):
+        url = reverse("evolution_depenses")
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2024").content.decode()
+        for texte in ("Par mois", "Dépenses mois par mois · 2023, 2024", "Comparer avec", "à l'année", "févr.",
+                      "Total des dépenses", "Hors charges", 'name="vue" value="mois"'):
+            self.assertIn(texte, page)
+        # filtre bien gardé
+        page = self.client.get(f"{url}?vue=mois&annee=2024&bien={self.s.pk}").content.decode()
+        self.assertNotIn("Taxe foncière et impôts", page)
+        self.assertIn(f"bien={self.s.pk}&amp;vue=mois", page)
+        # trois comparaisons demandées : on garde l'année + 2
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2022&comparer=2021").content.decode()
+        self.assertIn("Dépenses mois par mois · 2022, 2023, 2024", page)
+
+
 class BlocComptaAccueilTests(TestCase):
     """Tableau de bord : bloc « Comptabilité à faire » avec un lien vers le dossier concerné, masqué quand tout est à jour."""
 
