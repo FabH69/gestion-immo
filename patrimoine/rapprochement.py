@@ -402,10 +402,36 @@ def _depot(ligne, ctx):
         return depot_du_bail(ligne, b, SURE if exact else VERIFIER,
                              "« caution » dans le libellé + nom reconnu" + (" + montant du dépôt du bail" if exact else ""))
     memes = [b for b in (nommes or ctx.baux) if b.depot_garantie == m]
+    if ligne.montant > 0 and not nommes:
+        # dépôt reçu sans nom reconnu : seulement un bail dont ce dépôt n'est pas encore encaissé (pas l'ancien bail du lot)
+        memes = [b for b in memes if _depot_a_recevoir(b) == m]
     if len(memes) == 1:
         return depot_du_bail(ligne, memes[0], VERIFIER, "« caution » dans le libellé + montant du dépôt du bail")
-    return Proposition("depot", VERIFIER, "Dépôt de garantie", "« caution » dans le libellé : choisissez le bail",
-                       choix=memes or nommes or ctx.baux)
+    pourquoi = "« caution » dans le libellé : choisissez le bail"
+    if ligne.montant > 0 and not memes:
+        pourquoi += (" ; bail pas encore créé (dépôt reçu à la signature) ? Laissez la ligne à traiter : "
+                     "elle sera proposée toute seule dès que le bail sera enregistré")
+    return Proposition("depot", VERIFIER, "Dépôt de garantie", pourquoi, choix=memes or nommes or ctx.baux)
+
+
+def lignes_depot_en_attente(bail):
+    """Lignes du relevé encore à traiter qui ressemblent au dépôt de garantie de ce bail (reçu avant que le bail soit
+    créé) : même montant, « caution » ou nom du locataire dans le libellé, sur un compte qui gère ce bien."""
+    m = bail.depot_garantie or Decimal(0)
+    if m <= 0 or _depot_a_recevoir(bail) < m:
+        return []
+    noms = {x for l in bail.locataires.all() for x in _mots(l.nom) if len(x) >= 3 and x not in MOTS_VIDES}
+    debut = bail.date_debut - timedelta(days=120) if bail.date_debut else None
+    lignes = LigneReleve.objects.filter(statut=LigneReleve.Statut.A_TRAITER, montant=m).select_related("compte__proprietaire")
+    if debut:
+        lignes = lignes.filter(date__gte=debut)
+    resultat = []
+    for ligne in lignes.order_by("date"):
+        if not ligne.compte.biens_geres().filter(pk=bail.lot.bien_id).exists():
+            continue
+        if _parle_de_depot(ligne) or noms & set(ligne.texte.split()):
+            resultat.append(ligne)
+    return resultat
 
 
 def _baux_nommes(ligne, ctx):
