@@ -348,7 +348,12 @@ def bilan(dossier, annee, _cache=None):
         # sont soldées dans l'année) ; dépôts de garantie : ce que l'appli détient au 31/12 sur les baux du dossier
         fin_annee = date(annee, 12, 31)
         a_payer = _factures_a_payer(dossier, fin_annee)
-        b["dettes"] = [{"libelle": "Factures à payer au 31/12 (fournisseurs, factures non parvenues)", "montant": a_payer}] if a_payer else []
+        b["dettes"] = [{"libelle": "Factures à payer au 31/12 (fournisseurs)", "montant": a_payer}] if a_payer else []
+        from . import fnp
+
+        non_parvenues = fnp.total(dossier, annee)  # saisies à la clôture (408100)
+        if non_parvenues:
+            b["dettes"].append({"libelle": "Fournisseurs – factures non parvenues (408)", "montant": non_parvenues})
         # créances : celles du bilan d'avant sont encaissées dans l'année ; restent les loyers et le reversement de décembre
         b["creances"], dettes_lcd = _creances(dossier, fin_annee)
         b["dettes"] += dettes_lcd

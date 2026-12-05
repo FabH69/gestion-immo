@@ -156,7 +156,7 @@ def _dotations(lot, annee):
 
 
 SOURCES = {"F": "Factures et charges saisies", "R": "Réservations et frais de gestion", "P": "Prêts",
-           "E": "Estimation (charges mensuelles)"}
+           "E": "Estimation (charges mensuelles)", "N": "Factures non parvenues (408)"}
 
 
 def _charges_du_recapitulatif(bien, annee):

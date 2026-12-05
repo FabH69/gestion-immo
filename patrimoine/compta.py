@@ -21,7 +21,7 @@ ZERO = Decimal("0.00")
 REGIMES = ["foncier", "lmnp", "societe"]
 PAR_RUBRIQUE = ("lmnp", "societe")
 SOURCES = {"R": "réservations et frais de gestion", "P": "échéancier du prêt", "F": "factures et charges saisies",
-           "E": "estimation des charges mensuelles"}
+           "E": "estimation des charges mensuelles", "N": "factures non parvenues (408) et leur extourne"}
 CHARGES_LOGEMENT = {code for code, _ in PieceComptable.RUBRIQUES[1][1]}
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
@@ -148,6 +148,14 @@ def detail_bien(bien, annee, jusqua=12):
             ajouter(p.rubrique, jour.month, -p.montant if p.rubrique in PieceComptable.PRODUITS else p.montant, "F")
             factures[p.rubrique].add(jour.month)
 
+    # 1 bis. factures non parvenues (408) saisies à la clôture : charge de l'année, extourne de celles de l'année d'avant
+    if engagement:
+        from .fnp import ecritures_bien
+
+        for rubrique, mois, montant in ecritures_bien(bien, annee):
+            if mois <= jusqua:
+                ajouter(rubrique, mois, montant, "N")
+
     # 2. charges LMNP saisies à l'année (hors amortissements)
     for c in ChargeLMNP.objects.filter(lot__bien=bien, annee=annee).exclude(categorie=ChargeLMNP.Categorie.AMORTISSEMENT):
         ajouter(rubrique_de_charge_lmnp(c), 0, c.montant, "F")
@@ -209,6 +217,11 @@ def _lien(regime, bien, rubrique, annee, sources):
         return f"{reverse('admin:patrimoine_pret_changelist')}?bien__id__exact={bien.pk}"
     if source == "E":
         return f"{reverse('admin:patrimoine_chargelcd_changelist')}?lot__bien__id__exact={bien.pk}"
+    if source == "N":
+        from . import dossiers
+
+        d = dossiers.dossier_du_bien(bien.pk)
+        return f"{reverse('factures_non_parvenues', args=[d['code']])}?annee={annee}" if d else ""
     return ""
 
 
