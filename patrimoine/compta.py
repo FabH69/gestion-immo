@@ -2,10 +2,10 @@
 
 Chaque bien a un régime (champ « Comptabilité » de sa fiche) qui le range dans une entrée du menu Comptabilité et choisit
 la codification de ses factures. Le récapitulatif par rubrique reprend le tableau de suivi de Fabien : ce que l'appli
-connaît déjà se remplit seul (réservations et frais de gestion, échéancier des prêts) ; le reste vient des factures codées.
-Tant qu'aucune facture n'est codée pour une charge du logement, l'estimation des charges mensuelles tient sa place.
+connaît déjà se remplit seul (commissions des réservations importées, échéancier des prêts) ; le reste vient des factures
+codées. Aucune estimation : sans facture ni relevé, une charge n'est pas comptée (les charges mensuelles et les taux de
+conciergerie du suivi courte durée ne servent qu'au pilotage, jamais à la comptabilité).
 """
-import calendar
 import unicodedata
 from collections import defaultdict
 from datetime import date
@@ -15,13 +15,13 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Bien, ChargeLCD, ChargeLMNP, EncaissementLCD, PieceComptable, Proprietaire
+from .models import Bien, ChargeLMNP, EncaissementLCD, PieceComptable, Proprietaire
 
 ZERO = Decimal("0.00")
 REGIMES = ["foncier", "lmnp", "societe"]
 PAR_RUBRIQUE = ("lmnp", "societe")
 SOURCES = {"R": "réservations et frais de gestion", "P": "échéancier du prêt", "F": "factures et charges saisies",
-           "E": "estimation des charges mensuelles", "N": "factures non parvenues (408) et leur extourne"}
+           "N": "factures non parvenues (408) et leur extourne"}
 CHARGES_LOGEMENT = {code for code, _ in PieceComptable.RUBRIQUES[1][1]}
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
@@ -161,7 +161,9 @@ def detail_bien(bien, annee, jusqua=12):
         ajouter(rubrique_de_charge_lmnp(c), 0, c.montant, "F")
         factures[rubrique_de_charge_lmnp(c)].add(0)
 
-    # 3. courte durée : commissions des plateformes, conciergerie, ménage et consommables (factures prioritaires, mois par mois)
+    # 3. courte durée : commissions et frais des plateformes (réservations importées) ; ménage et consommables seulement
+    # s'ils sont saisis dans le suivi des encaissements. Conciergerie, ménage, consommables et charges du logement viennent
+    # sinon des factures (rien n'est estimé d'après les paramètres ou les charges mensuelles du suivi courte durée)
     for lot in bien.lots.all():
         saisies = {e.mois.month: e for e in EncaissementLCD.objects.filter(lot=lot, mois__year=annee)}
         if saisies:
@@ -172,27 +174,9 @@ def detail_bien(bien, annee, jusqua=12):
                         ajouter("menage", m, e.menage, "R")
         elif lot.exploitation == "courte" or lot.reservations_lcd.exists():
             for m in suivi_annuel(lot, annee)[:jusqua]:
-                n = m["mois"]
-                ajouter("commission", n, m["commission"] + m["frais"], "R")
-                if n not in factures["commission"]:
-                    ajouter("commission", n, m.get("conciergerie", ZERO), "R")
-                if n not in factures["menage"]:
-                    ajouter("menage", n, m.get("menage", ZERO), "R")
-                if n not in factures["consommables"]:
-                    ajouter("consommables", n, m.get("consommables", ZERO), "R")
+                ajouter("commission", m["mois"], m["commission"] + m["frais"], "R")
 
-    # 4. charges du logement sans facture de l'année : estimation des charges mensuelles, à partir du mois d'achat du bien
-    achat = bien.date_acquisition
-    premier = 1 if not achat or achat.year < annee else 13 if achat.year > annee else achat.month
-    for c in ChargeLCD.objects.filter(lot__bien=bien):
-        rubrique = rubrique_de_charge(c.libelle)
-        if factures[rubrique]:
-            continue
-        for n in range(premier, jusqua + 1):
-            if c.active_en(date(annee, n, 1), date(annee, n, calendar.monthrange(annee, n)[1])):
-                ajouter(rubrique, n, c.montant_mensuel, "E")
-
-    # 5. prêts du bien : capital remboursé, intérêts et assurance de chaque échéance
+    # 4. prêts du bien : capital remboursé, intérêts et assurance de chaque échéance
     # (en engagement, les intérêts courus : un différé compte les intérêts reportés ou ajoutés au capital l'année où ils courent)
     for pret in bien.prets.all():
         courus = dict(pret.interets_courus()) if engagement else {}
@@ -215,8 +199,6 @@ def _lien(regime, bien, rubrique, annee, sources):
         return f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}" if lot else ""
     if source == "P":
         return f"{reverse('admin:patrimoine_pret_changelist')}?bien__id__exact={bien.pk}"
-    if source == "E":
-        return f"{reverse('admin:patrimoine_chargelcd_changelist')}?lot__bien__id__exact={bien.pk}"
     if source == "N":
         from . import dossiers
 

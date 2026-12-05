@@ -2876,11 +2876,42 @@ class ComptaEtConciergerieTests(TestCase):
         r = self.client.post("/comptabilite/conciergerie/", {"compta": "lmnp", "lot": self.lot.pk, "fichier": self.pdf()})
         self.assertRedirects(r, f"/comptabilite/conciergerie/{principale.pk}/")
         self.assertEqual(PieceComptable.objects.count(), 3)
-        # dans le récapitulatif, la facture remplace l'estimation du ménage de septembre
+        # dans le récapitulatif, le ménage de septembre vient de la facture (rien n'est estimé d'après les séjours)
         rec = compta.recapitulatif("lmnp", 2026, par_mois=True)
         menage = next(l for g in rec["groupes"] for l in g["lignes"] if l["code"] == "menage")
         self.assertEqual(menage["cases"][8]["montant"], Decimal("84.00"))
         self.assertEqual(menage["cases"][8]["sources"], ["F"])
+
+    def test_aucune_estimation_en_compta_seulement_le_reel(self):
+        """Chasselay, taxe foncière de janvier : la facture DFIP de 39 € seule, sans l'estimation des charges mensuelles ;
+        ménage, consommables et conciergerie : rien sans facture (pas de calcul d'après les séjours)."""
+        from . import compta, lmnp
+        from . import synthese_depenses as sd
+        from .models import ChargeLCD, PieceComptable
+
+        ChargeLCD.objects.create(lot=self.lot, libelle="Taxe foncière", montant_mensuel=Decimal("33.77"))
+        ChargeLCD.objects.create(lot=self.lot, libelle="Électricité", montant_mensuel=Decimal("80"))
+        PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 15), fournisseur="DFIP", libelle="Taxe foncière",
+                                      montant=Decimal("39"), rubrique="taxe_fonciere")
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["taxe_fonciere"][1]["montant"], Decimal("39"))
+        self.assertEqual(d["taxe_fonciere"][1]["sources"], {"F"})
+        self.assertEqual(sorted(d["taxe_fonciere"]), [1])  # pas d'estimation les autres mois
+        self.assertNotIn("electricite", d)  # charge mensuelle sans facture : pas comptée
+        for rubrique in ("menage", "consommables"):
+            self.assertNotIn(rubrique, d)  # séjours de septembre sans facture : rien d'estimé
+        self.assertEqual(set(d["commission"][9]["sources"]), {"R"})  # commissions des plateformes : réservations importées
+        self.assertNotIn("E", {s for cases in d.values() for c in cases.values() for s in c["sources"]})
+        # détail d'une case de l'évolution des dépenses : la facture seule, plus de ligne « Estimation »
+        detail = sd.detail_case([self.bien], 2026, 1, "taxes")
+        self.assertFalse(any("Estimation" in a[0] for a in detail["autres"]))
+        page = self.client.get(reverse("compta_lmnp") + "?annee=2026&vue=mois").content.decode()
+        self.assertNotIn("≈", page)
+        self.assertNotIn("estimation des charges", page.lower())
+        self.assertIn("aucune estimation", page)
+        # bilan LMNP d'un logement en courte durée : plus de ligne « Charges mensuelles » ni de frais de gestion calculés
+        _, charges = lmnp._courte_duree(self.lot, 2026)
+        self.assertEqual([c["libelle"] for c in charges], ["Commissions des plateformes"])
 
     def test_second_modele_facture_du_mois(self):
         from . import conciergerie
@@ -4921,8 +4952,9 @@ class EvolutionDepensesTests(TestCase):
         self._achete_mi_2024()
         r = sd.synthese([2022, 2023, 2024, 2025], [self.s])
         lignes = {l["code"]: l for l in r["lignes"]}
-        # avant l'achat : rien de connu (ni estimation, ni PNO saisie par erreur en 2023)
-        self.assertEqual(lignes["energie"]["valeurs"], [None, None, Decimal("600"), Decimal("1200")])  # juillet → décembre 2024
+        # avant l'achat : rien de connu (PNO saisie par erreur en 2023 ignorée) ; les charges mensuelles du suivi courte
+        # durée ne comptent jamais (pas d'estimation, seulement des montants réels)
+        self.assertNotIn("energie", lignes)
         self.assertEqual(r["totaux"][:2], [None, None])
         self.assertEqual(r["annees_inconnues"], [2022, 2023])
         self.assertEqual(r["premiere_connue"], 2024)
@@ -4947,11 +4979,11 @@ class EvolutionDepensesTests(TestCase):
         self.assertIn("—</span>", page)
         self.assertIn("bien pas encore acheté (2022, 2023)", page)
 
-    def test_estimations_lmnp_a_partir_du_mois_d_achat(self):
+    def test_charges_mensuelles_jamais_comptees_en_lmnp(self):
         from . import compta
 
         self._achete_mi_2024()
-        self.assertEqual(sorted(compta.detail_bien(self.s, 2024, 12)["electricite"]), [7, 8, 9, 10, 11, 12])
+        self.assertNotIn("electricite", compta.detail_bien(self.s, 2024, 12))
         self.assertNotIn("electricite", compta.detail_bien(self.s, 2023, 12))
 
     def test_par_mois_une_annee(self):

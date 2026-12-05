@@ -4,7 +4,7 @@ recopier en EFI, cases de la 2042-C-PRO) et affectation du résultat.
 
 Sources, sans double saisie :
 - produits : loyers encaissés des lots (paiements, suivi repris, courte durée), comme le bilan LMNP ;
-- charges : rubriques du récapitulatif (factures, réservations, prêts, estimations) ; capital remboursé et achats à
+- charges : rubriques du récapitulatif (factures, réservations, prêts ; aucune estimation) ; capital remboursé et achats à
   amortir n'en sont pas ; dotations du registre des immobilisations ;
 - bilan au 31/12 : s'il existe un bilan d'ouverture de l'année suivante (bilan du comptable), il fait foi. Sinon il se
   calcule à partir de celui de l'année d'avant : immobilisations du registre, soldes des comptes bancaires, capital
