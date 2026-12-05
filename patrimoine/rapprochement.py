@@ -980,6 +980,11 @@ def appliquer(ligne, p):
             v.repartir(parts)
             ligne.versement, ligne.cree = v, True
     elif p.nature == "facture":
+        if p.piece.fichier and not p.piece.piece_mere_id and not p.piece.parts.exists():
+            # facture de conciergerie importée avant que son modèle soit reconnu (ex. fournisseur « MMA » lu dans le pied
+            # de page, tout en Ménage) : relue et répartie avant d'être rapprochée
+            from . import conciergerie
+            p.piece = conciergerie.relire(p.piece) or p.piece
         ligne.piece, ligne.cree = p.piece, False
         ligne.date_paiement_avant = p.piece.date_paiement
         for x in lignes_de_la_facture(p.piece):  # facture répartie : toutes ses lignes sont payées par ce virement
