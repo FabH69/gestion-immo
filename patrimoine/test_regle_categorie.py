@@ -127,3 +127,50 @@ class RegleCategorieTests(TestCase):
         self.assertIn("tableau de la banque importé (colonne assurance)", alerte)
         LigneEcheancier.objects.filter(pret=pret).update(assurance=0)
         self.assertEqual(self._alerte(), "")
+
+    def _pret_caisse_epargne(self):
+        from .models import LigneEcheancier
+
+        pret = Pret.objects.create(proprietaire=self.proprio, bien=self.lmnp, banque="Caisse", reference="026", montant=D("92233.74"),
+                                   taux=D("3.13"), duree_mois=241, date_premiere_echeance=date(2025, 7, 10))
+        for rang, jour, capital, interets, assurance in ((2, date(2025, 8, 13), "0", "0", "2708.64"),
+                                                         (3, date(2025, 9, 10), "0", "221.46", "58.22"),
+                                                         (4, date(2025, 10, 10), "258.03", "240.58", "49.19"),
+                                                         (9, date(2026, 3, 10), "262.11", "237.19", "48.50")):
+            LigneEcheancier.objects.create(pret=pret, rang=rang, date=jour, capital=D(capital), interets=D(interets),
+                                           assurance=D(assurance), restant=D("90000"))
+        return pret
+
+    def test_assurance_deleguee_ignore_la_colonne_assurance_mais_garde_les_frais_de_dossier(self):
+        from . import compta
+
+        pret = self._pret_caisse_epargne()
+        pret.assurance_deleguee = True
+        pret.save()
+        assurances = {e["date"]: e["assurance"] for e in pret.echeancier()}
+        self.assertEqual(assurances[date(2025, 8, 13)], D("2708.64"))  # frais de dossier gardés
+        self.assertEqual(assurances[date(2025, 9, 10)], 0)
+        self.assertEqual(assurances[date(2026, 3, 10)], 0)
+        d = compta.detail_bien(self.lmnp, 2025)
+        self.assertEqual(sum(c["montant"] for c in d["assurance_pret"].values()), D("2708.64"))
+        self.assertIn("assurance déléguée", pret.assurance_appliquee)
+        self.regle(self.lmnp, "assurance_pret")
+        self.assertEqual(self._alerte(), "")  # plus de doublon avec ADIS
+
+    def test_sans_delegation_la_colonne_assurance_compte(self):
+        pret = self._pret_caisse_epargne()
+        self.assertEqual({e["date"]: e["assurance"] for e in pret.echeancier()}[date(2026, 3, 10)], D("48.50"))
+
+    def test_assurance_deleguee_echeancier_calcule_sans_assurance(self):
+        pret = Pret.objects.create(proprietaire=self.proprio, bien=self.lmnp, banque="B", reference="X", montant=D("100000"),
+                                   taux=D("2"), duree_mois=240, date_premiere_echeance=date(2026, 1, 5), taux_assurance=D("0.3"),
+                                   assurance_deleguee=True)
+        e = pret.echeancier()
+        self.assertTrue(all(x["assurance"] == 0 for x in e))
+        self.assertEqual(e[0]["mensualite"], pret._mensualite(D("100000"), D("2") / 1200, 240))
+        self.assertEqual(e[-1]["restant"], 0)
+
+    def test_case_assurance_deleguee_sur_la_fiche_du_pret(self):
+        pret = self._pret_caisse_epargne()
+        r = self.client.get(f"/admin/patrimoine/pret/{pret.pk}/change/")
+        self.assertContains(r, 'name="assurance_deleguee"')

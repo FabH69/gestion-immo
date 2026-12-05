@@ -38,6 +38,12 @@ class Pret(models.Model):
         help_text="Seulement si la banque calcule l'assurance sur le capital restant dû et l'inclut dans une échéance constante "
                   "(ex. Caisse d'Épargne) : l'assurance mensuelle ci-dessus est alors ignorée.",
     )
+    assurance_deleguee = models.BooleanField(
+        "assurance déléguée (payée à part)", default=False,
+        help_text="Cochez si l'assurance emprunteur est prise chez un autre assureur (délégation, ex. ADIS) et prélevée à part : "
+                  "l'échéancier ne compte plus d'assurance mensuelle, même si le tableau de la banque a une colonne assurance. "
+                  "Les frais prélevés seuls au déblocage (frais de dossier, de garantie : échéance sans capital ni intérêts) "
+                  "restent comptés. L'assurance se compte alors avec ses prélèvements sur le relevé.")
     capital_constate = models.DecimalField(
         "capital restant dû constaté (€)", max_digits=12, decimal_places=2, null=True, blank=True,
         help_text="Montant lu sur un relevé de la banque, s'il diffère du calcul (échéances reportées, remboursement "
@@ -79,6 +85,8 @@ class Pret(models.Model):
         courante = self._echeance_courante()
         if courante:
             return courante["mensualite"] + courante["assurance"]
+        if self.assurance_deleguee:
+            return self.mensualite_hors_assurance
         if self.taux_assurance and self.type == self.Type.AMORTISSABLE:
             return self._mensualite(self.montant, (self.taux + self.taux_assurance) / Decimal(1200), self.duree_mois)
         return self.mensualite_hors_assurance + self.assurance_mensuelle
@@ -89,7 +97,7 @@ class Pret(models.Model):
         if courante:
             return courante["mensualite"]
         t = self.taux / Decimal(1200)
-        if self.taux_assurance and self.type == self.Type.AMORTISSABLE:
+        if self.taux_assurance and self.type == self.Type.AMORTISSABLE and not self.assurance_deleguee:
             # Première échéance : la part d'assurance diminue ensuite avec le capital restant dû.
             return self.mensualite_totale - (self.montant * self.taux_assurance / Decimal(1200)).quantize(Decimal("0.01"))
         if self.type == self.Type.IN_FINE:
@@ -105,6 +113,8 @@ class Pret(models.Model):
         def e(v):
             return f"{v:,.2f}".replace(",", "\u202f").replace(".", ",")
 
+        if self.assurance_deleguee:
+            return "aucune dans l'échéancier : assurance déléguée, comptée avec ses prélèvements sur le relevé"
         banque = self.lignes_banque()
         if banque:
             courante = self._echeance_courante()
@@ -122,8 +132,15 @@ class Pret(models.Model):
         """Tableau d'amortissement remis par la banque, s'il a été importé (sinon liste vide)."""
         if not self.pk:
             return []
+        def assurance(l):
+            # assurance déléguée : la colonne assurance de la banque n'est pas payée ; seuls restent les frais prélevés seuls
+            # (frais de dossier ou de garantie au déblocage : ni capital ni intérêts)
+            if self.assurance_deleguee and (l.capital or l.interets):
+                return Decimal(0)
+            return l.assurance
+
         return [{"numero": l.rang, "date": l.date, "mensualite": l.capital + l.interets, "interets": l.interets,
-                 "capital": l.capital, "assurance": l.assurance, "restant": l.restant, "reportes": l.interets_reportes}
+                 "capital": l.capital, "assurance": assurance(l), "restant": l.restant, "reportes": l.interets_reportes}
                 for l in self.lignes.all()]
 
     def _echeance_courante(self):
@@ -153,7 +170,7 @@ class Pret(models.Model):
         t = self.taux / Decimal(1200)
         restant = self.montant
         mensualite = self.mensualite_hors_assurance
-        assurance_incluse = bool(self.taux_assurance) and self.type == self.Type.AMORTISSABLE
+        assurance_incluse = bool(self.taux_assurance) and self.type == self.Type.AMORTISSABLE and not self.assurance_deleguee
         totale = self.mensualite_totale
         recale = self.recale
         a_recaler = recale
@@ -168,6 +185,8 @@ class Pret(models.Model):
             date_ = _ajouter_mois(self.date_premiere_echeance, n - 1)
             interets = (restant * t).quantize(Decimal("0.01"))
             assurance = (restant * self.taux_assurance / Decimal(1200)).quantize(Decimal("0.01")) if assurance_incluse else self.assurance_mensuelle
+            if self.assurance_deleguee:
+                assurance = Decimal(0)
             fin_prevue = n >= self.duree_mois and not recale
             if self.type == self.Type.IN_FINE:
                 capital = restant if n >= self.duree_mois else Decimal(0)
