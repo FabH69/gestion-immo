@@ -136,8 +136,13 @@ class Contexte:
                                   .select_related("compte"))
         # comptes de trésorerie du même titulaire : cible d'un virement « depuis ou vers autre compte de trésorerie »
         self.comptes_tresorerie = list(CompteBancaire.objects.filter(proprietaire=p, actif=True).exclude(pk=compte.pk))
-        prefetch_related_objects(biens, "immobilisations")  # prix de vente connu (virement du notaire)
-        self.biens = biens
+        if compte.placement:
+            # compte de trésorerie : ni loyer, ni facture, ni prêt (biens vide ci-dessus), mais ses intérêts (produits
+            # financiers) et ses frais se rattachent à un bien du titulaire pour entrer dans sa comptabilité
+            self.biens = list(p.biens.all())
+        else:
+            self.biens = biens
+        prefetch_related_objects(self.biens, "immobilisations")  # prix de vente connu (virement du notaire)
         # courte durée : réservations pas encore rapprochées d'un virement de plateforme, logements loués à la nuitée
         self.reservations = list(ReservationLCD.objects.filter(lot__bien__in=biens, annulee=False, ligne_releve=None)
                                  .select_related("lot__bien"))
@@ -654,10 +659,14 @@ def _interets(ligne, ctx):
     pour un compte en revenus fonciers, à ignorer (hors annexe 2072 / 2044)."""
     if not {"INTERETS", "INTERET", "REMUNERATION"} & set(ligne.texte.split()):
         return None
-    bien = ctx.biens[0] if len(ctx.biens) == 1 else None
+    compta = [b for b in ctx.biens if b.comptabilite in ("lmnp", "societe")]
+    bien = ctx.biens[0] if len(ctx.biens) == 1 else (compta[0] if ctx.compte.placement and len(compta) == 1 else None)
     if bien and bien.comptabilite in ("lmnp", "societe"):
-        return Proposition("avoir", VERIFIER, f"Intérêts du compte : produit financier – {bien}", "intérêts reçus",
+        return Proposition("avoir", VERIFIER, f"Intérêts du compte : produit financier – {bien}", "intérêts reçus (compte 761)",
                            bien=bien, fournisseur=ctx.compte.banque or "Banque", rubrique="produits_fin")
+    if ctx.compte.placement and len(compta) > 1:
+        return Proposition("avoir", AUCUNE, "Intérêts du compte : produit financier (choisir le bien)", "intérêts reçus (compte 761)",
+                           fournisseur=ctx.compte.banque or "Banque", rubrique="produits_fin")
     return Proposition("ignore", VERIFIER, "Intérêts du compte : ignorer", "produit financier, hors loyers")
 
 
