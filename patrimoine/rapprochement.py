@@ -804,7 +804,7 @@ def _courantes_d_abord(choix, courantes):
     return [(c, courantes[c]) for c in courantes] + [(c, l) for c, l in choix if c not in courantes]
 
 
-LIBELLE_ASSURANCE_FONCIER = "Remboursement assurance, AirCover (ligne 3 : recette)"
+LIBELLE_ASSURANCE_FONCIER = "3 · Remboursement assurance, AirCover (recette)"
 # catégories qui sont des entrées d'argent (produits, recettes) : seulement pour « le remboursement d'un avoir »
 CATEGORIES_RECETTES = PieceComptable.PRODUITS | PieceComptable.RECETTES
 
@@ -815,12 +815,30 @@ def est_recette(bien, rubrique):
     return (f == "rubrique" and rubrique in PieceComptable.PRODUITS) or (f == "foncier" and rubrique in PieceComptable.RECETTES)
 
 
+# libellés parlants des lignes les plus courantes en location nue (le n° de ligne est mis devant par _lignes_foncier)
+LIBELLES_FONCIER = {
+    "6": "Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, frais bancaires, frais de gestion",
+    "8": "Assurance PNO", "9": "Travaux, réparations, entretien", "12": "Taxe foncière", "13": "Charges de copropriété",
+}
+
+
+def _lignes_foncier():
+    """Lignes de la 2044 / 2072 toutes présentées « n° · libellé », dans l'ordre des numéros de ligne (non déductible à la fin)."""
+    choix = []
+    for code, libelle in PieceComptable.Ligne.choices:
+        if code == "3":
+            choix.append((code, LIBELLE_ASSURANCE_FONCIER))
+        elif code in PieceComptable.RECETTES:
+            continue
+        elif code in LIBELLES_FONCIER:
+            choix.append((code, f"{libelle.split(' · ')[0]} · {LIBELLES_FONCIER[code]}"))
+        else:
+            choix.append((code, libelle))
+    return choix
+
+
 FAMILLES_DEPENSE = {
-    "foncier": ("Location nue : ligne de la 2044 / 2072", _courantes_d_abord(
-        [c for c in PieceComptable.Ligne.choices if c[0] not in PieceComptable.RECETTES] + [("3", LIBELLE_ASSURANCE_FONCIER)],
-        {"13": "Charges de copropriété (ligne 13)", "8": "Assurance PNO (ligne 8)",
-         "6": "Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, frais bancaires, frais de gestion (ligne 6)", "12": "Taxe foncière (ligne 12)",
-         "9": "Travaux, réparations, entretien (ligne 9)"}), "6"),
+    "foncier": ("Location nue : ligne de la 2044 / 2072", _lignes_foncier(), "6"),
     "rubrique": ("LMNP, société : rubrique comptable", _courantes_d_abord(
         list(PieceComptable.LIBELLES_RUBRIQUES.items()),
         {"copro": "Charges de copropriété", "pno": "Assurance PNO", "comptable": "Expertise comptable",
