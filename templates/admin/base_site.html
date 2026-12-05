@@ -104,6 +104,9 @@
   document.addEventListener("input", marquer, true);
   document.addEventListener("change", marquer, true);
   document.addEventListener("submit", function () { modifie = false; }, true);
+  // form.submit() lancé par le script (ex. 📎 Joindre la pièce, listes qui s'envoient seules) ne déclenche pas « submit »
+  var envoyer = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { modifie = false; return envoyer.apply(this, arguments); };
   window.addEventListener("beforeunload", function (e) {
     if (!modifie) return;
     e.preventDefault();
