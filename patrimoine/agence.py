@@ -19,7 +19,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from .models import (AnneeCloturee, Bien, ChargeRecapAgence, DeclarationFaite, Echeance, LigneRecapAgence, LigneReleve,
+from .models import (AnneeCloturee, Bail, Bien, ChargeRecapAgence, DeclarationFaite, Echeance, LigneRecapAgence, LigneReleve,
                      ModePaiement, PieceComptable, RecapAgence, Versement)
 
 ZERO = Decimal(0)
@@ -95,7 +95,7 @@ def biens_du_recap(agence, proprietaire):
 
 def echeances_du_recap(agence, proprietaire, annee):
     qs = (Echeance.objects.filter(bail__lot__bien__agence=agence, bail__lot__bien__proprietaire=proprietaire, periode__year=annee)
-          .select_related("bail__lot__bien", "ligne_recap_agence").prefetch_related("bail__locataires", "paiements__versement")
+          .select_related("bail__lot__bien", "ligne_recap_agence").prefetch_related("bail__locataires", "paiements__versement__lignes_releve")
           .order_by("bail__lot__bien__nom", "bail__lot__designation", "bail__date_debut", "periode", "nature"))
     return [e for e in qs if gere_par_agence(e)]
 
@@ -180,6 +180,77 @@ def valeur_initiale(echeance):
                 and not p.versement.annule), ZERO) or (echeance.total - (echeance.remise or 0))
 
 
+# --- reprise d'une année passée ------------------------------------------------------------------------------------
+def _premier_mois(bien, annee):
+    debut = date(annee, 1, 1)
+    if bien.agence_depuis and bien.agence_depuis.replace(day=1) > debut:
+        return bien.agence_depuis.replace(day=1)
+    return debut
+
+
+def loyers_manquants(agence, proprietaire, annee):
+    """[(bail, mois)] : mois de l'année où un bail des biens de l'agence courait sans loyer créé dans l'appli
+    (année reprise après coup, loyers suivis ailleurs, Excel)."""
+    manquants = []
+    fin_annee = date(annee, 12, 31)
+    for bien in biens_du_recap(agence, proprietaire):
+        premier = _premier_mois(bien, annee)
+        baux = Bail.objects.filter(lot__bien=bien, date_debut__lte=fin_annee).exclude(date_fin__lt=premier).select_related("lot")
+        for bail in baux:
+            existants = set(bail.echeances.filter(nature=Echeance.Nature.LOYER, periode__year=annee).values_list("periode", flat=True))
+            mois = max(premier, bail.date_debut.replace(day=1))
+            while mois.year == annee and not (bail.date_fin and mois > bail.date_fin):
+                if mois not in existants:
+                    manquants.append((bail, mois))
+                mois = date(mois.year + mois.month // 12, mois.month % 12 + 1, 1)
+    return manquants
+
+
+def creer_loyers_manquants(agence, proprietaire, annee):
+    """Crée les loyers manquants de l'année (montants du bail ce mois-là) ; ceux déjà échus sont encaissés par l'agence,
+    puis le récap les corrige. Renvoie le nombre créé."""
+    import calendar
+
+    n = 0
+    for bail, mois in loyers_manquants(agence, proprietaire, annee):
+        fin = calendar.monthrange(mois.year, mois.month)[1]
+        loyer, charges = bail.montants_du_mois(mois)
+        Echeance.objects.get_or_create(bail=bail, periode=mois, nature=Echeance.Nature.LOYER, defaults={
+            "loyer_hc": loyer, "charges": charges, "date_exigibilite": mois.replace(day=min(bail.jour_echeance, fin))})
+        n += 1
+    encaisser_loyers_agence()
+    return n
+
+
+def autres_paiements(echeance):
+    """Paiements du loyer qui ne viennent pas de l'agence (saisis à la main ou rapprochés du relevé) : [(paiement reçu, part)]."""
+    return [(p.versement, p.montant) for p in echeance.paiements.all()
+            if p.versement_id and p.versement.mode != ModePaiement.AGENCE and not p.versement.annule]
+
+
+def est_acompte_probable(versement, agence):
+    """Paiement saisi comme loyer mais qui vient très probablement de l'agence : rapproché d'une ligne du relevé
+    portant le nom de l'agence."""
+    for ligne in versement.lignes_releve.all():
+        texte = f" {ligne.texte} "
+        if any(f" {m} " in texte for m in agence.motifs_releve):
+            return True
+    return False
+
+
+def remplacer_par_acompte(versement, agence):
+    """Ce « loyer » était un acompte de l'agence : la ligne du relevé devient un acompte (trésorerie) et le paiement est
+    retiré des loyers, qui seront encaissés par l'agence. Refusé si le paiement règle aussi un loyer d'un bien que
+    l'agence ne gère pas. Renvoie True si fait."""
+    if versement.paiements.exclude(echeance__bail__lot__bien__agence=agence).exists():
+        return False
+    for ligne in versement.lignes_releve.all():
+        LigneReleve.objects.filter(pk=ligne.pk).update(nature=LigneReleve.Nature.AGENCE, agence=agence, versement=None, cree=False,
+                                                        statut=LigneReleve.Statut.RAPPROCHEE)
+    versement.delete()
+    return True
+
+
 class RecapRefuse(Exception):
     pass
 
@@ -195,15 +266,23 @@ def _verifier_verrous(biens, annee):
 
 
 @transaction.atomic
-def appliquer(recap, encaisses, charges):
+def appliquer(recap, encaisses, charges, remplacer=()):
     """Enregistre le récap et l'applique :
     - chaque loyer prend le montant encaissé par l'agence (0 : le paiement de l'agence est annulé, le loyer redevient impayé) ;
     - les charges et les honoraires deviennent des dépenses du bien, payées le 31/12 (refaites à chaque enregistrement) ;
+    - remplacer : loyers dont les paiements saisis (acomptes de l'agence enregistrés comme loyers) redeviennent des acomptes.
     Renvoie le bilan. encaisses : {pk du loyer: montant} ; charges : [ChargeRecapAgence] non enregistrées."""
     echeances = {e.pk: e for e in echeances_du_recap(recap.agence, recap.proprietaire, recap.annee)}
     _verifier_verrous({e.bail.lot.bien for e in echeances.values()} | {c.bien for c in charges}, recap.annee)
     recap.applique_le = timezone.now()
     recap.save()
+    for pk in remplacer:  # loyers 2025 déjà payés par les acomptes saisis comme loyers : on les rend à l'agence
+        e = echeances.get(pk)
+        if e is not None:
+            for v, _ in autres_paiements(e):
+                remplacer_par_acompte(v, recap.agence)
+            getattr(e, "_prefetched_objects_cache", {}).pop("paiements", None)
+            e.refresh_from_db()
     for pk, m in encaisses.items():
         e = echeances.get(pk)
         if e is None:
