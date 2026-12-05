@@ -4962,6 +4962,36 @@ class EvolutionDepensesTests(TestCase):
         self.assertIn("Dépenses mois par mois · 2022, 2023, 2024", page)
 
 
+    def test_detail_case_factures_et_releve(self):
+        from . import synthese_depenses as sd
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        pno = PieceComptable.objects.get(bien=self.a, libelle="PNO", date__year=2024)
+        compte = CompteBancaire.objects.create(proprietaire=self.alfab, nom="Compte SCI", mode=CompteBancaire.Mode.RELEVE)
+        LigneReleve.objects.create(compte=compte, date=date(2024, 2, 3), libelle="PRLV ASSUREUR", montant=Decimal("-800"), piece=pno)
+        d = sd.detail_case(sd.biens_du_perimetre(), 2024, 2, "assurance")
+        self.assertEqual(d["total"], Decimal("900"))
+        self.assertEqual(sorted(l["montant"] for l in d["lignes"]), [Decimal("100"), Decimal("800")])
+        self.assertEqual(d["autres"], [])
+        # forfait de 20 € : pas une facture, montré dans « autres sources »
+        d = sd.detail_case([self.a], 2024, 0, "gestion")
+        self.assertEqual(d["lignes"], [])
+        self.assertEqual(d["autres"][0]["montant"], Decimal("20"))
+        self.assertIn("Forfait", d["autres"][0]["sources"][0][0])
+        # tout le mois de juillet : le non déductible n'est pas une dépense, il est dans « hors »
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "tout")["total"], Decimal("0"))
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "hors")["total"], Decimal("400"))
+        # page : lien vers la fiche de la facture et vers la ligne du relevé
+        page = self.client.get(f"{reverse('evolution_depenses_detail')}?annee=2024&mois=2&nature=assurance").content.decode()
+        self.assertIn("Assurance propriétaire (PNO) · février 2024", page)
+        self.assertIn(reverse("admin:patrimoine_piececomptable_change", args=[pno.pk]), page)
+        self.assertIn(f"compte={compte.pk}&amp;an=2024&amp;onglet=toutes&amp;q=800", page)
+        self.assertIn("pas rapprochée", page)  # la PNO du studio
+        # le tableau mois par mois pointe vers ce détail, filtres compris
+        page = self.client.get(f"{reverse('evolution_depenses')}?vue=mois&annee=2024&bien={self.a.pk}").content.decode()
+        self.assertIn(f"detail/?bien={self.a.pk}&amp;nature=assurance&amp;annee=2024&amp;mois=2", page)
+
+
 class BlocComptaAccueilTests(TestCase):
     """Tableau de bord : bloc « Comptabilité à faire » avec un lien vers le dossier concerné, masqué quand tout est à jour."""
 

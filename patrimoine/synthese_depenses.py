@@ -233,3 +233,89 @@ def par_mois(annees, biens):
             "annees_inconnues": [a for a in annees if not donnees[a]["connue"]],
             "annee_partielle": en_cours if en_cours in annees else None,
             "periode_partielle": compta.MOIS[compta.dernier_mois(en_cours) - 1] if en_cours in annees else ""}
+
+
+# --- détail d'une case du tableau mensuel : les factures (et leur ligne de relevé) qui la composent ---------------------
+def _code_rubrique(rubrique):
+    return "hors" if rubrique in ("pret", "acompte_immo") else PAR_RUBRIQUE.get(rubrique, "autres")
+
+
+def _factures_bien(bien, annee):
+    """[(code, mois, montant, pièce)] des factures d'un bien comptées dans montants_bien_par_mois pour l'année."""
+    from .annexe2072 import _annee_q
+
+    res = []
+    if not _actif(bien, annee):
+        return res
+    if bien.comptabilite in compta.PAR_RUBRIQUE:
+        engagement = bien.comptabilite in ("lmnp", "societe")
+        jusqua = compta.dernier_mois(annee)
+        for p in PieceComptable.objects.filter(bien=bien, preremplie=False).exclude(rubrique="").exclude(montant=None):
+            if p.rubrique in PieceComptable.PRODUITS:
+                continue
+            jour = p.mois_concerne or ((p.date or p.date_paiement) if engagement else (p.date_paiement or p.date))
+            if jour and jour.year == annee and jour.month <= jusqua:
+                res.append((_code_rubrique(p.rubrique), jour.month, p.montant, p))
+    else:
+        par_ligne = {**PAR_LIGNE, "9b": "travaux"}
+        for p in PieceComptable.objects.filter(_annee_q(annee), bien=bien).exclude(montant=None):
+            if p.ligne == "non" or p.a_codifier or p.ligne not in par_ligne:
+                continue
+            res.append((par_ligne[p.ligne], _mois_de(p), -abs(p.montant) if p.ligne == "14" else p.montant, p))
+    non = PieceComptable.objects.filter(bien=bien, ligne="non").exclude(compta.MANQUE)
+    for p in non.filter(Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)):
+        res.append(("hors", _mois_de(p), p.montant, p))
+    return res
+
+
+def _autres_sources(bien, annee, mois, codes):
+    """Ce qui, en plus des factures, compose la case : réservations, estimations, échéances de prêt, forfait…"""
+    from django.urls import reverse
+
+    sources = []
+    prets = f"{reverse('admin:patrimoine_pret_changelist')}?bien__id__exact={bien.pk}"
+    if bien.comptabilite in compta.PAR_RUBRIQUE:
+        lettres = set()
+        for rubrique, par_mois_ in compta.detail_bien(bien, annee, compta.dernier_mois(annee)).items():
+            if _code_rubrique(rubrique) in codes:
+                for n, case in par_mois_.items():
+                    if mois is None or n == mois:
+                        lettres |= case["sources"] - ({"F"} if n else set())
+        lot = next((l for l in bien.lots.all() if l.exploitation == "courte"), None)
+        libelles = {
+            "R": ("Courte durée : commissions, ménage, consommables des réservations",
+                  f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}" if lot else ""),
+            "E": ("Estimation des charges mensuelles (pas de facture cette année)",
+                  f"{reverse('admin:patrimoine_chargelcd_changelist')}?lot__bien__id__exact={bien.pk}"),
+            "P": ("Échéancier du prêt", prets),
+            "F": ("Charges saisies à l'année", f"{reverse('admin:patrimoine_chargelmnp_changelist')}?annee={annee}"),
+        }
+        sources = [libelles[l] for l in sorted(lettres) if l in libelles]
+    else:
+        if codes & {"interets", "hors"} and bien.prets.exists():
+            sources.append(("Échéancier du prêt (intérêts, assurance, capital) ou attestation de la banque", prets))
+        if "gestion" in codes and mois in (None, 0):
+            sources.append(("Forfait de 20 € par local (ligne 7)", ""))
+    return sources
+
+
+def detail_case(biens, annee, mois, code):
+    """Factures (avec leur ligne de relevé) et autres sources d'une case du tableau mensuel.
+    mois : 1 à 12, 0 pour « à l'année », None pour toute l'année ; code : une nature, « hors » ou « tout » (toutes les natures)."""
+    codes = {n[0] for n in NATURES} if code == "tout" else {code}
+    lignes, autres, total = [], [], ZERO
+    for b in biens:
+        if not connu(b, annee):
+            continue
+        m = montants_bien_par_mois(b, annee)
+        valeur = sum((sum(m[c], ZERO) if mois is None else m[c][mois] for c in codes), ZERO)
+        factures = [(mo, montant, p) for c, mo, montant, p in _factures_bien(b, annee)
+                    if c in codes and (mois is None or mo == mois)]
+        for mo, montant, p in sorted(factures, key=lambda f: (f[2].date_paiement or f[2].date or timezone.localdate(), f[2].pk)):
+            lignes.append({"bien": b, "piece": p, "montant": montant, "releve": list(p.lignes_releve.select_related("compte"))})
+        reste = valeur - sum((f[1] for f in factures), ZERO)
+        if reste:
+            autres.append({"bien": b, "montant": reste, "sources": _autres_sources(b, annee, mois, codes)})
+        total += valeur
+    lignes.sort(key=lambda l: (l["piece"].date_paiement or l["piece"].date or timezone.localdate(), l["piece"].pk))
+    return {"lignes": lignes, "autres": autres, "total": total}
