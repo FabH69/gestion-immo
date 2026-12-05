@@ -398,7 +398,7 @@ def evolution_depenses(request):
 @staff_member_required
 def evolution_depenses_detail(request):
     """Évolution des dépenses › Par mois : ce qui compose une case (catégorie × mois × année) — les factures, avec un lien
-    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts, estimations…)."""
+    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts…)."""
     from .. import dossiers, synthese_depenses as sd
     from ..models import Proprietaire
 

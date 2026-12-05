@@ -4,7 +4,7 @@ sur l'autre.
 Les biens en revenus fonciers (2044, 2072) sont codés sur les lignes du cerfa, ceux en LMNP ou en société sur des
 rubriques : chaque ligne et chaque rubrique est rattachée à une nature commune (assurance, travaux, taxe foncière…) pour
 pouvoir tout additionner. Les montants sont ceux des déclarations : annexe 2072 (forfait de 20 €, intérêts des prêts,
-régularisation de copropriété retranchée) et récapitulatif par rubrique (réservations, échéancier des prêts, estimations).
+régularisation de copropriété retranchée) et récapitulatif par rubrique (réservations, échéancier des prêts ; aucune estimation).
 Le capital des prêts et les dépenses non déductibles sont montrés à part, sous le total.
 """
 from collections import defaultdict
@@ -269,7 +269,7 @@ def _factures_bien(bien, annee):
 
 
 def _autres_sources(bien, annee, mois, codes):
-    """Ce qui, en plus des factures, compose la case : réservations, estimations, échéances de prêt, forfait…"""
+    """Ce qui, en plus des factures, compose la case : réservations, échéances de prêt, forfait…"""
     from django.urls import reverse
 
     sources = []
@@ -285,8 +285,6 @@ def _autres_sources(bien, annee, mois, codes):
         libelles = {
             "R": ("Courte durée : commissions, ménage, consommables des réservations",
                   f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}" if lot else ""),
-            "E": ("Estimation des charges mensuelles (pas de facture cette année)",
-                  f"{reverse('admin:patrimoine_chargelcd_changelist')}?lot__bien__id__exact={bien.pk}"),
             "P": ("Échéancier du prêt", prets),
             "F": ("Charges saisies à l'année", f"{reverse('admin:patrimoine_chargelmnp_changelist')}?annee={annee}"),
         }

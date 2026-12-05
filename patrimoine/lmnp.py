@@ -74,8 +74,8 @@ def _nb_mois(mois):
 
 
 def _courte_duree(lot, annee):
-    """Courte durée : pour chaque mois, l'encaissement saisi s'il existe, sinon les réservations importées. Les charges
-    mensuelles (énergie, internet, PNO…) comptent pour toute l'année."""
+    """Courte durée : pour chaque mois, l'encaissement saisi s'il existe, sinon les réservations importées. Seuls les
+    montants réels comptent : ni les charges mensuelles ni les taux de conciergerie du suivi courte durée (pilotage)."""
     from .lcd import suivi_annuel
 
     saisies = {e.mois.month: e for e in EncaissementLCD.objects.filter(lot=lot, mois__year=annee)}
@@ -97,10 +97,7 @@ def _courte_duree(lot, annee):
         charges += [_ligne("Ménage", somme("menage"), src_saisie),
                     _ligne("Commission de conciergerie", somme("commission"), src_saisie),
                     _ligne("Frais", somme("frais"), src_saisie)]
-    charges += [_ligne("Commissions des plateformes", total("commission") + total("frais"), "Réservations importées"),
-                _ligne("Ménage, consommables, conciergerie", total("gestion"), "Frais de gestion"),
-                _ligne("Charges mensuelles (énergie, internet, PNO, copropriété…)",
-                       sum((m["charges"] for m in mois), ZERO), "Charges mensuelles")]
+    charges.append(_ligne("Commissions des plateformes", total("commission") + total("frais"), "Réservations importées"))
     return recettes, charges
 
 
@@ -118,7 +115,7 @@ def bilan_lot(lot, annee):
         pk__in=lots_lmnp().values("pk")).exists()
     if seul_lot:
         # bien suivi en comptabilité LMNP : mêmes charges que le récapitulatif LMNP (factures saisies, charges LMNP,
-        # réservations, prêts, estimation des charges mensuelles), sans le capital remboursé qui n'est pas une charge
+        # réservations, prêts ; aucune estimation), sans le capital remboursé qui n'est pas une charge
         charges = _charges_du_recapitulatif(lot.bien, annee)
         recettes = recettes + _produits_du_recapitulatif(lot.bien, annee)
         manuelles = list(ChargeLMNP.objects.filter(lot=lot, annee=annee, categorie=ChargeLMNP.Categorie.AMORTISSEMENT))
@@ -156,7 +153,7 @@ def _dotations(lot, annee):
 
 
 SOURCES = {"F": "Factures et charges saisies", "R": "Réservations et frais de gestion", "P": "Prêts",
-           "E": "Estimation (charges mensuelles)", "N": "Factures non parvenues (408)"}
+           "N": "Factures non parvenues (408)"}
 
 
 def _charges_du_recapitulatif(bien, annee):
