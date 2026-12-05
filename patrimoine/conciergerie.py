@@ -109,6 +109,8 @@ def est_une_facture(texte):
     ou des postes dont une commission sur une facture de conciergerie (second modèle, facture du mois)."""
     if not texte:
         return False
+    if _est_modele_lf(texte):
+        return True
     if _SEJOUR.search(texte) and _HONORAIRE.search(texte):
         return True
     return "concierg" in texte.lower() and any(p["rubrique"] == "commission" for p in _postes(texte))
@@ -116,6 +118,8 @@ def est_une_facture(texte):
 
 def lire(texte):
     """Numéro, date, totaux et lignes de séjour de la facture (ou ses postes, pour le second modèle)."""
+    if _est_modele_lf(texte):
+        return _lire_lf(texte)
     numero = re.search(r"Facture\s+n[°o]\s*([\w-]+)", texte, re.I)
     emise = re.search(r"Date\s+de\s+facturation\s*:?\s*(\d{2})/(\d{2})/(\d{4})", texte, re.I)
     emise = date(int(emise[3]), int(emise[2]), int(emise[1])) if emise else None
@@ -152,6 +156,88 @@ def lire(texte):
         mois = MOIS.get(prestation[1].lower()) if prestation else None
         resultat["mois"] = date(int(prestation[2]), mois, 1) if mois else None
     return resultat
+
+
+# troisième modèle (factures « LF-… », en anglais) : « Prix de Location » (honoraires, une ligne par séjour) puis
+# « Frais et Services » (ménage ou « frais de gestion », consommables… une ligne par séjour), montants « € HT € TVA € TTC »
+MOIS_EN = {"jan": 1, "feb": 2, "fev": 2, "mar": 3, "apr": 4, "avr": 4, "may": 5, "mai": 5, "jun": 6, "jui": 7, "jul": 7, "aug": 8,
+           "aou": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+_DATE_EN = r"([A-Za-zéû]{3})[a-zéû]*\.?\s+(\d{1,2}),?\s+(\d{4})"
+_LIGNE_LF = re.compile(_DATE_EN + r"\s+(?:à|a|au|to|-)\s+" + _DATE_EN
+                       + r"\s+€\s*([\d.,]+)\s+€\s*([\d.,]+)\s+€\s*([\d.,]+)", re.I)
+
+
+def _date_en(mois, jour, annee):
+    m = MOIS_EN.get(_sans_accent(mois)[:3])
+    try:
+        return date(int(annee), m, int(jour)) if m else None
+    except ValueError:
+        return None
+
+
+def _montant_en(texte):
+    """« 1,234.56 » ou « 6.05 » ou « 6,05 » → Decimal."""
+    texte = texte.strip()
+    if "." in texte and "," in texte:
+        texte = texte.replace(",", "")
+    return _nombre(texte)
+
+
+def _est_modele_lf(texte):
+    return bool(texte) and re.search(r"Prix\s+de\s+Location", texte, re.I) and re.search(r"Frais\s+et\s+Services", texte, re.I) \
+        and _LIGNE_LF.search(texte) is not None
+
+
+def _rubrique_lf(description):
+    d = _sans_accent(description)
+    if "menage" in d or "frais de gestion" in d:  # un ménage par séjour, parfois intitulé « frais de gestion » (même prix)
+        return "menage"
+    if "consommable" in d:
+        return "consommables"
+    return _rubrique_du_poste(description)
+
+
+def _lire_lf(texte):
+    """Factures « LF-… » : postes regroupés par rubrique (honoraires de location, ménage, consommables…) et mois des séjours."""
+    numero = re.search(r"FACTURE\s+(LF[\w-]+)", texte, re.I)
+    emise = re.search(r"Date\s+d.?[ée]mission\s*:?\s*" + _DATE_EN, texte, re.I)
+    fournisseur = re.search(r"[ÉE]mis\s+par\s+(.+)", texte, re.I)
+    totaux = re.search(r"TOTAUX.*?TOTAL\s+TTC\s*\n?\s*€\s*[\d.,]+\s+€\s*[\d.,]+\s+€\s*([\d.,]+)", texte, re.I | re.S)
+    debut_frais = re.search(r"Frais\s+et\s+Services", texte, re.I).start()
+    groupes, arrivees = {}, []
+    for zone, debut, fin in (("location", 0, debut_frais), ("frais", debut_frais, len(texte))):
+        precedent = debut
+        for m in _LIGNE_LF.finditer(texte, debut, fin):
+            arrivee = _date_en(m[1], m[2], m[3])
+            description = texte[precedent:m.start()]
+            precedent = m.end()
+            ttc = _montant_en(m[9])
+            if ttc is None:
+                continue
+            if zone == "location":
+                rubrique, libelle = "commission", "Honoraires sur les locations"
+                if arrivee:
+                    arrivees.append(arrivee)
+            else:
+                # description : ce qui précède les dates sur la ligne, sans les en-têtes et pieds de page intercalés
+                lignes = [l for l in description.split("\n") if l.strip() and not re.search(
+                    r"PRIX\s+TVA\s+TOTAL|N°\s*Siret|Studio|^\s*€", l, re.I)]
+                libelle = " ".join(" ".join(lignes).split()).rstrip(": ")
+                rubrique = _rubrique_lf(libelle)
+                libelle = {"menage": "Frais de ménage", "consommables": "Consommables"}.get(rubrique, libelle or "Autres frais")
+            g = groupes.setdefault((rubrique, libelle), {"quantite": 0, "montant": Decimal("0.00"), "ht": Decimal("0.00"), "prix": set()})
+            g["quantite"] += 1
+            g["montant"] += ttc
+            g["ht"] += _montant_en(m[7]) or Decimal("0.00")
+            g["prix"].add(ttc)
+    postes = [{"description": libelle, "quantite": Decimal(g["quantite"]),
+               "prix": g["prix"].pop() if len(g["prix"]) == 1 else (g["montant"] / g["quantite"]).quantize(CENTIME),
+               "montant": g["montant"], "ht": g["ht"], "rubrique": rubrique} for (rubrique, libelle), g in groupes.items()]
+    mois = Counter((a.year, a.month) for a in arrivees).most_common(1)
+    return {"numero": numero[1] if numero else "", "date": _date_en(emise[1], emise[2], emise[3]) if emise else None,
+            "fournisseur": " ".join(fournisseur[1].split()) if fournisseur else "Conciergerie",
+            "total_ttc": _montant_en(totaux[1]) if totaux else None, "lignes": [], "postes": postes,
+            "revenu": None, "taux": None, "mois": date(*mois[0][0], 1) if mois else None}
 
 
 def _annee(mois, emise):
@@ -309,6 +395,8 @@ def enregistrer(lot, fichier, texte, principale=None):
     coherent = facture["total_ttc"] is None or abs(facture["total_ttc"] - t["ttc"]) <= Decimal("0.02")
     commun = {"bien": lot.bien, "date": facture["date"] or (principale.date if principale else None),
               "fournisseur": facture["fournisseur"][:150], "mois_concerne": mois}
+    if principale is not None and principale.date_paiement:  # facture déjà rapprochée du relevé : ses parts sont payées aussi
+        commun["date_paiement"] = principale.date_paiement
     if principale is None:
         principale = PieceComptable()
         fichier.seek(0)
@@ -338,7 +426,7 @@ def relire(piece):
     comme à l'import. Renvoie la pièce principale, ou None si ce n'est pas une facture de conciergerie lisible."""
     from .lecture_factures import texte_pdf
 
-    if not piece.fichier or piece.piece_mere_id or piece.parts.exists() or piece.lignes_releve.exists():
+    if not piece.fichier or piece.piece_mere_id or piece.parts.exists():
         return None
     lot = lot_de_la_facture(piece.bien)
     if not lot:

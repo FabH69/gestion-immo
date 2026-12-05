@@ -2802,6 +2802,32 @@ Conciergerie Exemple
 Siège social : 1 rue de l'Exemple, 01000 Ville"""
 
 
+FACTURE_CONCIERGERIE_LF = """FACTURE LF-99999-001
+Facturé à Client Exemple
+Studio Exemple
+Émis par Conciergerie Exemple
+Relevé d'identité Bancaire
+Banque Caisse d'Epargne
+Date d'émission: Oct 31, 2026
+Prix de Location PRIX TVA TOTAL
+Studio Exemple
+Sep 4, 2026 à Sep 6, 2026 € 14.19 € 2.84 € 17.03
+Sep 22, 2026 à Sep 23, 2026 € 6.05 € 1.21 € 7.26
+€ 20.24 € 4.05 € 24.29
+Frais et Services PRIX TVA TOTAL
+Studio Exemple
+Frais De Gestion: Sep 4, 2026 à Sep 6, 2026 € 23.33 € 4.67 € 28.00
+Consommables: Café, Thé, Liquide Vaisselle, Papier Toilette, Gel
+Douche, Shampooing, Etc: Sep 4, 2026 à Sep 6, 2026 € 1.67 € 0.33 € 2.00
+Conciergerie Exemple N° Siret : 00000000000000
+Frais et Services PRIX TVA TOTAL
+Frais De Ménage: Sep 22, 2026 à Sep 23, 2026 € 23.33 € 4.67 € 28.00
+Consommables: Café, Thé, Etc: Sep 22, 2026 à Sep 23, 2026 € 1.67 € 0.33 € 2.00
+€ 50.00 € 10.00 € 60.00
+TOTAUX TOTAL HT TVA 20 % TOTAL TTC
+€ 70.24 € 14.05 € 84.29"""
+
+
 class ComptaEtConciergerieTests(TestCase):
     """Comptabilité par régime (menu, récapitulatif par rubrique) et contrôle de la facture de la conciergerie."""
 
@@ -2970,6 +2996,49 @@ class ComptaEtConciergerieTests(TestCase):
         sortie = StringIO()
         call_command("relire_conciergerie", "--appliquer", stdout=sortie)
         self.assertIn(": 0", sortie.getvalue())
+
+    def test_troisieme_modele_lf_lu_et_relu_meme_rapproche(self):
+        """Factures « LF-… » (dates en anglais, « Prix de Location » puis « Frais et Services ») : honoraires, ménages (dont
+        « frais de gestion » au même prix) et consommables ; une facture déjà rapprochée est relue, ses parts payées le même jour."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from . import conciergerie
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        self.assertTrue(conciergerie.est_une_facture(FACTURE_CONCIERGERIE_LF))
+        f = conciergerie.lire(FACTURE_CONCIERGERIE_LF)
+        self.assertEqual((f["numero"], f["date"], f["fournisseur"], f["total_ttc"], f["mois"]),
+                         ("LF-99999-001", date(2026, 10, 31), "Conciergerie Exemple", Decimal("84.29"), date(2026, 9, 1)))
+        self.assertEqual([(p["rubrique"], p["quantite"], p["prix"], p["montant"]) for p in f["postes"]],
+                         [("commission", 2, Decimal("12.14"), Decimal("24.29")), ("menage", 2, Decimal("28.00"), Decimal("56.00")),
+                          ("consommables", 2, Decimal("2.00"), Decimal("4.00"))])
+        r = conciergerie.controler(self.lot, f)
+        self.assertEqual(r["totaux"]["ttc"], Decimal("84.29"))
+        self.assertIn("Ménages : 2 facturés, 3 séjour(s) dans les réservations du mois.", [a[1] for a in r["anomalies"]])
+        # import : réparti tout de suite
+        r = self.client.post("/admin/patrimoine/piececomptable/import/",
+                             {"compta": "lmnp", "bien": self.bien.pk, "fichiers": [self.pdf(FACTURE_CONCIERGERIE_LF, "lf.pdf")]})
+        rapport = self.client.get(r["Location"])
+        self.assertContains(rapport, "Frais de ménage")
+        self.assertContains(rapport, "Honoraires sur les locations")
+        self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.all()},
+                         {"commission": Decimal("24.29"), "menage": Decimal("56.00"), "consommables": Decimal("4.00")})
+        # importée avant ce correctif (à classer, HT lu comme montant) et déjà rapprochée à la main : relue par la commande
+        PieceComptable.objects.all().delete()
+        ancienne = PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 10-2026-LF-99999-001", montant=Decimal("70.24"),
+                                                 rubrique="menage", fournisseur="Caisse d'Epargne", date_paiement=date(2026, 11, 11),
+                                                 fichier=self.pdf(FACTURE_CONCIERGERIE_LF, "lf.pdf"))
+        compte = CompteBancaire.objects.create(proprietaire=self.bien.proprietaire, nom="Compte", mode=CompteBancaire.Mode.RELEVE)
+        LigneReleve.objects.create(compte=compte, date=date(2026, 11, 11), libelle="CONCIERGERIE EXEMPLE", montant=Decimal("-84.29"),
+                                   piece=ancienne, nature="facture", statut=LigneReleve.Statut.RAPPROCHEE)
+        call_command("relire_conciergerie", "--appliquer", stdout=StringIO())
+        self.assertEqual({p.rubrique: (p.montant, p.date_paiement, p.fournisseur) for p in PieceComptable.objects.all()},
+                         {"commission": (Decimal("24.29"), date(2026, 11, 11), "Conciergerie Exemple"),
+                          "menage": (Decimal("56.00"), date(2026, 11, 11), "Conciergerie Exemple"),
+                          "consommables": (Decimal("4.00"), date(2026, 11, 11), "Conciergerie Exemple")})
+        self.assertEqual(LigneReleve.objects.get().piece_id, ancienne.pk)
 
     def test_rubrique_reparation_entretien(self):
         from . import conciergerie

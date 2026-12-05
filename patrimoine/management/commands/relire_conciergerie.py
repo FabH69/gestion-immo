@@ -5,7 +5,7 @@ consommables et autres frais, comme à l'import.
     python manage.py relire_conciergerie              # liste ce qui serait relu
     python manage.py relire_conciergerie --appliquer  # relit réellement
 
-Seules les pièces avec un PDF, ni réparties ni déjà rapprochées du relevé, d'un bien qui a un logement en courte durée,
+Seules les pièces avec un PDF, pas encore réparties (rapprochées du relevé ou non : leurs parts sont alors payées le même jour), d'un bien qui a un logement en courte durée,
 hors années verrouillées, sont regardées ; un PDF qui n'est pas une facture de conciergerie est laissé tel quel.
 La commande peut être relancée sans risque : une facture déjà répartie n'est plus relue.
 """
@@ -25,7 +25,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, appliquer=False, **options):
         fermees, declares = AnneeCloturee.annees(), DeclarationFaite.verrous()
-        pieces = (PieceComptable.objects.exclude(fichier="").filter(piece_mere=None, parts=None, lignes_releve=None, bien__isnull=False)
+        pieces = (PieceComptable.objects.exclude(fichier="").filter(piece_mere=None, parts=None, bien__isnull=False)
                   .select_related("bien").order_by("date", "pk"))
         relues = 0
         for piece in pieces:
