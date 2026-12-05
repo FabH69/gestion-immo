@@ -80,6 +80,17 @@ def _comptes_par_dossier():
     return comptes_par_dossier(liste, biens_par_dossier)
 
 
+def lignes_a_classer(dossier, annee):
+    """Lignes du relevé de l'année pas encore classées, compte par compte (comptes du dossier) :
+    [{compte, nb, url}] ; url = relevé du compte filtré sur l'année (onglets À vérifier / Sûres / Non reconnues)."""
+    res = []
+    for c in soldes.comptes_du_dossier(dossier):
+        n = c.lignes.filter(date__year=annee, statut=LigneReleve.Statut.A_TRAITER).count()
+        if n:
+            res.append({"compte": c, "nb": n, "url": reverse("releve_banque") + f"?compte={c.pk}&an={annee}"})
+    return res
+
+
 def etapes(dossier, annee, carte=None):
     """Checklist de clôture : [{code, titre, etat (ok, todo, ko, na), texte, url, bloquant}]."""
     carte = carte or dossiers.resume(dossier, annee)
@@ -97,12 +108,12 @@ def etapes(dossier, annee, carte=None):
         ajouter("banque", f"Banque complète jusqu'au 31/12/{annee}", "na", "Aucun compte bancaire suivi pour ce dossier.")
     else:
         manques = []
+        a_classer = {x["compte"].pk: x for x in lignes_a_classer(dossier, annee)}
         for c in comptes:
             ctl = controles[c.pk]
-            a_traiter = c.lignes.filter(date__year=annee, statut=LigneReleve.Statut.A_TRAITER).count()
-            if a_traiter:
-                manques.append((f"{c.nom} : {a_traiter} ligne{'s' if a_traiter > 1 else ''} à classer",
-                                reverse("releve_banque") + f"?compte={c.pk}&an={annee}"))
+            x = a_classer.get(c.pk)
+            if x:
+                manques.append((f"{c.nom} : {x['nb']} ligne{'s' if x['nb'] > 1 else ''} à classer", x["url"]))
             elif c.mode == c.Mode.RELEVE and not ctl.verrouille and (ctl.point is None or ctl.point < date(annee, 12, 1)):
                 manques.append((f"{c.nom} : relevé de décembre pas encore importé",
                                 reverse("releve_banque") + f"?compte={c.pk}&an={annee}"))
