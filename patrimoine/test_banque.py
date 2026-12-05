@@ -1140,12 +1140,24 @@ class ReversementConciergerieTests(Base):
 class CategorieDepenseTests(Base):
     """« Une dépense à créer » : catégorie comptable choisie (lignes 2044/2072 ou rubriques LMNP), retenue par la règle."""
 
+    def test_lignes_foncier_numero_en_tete_et_dans_l_ordre(self):
+        foncier = rapprochement.FAMILLES_DEPENSE["foncier"][1]
+        self.assertEqual([c for c, _ in foncier], ["3", "6", "8", "9", "9b", "10", "11", "12", "13", "14", "15", "17", "non"])
+        for code, libelle in foncier:  # chaque ligne commence par son numéro, plus aucun « (ligne N) » en fin
+            if code != "non":
+                self.assertTrue(libelle.startswith(("9 bis · " if code == "9b" else f"{code} · ")), libelle)
+            self.assertNotIn("(ligne", libelle)
+        self.assertEqual(dict(foncier)["3"], "3 · Remboursement assurance, AirCover (recette)")
+        self.assertEqual(dict(foncier)["6"], "6 · Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, "
+                                             "frais bancaires, frais de gestion")
+        self.assertEqual(foncier[-1][0], "non")
+
     def test_liste_des_categories_dans_le_choix(self):
         self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
         self.assertContains(r, "Catégorie <b class=\"oblig\">*</b>", html=False)
-        self.assertContains(r, "Assurance PNO (ligne 8)")
-        self.assertContains(r, "Charges de copropriété (ligne 13)")
+        self.assertContains(r, "8 · Assurance PNO")
+        self.assertContains(r, "13 · Charges de copropriété")
 
     def test_depense_creee_dans_la_categorie_choisie_et_regle(self):
         l = self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
@@ -1167,9 +1179,8 @@ class CategorieDepenseTests(Base):
         self.assertEqual(PieceComptable.objects.get().rubrique, "electricite")
 
     def test_categories_courantes_en_tete(self):
-        noms = [l for _, l in rapprochement.FAMILLES_DEPENSE["foncier"][1][:3]]
-        self.assertEqual(noms, ["Charges de copropriété (ligne 13)", "Assurance PNO (ligne 8)",
-                                "Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, frais bancaires, frais de gestion (ligne 6)"])
+        foncier = rapprochement.FAMILLES_DEPENSE["foncier"][1]
+        self.assertEqual(dict(foncier)["13"], "13 · Charges de copropriété")
         self.assertEqual([c for c, _ in rapprochement.FAMILLES_DEPENSE["rubrique"][1][:3]], ["copro", "pno", "comptable"])
         lmnp = dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1])  # dépenses suivies d'un meublé de courte durée
         for code in ("commission", "menage", "consommables", "electricite", "eau", "fibre", "taxe_fonciere"):
