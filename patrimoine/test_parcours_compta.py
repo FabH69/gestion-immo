@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.test import TestCase
 
 from . import rapprochement
-from .models import Bien, ClotureSaisie, Pret, PieceComptable, RegleRapprochement
+from .models import Bien, ClotureSaisie, Paiement, Pret, PieceComptable, RegleRapprochement
 from .test_banque import Base
 
 D = Decimal
@@ -102,6 +102,11 @@ class RetenirTests(Base):
 
 class ATraiterTests(Base):
     URL = "/comptabilite/a-traiter/"
+    def setUp(self):
+        super().setUp()
+        # octobre déjà réglé : le virement de 840 € de novembre ne peut régler que novembre (ligne sûre)
+        Paiement.recu(self.echeance(self.bail, 10), date(2026, 10, 5), D("840"))
+
 
     def test_page_range_par_effort(self):
         f = PieceComptable.objects.create(bien=self.bien, date=date(2026, 10, 28), fournisseur="EDF", montant=D("86.40"), ligne="6")
@@ -153,6 +158,11 @@ class ATraiterTests(Base):
 
 
 class ValidationAutoTests(Base):
+    def setUp(self):
+        super().setUp()
+        # octobre déjà réglé : le virement de 840 € de novembre ne peut régler que novembre (ligne sûre)
+        Paiement.recu(self.echeance(self.bail, 10), date(2026, 10, 5), D("840"))
+
     def test_sures_validees_toutes_seules_puis_annulees(self):
         sure = self.ligne("VIR SEPA M DURAND JEAN", "840")
         douteuse = self.ligne("CB TRUC MACHIN", "-17.00")
