@@ -20,6 +20,18 @@ def bloc_a_faire(context):
             "request": context.get("request")}
 
 
+@register.inclusion_tag("patrimoine/_alerte_visale.html", takes_context=True)
+def alerte_visale(context):
+    """Accueil, tout en haut et en rouge : contrat Visale à compléter sur visale.fr avant la signature du bail.
+    Toujours affiché (non masquable) tant que « C'est fait » n'est pas cliqué ; il faut le droit Location."""
+    from patrimoine.models import Candidature
+
+    droit = (context.get("droits") or {}).get("relocation")
+    request = context.get("request")
+    return {"candidatures": list(Candidature.visale_a_completer()) if droit else [], "csrf_token": context.get("csrf_token"),
+            "modifiable": droit == "modification", "ici": request.get_full_path() if request else ""}
+
+
 @register.inclusion_tag("patrimoine/_taches_changement.html", takes_context=True)
 def bloc_taches_changement(context, par_changement=6):
     """Accueil : tâches restant à faire pour les sorties et entrées de locataires en cours."""

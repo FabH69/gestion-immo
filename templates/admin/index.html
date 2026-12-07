@@ -11,6 +11,7 @@
 {% endblock %}
 {% block content %}
 <div id="content-main" class="accueil">
+  {% alerte_visale %}
   {% donnees_accueil as tb %}
   {% disposition_accueil as dispo %}
   {% with choix_accueil=dispo.donnees libelles_accueil=dispo.libelles %}
