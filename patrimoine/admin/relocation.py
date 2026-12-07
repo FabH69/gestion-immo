@@ -304,10 +304,10 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                                            "de naissance, n° de pièce d'identité et copie)."})]
         anciens = {"adresse_actuelle"} if not obj.adresse_actuelle else set()
         # garant résumé de la 1re étape (lien, revenus, profession) : seulement les champs remplis
-        anciens |= {f.name for f in Candidature._meta.fields if f.name.startswith("garant_") and getattr(obj, f.name) in ("", None)}
+        anciens |= {f.name for f in Candidature._meta.fields if f.name.startswith(("garant_", "visale_")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
                     if f.name not in {"id", "lot", "loyer_cc", "jeton", "statut", "cree_le", "recue_le", "complete_le", "locataire",
-                                      "consentement", *anciens}]
+                                      "consentement", "confirmation_envoyee_le", *anciens}]
         haut = ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]
         if obj.statut == Candidature.Statut.RETENUE:
             haut.insert(5, "complete_le")
@@ -389,22 +389,57 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         return self._retenir(request, recues[0])
 
     def _retenir(self, request, candidature):
-        """1re étape terminée : le candidat est retenu et reçoit le lien de la 2e étape (dossier de bail)."""
+        """1re étape terminée : le candidat est retenu ; le message de confirmation (avec le lien de la 2e étape)
+        s'ouvre pré-rempli pour être relu et modifié avant l'envoi."""
+        candidature.retenir()
+        self.message_user(request, "Candidat retenu, les autres candidatures du logement sont passées en « non retenue ». "
+                                   "Relisez le message de confirmation puis envoyez-le.", messages.SUCCESS)
+        return redirect("admin:patrimoine_candidature_confirmation", candidature.pk)
+
+    def confirmation_vue(self, request, pk):
+        """Message de confirmation au candidat retenu : pré-rempli, modifiable, envoyé depuis l'appli (ou préparé dans
+        la messagerie si les Paramètres › Mails ne sont pas remplis)."""
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import render
+        from django.utils import timezone
+
         from .. import mails
 
-        candidature.retenir()
-        envoye = bool(candidature.email and ParametresMail.objects.filter(pk=1).exists() and mails.envoyer(
-            [candidature.email], mails.objet_invitation(candidature),
-            mails.texte_invitation(candidature, lien := mails.lien_candidature(candidature, request)),
-            html=mails.html_invitation(candidature, lien)))
-        suite = (f"le lien pour compléter son dossier de bail a été envoyé à {candidature.email}." if envoye else
-                 "envoyez-lui le lien de la 2e étape ci-dessous (mail ou copier-coller).")
-        self.message_user(request, f"Candidat retenu, les autres candidatures du logement sont passées en « non retenue » ; {suite}",
-                          messages.SUCCESS if envoye else messages.WARNING)
-        return redirect("admin:patrimoine_candidature_change", candidature.pk)
+        c = get_object_or_404(Candidature.objects.select_related("lot__bien__proprietaire"), pk=pk)
+        if not self.has_change_permission(request, c):
+            raise PermissionDenied
+        if c.statut != Candidature.Statut.RETENUE:
+            messages.warning(request, "Retenez d'abord ce candidat.")
+            return redirect("admin:patrimoine_candidature_change", pk)
+        lien = mails.lien_candidature(c, request)
+        email = request.POST.get("email", c.email).strip()
+        objet = request.POST.get("objet", mails.objet_confirmation(c))
+        texte = request.POST.get("texte", mails.texte_confirmation(c, lien))
+        envoi_possible = ParametresMail.objects.filter(pk=1).exists()
+        if request.method == "POST":
+            if not email:
+                messages.error(request, "Indiquez l'e-mail du candidat.")
+            elif mails.envoyer([email], objet, texte, html=mails.html_texte(texte)):
+                if email != c.email:
+                    c.email = email
+                c.confirmation_envoyee_le = timezone.now()
+                c.save(update_fields=["email", "confirmation_envoyee_le"])
+                messages.success(request, f"Message de confirmation envoyé à {email}.")
+                return redirect("admin:patrimoine_candidature_change", pk)
+            else:
+                messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
+        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose()),
+                                 ("IBAN du compte du bien", c.iban_depot())] if not v]
+        return render(request, "admin/patrimoine/candidature/confirmation.html", {
+            **self.admin_site.each_context(request), "title": "Message de confirmation au candidat retenu", "opts": self.model._meta,
+            "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": envoi_possible, "manque": manque,
+            "avec_garant": c.type_garantie == "garant",
+        })
 
     def get_urls(self):
-        return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir")] + super().get_urls()
+        return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir"),
+                path("<int:pk>/confirmation/", self.admin_site.admin_view(self.confirmation_vue),
+                     name="patrimoine_candidature_confirmation")] + super().get_urls()
 
     def retenir_vue(self, request, pk):
         from django.core.exceptions import PermissionDenied
@@ -422,14 +457,24 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         if obj.statut == Candidature.Statut.RECUE:
             return format_html(
                 '<button type="submit" class="button default" formaction="{}" formnovalidate '
-                'onclick="return confirm(\'Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue » '
-                'et il recevra le lien pour compléter son dossier de bail.\')">Retenir ce candidat</button>'
-                '<p class="help">Passe les autres candidatures du logement en « non retenue » et envoie au candidat le lien de la 2e étape '
-                '(état civil, garants détaillés, assurance, RIB). Le bail se crée ensuite d\'ici.</p>',
+                'onclick="return confirm(\'Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue ». '
+                'Vous relirez ensuite le message de confirmation avant de l\\\'envoyer.\')">Retenir ce candidat</button>'
+                '<p class="help">Passe les autres candidatures du logement en « non retenue », puis ouvre le message de confirmation '
+                'pré-rempli (date de début, dépôt de garantie, IBAN, assurance, lien de la 2e étape, garant compris), à relire avant '
+                'l\'envoi. Le bail se crée ensuite d\'ici.</p>',
                 reverse("admin:patrimoine_candidature_retenir", args=[obj.pk]))
         if obj.statut != Candidature.Statut.RETENUE:
             return "–"
         bouton = reverse("creer_bail_candidature", args=[obj.pk])
+        lien_conf = reverse("admin:patrimoine_candidature_confirmation", args=[obj.pk])
+        confirmation = format_html(
+            '<p>{} <a class="button" href="{}">{}</a></p>',
+            f"Message de confirmation envoyé le {timezone.localtime(obj.confirmation_envoyee_le):%d/%m/%Y à %H:%M}."
+            if obj.confirmation_envoyee_le else "Message de confirmation pas encore envoyé.",
+            lien_conf, "Revoir le message" if obj.confirmation_envoyee_le else "Préparer le message de confirmation")
+        return format_html("{}{}", confirmation, self._suite_bail(obj, bouton))
+
+    def _suite_bail(self, obj, bouton):
         if obj.locataire_id:
             return format_html(
                 'Locataire créé : <a href="{}">{}</a>. <button type="submit" class="button" formaction="{}" formnovalidate>'

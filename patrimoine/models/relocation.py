@@ -264,6 +264,11 @@ class Candidature(models.Model):
     date_entree_souhaitee = models.DateField("date d'entrée souhaitée", null=True, blank=True)
     type_garantie = models.CharField("garantie", max_length=20, blank=True, choices=TYPES_GARANTIE,
                                      help_text="Choisie avant l'envoi : avec « Garant », le formulaire demande l'identité du ou des garants")
+    visale_numero = models.CharField("Visale : n° de visa", max_length=30, blank=True)
+    visale_validite = models.DateField("Visale : visa valable jusqu'au", null=True, blank=True)
+    visale_montant_max = models.DecimalField("Visale : loyer maximum garanti (€ charges comprises)", max_digits=10, decimal_places=2,
+                                             null=True, blank=True)
+    confirmation_envoyee_le = models.DateTimeField("message de confirmation envoyé le", null=True, blank=True, editable=False)
     garant_nom = models.CharField("garant : nom et prénom", max_length=200, blank=True)
     garant_lien = models.CharField("garant : lien", max_length=100, blank=True)
     garant_email = models.EmailField("garant : e-mail", blank=True)
@@ -304,6 +309,55 @@ class Candidature(models.Model):
         if self.adresse_rue or self.adresse_ville:
             return f"{self.adresse_rue}\n{self.adresse_code_postal} {self.adresse_ville}".strip()
         return self.adresse_actuelle
+
+    @property
+    def detail_visale(self):
+        """Résumé du visa Visale (repris dans « précisions sur la garantie » du bail)."""
+        morceaux = []
+        if self.visale_numero:
+            morceaux.append(f"Visa n° {self.visale_numero}")
+        if self.visale_validite:
+            morceaux.append(f"valable jusqu'au {self.visale_validite:%d/%m/%Y}")
+        if self.visale_montant_max:
+            morceaux.append(f"loyer max {self.visale_montant_max:.0f} €")
+        return ", ".join(morceaux)[:200]
+
+    def date_debut_proposee(self):
+        """Début du bail proposé : date d'entrée souhaitée par le candidat, sinon disponibilité de la dernière annonce."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        return self.date_entree_souhaitee or (annonce.disponible_le if annonce else None)
+
+    def loyer_hc_propose(self):
+        """Loyer hors charges : celui de la dernière annonce, sinon loyer affiché moins les charges du dernier bail."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        if annonce:
+            return annonce.loyer_cc - annonce.charges
+        dernier = Bail.objects.filter(lot=self.lot).order_by("-date_debut").first()
+        if self.loyer_affiche and dernier:
+            return self.loyer_affiche - dernier.charges
+        return dernier.loyer_hc if dernier else None
+
+    def depot_propose(self):
+        """Dépôt de garantie : 1 mois de loyer hors charges (2 en meublé), ou celui de la dernière annonce."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        if annonce and annonce.depot_garantie:
+            return annonce.depot_garantie
+        hc = self.loyer_hc_propose()
+        return hc * (2 if self.lot.meuble else 1) if hc else None
+
+    def compte_du_bien(self):
+        """Compte bancaire où verser le dépôt : celui qui gère ce bien, sinon un compte du propriétaire sans bien coché."""
+        from .banque import CompteBancaire
+
+        bien = self.lot.bien
+        comptes = CompteBancaire.objects.filter(actif=True, placement=False, proprietaire_id=bien.proprietaire_id).exclude(iban="")
+        return comptes.filter(biens=bien).first() or comptes.filter(biens__isnull=True).first()
+
+    def iban_depot(self):
+        compte = self.compte_du_bien()
+        iban = (compte.iban if compte else "") or (self.lot.bien.proprietaire.iban if self.lot.bien.proprietaire_id else "")
+        iban = iban.replace(" ", "").upper()
+        return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
 
     def creer_locataire(self):
         """Crée le locataire (et ses garants) à partir du dossier retenu. Une seule fois : ensuite, renvoie celui déjà créé."""
@@ -365,7 +419,7 @@ class Candidature(models.Model):
         annonce = lot.annonces.order_by("-pk").first()
         meuble = lot.meuble
         valeurs = {"lot": lot.pk, "locataires": ",".join(str(x.pk) for x in [locataire, *autres]), "type": Bail.Type.MEUBLE if meuble else Bail.Type.NU}
-        debut = self.date_entree_souhaitee or (annonce.disponible_le if annonce else None)
+        debut = self.date_debut_proposee()
         if debut:
             valeurs["date_debut"] = debut.strftime("%d/%m/%Y")
         if annonce:
@@ -375,6 +429,8 @@ class Candidature(models.Model):
                            mode_charges="forfait" if annonce.charges_forfait else ("provision" if annonce.charges else "aucune"))
         if self.type_garantie:
             valeurs["type_garantie"] = self.type_garantie
+        if self.type_garantie == "visale" and self.detail_visale:
+            valeurs["detail_garantie"] = self.detail_visale
         if self.pieces.filter(type=PieceCandidature.Type.ASSURANCE).exists():
             valeurs["date_attestation_assurance"] = date.today().strftime("%d/%m/%Y")
         return valeurs

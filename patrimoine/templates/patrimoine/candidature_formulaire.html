@@ -36,6 +36,16 @@
     <div class="bloc-garant">{{ f.label_tag }}{{ f }}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endif %}{% endfor %}
   </div>
+  <div class="grille bloc-visale">
+    {% for f in form %}{% if f.name in "visale_numero visale_validite visale_montant_max" %}
+    <div>{{ f.label_tag }}{{ f }}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    {% endif %}{% endfor %}
+    {% if piece_visale %}
+    <div class="plein"><label for="piece-visale">Votre visa ou attestation Visale (document){% if piece_visale.deja %} <span class="aide">– {{ piece_visale.deja }} fichier{{ piece_visale.deja|pluralize }} déjà reçu{{ piece_visale.deja|pluralize }}</span>{% endif %}</label>
+      <input type="file" id="piece-visale" name="piece-visale" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp,image/*">
+      {% if piece_visale.erreur %}<div class="erreur">{{ piece_visale.erreur }}</div>{% endif %}</div>
+    {% endif %}
+  </div>
   <p class="aide bloc-garant" style="margin-bottom:0">L'identité complète du garant ne sera demandée que si votre candidature est retenue.</p></div>
   <div class="carte"><h2>Justificatifs <span class="aide">(facultatif)</span></h2>
     <p class="aide">PDF ou photo, 10 Mo maximum par fichier. Vous pouvez choisir plusieurs fichiers à la fois. Ne joignez pas de RIB, d'extrait de casier judiciaire ni de relevé de compte : la loi interdit de les demander à ce stade.</p>
@@ -55,7 +65,10 @@
 </form>
 <script>
   const choix = document.getElementById("id_type_garantie");
-  const maj = () => document.querySelectorAll(".bloc-garant").forEach(b => b.style.display = choix.value === "garant" ? "" : "none");
+  const maj = () => {
+    document.querySelectorAll(".bloc-garant").forEach(b => b.style.display = choix.value === "garant" ? "" : "none");
+    document.querySelectorAll(".bloc-visale").forEach(b => b.style.display = choix.value === "visale" ? "" : "none");
+  };
   // champ « garantie » verrouillé quand le propriétaire l'a choisi avant l'envoi
   if (choix.disabled) choix.title = "Choisi par le propriétaire";
   choix.addEventListener("change", maj); maj();

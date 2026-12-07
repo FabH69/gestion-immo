@@ -1,0 +1,38 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_candidature_changelist' %}">Candidatures</a> › <a href="{% url 'admin:patrimoine_candidature_change' c.pk %}">{{ c }}</a> › Message de confirmation</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 900px; }
+.carte label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.carte input[type=text], .carte input[type=email], .carte textarea { width: 100%; box-sizing: border-box; max-width: 860px; }
+.carte textarea { font-family: inherit; font-size: .95rem; line-height: 1.5; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); line-height: 1.55; }
+.manque { background: #fff4e5; border-left: 4px solid #ef6c00; padding: 8px 12px; border-radius: 6px; color: #7a3d00; }
+.actions-conf { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>{% endblock %}
+{% block content %}
+<form method="post" id="form-confirmation">{% csrf_token %}
+<div class="carte">
+  <p class="aide" style="margin-top:0">Message pré-rempli avec le nom du candidat, l'adresse du logement, la date de début, le dépôt de garantie, l'IBAN du compte du bien et la date d'assurance{% if avec_garant %}, ainsi que le lien pour compléter les éléments du garant{% else %}, ainsi que le lien pour compléter son dossier de bail{% endif %}. Modifiez-le librement avant de l'envoyer.</p>
+  {% if manque %}<p class="manque">À compléter dans le texte (« [à préciser] ») : {{ manque|join:", " }}.</p>{% endif %}
+  <label for="email">À</label>
+  <input type="email" id="email" name="email" value="{{ email }}" required>
+  <label for="objet">Objet</label>
+  <input type="text" id="objet" name="objet" value="{{ objet }}">
+  <label for="texte">Message</label>
+  <textarea id="texte" name="texte" rows="22">{{ texte }}</textarea>
+  <div class="actions-conf">
+    {% if envoi_possible %}<button type="submit" class="button default">Envoyer le message</button>{% endif %}
+    <a class="button" id="mailto" href="#">Ouvrir dans ma messagerie</a>
+    <a class="button annuler" href="{% url 'admin:patrimoine_candidature_change' c.pk %}">Retour au dossier</a>
+  </div>
+  {% if not envoi_possible %}<p class="aide">Pour envoyer directement depuis l'appli, remplissez les Paramètres › Mails. En attendant, « Ouvrir dans ma messagerie » prépare le mail avec ce texte.</p>{% endif %}
+</div>
+</form>
+<script>
+  document.getElementById("mailto").addEventListener("click", e => {
+    e.preventDefault();
+    const v = id => document.getElementById(id).value;
+    window.location.href = "mailto:" + encodeURIComponent(v("email")) + "?subject=" + encodeURIComponent(v("objet")) + "&body=" + encodeURIComponent(v("texte"));
+  });
+</script>
+{% endblock %}

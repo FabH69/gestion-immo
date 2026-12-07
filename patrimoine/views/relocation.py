@@ -83,6 +83,9 @@ def candidature_publique(request, jeton):
     if request.method == "POST" and not ferme:
         form = CandidatureForm(request.POST, instance=candidature)
         erreurs_pieces = _verifier_pieces(request, PIECES_SELECTION)
+        if (candidature.type_garantie or request.POST.get("type_garantie")) == "visale" \
+                and not request.FILES.getlist("piece-visale") and not candidature.pieces.filter(type="visale").exists():
+            erreurs_pieces["visale"] = "Joignez votre visa ou votre attestation Visale."
         if form.is_valid() and not erreurs_pieces:
             candidature = form.save(commit=False)
             candidature.statut = Candidature.Statut.RECUE
@@ -100,8 +103,12 @@ def candidature_publique(request, jeton):
     else:
         form = CandidatureForm(instance=candidature)
         erreurs_pieces = {}
+    types_pieces = _types_pieces(candidature, PIECES_SELECTION, erreurs_pieces)
+    # le document Visale se dépose dans le bloc Visale de la garantie, avec le n° de visa
+    piece_visale = next(p for p in types_pieces if p["code"] == "visale")
     return render(request, "patrimoine/candidature_formulaire.html", {
-        "form": form, "types_pieces": _types_pieces(candidature, PIECES_SELECTION, erreurs_pieces), "candidature": candidature,
+        "form": form, "types_pieces": [p for p in types_pieces if p["code"] != "visale"], "piece_visale": piece_visale,
+        "candidature": candidature,
         "lot": lot, "bien": lot.bien, "ferme": ferme, "deja": deja, "loyer_indicatif": candidature.loyer_affiche,
     })
 
