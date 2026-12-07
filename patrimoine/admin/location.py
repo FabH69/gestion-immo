@@ -279,7 +279,9 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
     def get_search_results(self, request, queryset, search_term):
         qs, doublons = super().get_search_results(request, queryset, search_term)
         if request.GET.get("model_name") == "bail" and request.GET.get("field_name") == "locataires":
-            qs = qs.exclude(baux__actif=True)  # ajout d'un locataire sur un bail : pas ceux qui ont déjà un bail en cours
+            # ajout d'un locataire sur un bail : seulement ceux qui n'ont encore aucun bail (nouveaux locataires,
+            # candidats retenus). Ni ceux des autres biens, ni les anciens locataires partis.
+            qs = qs.filter(baux__isnull=True)
         return qs, doublons
 
     def get_urls(self):
@@ -368,8 +370,9 @@ class BailForm(forms.ModelForm):
         if "locataires" in self.fields:
             # seuls les locataires sans bail en cours et ceux déjà sur ce bail sont proposés (recherche par le nom)
             deja = self.instance.locataires.all() if self.instance.pk else Locataire.objects.none()
-            self.fields["locataires"].queryset = (Locataire.objects.exclude(baux__actif=True) | Locataire.objects.filter(pk__in=deja)).distinct()
-            self.fields["locataires"].help_text = "Tapez le nom pour ajouter un locataire (seuls ceux sans bail en cours sont proposés)."
+            self.fields["locataires"].queryset = (Locataire.objects.filter(baux__isnull=True) | Locataire.objects.filter(pk__in=deja)).distinct()
+            self.fields["locataires"].help_text = ("Tapez le nom pour ajouter un locataire : seuls ceux qui n'ont pas encore de bail "
+                                                   "(nouveaux locataires, candidats retenus) sont proposés.")
         if "depot_garantie" in self.fields:
             self.fields["depot_garantie"].help_text = ("Maximum légal : 1 mois de loyer hors charges en location nue, 2 mois en meublé, "
                                                        "aucun en bail mobilité. Calculé automatiquement à la saisie du loyer.")
@@ -469,11 +472,34 @@ def _signaler_depot_recu_avant(request, bail):
             ligne.date.strftime("%d/%m/%Y"), ligne.libelle, lien))
 
 
+def signaler_candidats_sans_fiche(request):
+    """Nouveau bail : les candidats retenus dont la fiche locataire n'est pas encore créée ne peuvent pas être choisis
+    dans « Locataires ». Un bouton par candidat crée sa fiche (garants, pièces, cotitulaires) depuis la candidature
+    et rouvre ce formulaire pré-rempli avec lui."""
+    from django.middleware.csrf import get_token
+
+    from ..models import Candidature
+
+    jeton = get_token(request)
+    for c in Candidature.objects.filter(statut=Candidature.Statut.RETENUE, locataire__isnull=True).select_related("lot"):
+        nom = " ".join(x for x in (c.civilite, c.prenom, c.nom) if x) or "Candidat sans nom"
+        messages.info(request, format_html(
+            'Candidat retenu pour {} : {}, pas encore locataire. <form method="post" action="{}" style="display:inline">'
+            '<input type="hidden" name="csrfmiddlewaretoken" value="{}"><button type="submit" class="button">'
+            'Créer le locataire et son bail</button></form>',
+            c.lot.designation, nom, reverse("creer_bail_candidature", args=[c.pk]), jeton))
+
+
 @admin.register(Bail)
 class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
     form = BailForm
     actions = ["refaire_historique"]
+
+    def add_view(self, request, form_url="", extra_context=None):
+        if request.method == "GET" and "locataires" not in request.GET:
+            signaler_candidats_sans_fiche(request)
+        return super().add_view(request, form_url, extra_context)
 
     @admin.action(description="Refaire la répartition de l'historique (logements cochés, après une correction des baux)")
     def refaire_historique(self, request, queryset):
