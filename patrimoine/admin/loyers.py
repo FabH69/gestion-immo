@@ -162,6 +162,10 @@ class VirementForm(forms.Form):
         d = super().clean()
         if d.get("montant") and (d.get("part_depot") or 0) > d["montant"]:
             self.add_error("part_depot", "Le dépôt ne peut pas dépasser le montant reçu.")
+        if d.get("bail") and d.get("date"):
+            hors_bail = d["bail"].erreur_paiement_hors_bail(d["date"])
+            if hors_bail:
+                self.add_error("bail", hors_bail)
         return d
 
     def __init__(self, *args, **kwargs):

@@ -1043,6 +1043,10 @@ def controles(ligne, p, ctx):
         elif all(x != m for _, x in proches):
             d, x = min(proches, key=lambda e: abs((e[0] - ligne.date).days))
             alertes.append(f"l'échéance du {d:%d/%m/%Y} est de {_e(x)} (assurance comprise), la ligne de {_e(m)}.")
+    if p.nature in ("depot", "loyer") and p.bail and ligne.montant > 0:
+        hors_bail = p.bail.erreur_paiement_hors_bail(ligne.date)
+        if hors_bail:
+            alertes.append(hors_bail[0].lower() + hors_bail[1:])
     if p.nature == "depot" and p.bail:
         dg = p.bail.depot_garantie or Decimal(0)
         if ligne.montant > 0 and dg and m != dg:
