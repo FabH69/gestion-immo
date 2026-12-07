@@ -44,6 +44,10 @@ class DepotForm(forms.Form):
         montant, retenue = donnees.get("montant") or Decimal(0), donnees.get("retenue") or Decimal(0)
         if self.sens == "encaisser" and not montant:
             self.add_error("montant", "Indiquez le montant encaissé.")
+        if self.sens == "encaisser" and self.bail and donnees.get("date"):
+            hors_bail = self.bail.erreur_paiement_hors_bail(donnees["date"])
+            if hors_bail:
+                self.add_error("date", hors_bail)
         if self.sens == "restituer":
             if not (montant or retenue):
                 self.add_error("montant", "Indiquez le montant restitué ou retenu.")

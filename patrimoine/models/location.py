@@ -347,6 +347,32 @@ class Bail(models.Model):
         """Solde du dépôt de garantie encore détenu (compte séparé des loyers)."""
         return sum((m.montant_signe for m in self.mouvements_depot.all()), Decimal(0))
 
+    # un dépôt peut arriver avant l'entrée (signature, réservation) : 4 mois d'avance admis, 45 jours après la sortie
+    AVANCE_DEPOT_JOURS, MARGE_SORTIE_JOURS = 120, 45
+
+    def couvre_paiement(self, jour):
+        """Un paiement (loyer, dépôt) du locataire à cette date peut appartenir à ce bail."""
+        if self.date_debut and jour < self.date_debut - timedelta(days=self.AVANCE_DEPOT_JOURS):
+            return False
+        return not (self.date_fin and jour > self.date_fin + timedelta(days=self.MARGE_SORTIE_JOURS))
+
+    def bail_du_locataire_a_la_date(self, jour):
+        """Paiement daté hors de ce bail : autre bail d'un de ses locataires en cours ce jour-là (le Studio qu'il louait
+        avant le T1 bis), sinon None. Sert à refuser l'encaissement sur le mauvais bail et à corriger les anciens."""
+        if not self.pk or self.couvre_paiement(jour):
+            return None
+        autres = (Bail.objects.filter(locataires__in=self.locataires.all(), date_debut__lte=jour)
+                  .exclude(pk=self.pk).exclude(date_fin__lt=jour).select_related("lot").distinct().order_by("-date_debut"))
+        return autres.first()
+
+    def erreur_paiement_hors_bail(self, jour):
+        """Message quand un paiement du {jour} est saisi sur ce bail alors que le locataire louait un autre logement."""
+        autre = self.bail_du_locataire_a_la_date(jour)
+        if not autre:
+            return ""
+        return (f"Le {jour:%d/%m/%Y}, le locataire louait {autre.lot} (bail du {autre.date_debut:%d/%m/%Y}), pas {self.lot} "
+                f"(bail du {self.date_debut:%d/%m/%Y}) : choisissez le bail de {autre.lot}.")
+
     def prochaine_revision(self, aujourdhui=None):
         """Prochaine date anniversaire de révision, après la dernière révision.
 

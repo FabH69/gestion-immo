@@ -126,7 +126,15 @@ def _depot(fiche, bail):
         bouton = ("Encaisser", reverse("depot_bail", args=[bail.pk, "encaisser"]))
     elif detenu > 0 and not bail.actif:
         bouton = ("Restituer", reverse("depot_bail", args=[bail.pk, "restituer"]))
-    fiche.info("Dépôt de garantie", f"{eur(detenu)} détenu{'s' if detenu >= 2 else ''}", detail, "orange" if bouton else "", bouton)
+    alerte = False
+    if detenu < 0:
+        detail += " · plus rendu qu'encaissé : un encaissement est sans doute sur un autre bail"
+        alerte = True
+    elif bail.depot_garantie and detenu > bail.depot_garantie:
+        detail += f" · plus que les {eur(bail.depot_garantie)} prévus au bail : vérifiez les mouvements"
+        alerte = True
+    fiche.info("Dépôt de garantie", f"{eur(detenu)} détenu{'s' if detenu >= 2 else ''}", detail,
+               "orange" if bouton or alerte else "", bouton)
 
 
 def _historique_loyers(bail):
