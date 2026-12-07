@@ -57,11 +57,23 @@ class ChangementLocataire(models.Model):
         dates = lambda c: (c.date_conge, c.date_depart, c.date_arrivee)
         dates_changees = not nouveau and dates(ChangementLocataire.objects.get(pk=self.pk)) != dates(self)
         super().save(*args, **kwargs)
+        self.reporter_date_sur_bail()
         if nouveau:
             self.creer_taches()
         elif dates_changees:
             # Ne touche pas aux dates ajustées à la main tant que les dates de référence ne bougent pas.
             self.recalculer_echeances()
+
+    def reporter_date_sur_bail(self):
+        """Départ de tout le bail : sa date de fin suit le départ prévu (plus besoin d'aller la mettre dans le bail avant
+        de créer celui du suivant) ; plus de loyers après. Le bail reste « en cours » jusqu'à la tâche « Clôturer le bail »
+        (prorata du dernier mois, rappel Visale). Un colocataire seul : le bail continue."""
+        bail = self.bail_sortant
+        if bail is None or self.locataire_sortant_id or not self.date_depart or self.termine:
+            return
+        if bail.date_fin != self.date_depart:
+            bail.date_fin = self.date_depart
+            bail.save()
 
     def _date_reference(self, reference):
         return {"conge": self.date_conge or self.date_depart, "depart": self.date_depart, "arrivee": self.date_arrivee}[reference]
@@ -144,7 +156,8 @@ class ChangementLocataire(models.Model):
             bail.locataires.add(self.locataire_sortant)
             return f"{self.locataire_sortant} est de nouveau sur le bail de {self.lot}."
         if not bail.actif and bail.date_fin == self.date_fin_bail:
-            bail.date_fin, bail.actif = None, True
+            # la date de fin reste celle du départ prévu (reporter_date_sur_bail) ; sans départ prévu, plus de fin
+            bail.date_fin, bail.actif = self.date_depart, True
             bail.save(update_fields=["date_fin", "actif"])
             return f"Bail de {self.lot} rouvert."
         return ""
