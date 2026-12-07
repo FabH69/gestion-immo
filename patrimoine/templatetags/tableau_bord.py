@@ -504,7 +504,7 @@ def _donnees_tableau_de_bord():
     }
 
 
-JOURS_IMPAYE = 10  # un loyer est un vrai impayé après 10 jours de retard (avant, c'est souvent un virement en route)
+JOURS_IMPAYE = 5  # un loyer est un vrai impayé après 5 jours de retard (avant, c'est souvent un virement en route)
 
 
 def _courte_duree_mensuelle(aujourdhui):
