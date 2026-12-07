@@ -87,12 +87,30 @@ class PretACompleterFilter(admin.SimpleListFilter):
         return queryset.filter(objet="") if self.value() == "oui" else queryset
 
 
+class PretTermineFilter(admin.SimpleListFilter):
+    """Prêts terminés = dernière échéance passée (tableau de la banque, recalage ou conditions du prêt)."""
+    title = "état du prêt"
+    parameter_name = "etat"
+
+    def lookups(self, request, model_admin):
+        return [("en_cours", "En cours"), ("termine", "Terminés")]
+
+    def queryset(self, request, queryset):
+        if self.value() not in ("en_cours", "termine"):
+            return queryset
+        aujourd_hui = timezone.localdate()
+        termines = [p.pk for p in queryset if p.est_termine(aujourd_hui)]
+        if self.value() == "termine":
+            return queryset.filter(pk__in=termines)
+        return queryset.exclude(pk__in=termines)
+
+
 @admin.register(Pret)
 class PretAdmin(admin.ModelAdmin):
     inlines = [PretLotInline, AttestationPretInline]
     list_display = ["fiche_pret", "proprietaire", "bien", "objet_finance", "taux_affiche", "mensualite", "fin", "restant_du", "amortissement"]
     list_display_links = ["fiche_pret"]
-    list_filter = ["proprietaire", PretACompleterFilter]
+    list_filter = [PretTermineFilter, "proprietaire", PretACompleterFilter]
     readonly_fields = ["calculs"]
     fieldsets = [
         (None, {"fields": ["proprietaire", "bien", "banque", ("reference", "type"), "objet"]}),
@@ -137,7 +155,10 @@ class PretAdmin(admin.ModelAdmin):
 
     @admin.display(description="fin")
     def fin(self, obj):
-        return obj.date_derniere_echeance.strftime("%m/%Y")
+        fin = obj.date_derniere_echeance
+        if fin < timezone.localdate():
+            return format_html('{}<br><span class="pill gris">Terminé</span>', fin.strftime("%m/%Y"))
+        return fin.strftime("%m/%Y")
 
     @admin.display(description="restant dû")
     def restant_du(self, obj):

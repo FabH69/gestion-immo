@@ -73,6 +73,12 @@ class Pret(models.Model):
                 return lignes[-1]["date"]
         return _ajouter_mois(self.date_premiere_echeance, self.duree_mois - 1)
 
+    def est_termine(self, a_date=None):
+        """Vrai quand la dernière échéance est passée."""
+        from django.utils import timezone
+
+        return self.date_derniere_echeance < (a_date or timezone.localdate())
+
     @staticmethod
     def _mensualite(capital, taux_mensuel, duree):
         if taux_mensuel == 0:
