@@ -551,10 +551,18 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
     mois_ligne = ligne.date.replace(day=1)
     exacts = [(e, r) for e, r in restes if abs(r - m) <= ARRONDI]
     if exacts:
-        e = min(exacts, key=lambda x: (x[1] != m, abs((x[0].periode - mois_ligne).days)))[0]
+        # plusieurs loyers du même montant restent dus (novembre payé en retard début décembre, décembre déjà créé) :
+        # le virement règle le plus ancien, comme « Encaisser », et la ligne est à vérifier, jamais validée toute seule
+        # (sinon décembre passait « payé » et novembre restait dû)
+        exactement = [x for x in exacts if x[1] == m] or exacts
+        e = exactement[0][0]
         proche = abs((e.periode - mois_ligne).days) <= 62 or e == restes[0][0]
-        return Proposition("loyer", SURE if nomme and proche else VERIFIER, f"Loyer {e.periode:%m/%Y}{caf} : {qui}",
-                           f"{base} + montant exact", bail=bail, parts=[(e, m)], mode=mode), True
+        seul = len(exacts) == 1
+        pourquoi = f"{base} + montant exact" if seul else (
+            f"{base} + montant exact ; {len(exacts)} loyers de ce montant restent dus "
+            f"({', '.join(f'{x.periode:%m/%Y}' for x, _ in exacts)}) : le plus ancien est réglé en premier, vérifiez")
+        return Proposition("loyer", SURE if nomme and proche and seul else VERIFIER, f"Loyer {e.periode:%m/%Y}{caf} : {qui}",
+                           pourquoi, bail=bail, parts=[(e, m)], mode=mode), True
     cumul, parts = Decimal(0), []
     for e, r in restes:
         cumul += r
@@ -653,7 +661,7 @@ def _hors_periode(ligne, nommes, ctx):
 def _loyer(ligne, ctx):
     nommes = _baux_nommes(ligne, ctx)
     for v in ctx.versements:  # paiement déjà saisi à la main : on le relie au lieu d'en créer un second
-        if v.montant == ligne.montant and abs((v.date - ligne.date).days) <= 20 and (not nommes or v.bail in nommes):
+        if abs(v.montant - ligne.montant) <= ARRONDI and abs((v.date - ligne.date).days) <= 20 and (not nommes or v.bail in nommes):
             qui = ", ".join(str(l) for l in v.bail.locataires.all()) or str(v.bail)
             return Proposition("loyer", SURE if nommes else VERIFIER, f"Déjà saisi : paiement du {v.date:%d/%m/%Y} de {qui}",
                                "même montant, date proche : on le relie, sans doublon", bail=v.bail, versement=v)
