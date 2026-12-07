@@ -179,6 +179,12 @@ def _documents_bail(bail):
             word += [(f"{m.nom} – entrée", url + "?edl=entree", False), (f"{m.nom} – sortie", url + "?edl=sortie", False)]
         else:
             word.append((m.nom, url, False))
+    from .annexes_bail import annexes_cochees
+
+    avec_fichier = [a for a in annexes_cochees(bail) if a.a_un_fichier]
+    word += [(f"Annexe : {a.nom}", reverse("annexe_bail", args=[a.pk]), True) for a in avec_fichier]
+    if avec_fichier:
+        word.append(("Toutes les annexes (zip)", reverse("annexes_du_bail_zip", args=[bail.pk]), False))
     return edl, word
 
 

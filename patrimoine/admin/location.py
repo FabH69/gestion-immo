@@ -11,6 +11,7 @@ from django.utils.html import format_html, format_html_join
 
 from ..models import (
     DocumentLocataire,
+    DocumentAnnexe,
     ModeleDocument,
     mois_depot_maximum,
     Bail,
@@ -370,6 +371,15 @@ class BailForm(forms.ModelForm):
             deja = self.instance.locataires.all() if self.instance.pk else Locataire.objects.none()
             self.fields["locataires"].queryset = (Locataire.objects.exclude(baux__actif=True) | Locataire.objects.filter(pk__in=deja)).distinct()
             self.fields["locataires"].help_text = "Tapez le nom pour ajouter un locataire (seuls ceux sans bail en cours sont proposés)."
+        if "annexes" in self.fields:  # cases à cocher : annexes actives (et celles déjà cochées), nouvelles annexes cochées d'office
+            deja = self.instance.annexes.all() if self.instance.pk else DocumentAnnexe.objects.none()
+            champ = self.fields["annexes"]
+            champ.queryset = (DocumentAnnexe.objects.filter(actif=True) | DocumentAnnexe.objects.filter(pk__in=deja)).distinct().order_by("ordre", "nom")
+            champ.widget = forms.CheckboxSelectMultiple()
+            champ.widget.choices = champ.choices
+            champ.label_from_instance = lambda a: a.nom + {"nu": " (location nue)", "meuble": " (meublé)"}.get(a.types_bail, "") + (" 📎" if a.a_un_fichier else "")
+            if not self.instance.pk and not self.initial.get("annexes"):
+                self.initial["annexes"] = [a.pk for a in DocumentAnnexe.objects.filter(actif=True, coche_par_defaut=True)]
         if "depot_garantie" in self.fields:
             self.fields["depot_garantie"].help_text = ("Maximum légal : 1 mois de loyer hors charges en location nue, 2 mois en meublé, "
                                                        "aucun en bail mobilité. Calculé automatiquement à la saisie du loyer.")
@@ -487,7 +497,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         ("argent", "Argent", ["Conditions financières", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
-        ("garants", "Garants et documents", ["Documents pré-remplis"], ["GarantBailInline"]),
+        ("garants", "Garants et documents", ["Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
         ("historique", "Historique", [], []),
     ]
 
@@ -588,6 +598,10 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                                      ("duree_annees", "rappel_conge_vente"), "echeance_conge"]}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
+        ("Pièces annexées", {"fields": ["annexes"],
+                             "description": "Cochez les pièces jointes à ce bail : seules leurs lignes restent dans le tableau « Annexes » du bail Word "
+                                            "(📎 = document à remettre, téléchargeable dans « Documents pré-remplis »). Sans garant, la ligne "
+                                            "« Acte de caution solidaire » et la colonne « LA CAUTION » des signatures sont retirées."}),
         ("Documents pré-remplis", {"fields": ["documents"]}),
     ]
     inlines = [GarantBailInline, MouvementDepotInline]
@@ -638,15 +652,25 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                 continue
             else:
                 mes_modeles.append((url, m.nom))
+        from ..annexes_bail import annexes_cochees
+
+        avec_fichier = [a for a in annexes_cochees(obj) if a.a_un_fichier]
+        bloc_annexes = ""
+        if avec_fichier:
+            bloc_annexes = format_html(
+                "<p style='margin-top:10px'><strong>Annexes à joindre :</strong> {} · <a href='{}'>Toutes (zip)</a></p>",
+                format_html_join(" · ", '<a href="{}" target="_blank">{}</a>', ((reverse("annexe_bail", args=[a.pk]), a.nom) for a in avec_fichier)),
+                reverse("annexes_du_bail_zip", args=[obj.pk]))
         bloc_word = ""
         if mes_modeles:
             bloc_word = format_html(
                 "<p style='margin-top:10px'><strong>Mes modèles Word :</strong> {}</p>",
                 format_html(" · ".join('<a href="{}">{}</a>' for _ in mes_modeles), *[x for l in mes_modeles for x in l]))
         return format_html(
-            "{}{}{}<p class='help'>Les champs manquants apparaissent « à compléter » : complétez la fiche du lot, du locataire ou du propriétaire. "
+            "{}{}{}{}<p class='help'>Les champs manquants apparaissent « à compléter » : complétez la fiche du lot, du locataire ou du propriétaire. "
             "Vérifiez le bail avec le modèle officiel (décret n° 2015-587) avant signature. Vos modèles Word se gèrent dans le menu Modèles.</p>",
             edl_tel, format_html(" · ".join('<a href="{}" target="_blank">{}</a>' for _ in liens), *[x for l in liens for x in l]), bloc_word,
+            bloc_annexes,
         )
 
     @admin.display(description="locataires", ordering="locataires__nom")

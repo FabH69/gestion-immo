@@ -163,13 +163,16 @@ def _transformer_docx(source, transformer):
     return sortie.getvalue()
 
 
-def remplir_docx(modele, valeurs, couleur_champs="FF0000"):
+def remplir_docx(modele, valeurs, couleur_champs="FF0000", adapter=None):
     """Renvoie le contenu du .docx rempli (modèle : nom d'un fichier de patrimoine/modeles, chemin ou fichier ouvert).
-    Les noms de champs sont reconnus sans tenir compte des accents ni des majuscules. Le rouge et le surlignage jaune qui signalent les champs sont retirés."""
+    Les noms de champs sont reconnus sans tenir compte des accents ni des majuscules. adapter : transformation du XML faite avant
+    le remplissage (ex. annexes_bail.adaptateur(bail)). Le rouge et le surlignage jaune qui signalent les champs sont retirés."""
     if isinstance(modele, str) and not Path(modele).is_absolute():
         modele = MODELES / modele
 
     def transformer(xml):
+        if adapter:  # ex. bail : tableau des annexes et colonne de la caution (annexes_bail.adaptateur)
+            xml = adapter(xml)
         xml = appliquer_conditions(xml, valeurs)
         xml = _PARAGRAPHE.sub(lambda m: _remplir_paragraphe(m.group(0), valeurs), xml)
         if couleur_champs:
