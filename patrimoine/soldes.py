@@ -246,6 +246,15 @@ class AnneeVerrouillee(Exception):
         super().__init__(f"{exercice.motif} : pour modifier, {exercice.comment_debloquer}.")
 
 
+class SaisieVerrouillee(AnneeVerrouillee):
+    """Ligne du relevé qui toucherait la saisie d'un bien verrouillée pour son année (déclaration effectuée, « Bloquer la
+    saisie » sur la 2072, exercice clôturé, année clôturée) : refusée comme une année verrouillée du compte."""
+
+    def __init__(self, message):
+        self.exercice = None
+        Exception.__init__(self, message)
+
+
 def verifier(compte_id, jour):
     """Lève AnneeVerrouillee si l'année de ce jour est verrouillée sur ce compte."""
     ex = ExerciceBancaire.objects.filter(compte_id=compte_id, annee=jour.year, verrouille=True).select_related("compte").first()
