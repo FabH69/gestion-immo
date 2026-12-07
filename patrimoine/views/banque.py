@@ -245,7 +245,12 @@ def _retenir(request, ligne, p):
     action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER,
               "virement": A.VIREMENT}.get(p.nature)
     if action:
-        RegleRapprochement.objects.update_or_create(compte=ligne.compte, motif=motif, defaults={
+        # règle déjà là pour ce libellé (la plus précise qui vaut pour cette ligne : montant, année) : on la met à jour ;
+        # sinon règle générale du libellé (sans montant ni année)
+        regles = sorted(RegleRapprochement.objects.filter(compte=ligne.compte, motif=motif), key=lambda r: -r.precision)
+        regle = next((r for r in regles if r.correspond(ligne)), None)
+        cle = {"pk": regle.pk} if regle else {"compte": ligne.compte, "motif": motif, "montant": None, "annee": None}
+        RegleRapprochement.objects.update_or_create(**cle, defaults={
             "action": action, "bail": p.bail if action in (A.LOYER, A.DEPOT) else None, "bien": p.bien if action == A.DEPENSE else None,
             "pret": p.pret if action == A.PRET else None, "associe": p.associe, "rubrique": p.rubrique, "fournisseur": p.fournisseur,
             "compte_lie": p.compte_lie if action == A.VIREMENT else None})
