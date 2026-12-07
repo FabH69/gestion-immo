@@ -1,4 +1,4 @@
-{% load l10n %}{% autoescape off %}À louer {% if lot.meuble %}meublé {% endif %}: {{ lot.get_type_display|lower }}{% if lot.nb_pieces and lot.type != "parking" and lot.type != "cave" %} de {{ lot.nb_pieces }} pièce{{ lot.nb_pieces|pluralize }}{% endif %}{% if lot.surface %} – {{ lot.surface|floatformat:"-2" }} m²{% endif %}, à {{ bien.ville }}{% if lot.etage %} ({{ lot.etage }}){% endif %}.
+{% load l10n %}{% autoescape off %}À louer {% if lot.meuble %}meublé {% endif %}: {{ lot.get_type_display|lower }}{% if lot.nb_pieces and lot.type != "parking" and lot.type != "cave" %} de {{ lot.nb_pieces }} pièce{{ lot.nb_pieces|pluralize }}{% endif %}{% if lot.surface_affichee %} – {{ lot.surface_affichee|floatformat:"-2" }} m²{% endif %}, à {{ bien.ville }}{% if lot.etage %} ({{ lot.etage }}){% endif %}.
 {% if points %}
 Les plus :
 {% for p in points %}- {{ p }}

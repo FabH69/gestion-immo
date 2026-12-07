@@ -364,7 +364,10 @@ class Lot(models.Model):
     bien = models.ForeignKey(Bien, on_delete=models.PROTECT, related_name="lots")
     designation = models.CharField("désignation", max_length=100, help_text="ex. « Apt 2e gauche »")
     type = models.CharField(max_length=20, choices=Type.choices, default=Type.APPARTEMENT)
-    surface = models.DecimalField("surface (m²)", max_digits=7, decimal_places=2, null=True, blank=True)
+    surface = models.DecimalField("surface Carrez (m²)", max_digits=7, decimal_places=2, null=True, blank=True)
+    surface_sol = models.DecimalField("surface au sol (m²)", max_digits=7, decimal_places=2, null=True, blank=True,
+                                      help_text="Facultatif. Si elle est remplie, c'est elle qui figure dans le bail et l'annonce "
+                                                "(sinon la surface Carrez).")
     nb_pieces = models.PositiveSmallIntegerField("nombre de pièces", null=True, blank=True)
     meuble = models.BooleanField("meublé", default=False)
     etage = models.CharField("étage / porte", max_length=50, blank=True)
@@ -428,6 +431,15 @@ class Lot(models.Model):
         if self.designation.strip().lower() == self.bien.nom.strip().lower():
             return self.designation  # « Chazay » plutôt que « Chazay – Chazay »
         return f"{self.bien.nom} – {self.designation}"
+
+    @property
+    def surface_affichee(self):
+        """Surface reprise dans le bail et l'annonce : la surface au sol si elle est remplie, sinon la surface Carrez."""
+        return self.surface_sol or self.surface
+
+    @property
+    def libelle_surface(self):
+        return "surface au sol" if self.surface_sol else "surface habitable"
 
     @property
     def bail_actif(self):

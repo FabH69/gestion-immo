@@ -490,7 +490,7 @@ a.ligne-carte:hover { background: var(--selected-bg); text-decoration: none; }
 .filtres-droite { justify-content: flex-end; flex: 0 1 auto; margin-left: auto; }
 @media (max-width: 767px) { .titre-liste .outils-droite { width: 100%; flex-wrap: wrap; } .titre-liste .outils-droite #toolbar { flex: 1 1 auto; } .titre-liste .outils-droite #toolbar input[type=text] { width: 100%; } .filtres-droite { margin-left: 0; justify-content: flex-start; } }
 /* Fiche lot : case surface plus étroite */
-.identite-lot #id_surface, .identite-lot #id_nb_pieces { width: 7em; }
+.identite-lot #id_surface, .identite-lot #id_surface_sol, .identite-lot #id_nb_pieces { width: 7em; }
 @media (min-width: 1024px) { .titre-liste { flex-wrap: nowrap; } .titre-liste ul.object-tools { flex-wrap: nowrap; white-space: nowrap; } }
 .identite-lot .flex-container { flex-wrap: wrap; gap: 0 4px; }
 .identite-lot .fieldBox + .fieldBox label { width: auto !important; min-width: 0 !important; padding-right: 8px !important; }
