@@ -14,7 +14,7 @@ Ordre des règles :
 Certitude : « sûre » (validable en lot), « à vérifier » (un clic après lecture), « aucune » (choisir à la main).
 Rien n'est enregistré sans validation ; une ligne validée peut être dérapprochée."""
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -189,6 +189,11 @@ def _depuis_regle(ligne, regle, ctx):
         return Proposition("tresorerie", SURE, f"{ligne.sens_tresorerie} en compte courant : {regle.associe or 'associé'}",
                            pourquoi, associe=regle.associe, regle=regle)
     if regle.action == A.DEPENSE and regle.bien:
+        deja = depense_deja_saisie(regle.bien, -ligne.montant, ligne.date, ctx.pieces) if ligne.montant < 0 else None
+        if deja:  # taxe foncière mensualisée, assurance… déjà créée par la dépense récurrente ou importée : on la relie
+            return Proposition("facture", SURE, f"Facture {deja.fournisseur or deja.libelle} {_e(getattr(deja, 'total', deja.montant))} "
+                               f"du {deja.date:%d/%m/%Y} – {deja.bien} ({origine_piece(deja)})",
+                               f"{pourquoi} ; même dépense déjà enregistrée : reliée, sans doublon", piece=deja, regle=regle)
         return Proposition("depense", SURE, f"Dépense « {regle.fournisseur or ligne.libelle} » – {regle.bien}", pourquoi,
                            bien=regle.bien, rubrique=regle.rubrique, fournisseur=regle.fournisseur, regle=regle)
     if regle.action == A.PRET and regle.pret:
@@ -1021,6 +1026,11 @@ def controles(ligne, p, ctx):
             r = p.repartition
             alertes.append(f"brut {_e(r.get('brut'))} − commission {_e(r.get('commission'))} − ménage {_e(r.get('menage'))} − autres "
                            f"{_e(r.get('autres'))} = {_e(ligne.montant + ecart)}, le virement fait {_e(ligne.montant)} (écart {_e(ecart)}).")
+    if p.nature == "depense" and p.bien and ligne.montant < 0:
+        deja = depense_deja_saisie(p.bien, m, ligne.date)
+        if deja:
+            alertes.append(f"une facture de {_e(m)} du {deja.date:%d/%m/%Y} ({origine_piece(deja)}, {deja.fournisseur or deja.libelle}) "
+                           "existe déjà pour ce bien : la ligne lui est reliée au lieu de créer une dépense en double.")
     if p.nature == "depense" and p.bien and list(rubrique_depense(p.bien, p.rubrique).values())[0] in RUBRIQUES_ASSURANCE_PRET:
         doublon = assurance_deja_dans_pret(p.bien, ligne.date.year)
         if doublon:
@@ -1060,12 +1070,127 @@ def controles(ligne, p, ctx):
     return alertes
 
 
+# --- Doublons et saisie verrouillée -------------------------------------------------------------------------------------
+DOUBLON_AVANT, DOUBLON_APRES = 25, 20  # jours autour de la ligne où une facture déjà saisie du même montant est la même dépense
+
+
+def depense_deja_saisie(bien, montant, jour, pieces=None):
+    """Facture du même bien et du même montant, datée autour du jour de la ligne, pas encore reliée au relevé : dépense
+    récurrente (taxe foncière mensualisée, assurance…), facture importée (FEC, PDF) ou saisie à la main. Créer une
+    nouvelle dépense depuis le relevé la compterait deux fois : on relie la ligne à celle-ci. La plus proche en date."""
+    if bien is None or not montant:
+        return None
+    if pieces is None:
+        reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
+        pieces = list(PieceComptable.objects.filter(bien=bien, piece_mere=None, montant__isnull=False,
+                                                    date__range=(jour - timedelta(days=DOUBLON_AVANT), jour + timedelta(days=DOUBLON_APRES)))
+                      .exclude(pk__in=reliees).select_related("bien"))
+        for x in pieces:
+            x.total = total_de_la_facture(x)
+    candidates = [x for x in pieces if x.bien_id == bien.pk and getattr(x, "total", x.montant) == montant and x.date
+                  and jour - timedelta(days=DOUBLON_AVANT) <= x.date <= jour + timedelta(days=DOUBLON_APRES)
+                  and (x.date_paiement is None or x.date_paiement in (jour, x.date))]
+    return min(candidates, key=lambda x: (abs((x.date - jour).days), x.pk)) if candidates else None
+
+
+def origine_piece(piece):
+    if piece.recurrence_id:
+        return "dépense récurrente"
+    if piece.import_fec_id:
+        return "reprise FEC"
+    return "déjà saisie"
+
+
+def _bien(x):
+    return getattr(x, "bien", None) if x is not None else None
+
+
+def _biens_touches(p):
+    """Biens dont la comptabilité change si la proposition est enregistrée."""
+    n, biens = p.nature, []
+    if n == "loyer" and p.bail and (p.rejet or not p.versement):  # relier un paiement déjà saisi ne change rien
+        biens.append(p.bail.lot.bien)
+    elif n in ("depense", "acompte_immo", "avoir", "vente"):
+        biens.append(p.bien)
+    elif n == "facture" and p.piece:  # sa date de paiement devient celle du relevé
+        biens += [x.bien for x in lignes_de_la_facture(p.piece)]
+    elif n == "depot" and p.bail and p.retenue:
+        biens.append(p.bail.lot.bien)
+    elif n == "lcd":
+        biens += [r.lot.bien for r in p.reservations]
+        if p.nouvelle_reservation.get("lot"):
+            biens.append(p.nouvelle_reservation["lot"].bien)
+    elif n == "conciergerie" and p.lot:
+        biens.append(p.lot.bien)
+    return [b for b in biens if b is not None and not getattr(b, "est_maison", False)]
+
+
+PIECES = ("depense", "acompte_immo", "avoir", "facture", "conciergerie")
+
+
+def _verrou(biens, annee, pieces=False):
+    from .models import AnneeCloturee, DeclarationFaite
+
+    if not biens:
+        return None
+    declares = DeclarationFaite.verrous().get(annee, {})
+    for b in sorted(set(biens), key=lambda b: b.nom):
+        d = declares.get(b.pk)
+        if d:
+            return f"{d.motif}{'' if b.nom in d.motif else f' ({b.nom})'}. Pour la saisir, {d.comment_debloquer}"
+    if pieces and annee in AnneeCloturee.annees():
+        return f"L'année {annee} est clôturée. Pour la saisir, déverrouillez d'abord l'année {annee} dans la liste des factures"
+    return None
+
+
+def verrou_saisie(ligne, p):
+    """Pourquoi la proposition ne peut pas être enregistrée : la saisie de son année est verrouillée pour un bien concerné
+    (déclaration effectuée, « Bloquer la saisie » sur la 2072, exercice clôturé) ou l'année est clôturée. None sinon."""
+    if p.nature == "facture" and p.piece and all(x.date_paiement == ligne.date for x in lignes_de_la_facture(p.piece)):
+        return None  # facture déjà notée payée ce jour-là : la relier ne change pas sa comptabilité
+    motif = _verrou(_biens_touches(p), ligne.date.year, p.nature in PIECES)
+    if motif is None and p.nature == "facture" and p.piece:
+        x = next((x for x in lignes_de_la_facture(p.piece) if x.est_verrouillee()), None)
+        if x:
+            motif = f"{x.motif_verrou()} (facture {x}). {x.comment_deverrouiller()}"
+    return motif
+
+
+def verrou_ligne(ligne):
+    """Pourquoi une ligne déjà rapprochée ne peut pas être défaite : ce qu'elle a enregistré est dans une saisie verrouillée."""
+    if ligne.piece_id and ligne.statut == LigneReleve.Statut.RAPPROCHEE:
+        x = next((x for x in lignes_de_la_facture(ligne.piece) if x.est_verrouillee()), None)
+        if x:
+            return f"{x.motif_verrou()} (facture {x}). {x.comment_deverrouiller()}"
+    biens = []
+    if ligne.versement_id and (ligne.cree or ligne.versement.annule):
+        biens.append(ligne.versement.bail.lot.bien)
+    if ligne.bien_id and ligne.nature == "vente":
+        biens.append(ligne.bien)
+    if ligne.nature in ("lcd", "conciergerie"):
+        biens += [r.lot.bien for r in ReservationLCD.objects.filter(ligne_releve=ligne).select_related("lot__bien")]
+    if ligne.mouvement_depot_id and ligne.mouvement_depot.retenues.exists():
+        biens.append(ligne.mouvement_depot.bail.lot.bien)
+    return _verrou([b for b in biens if not b.est_maison], ligne.date.year)
+
+
 @transaction.atomic
 def appliquer(ligne, p):
     """Enregistre la proposition validée. Les dates viennent du relevé : c'est la date du paiement, donc la date fiscale
     en trésorerie (2044, 2072) ; en engagement (IS, BIC), elle solde le loyer ou la facture déjà comptés."""
     if p.nature == "virement":
         return _appliquer_virement(ligne, p)
+    from . import soldes
+
+    doublon = None
+    if p.nature == "depense" and ligne.montant < 0:
+        # même dépense déjà saisie (récurrente, importée) : la ligne la paie, sans en créer une deuxième
+        doublon = depense_deja_saisie(p.bien, -ligne.montant, ligne.date)
+        if doublon:
+            p = replace(p, nature="facture", piece=doublon)
+    motif = verrou_saisie(ligne, p)
+    if motif:
+        raise soldes.SaisieVerrouillee(motif)
     ligne.nature = p.nature
     ligne.statut = LigneReleve.Statut.RAPPROCHEE
     if p.nature == "loyer":
@@ -1179,6 +1304,8 @@ def appliquer(ligne, p):
         _appliquer_conciergerie(ligne, p)
     elif p.nature == "ignore":
         ligne.statut = LigneReleve.Statut.IGNOREE
+    if doublon:
+        ligne.note = f"Reliée à la facture du {doublon.date:%d/%m/%Y} ({origine_piece(doublon)}) : pas de dépense en double"[:255]
     ligne.save()
     return ligne
 
@@ -1267,7 +1394,13 @@ def _appliquer_conciergerie(ligne, p):
 def derapprocher(ligne):
     """Remet la ligne « à traiter » et défait ce que sa validation avait créé. Virement entre comptes : la ligne en face
     est remise à traiter aussi, ou supprimée si l'appli l'avait créée. Dérapprocher la ligne créée par l'appli revient
-    à dérapprocher le virement d'origine (elle n'existe pas sur un relevé). Renvoie la ligne remise à traiter."""
+    à dérapprocher le virement d'origine (elle n'existe pas sur un relevé). Renvoie la ligne remise à traiter.
+    Lève SaisieVerrouillee si ce que la ligne a enregistré est dans une saisie verrouillée (bien déclaré ou bloqué)."""
+    motif = verrou_ligne(ligne)
+    if motif:
+        from . import soldes
+
+        raise soldes.SaisieVerrouillee(motif)
     if ligne.nature == LigneReleve.Nature.VIREMENT:
         from . import soldes
 
