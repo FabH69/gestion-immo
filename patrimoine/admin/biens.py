@@ -55,7 +55,7 @@ class PhotoInline(admin.TabularInline):
 
 class LotInline(admin.TabularInline):
     model = Lot
-    fields = ["designation", "type", "surface", "meuble"]
+    fields = ["designation", "type", "surface", "surface_sol", "meuble"]
     extra = 0
     show_change_link = True
 
@@ -599,7 +599,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         return format_html('<a class="button" href="{}">Créer une annonce</a> <a class="button" href="{}">Envoyer un formulaire de candidature</a>',
                            url_annonce, url_candidature)
     fieldsets = [
-        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
+        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
         ("Caractéristiques (reprises dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude"),
                                                               ("code_porte", "cave", "parking"), ("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
                                                               "equipements", "annexes", "clause_particuliere"],

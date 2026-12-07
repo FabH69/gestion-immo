@@ -56,7 +56,7 @@ def baux_sans_locataire():
 
 
 def lots_sans_surface():
-    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface]
+    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface_affichee]
 
 
 def lots_sans_dpe():

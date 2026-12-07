@@ -467,8 +467,8 @@ class Annonce(models.Model):
             morceaux.append(f"{lot.nb_pieces} pièce{'s' if lot.nb_pieces > 1 else ''}")
         if lot.meuble:
             morceaux.append("meublé")
-        if lot.surface:
-            morceaux.append(f"{lot.surface:.0f} m²")
+        if lot.surface_affichee:
+            morceaux.append(f"{lot.surface_affichee:.0f} m²")
         morceaux.append(f"– {lot.bien.ville}")
         return " ".join(morceaux)[:100]
 
@@ -485,7 +485,7 @@ class Annonce(models.Model):
     def mentions_manquantes(self):
         lot = self.lot
         manque = []
-        if not lot.surface:
+        if not lot.surface_affichee:
             manque.append("surface habitable")
         if not lot.classe_dpe:
             manque.append("classe énergie (DPE)")
