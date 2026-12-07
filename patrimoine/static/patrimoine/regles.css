@@ -1,8 +1,34 @@
-/* Règles apprises du relevé (fiche du compte bancaire) : colonnes resserrées pour voir Bien et Catégorie sans défiler */
-#regles-group input[name$="-motif"] { width: 8em; }
-#regles-group select { width: auto; max-width: 13em; min-width: 0; }
-#regles-group select[name$="-rubrique"] { max-width: 16em; }
-#regles-group input[name$="-fournisseur"] { width: 8em; }
-#regles-group td, #regles-group th { padding-left: 4px; padding-right: 4px; }
+/* Règles apprises du relevé (fiche du compte bancaire) : une fiche par règle, champs qui passent à la ligne,
+   chacun avec son titre ; seuls les champs utiles pour « Alors » sont montrés (regles.js) ; coche Supprimer visible. */
+#regles-group table { width: 100%; }
+#regles-group thead { display: none; }
+#regles-group tr.form-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px;
+                            padding: 8px 10px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); }
+#regles-group tr.form-row td { display: block; border: 0; padding: 0; }
+#regles-group tr.form-row td.original { flex-basis: 100%; }
+#regles-group tr.empty-form { display: none !important; }
+#regles-group tr.form-row td.original p { position: static; height: auto; white-space: normal; font-size: 12px; font-weight: 600; margin: 0; }
+#regles-group tr.form-row td[class*="field-"]::before { display: block; font-size: 11px; color: var(--body-quiet-color, #666);
+                                                       margin-bottom: 2px; }
+#regles-group td.field-motif::before { content: "Si le libellé contient"; }
+#regles-group td.field-montant::before { content: "et le montant est (facultatif, avec le signe)"; }
+#regles-group td.field-annee::before { content: "seulement en (année)"; }
+#regles-group td.field-action::before { content: "Alors"; }
+#regles-group td.field-bien::before { content: "Bien"; }
+#regles-group td.field-rubrique::before { content: "Catégorie"; }
+#regles-group td.field-bail::before { content: "Bail"; }
+#regles-group td.field-pret::before { content: "Prêt"; }
+#regles-group td.field-associe::before { content: "Associé"; }
+#regles-group td.field-compte_lie::before { content: "Autre compte"; }
+#regles-group td.field-fournisseur::before { content: "Fournisseur"; }
+#regles-group td.delete { align-self: flex-end; margin-left: auto; }
+#regles-group td.delete::before { content: "Supprimer"; display: block; font-size: 11px; color: #ba2121; margin-bottom: 2px; }
+#regles-group td.delete input { transform: scale(1.3); }
+#regles-group input[name$="-motif"] { width: 10em; }
+#regles-group input[name$="-montant"] { width: 7em; }
+#regles-group input[name$="-annee"] { width: 6em; }
+#regles-group input[name$="-fournisseur"] { width: 10em; }
+#regles-group select { width: auto; max-width: 18em; min-width: 0; }
 #regles-group .related-widget-wrapper-link, #regles-group .related-widget-wrapper .view-related { display: none; }
-#regles-group td.original p { white-space: normal; }
+#regles-group td.regle-inutile { display: none !important; }
+#regles-group .errorlist { flex-basis: 100%; }

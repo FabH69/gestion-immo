@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from . import rapprochement, releves
-from .models import (Associe, Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, PieceComptable, Pret,
+from .models import (Associe, Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, Paiement, PieceComptable, Pret,
                      Proprietaire, RegleRapprochement, Versement)
 
 D = Decimal
@@ -247,7 +247,13 @@ class ImportTests(Base):
 
 
 class RapprochementLoyersTests(Base):
+    def _octobre_regle(self):
+        """Octobre de M. Durand déjà réglé : seul novembre (840 €) reste dû, le virement de novembre est sans ambiguïté
+        (deux loyers de 840 € dus : le plus ancien est proposé, à vérifier)."""
+        Paiement.recu(self.echeance(self.bail, 10), date(2026, 10, 5), D("840"))
+
     def test_nom_et_montant_exact_sur(self):
+        self._octobre_regle()
         p = self.proposer(self.ligne("VIR SEPA M DURAND JEAN", "840"))
         self.assertEqual((p.nature, p.certitude), ("loyer", rapprochement.SURE))
         self.assertEqual(p.parts[0][0], self.echeance(self.bail, 11))
@@ -302,6 +308,7 @@ class RapprochementLoyersTests(Base):
         self.assertEqual(self.echeance(self.bail, 11).statut, Echeance.Statut.A_PAYER)
 
     def test_valider_les_lignes_sures_en_un_clic(self):
+        self._octobre_regle()
         self.ligne("VIR DURAND", "840")
         self.ligne("VIR INCONNU", "12")
         r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", {"action": "valider_sures"}, follow=True)
@@ -309,6 +316,7 @@ class RapprochementLoyersTests(Base):
         self.assertEqual(LigneReleve.objects.filter(statut="rapprochee").count(), 1)
 
     def test_valider_seulement_les_lignes_sures_cochees(self):
+        self._octobre_regle()
         a = self.ligne("VIR DURAND", "840")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures")
         self.assertContains(r, f'name="sures" value="{a.pk}" form="form-sures" checked')
@@ -325,6 +333,7 @@ class RapprochementLoyersTests(Base):
 
     def test_bouton_valider_sures_seulement_onglets_sures_et_toutes(self):
         """Le bouton « Valider les lignes sûres » n'apparaît plus dans Non reconnues, À vérifier ni Déjà rapprochées."""
+        self._octobre_regle()
         self.ligne("VIR DURAND", "840")
         self.ligne("VIR INCONNU", "12")
         for onglet in ("aucune", "a_verifier", "faites"):
@@ -336,6 +345,7 @@ class RapprochementLoyersTests(Base):
             self.assertContains(r, 'value="valider_sures"', msg_prefix=onglet)
 
     def test_ligne_sure_non_cochee_reste_a_traiter(self):
+        self._octobre_regle()
         a = self.ligne("VIR DURAND", "840")
         Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P123XY", montant=D("10000"),
                             taux=D("2"), duree_mois=120, date_premiere_echeance=date(2026, 1, 5))
@@ -1239,6 +1249,23 @@ class ChoixGuideTests(Base):
         self.assertIn('data-pour="depense"', html)
         self.assertIn("marque <b>payée à la date du relevé</b>", html)  # explication de « facture déjà saisie »
 
+    def test_facture_deja_saisie_filtree_par_bien(self):
+        """Ligne non reconnue, « une facture déjà saisie » : le champ Bien (facultatif) s'affiche et filtre les factures."""
+        autre = Bien.objects.create(proprietaire=self.proprio, nom="Autre", adresse="2 rue", code_postal="69000", ville="Lyon")
+        f1 = PieceComptable.objects.create(bien=self.bien, date=date(2026, 10, 28), fournisseur="EDF", montant=D("86.40"), ligne="6")
+        f2 = PieceComptable.objects.create(bien=autre, date=date(2026, 10, 20), fournisseur="Plombier", montant=D("300.00"), ligne="4")
+        l = self.ligne("PRLV XYZ", "-11.53")
+        html = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune").content.decode()
+        self.assertIn('<div data-pour="depense avoir facture">', html)  # le bien se montre aussi pour une facture déjà saisie
+        self.assertIn('class="bq-bien-depense" data-requis="depense avoir"', html)  # mais n'y est pas obligatoire
+        self.assertIn(f'<option value="{f1.pk}" data-bien="{self.bien.pk}"', html)
+        self.assertIn(f'<option value="{f2.pk}" data-bien="{autre.pk}"', html)
+        self.assertIn("seules les factures de ce bien sont proposées", html)  # filtre fait côté navigateur
+        # le bien envoyé avec la facture ne gêne pas : c'est la facture choisie qui compte
+        self.choisir(l, nature="facture", bien=self.bien.pk, piece=f2.pk)
+        l.refresh_from_db()
+        self.assertEqual(l.piece, f2)
+
     def test_tresorerie_sans_associe_refusee(self):
         l = self.ligne("VIR APPORT", "1000.00")
         r = self.choisir(l, nature="tresorerie")
@@ -1381,7 +1408,7 @@ class MoisDeDepartTests(Base):
         v.repartir([(e, e.total)])
         p = self.proposer(self.ligne("VIR DURAND", "54.00", jour=date(2026, 12, 2)))
         self.assertEqual(p.versement, v)
-        self.assertIn("ce virement le règle", p.pourquoi)
+        self.assertIn("sans doublon", p.pourquoi)
 
 class FraisBancairesTests(Base):
     def test_lmnp_rubrique_frais_bancaires(self):

@@ -73,6 +73,12 @@ class Pret(models.Model):
                 return lignes[-1]["date"]
         return _ajouter_mois(self.date_premiere_echeance, self.duree_mois - 1)
 
+    def est_termine(self, a_date=None):
+        """Vrai quand la dernière échéance est passée."""
+        from django.utils import timezone
+
+        return self.date_derniere_echeance < (a_date or timezone.localdate())
+
     @staticmethod
     def _mensualite(capital, taux_mensuel, duree):
         if taux_mensuel == 0:
@@ -902,6 +908,8 @@ class DepenseRecurrente(models.Model):
         for d in self.echeances(jusqua):
             if d in deja or (self.generee_jusqua and d <= self.generee_jusqua):
                 continue
+            if self.deja_payee(d):
+                continue  # déjà saisie depuis le relevé de banque (ou à la main) : pas de doublon
             p = PieceComptable(bien=self.bien, date=d, fournisseur=self.fournisseur, libelle=self.libelle or self.fournisseur,
                                montant=self.montant, ligne=self.ligne if not self.rubrique else "", rubrique=self.rubrique,
                                recurrence=self, notes="Créée automatiquement (dépense récurrente).")
@@ -915,6 +923,17 @@ class DepenseRecurrente(models.Model):
             DepenseRecurrente.objects.filter(pk=self.pk).update(generee_jusqua=jusqua)
             self.generee_jusqua = jusqua
         return creees
+
+    ECART_JOURS = 20  # prélèvement du relevé daté quelques jours avant ou après l'échéance
+
+    def deja_payee(self, jour):
+        """Même dépense déjà enregistrée pour cette échéance hors de la récurrence (ligne du relevé validée en « Dépense »,
+        facture saisie à la main) : même bien, même montant, à quelques jours près."""
+        from datetime import timedelta
+
+        autour = (jour - timedelta(days=self.ECART_JOURS), jour + timedelta(days=self.ECART_JOURS))
+        return PieceComptable.objects.filter(bien_id=self.bien_id, montant=self.montant, recurrence=None, piece_mere=None).filter(
+            models.Q(date__range=autour) | models.Q(date_paiement__range=autour)).exists()
 
     @classmethod
     def generer_toutes(cls, jusqua=None):

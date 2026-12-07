@@ -378,6 +378,13 @@ class MouvementDepot(models.Model):
     def montant_signe(self):
         return self.montant if self.type == self.Type.ENCAISSEMENT else -self.montant
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if self.type == self.Type.ENCAISSEMENT and self.bail_id and self.date:
+            hors_bail = self.bail.erreur_paiement_hors_bail(self.date)
+            if hors_bail:
+                raise ValidationError({"bail": hors_bail})
+
 
 @receiver(post_delete, sender=MouvementDepot)
 def _retenue_supprimee(sender, instance, **kwargs):
