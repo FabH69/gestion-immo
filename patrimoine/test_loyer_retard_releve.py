@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from django.utils import timezone
 
 from . import rapprochement
-from .models import Echeance, LigneReleve, Paiement
+from .models import Bail, Echeance, LigneReleve, Paiement, Versement
 from .templatetags.tableau_bord import JOURS_IMPAYE, _donnees_tableau_de_bord
 from .test_banque import Base, D
 
@@ -75,3 +75,47 @@ class ExpliquerLoyersTests(Base):
         self.assertIn("Loyer 10/2026", texte)
         self.assertIn("[Payé]", texte)
         self.assertIn("avance non utilisée 65,00 €", texte)
+
+
+class VieuxVirementTests(Base):
+    """Johannel : deux virements du relevé du 16/09/2025 (130 €) réglaient octobre à décembre 2026."""
+
+    def setUp(self):
+        super().setUp()
+        Bail.objects.filter(pk=self.garage.pk).update(date_debut=date(2021, 7, 1))
+        self.garage.refresh_from_db()
+        Echeance.generer_pour_mois(date(2026, 12, 1))
+
+    def test_virement_de_2025_ne_regle_pas_les_loyers_de_2026(self):
+        p = self.proposer(self.ligne("VIR FABRICE JOHANNEL", "130", date(2025, 9, 16)))
+        self.assertEqual(p.parts, [])
+        self.assertEqual(p.certitude, rapprochement.VERIFIER)
+
+    def test_virement_recent_regle_toujours_deux_mois(self):
+        p = self.proposer(self.ligne("VIR FABRICE JOHANNEL", "130", date(2026, 10, 3)))
+        self.assertEqual([e.periode.month for e, _ in p.parts], [10, 11])
+
+    def test_vieille_avance_jamais_imputee_sur_un_nouveau_loyer(self):
+        Versement.objects.create(bail=self.garage, date=date(2025, 9, 16), montant=D("130"))
+        e = Echeance.objects.create(bail=self.garage, periode=date(2027, 1, 1), loyer_hc=D("65"), charges=D("0"),
+                                    date_exigibilite=date(2027, 1, 1))
+        Versement.imputer_avances(e)
+        e.refresh_from_db()
+        self.assertEqual(e.statut, Echeance.Statut.A_PAYER)
+
+    def test_migration_rend_les_loyers_dus(self):
+        import importlib
+
+        from django.apps import apps
+
+        v = Versement.objects.create(bail=self.garage, date=date(2025, 9, 16), montant=D("130"))
+        v.repartir([(self.echeance(self.garage, 10), D("65")), (self.echeance(self.garage, 11), D("65"))])
+        l = self.ligne("VIR FABRICE JOHANNEL", "130", date(2025, 9, 16))
+        LigneReleve.objects.filter(pk=l.pk).update(versement=v, statut=LigneReleve.Statut.RAPPROCHEE)
+        recent = Paiement.recu(self.echeance(self.garage, 12), date(2026, 12, 1), D("65"))
+        importlib.import_module("patrimoine.migrations.0131_loyers_payes_par_un_vieux_virement").retirer(apps, None)
+        self.assertEqual([self.echeance(self.garage, m).statut for m in (10, 11, 12)],
+                         [Echeance.Statut.A_PAYER, Echeance.Statut.A_PAYER, Echeance.Statut.PAYE])
+        v.refresh_from_db()
+        self.assertEqual(v.avance, D("130"))
+        self.assertTrue(Paiement.objects.filter(pk=recent.pk).exists())
