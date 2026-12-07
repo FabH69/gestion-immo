@@ -130,7 +130,8 @@ class Contexte:
             prets = prets.filter(Q(bien__in=biens) | Q(bien=None))
         self.prets = list(prets.distinct().select_related("bien").prefetch_related("lots_finances__lot__bien"))
         self._echeances_pret = {}
-        self.regles = list(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"))
+        self.regles = sorted(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"),
+                             key=lambda r: -r.precision)  # règle avec montant ou année d'abord
         autres = CompteBancaire.objects.exclude(pk=compte.pk)
         self.autres_lignes = list(LigneReleve.objects.filter(compte__in=autres, contrepartie=None).exclude(miroir=True)
                                   .select_related("compte"))

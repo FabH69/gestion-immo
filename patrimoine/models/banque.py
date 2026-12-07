@@ -296,6 +296,13 @@ class RegleRapprochement(models.Model):
     compte_lie = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, null=True, blank=True, related_name="+",
                                    verbose_name="autre compte")
     fournisseur = models.CharField(max_length=150, blank=True)
+    montant = models.DecimalField(
+        "et le montant est", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Facultatif, avec le signe : -18,40 pour un prélèvement, 650 pour un virement reçu. Sert quand un même "
+                  "libellé concerne plusieurs biens (un montant par bien).")
+    annee = models.PositiveSmallIntegerField(
+        "seulement en", null=True, blank=True,
+        help_text="Facultatif : la règle ne vaut que pour les lignes de cette année (ex. 2025).")
 
     class Meta:
         verbose_name = "règle de rapprochement"
@@ -304,7 +311,14 @@ class RegleRapprochement(models.Model):
 
     def __str__(self):
         categorie = self.libelle_rubrique
-        return f"« {self.motif} » → {self.get_action_display()}" + (f" · {categorie}" if categorie else "")
+        conditions = "".join([f" et {self.montant:.2f} €".replace(".", ",") if self.montant is not None else "",
+                              f" en {self.annee}" if self.annee else ""])
+        return f"« {self.motif} »{conditions} → {self.get_action_display()}" + (f" · {categorie}" if categorie else "")
+
+    @property
+    def precision(self):
+        """Une règle avec montant ou année passe avant la règle générale du même libellé."""
+        return (self.montant is not None) + bool(self.annee)
 
     @property
     def libelle_rubrique(self):
@@ -317,7 +331,11 @@ class RegleRapprochement(models.Model):
 
     def correspond(self, ligne):
         motif = normaliser(self.motif)
-        return bool(motif) and motif in ligne.texte
+        if not motif or motif not in ligne.texte:
+            return False
+        if self.montant is not None and ligne.montant != self.montant:
+            return False
+        return not self.annee or ligne.date.year == self.annee
 
 
 class ExerciceBancaire(models.Model):
