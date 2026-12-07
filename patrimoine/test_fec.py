@@ -254,16 +254,15 @@ class RepriseFECTests(TestCase):
         edf = next(p for p in s["pieces"] if p["compte"] == "60610000")
         self.assertEqual(edf["bien"], self.bien)  # pas de nom de bien : bien choisi par défaut
 
-    def test_sci_ir_codee_en_lignes_2072_sans_immobilisations(self):
+    def test_pas_de_reprise_fec_pour_une_sci_ir(self):
         sci_ir = Proprietaire.objects.create(nom="SCI Alfab", type=Proprietaire.Type.SCI_IR)
         b = Bien.objects.create(proprietaire=sci_ir, nom="Vaugneray", adresse="1 rue", code_postal="69670", ville="Vaugneray")
         Lot.objects.create(bien=b, designation="Maison", type="maison")
         r = self.client.post(f"/comptabilite/dossier/2072-{sci_ir.pk}/reprise-fec/", {"fichier": SimpleUploadedFile(NOM, FEC)})
-        imp = ImportFEC.objects.get(dossier=f"2072-{sci_ir.pk}")
-        self.assertEqual(r.status_code, 302)
-        self.assertEqual(imp.correspondances["61600000"]["cible"], "ligne:8")
-        self.assertEqual(imp.correspondances["63512000"]["cible"], "ligne:12")
-        self.assertEqual(imp.reglages_immos, {})
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(ImportFEC.objects.exists())
+        self.assertNotContains(self.client.get(f"/comptabilite/dossier/2072-{sci_ir.pk}/"), "Reprise FEC")
+        self.assertContains(self.client.get(f"/comptabilite/dossier/{self.code}/"), "Reprise FEC")  # LMNP / société : gardée
 
     def test_abandonner_un_import_en_preparation(self):
         _, imp = self._deposer()

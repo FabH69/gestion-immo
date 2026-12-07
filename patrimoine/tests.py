@@ -4895,8 +4895,8 @@ class DossiersComptablesTests(TestCase):
 
     def test_dossier_ne_montre_que_ses_factures(self):
         page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
-        self.assertIn("Plombier ALFAB", page)
-        self.assertNotIn("Peintre TATA", page)
+        self.assertNotIn("Plombier ALFAB", page)  # vue d'ensemble : plus de liste de factures (onglet Factures)
+        self.assertIn("Où en est le dossier", page)
         self.assertIn("R5 · Revenu net", page)  # aperçu de la 2072
         self.assertIn("Déclaration effectuée le", page)
         self.assertEqual(self.client.get("/comptabilite/dossier/2072-999/").status_code, 404)
@@ -4924,13 +4924,23 @@ class DossiersComptablesTests(TestCase):
         url = f"/comptabilite/dossier/{self.code}/?annee=2025"
         page = self.client.get(url).content.decode()
         self.assertIn("Tous les biens", page)
-        self.assertIn("Serrurier garage", page)
-        self.assertIn("Plombier ALFAB", page)
         page = self.client.get(f"{url}&bien={b2.pk}").content.decode()
-        self.assertIn("Serrurier garage", page)
-        self.assertNotIn("Plombier ALFAB", page)
         self.assertIn("Garage B seulement", page)  # aperçu de ce bien seulement
-        self.assertIn(f"&amp;bien={b2.pk}", page)  # la saisie s'ouvre filtrée sur ce bien
+        self.assertIn(f"&amp;bien={b2.pk}", page)  # « Voir la 2072 » ne coche que ce bien
+
+    def test_vue_d_ensemble_allegee(self):
+        page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
+        self.assertIn("Où en est le dossier", page)
+        self.assertIn("Aperçu de la déclaration", page)
+        self.assertNotIn("Factures 2025 du dossier", page)
+        onglets = page[page.index('class="onglets-page"'):page.index("Où en est le dossier")]
+        self.assertNotIn("Ajouter des factures", onglets)  # Actions rapides et menu Factures
+        self.assertNotIn("Ajouter des factures à ce dossier", page)
+        self.assertNotIn("Reprise FEC", onglets)  # SCI à l'IR : pas de FEC
+        self.assertIn(">Factures<", onglets)  # l'onglet Factures reste
+        cloture = self.client.get(f"/comptabilite/dossier/{self.code}/cloture/?annee=2025").content.decode()
+        self.assertNotIn("on avance de haut en bas", cloture)
+        self.assertEqual(self.client.get(f"/comptabilite/dossier/{self.code}/reprise-fec/").status_code, 404)
 
     def test_ajout_dans_le_dossier(self):
         page = self.client.get(f"/admin/patrimoine/piececomptable/import/?dossier={self.code}").content.decode()

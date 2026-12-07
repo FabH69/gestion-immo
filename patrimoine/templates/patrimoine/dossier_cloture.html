@@ -22,7 +22,6 @@
 <div class="titre-liste titre-compta"><h1>{{ d.titre }} · Clôturer {{ annee }}</h1>
   <label class="petit-d">Changer de dossier
     <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_cloture' x.code %}?annee={{ annee }}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label></div>
-<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }} · on avance de haut en bas ; chaque lien ramène ici avec le bouton Retour.</p>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
 {% include "patrimoine/_onglets_compta.html" %}
 

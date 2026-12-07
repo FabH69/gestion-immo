@@ -8,8 +8,7 @@
 {% block content %}
 <div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1>
   <label class="petit-d">Changer de dossier
-    <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_compta' x.code %}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label>
-  <ul class="object-tools"><li><a href="{{ d.lien_import }}" class="addlink">Ajouter des factures à ce dossier</a></li></ul></div>
+    <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_compta' x.code %}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label></div>
 <p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }} · {% for b in biens_dossier %}{{ b.nom }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}
   {% if filtre_biens|length > 2 %}<div class="groupe-filtre" role="group" aria-label="Bien">{% for f in filtre_biens %}<a href="{{ f.url }}" class="chip{% if f.actif %} actif{% endif %}">{{ f.libelle }}</a>{% endfor %}</div>{% endif %}</div>
@@ -38,18 +37,6 @@
       {% else %}<p class="petit-d">Aucun compte bancaire pour ce dossier. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ retour|urlencode }}">Ajouter un compte bancaire</a> pour reprendre son solde au bilan.</p>{% endif %}
     </section>
     {% endif %}
-    <section class="bloc-d">
-      <h2>Factures {{ annee }} {% if bien_choisi %}de {{ bien_choisi.nom }}{% else %}du dossier{% endif %} ({{ nb_pieces }})</h2>
-      {% if pieces %}
-      <table class="liste-d"><thead><tr><th>Date</th><th>Bien</th><th>Fournisseur</th><th>Classement</th><th style="text-align:right">Montant</th></tr></thead><tbody>
-        {% for p in pieces %}<tr><td>{{ p.date_paiement|default:p.date|date:"d/m/Y"|default:"–" }}</td><td>{{ p.bien.nom }}</td>
-          <td><a href="{% url 'admin:patrimoine_piececomptable_change' p.pk %}?_changelist_filters=dossier%3D{{ d.code }}">{{ p.fournisseur|default:p.libelle|default:"Pièce"|truncatechars:36 }}</a></td>
-          <td>{% if p.a_codifier %}<span class="pill-d todo">à classer</span>{% elif p.par_rubrique %}{{ p.get_rubrique_display }}{% else %}{{ p.ligne }}{% endif %}</td>
-          <td class="m">{% if p.montant %}{{ p.montant|floatformat:"2g" }} €{% else %}–{% endif %}</td></tr>{% endfor %}
-      </tbody></table>
-      <p class="petit-d"><a href="{{ lien_saisie }}">Ouvrir la saisie {% if bien_choisi %}de ce bien{% else %}du dossier{% endif %} ({{ nb_pieces }} facture{{ nb_pieces|pluralize }})</a></p>
-      {% else %}<p class="petit-d">Aucune facture pour {{ annee }}. <a href="{{ d.lien_import }}">Ajouter des factures à ce dossier</a></p>{% endif %}
-    </section>
   </div>
   <aside class="bloc-d etroit">
     <h2>Aperçu de la déclaration</h2>

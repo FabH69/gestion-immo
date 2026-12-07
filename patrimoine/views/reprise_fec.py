@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 def _dossier(code):
     d = dossiers.trouver(code)
-    if d is None or d["formulaire"] == "2044":
+    if d is None or not dossiers.reprise_fec_possible(d):
         raise Http404
     return d
 
