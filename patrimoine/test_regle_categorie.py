@@ -15,7 +15,7 @@ D = Decimal
 A = RegleRapprochement.Action
 
 
-class RegleCategorieTests(TestCase):
+class _Base(TestCase):
     def setUp(self):
         self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
         self.proprio = Proprietaire.objects.create(nom="M. Fictif")
@@ -33,6 +33,13 @@ class RegleCategorieTests(TestCase):
 
     def regle(self, bien, rubrique=""):
         return RegleRapprochement.objects.create(compte=self.compte, motif="ADIS", action=A.DEPENSE, bien=bien, rubrique=rubrique)
+
+
+class RegleCategorieTests(_Base):
+    def _alerte(self):
+        l = self.ligne()
+        ctx = rapprochement.Contexte(self.compte)
+        return " ".join(a for a in rapprochement.controles(l, rapprochement.proposer(l, ctx), ctx) if "compte déjà une assurance" in a)
 
     def test_page_du_compte_propose_la_categorie_groupee(self):
         self.regle(self.lmnp, "assurance_pret")
@@ -174,3 +181,62 @@ class RegleCategorieTests(TestCase):
         pret = self._pret_caisse_epargne()
         r = self.client.get(f"/admin/patrimoine/pret/{pret.pk}/change/")
         self.assertContains(r, 'name="assurance_deleguee"')
+
+
+class RegleMontantAnneeTests(_Base):
+    """Même libellé pour deux biens : le montant (avec son signe) et l'année départagent les règles."""
+
+    def setUp(self):
+        super().setUp()
+        self.lmnp2 = Bien.objects.create(proprietaire=self.proprio, nom="T2 meublé", adresse="3 rue", code_postal="69000",
+                                         ville="Lyon", regime_fiscal="lmnp")
+
+    def proposer(self, l):
+        return rapprochement.proposer(l, rapprochement.Contexte(self.compte))
+
+    def test_montant_et_signe_choisissent_le_bien(self):
+        RegleRapprochement.objects.create(compte=self.compte, motif="ACM", action=A.DEPENSE, bien=self.lmnp, rubrique="pno")
+        RegleRapprochement.objects.create(compte=self.compte, motif="ACM", montant=D("-32.10"), action=A.DEPENSE,
+                                          bien=self.lmnp2, rubrique="pno")
+        self.assertEqual(self.proposer(self.ligne("PRLV ACM", "-32.10")).bien, self.lmnp2)  # règle précise d'abord
+        self.assertEqual(self.proposer(self.ligne("PRLV ACM", "-28.00")).bien, self.lmnp)   # sinon la générale
+        self.assertEqual(self.proposer(self.ligne("VIR ACM", "32.10")).bien, self.lmnp)     # signe respecté
+
+    def test_annee(self):
+        RegleRapprochement.objects.create(compte=self.compte, motif="ACM", annee=2025, action=A.DEPENSE, bien=self.lmnp2,
+                                          rubrique="pno")
+        self.assertEqual(self.proposer(self.ligne("PRLV ACM", "-32.10", date(2025, 6, 3))).bien, self.lmnp2)
+        self.assertNotEqual(self.proposer(self.ligne("PRLV ACM", "-32.10", date(2026, 6, 3))).nature, "depense")
+        self.assertEqual(str(RegleRapprochement.objects.get()), "« ACM » en 2025 → Dépense de ce bien · Assurance PNO")
+
+    def test_retenir_met_a_jour_la_regle_precise_ou_cree_la_generale(self):
+        precise = RegleRapprochement.objects.create(compte=self.compte, motif="ACM", montant=D("-32.10"), action=A.DEPENSE,
+                                                    bien=self.lmnp2, rubrique="pno")
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}"
+        l = self.ligne("PRLV ACM", "-32.10")
+        self.client.post(url, {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.lmnp2.pk, "rubrique": "entretien",
+                               "fournisseur": "ACM", "retenir": "1", "motif": "ACM"})
+        precise.refresh_from_db()
+        self.assertEqual(precise.rubrique, "entretien")
+        l2 = self.ligne("PRLV ACM", "-28.00")
+        self.client.post(url, {"action": "choisir", "ligne": l2.pk, "nature": "depense", "bien": self.lmnp.pk, "rubrique": "pno",
+                               "fournisseur": "ACM", "retenir": "1", "motif": "ACM"})
+        self.assertEqual(RegleRapprochement.objects.count(), 2)
+        generale = RegleRapprochement.objects.get(montant=None)
+        self.assertEqual((generale.bien, generale.annee), (self.lmnp, None))
+
+    def test_page_du_compte_fiches_et_suppression(self):
+        regle = RegleRapprochement.objects.create(compte=self.compte, motif="ACM", montant=D("-32.10"), annee=2026,
+                                                  action=A.DEPENSE, bien=self.lmnp, rubrique="pno")
+        url = f"/admin/patrimoine/comptebancaire/{self.compte.pk}/change/"
+        r = self.client.get(url)
+        for attendu in ('name="regles-0-montant"', 'name="regles-0-annee"', 'name="regles-0-DELETE"', "regles.css", "regles.js",
+                        "« ACM » et -32,10 € en 2026 → Dépense de ce bien · Assurance PNO"):
+            self.assertContains(r, attendu)
+        donnees = {"proprietaire": self.proprio.pk, "nom": "Compte perso", "banque": "Banque fictive", "mode": "releve", "actif": "on",
+                   "regles-TOTAL_FORMS": 1, "regles-INITIAL_FORMS": 1, "regles-0-id": regle.pk, "regles-0-compte": self.compte.pk,
+                   "regles-0-motif": "ACM", "regles-0-action": "depense", "regles-0-bien": self.lmnp.pk, "regles-0-rubrique": "pno",
+                   "regles-0-DELETE": "on"}
+        r = self.client.post(url, donnees)
+        self.assertEqual(r.status_code, 302, getattr(r, "context", None) and [f.errors for f in r.context["inline_admin_formsets"][0].formset])
+        self.assertFalse(RegleRapprochement.objects.exists())

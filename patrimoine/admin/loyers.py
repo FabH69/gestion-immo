@@ -846,11 +846,12 @@ class RegleRapprochementInline(admin.TabularInline):
     form = RegleRapprochementForm
     extra = 0
     fk_name = "compte"
-    fields = ["motif", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur"]
+    fields = ["motif", "montant", "annee", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur"]
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     class Media:
         css = {"all": ["patrimoine/regles.css"]}
+        js = ["patrimoine/regles.js"]
 
     def get_formset(self, request, obj=None, **kwargs):
         """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire) ; la catégorie
@@ -1020,12 +1021,12 @@ class CompteBancaireAdmin(admin.ModelAdmin):
 class RegleRapprochementAdmin(admin.ModelAdmin):
     """Règles apprises sur le relevé (« Retenir » en validant ou en changeant une ligne) : voir, corriger, supprimer.
     Une ligne dont le libellé contient le motif est proposée en sûre avec ce choix."""
-    list_display = ["motif", "action", "cible", "compte", "nb_lignes"]
+    list_display = ["motif", "montant", "annee", "action", "cible", "compte", "nb_lignes"]
     list_display_links = ["motif"]
     list_filter = ["compte", "action"]
     search_fields = ["motif", "fournisseur", "associe"]
     form = RegleRapprochementForm
-    fields = ["compte", "motif", "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
+    fields = ["compte", "motif", ("montant", "annee"), "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
     list_select_related = ["compte", "bail__lot__bien", "bien", "pret", "compte_lie"]
 
     @admin.display(description="pour")
@@ -1040,9 +1041,7 @@ class RegleRapprochementAdmin(admin.ModelAdmin):
 
     @admin.display(description="lignes reconnues")
     def nb_lignes(self, obj):
-        from ..models import normaliser
-
-        return sum(1 for l in obj.compte.lignes.values_list("libelle", flat=True) if obj.motif in normaliser(l))
+        return sum(1 for l in obj.compte.lignes.only("libelle", "detail", "montant", "date") if obj.correspond(l))
 
     def changelist_view(self, request, extra_context=None):
         extra_context = {**(extra_context or {}), "title": "Règles apprises sur le relevé"}
