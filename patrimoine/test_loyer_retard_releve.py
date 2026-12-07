@@ -113,7 +113,7 @@ class VieuxVirementTests(Base):
         l = self.ligne("VIR FABRICE JOHANNEL", "130", date(2025, 9, 16))
         LigneReleve.objects.filter(pk=l.pk).update(versement=v, statut=LigneReleve.Statut.RAPPROCHEE)
         recent = Paiement.recu(self.echeance(self.garage, 12), date(2026, 12, 1), D("65"))
-        importlib.import_module("patrimoine.migrations.0131_loyers_payes_par_un_vieux_virement").retirer(apps, None)
+        importlib.import_module("patrimoine.migrations.0136_loyers_payes_par_un_vieux_virement").retirer(apps, None)
         self.assertEqual([self.echeance(self.garage, m).statut for m in (10, 11, 12)],
                          [Echeance.Statut.A_PAYER, Echeance.Statut.A_PAYER, Echeance.Statut.PAYE])
         v.refresh_from_db()

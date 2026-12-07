@@ -1,7 +1,6 @@
 """Loyers réglés par un virement bien plus ancien (Johannel : virements du relevé du 16/09/2025 sur octobre à décembre
 2026) : la part est retirée, le loyer redevient dû et l'argent reste en avance sur le paiement reçu (Contrôles › avances
-non utilisées). Virement du relevé : plus de 2 mois avant le loyer ; autre paiement : plus d'un an. Fusionne aussi les
-deux migrations 0130."""
+non utilisées). Virement du relevé : plus de 2 mois avant le loyer ; autre paiement : plus d'un an."""
 from django.db import migrations
 
 
@@ -34,8 +33,7 @@ def retirer(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("patrimoine", "0130_depots_sur_le_bon_bail"),
-        ("patrimoine", "0130_regle_montant_annee"),
+        ("patrimoine", "0131_fusion_0130"),
     ]
 
     operations = [migrations.RunPython(retirer, migrations.RunPython.noop)]
