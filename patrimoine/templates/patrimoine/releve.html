@@ -123,6 +123,7 @@ document.querySelectorAll(".bq-changer form").forEach(function (f) {
         c.required = ok && (!c.dataset.requis || c.dataset.requis.split(" ").indexOf(nature.value) >= 0);
       });
       el.querySelectorAll(".js-oblig-facture").forEach(function (b) { b.hidden = nature.value !== "facture"; });
+      el.querySelectorAll(".js-oblig-bien").forEach(function (b) { b.hidden = nature.value === "facture"; });  // bien = simple filtre des factures
       el.querySelectorAll("input, select").forEach(function (c) { c.disabled = !ok; });
     });
   }
@@ -140,6 +141,21 @@ document.querySelectorAll(".bq-changer form").forEach(function (f) {
     });
     var choisie = cat.options[cat.selectedIndex];
     if (choisie && choisie.parentNode.disabled) cat.value = "";
+  }
+  bien.addEventListener("change", filtrer); filtrer();
+});
+/* Facture déjà saisie : une fois le bien choisi, seules les factures de ce bien sont proposées */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var bien = f.querySelector(".bq-bien-depense"), liste = f.querySelector(".bq-facture");
+  if (!bien || !liste) return;
+  var toutes = Array.prototype.slice.call(liste.options);  // options retirées puis remises (option[hidden] ne marche pas partout)
+  function filtrer() {
+    var choisie = liste.value;
+    while (liste.options.length) liste.remove(0);
+    toutes.forEach(function (o) {
+      if (!o.value || !bien.value || o.dataset.bien === bien.value) liste.add(o);
+    });
+    liste.value = toutes.some(function (o) { return o.value === choisie && o.parentNode === liste; }) ? choisie : "";
   }
   bien.addEventListener("change", filtrer); filtrer();
 });
