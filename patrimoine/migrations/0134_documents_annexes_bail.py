@@ -39,7 +39,7 @@ def retirer(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0129_pret_assurance_deleguee"),
+        ("patrimoine", "0131_fusion_0130"),
     ]
 
     operations = [
