@@ -1,7 +1,7 @@
 """Sauvegardes : un fichier zip avec la base de données, les photos (media) et les pièces privées.
 
 - une sauvegarde est faite automatiquement au premier passage dans l'application après 24 h sans sauvegarde ;
-- les 7 dernières sont gardées sur le serveur (dossier « sauvegardes ») ;
+- les 3 dernières sont gardées sur le serveur (dossier « sauvegardes ») ;
 - la page Paramètres › Sauvegardes permet d'en créer une et de la télécharger pour la garder chez soi.
 """
 import sqlite3
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-A_GARDER = 7
+A_GARDER = 3  # quota disque PythonAnywhere : une sauvegarde complète fait ~20 Mo
 INTERVALLE = 24 * 3600
 PREFIXE = "sauvegarde-gestion-immo-"
 
@@ -47,6 +47,9 @@ def creer():
     temporaire = cible.with_suffix(".tmp")
     for reste in dossier().glob("*.tmp"):  # zip d'une sauvegarde interrompue : place perdue
         reste.unlink(missing_ok=True)
+    # place faite avant d'écrire la nouvelle (disque presque plein) : on garde les A_GARDER - 1 plus récentes
+    for ancienne in liste()[A_GARDER - 1:]:
+        ancienne.unlink(missing_ok=True)
     # copie de la base dans le dossier des sauvegardes, pas dans /tmp : sur PythonAnywhere, /tmp est petit et partagé
     # (« disk I/O error » quand il est plein)
     with tempfile.TemporaryDirectory(dir=dossier(), ignore_cleanup_errors=True) as tmp:

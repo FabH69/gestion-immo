@@ -1925,7 +1925,7 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
                 f = sauvegarde.creer()
                 import os
                 os.utime(f, (1_700_000_000 + i, 1_700_000_000 + i))
-            self.assertEqual(len(sauvegarde.liste()), 7)
+            self.assertEqual(len(sauvegarde.liste()), sauvegarde.A_GARDER)
             with zipfile.ZipFile(sauvegarde.liste()[0]) as z:
                 self.assertIn("db.sqlite3", z.namelist())
                 self.assertIn("prive/pieces-identite/cni.pdf", z.namelist())
