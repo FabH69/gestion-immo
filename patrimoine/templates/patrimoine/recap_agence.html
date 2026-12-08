@@ -26,12 +26,10 @@
   {% if bilan.non_encaisses %}<p><span class="bq-etat rouge">{{ bilan.non_encaisses|length }} loyer(s) non encaissé(s) par l'agence</span> {% for e, m in bilan.non_encaisses %}{{ e.bail.lot }} {{ e.periode|date:"m/Y" }} ({{ m|euros:2 }}){% if not forloop.last %} · {% endif %}{% endfor %}. Ils sont repassés en impayé : <a href="{% url 'relances_impayes' %}">voir les impayés</a>.</p>{% endif %}
 </div>
 {% endif %}
-{% if manquants and peut_modifier %}<form method="post" class="bq-carte">{% csrf_token %}<input type="hidden" name="action" value="creer_loyers">
-<p><span class="bq-etat orange">{{ manquants|length }} loyer(s) de {{ annee }} absent(s) de l'appli</span> les baux couraient mais les loyers n'ont pas été créés (année reprise après coup, suivi dans un tableur…). {% for bail, mois in manquants|slice:":6" %}{{ bail.lot }} {{ mois|date:"m/Y" }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if manquants|length > 6 %}…{% endif %}</p>
-<p><button type="submit" class="button">Créer les {{ manquants|length }} loyer(s) d'après les baux</button></p></form>{% endif %}
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 <div class="bq-carte"><h2>1. Loyers encaissés par l'agence</h2>
 {% if nb_autres %}<p class="bq-regle">⚠ {{ nb_autres }} loyer(s) déjà réglé(s) par un paiement saisi ou rapproché du relevé. Si c'était en fait l'acompte de l'agence, laissez cochée la case « c'était l'acompte » : à l'enregistrement, la ligne du relevé devient un acompte et le loyer est encaissé par l'agence au montant du récap (loyer brut).</p>{% endif %}
+{% if manquants %}<p class="bq-regle"><span class="bq-etat orange">{{ manquants|length }} mois sans loyer dans l'appli</span> le bail courait mais le loyer n'avait pas été créé (année reprise après coup, suivie dans un tableur…) : il est prérempli d'après le bail et sera créé, encaissé par l'agence, à l'enregistrement du récap.</p>{% endif %}
 <p class="bq-regle">Préremplis avec le loyer dû. Mettez le montant du récap ; <b>0</b> si l'agence ne l'a pas encaissé : le loyer redevient impayé.</p>
 {% if groupes %}<table class="bq-table">
 <thead><tr><th>Mois</th><th class="m">Dû</th><th class="m">Encaissé par l'agence</th><th>État</th></tr></thead>
@@ -39,10 +37,10 @@
 {% for l in g.lignes %}<tr>
   <td>{{ l.e.periode|date:"F Y"|capfirst }}{% if l.e.est_regularisation %} · régularisation des charges{% endif %}</td>
   <td class="m">{{ l.du|euros:2 }}</td>
-  <td class="m"><input type="text" inputmode="decimal" name="loyer-{{ l.e.pk }}" value="{{ l.valeur|stringformat:'.2f' }}" size="9" style="text-align:right" aria-label="Encaissé {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>
-  <td>{% for v, part in l.autres %}<small>Déjà réglé : {{ v.get_mode_display|lower }} du {{ v.date|date:"d/m/Y" }} ({{ part|euros:2 }})</small>{% endfor %}{% if l.autres and peut_modifier %}<label><input type="checkbox" name="remplacer-{{ l.e.pk }}" value="1"{% if l.acompte_probable %} checked{% endif %}> c'était l'acompte de l'agence</label>{% elif l.impaye %}<span class="bq-etat rouge">Impayé</span>{% elif l.manque %}<span class="bq-etat orange">Partiel</span>{% else %}<span class="bq-etat bleu">Encaissé par l'agence</span>{% endif %}</td>
+  <td class="m"><input type="text" inputmode="decimal" name="{{ l.nom }}" value="{{ l.valeur|stringformat:'.2f' }}" size="9" style="text-align:right" aria-label="Encaissé {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>
+  <td>{% for v, part in l.autres %}<small>Déjà réglé : {{ v.get_mode_display|lower }} du {{ v.date|date:"d/m/Y" }} ({{ part|euros:2 }})</small>{% endfor %}{% if l.autres and peut_modifier %}<label><input type="checkbox" name="remplacer-{{ l.e.pk }}" value="1"{% if l.acompte_probable %} checked{% endif %}> c'était l'acompte de l'agence</label>{% elif l.nouveau %}<span class="bq-etat gris">Créé à l'enregistrement</span>{% if l.historique is not None %} <small>suivi repris : {{ l.historique|euros:2 }}</small>{% endif %}{% elif l.impaye %}<span class="bq-etat rouge">Impayé</span>{% elif l.manque %}<span class="bq-etat orange">Partiel</span>{% else %}<span class="bq-etat bleu">Encaissé par l'agence</span>{% endif %}</td>
 </tr>{% endfor %}{% endfor %}</tbody></table>
-{% else %}<p class="bq-intro">Aucun loyer en {{ annee }} pour les biens confiés à {{ agence }} ({% for b in biens %}{{ b }}{% if not forloop.last %}, {% endif %}{% empty %}aucun bien : choisissez l'agence sur la fiche du bien{% endfor %}).</p>{% endif %}
+{% else %}<p class="bq-intro">Aucun loyer en {{ annee }} pour les biens confiés à {{ agence }} ({% for b in biens %}{{ b }}{% if b.agence_depuis %} : géré par l'agence depuis le {{ b.agence_depuis|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}aucun bien : choisissez l'agence sur la fiche du bien{% endfor %}).</p>{% endif %}
 </div>
 <div class="bq-carte"><h2>2. Charges payées par l'agence et facture de gestion</h2>
 <p class="bq-regle">Chaque ligne devient une dépense du bien, payée le 31/12/{{ annee }}. Honoraires de gestion : ligne 6 de la 2072 (ligne 221 de la 2044) ou rubrique « Commission » en LMNP et en société.</p>
