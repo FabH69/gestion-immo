@@ -1091,6 +1091,50 @@ class ReversementConciergerieTests(Base):
         self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {date(2026, 11, 6)})  # facture payée, rien de créé
         self.assertEqual(PieceComptable.objects.count(), 3)
 
+    def test_reversement_dans_l_etat_des_loyers_encaisses(self):
+        """État des loyers encaissés : le logement en courte durée affiche le montant versé par la conciergerie."""
+        from .etats import loyers_encaisses
+        from .models import ReservationLCD
+
+        l = self.ligne("VIR CONCIERGERIE EXEMPLE", "330.00", date(2026, 11, 6))
+        rapprochement.appliquer(l, self.proposer(l))
+
+        def ligne_lot(etat):
+            return next(x for bp in etat["proprietaires"] for bb in bp["biens"] for x in bb["lots"] if x["lot"] == self.lot)
+
+        encaisse = ligne_lot(loyers_encaisses(2026))
+        self.assertTrue(encaisse["lcd"])
+        self.assertEqual((encaisse["mois"][10], encaisse["total"], encaisse["loyers_hc"], encaisse["charges"]),
+                         (D("330.00"), D("330.00"), D("330.00"), 0))  # au mois du virement (novembre), montant reçu
+        regle = ligne_lot(loyers_encaisses(2026, vue="regles"))
+        self.assertEqual((regle["mois"][9], regle["mois"][10]), (D("330.00"), 0))  # vue « loyers réglés » : mois des séjours
+        self.assertEqual(loyers_encaisses(2026, proprietaire=Proprietaire.objects.create(nom="Autre"))["total"]["total"], 0)
+        page = self.client.get("/etats/loyers-encaisses/", {"annee": 2026}).content.decode()
+        self.assertIn("courte durée</span>", page)
+        self.assertIn("330,00", page.replace("\u202f", " ").replace("\xa0", " "))
+        r = self.client.get("/etats/loyers-encaisses/detail/", {"lot": self.lot.pk, "annee": 2026, "mois": 11})
+        self.assertTrue(r.url.startswith("/admin/patrimoine/reservationlcd/?id__in="), r.url)  # clic : les séjours versés
+        self.assertEqual(self.client.get(r.url).status_code, 200)
+        # remise à traiter : le montant disparaît de l'état
+        rapprochement.derapprocher(LigneReleve.objects.get(pk=l.pk))
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], 0)
+        self.assertFalse(ReservationLCD.objects.filter(ligne_releve__isnull=False).exists())
+
+    def test_versement_airbnb_reparti_entre_deux_logements(self):
+        from .etats import versements_courte_duree
+        from .models import ReservationLCD
+
+        autre = Lot.objects.create(bien=self.bien, designation="T2", meuble=True, exploitation="courte")
+        r3 = ReservationLCD.objects.create(lot=autre, plateforme="airbnb", reference="HM3", arrivee=date(2026, 10, 20),
+                                           depart=date(2026, 10, 22), montant_brut=D("100"))
+        l = LigneReleve.objects.create(compte=self.compte, date=date(2026, 10, 25), libelle="AIRBNB PAYMENTS", montant=D("550.00"),
+                                       empreinte="airbnb", statut="rapprochee", nature="lcd")
+        ReservationLCD.objects.filter(reference__in=("HM1", "HM2")).update(ligne_releve=l)
+        ReservationLCD.objects.filter(pk=r3.pk).update(ligne_releve=l)
+        parts = {(lot.designation, mois): m for lot, mois, m in versements_courte_duree(2026)}
+        self.assertEqual(parts, {("Studio", 10): D("458.33"), ("T2", 10): D("91.67")})  # au prorata des séjours, total 550
+        self.assertEqual(versements_courte_duree(2025), [])
+
     def test_repartition_corrigee_a_la_main(self):
         from .models import ReservationLCD
 
