@@ -7,7 +7,7 @@
 {% else %}
 <div class="carte">
   <div class="resume">
-    {% if lot.surface %}<span>Surface <strong>{{ lot.surface|floatformat:"-2" }} m²</strong></span>{% endif %}
+    {% if lot.surface_affichee %}<span>Surface <strong>{{ lot.surface_affichee|floatformat:"-2" }} m²</strong></span>{% endif %}
     {% if lot.nb_pieces %}<span>Pièces <strong>{{ lot.nb_pieces }}</strong></span>{% endif %}
     <span>{% if lot.meuble %}<strong>Meublé</strong>{% else %}<strong>Non meublé</strong>{% endif %}</span>
     {% if loyer_indicatif %}<span>Loyer indicatif <strong>{{ loyer_indicatif|floatformat:0 }} € charges comprises</strong></span>{% endif %}

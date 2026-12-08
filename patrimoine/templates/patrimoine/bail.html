@@ -22,7 +22,7 @@
   <tr><td class="l">Désignation</td><td>{{ lot.get_type_display }} – {{ lot.designation }}</td></tr>
   <tr><td class="l">Type d'habitat / régime juridique</td><td>{% if bien.type_habitat %}{{ bien.get_type_habitat_display }}{% elif bien.lots.count > 1 %}Immeuble collectif{% else %}Immeuble individuel{% endif %}{% if bien.regime_juridique %} · {{ bien.get_regime_juridique_display }}{% endif %}</td></tr>
   <tr><td class="l">Période de construction</td><td>{{ lot.annee_construction|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
-  <tr><td class="l">Surface habitable</td><td>{% if lot.surface %}{{ lot.surface|floatformat:"-2" }} m²{% else %}<span class="a-remplir">à compléter</span>{% endif %}</td></tr>
+  <tr><td class="l">{{ lot.libelle_surface|capfirst }}</td><td>{% if lot.surface_affichee %}{{ lot.surface_affichee|floatformat:"-2" }} m²{% else %}<span class="a-remplir">à compléter</span>{% endif %}</td></tr>
   <tr><td class="l">Nombre de pièces principales</td><td>{{ lot.nb_pieces|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
   <tr><td class="l">Équipements</td><td>{{ lot.equipements|linebreaksbr|default:'–' }}</td></tr>
   <tr><td class="l">Chauffage / eau chaude</td><td>{{ lot.get_mode_chauffage_display|default:'' }} {{ lot.chauffage }} / {{ lot.get_mode_eau_chaude_display|default:'' }} {{ lot.eau_chaude }}</td></tr>

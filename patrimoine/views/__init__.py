@@ -78,6 +78,7 @@ from .outils import (  # noqa: F401
     recherche,
     sauvegardes,
     tache_faite,
+    visale_faite,
     telecharger_sauvegarde,
     tester_mail,
     toutes_les_tables,

@@ -57,11 +57,23 @@ class ChangementLocataire(models.Model):
         dates = lambda c: (c.date_conge, c.date_depart, c.date_arrivee)
         dates_changees = not nouveau and dates(ChangementLocataire.objects.get(pk=self.pk)) != dates(self)
         super().save(*args, **kwargs)
+        self.reporter_date_sur_bail()
         if nouveau:
             self.creer_taches()
         elif dates_changees:
             # Ne touche pas aux dates ajustées à la main tant que les dates de référence ne bougent pas.
             self.recalculer_echeances()
+
+    def reporter_date_sur_bail(self):
+        """Départ de tout le bail : sa date de fin suit le départ prévu (plus besoin d'aller la mettre dans le bail avant
+        de créer celui du suivant) ; plus de loyers après. Le bail reste « en cours » jusqu'à la tâche « Clôturer le bail »
+        (prorata du dernier mois, rappel Visale). Un colocataire seul : le bail continue."""
+        bail = self.bail_sortant
+        if bail is None or self.locataire_sortant_id or not self.date_depart or self.termine:
+            return
+        if bail.date_fin != self.date_depart:
+            bail.date_fin = self.date_depart
+            bail.save()
 
     def _date_reference(self, reference):
         return {"conge": self.date_conge or self.date_depart, "depart": self.date_depart, "arrivee": self.date_arrivee}[reference]
@@ -144,7 +156,8 @@ class ChangementLocataire(models.Model):
             bail.locataires.add(self.locataire_sortant)
             return f"{self.locataire_sortant} est de nouveau sur le bail de {self.lot}."
         if not bail.actif and bail.date_fin == self.date_fin_bail:
-            bail.date_fin, bail.actif = None, True
+            # la date de fin reste celle du départ prévu (reporter_date_sur_bail) ; sans départ prévu, plus de fin
+            bail.date_fin, bail.actif = self.date_depart, True
             bail.save(update_fields=["date_fin", "actif"])
             return f"Bail de {self.lot} rouvert."
         return ""
@@ -273,9 +286,19 @@ class Candidature(models.Model):
     garant_revenus = models.DecimalField("garant : revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     message = models.TextField(blank=True)
     consentement = models.BooleanField(default=False)
+    visale_faite_le = models.DateField(
+        "contrat Visale complété sur visale.fr le", null=True, blank=True,
+        help_text="Garantie Visale : tant que cette date est vide, l'accueil affiche en rouge, tout en haut, "
+                  "« Compléter le contrat sur le site Visale avant la signature du bail ».")
 
     class Meta:
         ordering = ["-cree_le"]
+
+    @classmethod
+    def visale_a_completer(cls):
+        """Candidats retenus avec la garantie Visale dont le contrat n'est pas encore complété sur visale.fr."""
+        return cls.objects.filter(statut=cls.Statut.RETENUE, type_garantie="visale", visale_faite_le__isnull=True) \
+            .select_related("lot__bien").order_by("cree_le")
 
     def __str__(self):
         qui = f"{self.prenom} {self.nom}".strip() or "(non remplie)"
@@ -467,8 +490,8 @@ class Annonce(models.Model):
             morceaux.append(f"{lot.nb_pieces} pièce{'s' if lot.nb_pieces > 1 else ''}")
         if lot.meuble:
             morceaux.append("meublé")
-        if lot.surface:
-            morceaux.append(f"{lot.surface:.0f} m²")
+        if lot.surface_affichee:
+            morceaux.append(f"{lot.surface_affichee:.0f} m²")
         morceaux.append(f"– {lot.bien.ville}")
         return " ".join(morceaux)[:100]
 
@@ -485,7 +508,7 @@ class Annonce(models.Model):
     def mentions_manquantes(self):
         lot = self.lot
         manque = []
-        if not lot.surface:
+        if not lot.surface_affichee:
             manque.append("surface habitable")
         if not lot.classe_dpe:
             manque.append("classe énergie (DPE)")

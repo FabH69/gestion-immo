@@ -1,6 +1,6 @@
 {% load l10n %}{% autoescape off %}Loyer : {{ a.loyer_cc|floatformat:"-2" }} € par mois charges comprises, dont {{ a.charges|floatformat:"-2" }} € de charges ({% if a.charges_forfait %}forfait{% else %}provisions avec régularisation annuelle{% endif %}).
 Dépôt de garantie : {{ a.depot_garantie|floatformat:"-2" }} €.
-Location {% if lot.meuble %}meublée{% else %}vide{% endif %}{% if lot.surface %} – surface habitable {{ lot.surface|floatformat:"-2" }} m²{% endif %}.
+Location {% if lot.meuble %}meublée{% else %}vide{% endif %}{% if lot.surface_affichee %} – {{ lot.libelle_surface }} {{ lot.surface_affichee|floatformat:"-2" }} m²{% endif %}.
 Pas de frais d'agence : location directe de particulier à particulier.
 {% if lot.bien.zone_tendue %}Logement situé en zone tendue.
 {% endif %}

@@ -173,6 +173,20 @@ def tache_faite(request, pk):
     return _retour(request)
 
 
+@require_POST
+def visale_faite(request, pk):
+    """Bouton « C'est fait » de l'alerte rouge Visale de l'accueil : le contrat est complété sur visale.fr."""
+    from django.utils import timezone
+
+    from ..models import Candidature
+
+    c = get_object_or_404(Candidature, pk=pk)
+    c.visale_faite_le = timezone.localdate()
+    c.save(update_fields=["visale_faite_le"])
+    messages.success(request, f"Contrat Visale de {c.prenom} {c.nom} noté comme complété sur visale.fr.")
+    return _retour(request)
+
+
 @xframe_options_sameorigin  # aperçu des factures au survol (cadre sur la même adresse)
 @staff_member_required
 def fichier_prive(request, chemin):

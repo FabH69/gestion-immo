@@ -70,6 +70,7 @@ urlpatterns = [
     path("impayes/<int:pk>/solder/", views.solder_impayes, name="solder_impayes"),
     path("impayes/<int:pk>/preparer-mail/", views.preparer_mail_relance, name="preparer_mail_relance"),
     path("taches/<int:pk>/faite/", views.tache_faite, name="tache_faite"),
+    path("candidatures/<int:pk>/visale-faite/", views.visale_faite, name="visale_faite"),
     path("notes/enregistrer/", views.enregistrer_note, name="enregistrer_note"),
     path("accueil/personnaliser/", views.personnaliser_accueil, name="personnaliser_accueil"),
     path("annonces/<int:pk>/annonce.pdf", views.annonce_pdf, name="annonce_pdf"),
