@@ -107,6 +107,63 @@ def html_invitation(candidature, url):
 </body></html>"""
 
 
+def _montant(valeur):
+    return f"{valeur:,.2f}".replace(",", " ").replace(".", ",").replace(",00", "") + " €"
+
+
+def objet_confirmation(candidature):
+    return f"Votre candidature est retenue – {candidature.lot.designation}"
+
+
+def texte_confirmation(candidature, url):
+    """Message au candidat retenu, pré-rempli (nom, adresse du bien, début du bail, dépôt, IBAN, assurance) et modifiable
+    avant l'envoi. Avec un garant, il demande en plus de compléter l'identité du garant via le lien de la 2e étape."""
+    c = candidature
+    bien = c.lot.bien
+    a_preciser = "[à préciser]"
+    titre = {"M.": "Monsieur", "Mme": "Madame"}.get(c.civilite)
+    bonjour = f"Bonjour {titre} {c.nom}," if titre and c.nom else (f"Bonjour {c.prenom} {c.nom}".rstrip() + ",")
+    adresse = ", ".join(x for x in [bien.adresse, f"{bien.code_postal} {bien.ville}".strip()] if x) or a_preciser
+    debut = c.date_debut_proposee()
+    debut = f"{debut:%d/%m/%Y}" if debut else a_preciser
+    depot = c.depot_propose()
+    hc = c.loyer_hc_propose()
+    mois = round(depot / hc) if depot and hc else (2 if c.lot.meuble else 1)
+    iban = c.iban_depot() or a_preciser
+    if c.type_garantie == "garant":
+        lien = ("Pour préparer le bail, merci de compléter en ligne les éléments de votre garant (identité, adresse, "
+                "pièce d'identité), ainsi que votre état civil :")
+    else:
+        lien = "Pour préparer le bail, merci de compléter en ligne votre état civil et votre adresse actuelle :"
+    signature = _signature()
+    return (f"{bonjour}\n\n"
+            f"J'ai le plaisir de vous informer que votre candidature a été retenue pour la location du logement situé {adresse}"
+            f" ({c.lot.designation}).\n\n"
+            f"Je vous propose de rédiger le bail avec une date de début au {debut}. "
+            "Le bail vous sera transmis pour signature électronique.\n\n"
+            "Après la signature, je vous remercie :\n"
+            f"- de virer le dépôt de garantie, égal à {mois} mois de loyer hors charges, soit {_montant(depot) if depot else a_preciser}, "
+            f"sur le compte IBAN {iban} ;\n"
+            f"- de me transmettre une attestation d'assurance habitation du logement à partir du {debut}.\n\n"
+            f"{lien}\n{url}\n\n"
+            "Merci de me confirmer que tout est en ordre de votre côté avant que je vous envoie l'ensemble des documents. "
+            "N'hésitez pas à revenir vers moi si vous avez des questions.\n\n"
+            f"Bien cordialement,\n{signature}").rstrip()
+
+
+def html_texte(texte):
+    """Version mise en forme d'un texte saisi : paragraphes, liens cliquables."""
+    import re
+
+    paragraphes = []
+    for bloc in texte.strip().split("\n\n"):
+        bloc = escape(bloc)
+        bloc = re.sub(r"(https?://\S+)", r'<a href="\1">\1</a>', bloc)
+        paragraphes.append(f"<p>{bloc.replace(chr(10), '<br>')}</p>")
+    return ('<!doctype html><html lang="fr"><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#222;'
+            f'line-height:1.5">{"".join(paragraphes)}</body></html>')
+
+
 def _bonjour_locataires(locataires):
     if len(locataires) == 1 and locataires[0].civilite:
         return f"Bonjour {locataires[0].civilite} {locataires[0].nom.title()},"
