@@ -1907,3 +1907,49 @@ class BienDuPretTests(Base):
         self.ligne("PRLV CREDIT MUTUEL", self._montant(roses), date(2026, 11, 5))
         html = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes").content.decode()
         self.assertIn(f'<option value="{self.bien2.pk}" selected>Les Roses (Lyon)</option>', html)
+
+
+class NumeroPretCreditMutuelTests(Base):
+    """« ECH PRET CAP+IN 07315 200281 11 » : n° du prêt 10278 07315 00020028111 écrit sans zéros et coupé (SCI ALFAB)."""
+
+    def _pret(self, ref, montant="100000", bien=None, **kw):
+        return Pret.objects.create(proprietaire=self.proprio, bien=bien or self.bien, banque="Crédit Mutuel", reference=ref,
+                                   montant=D(montant), taux=D("2"), duree_mois=240, date_premiere_echeance=date(2024, 2, 5), **kw)
+
+    def test_numero_complet_reconnu_dans_le_libelle_coupe(self):
+        p11, p08 = self._pret("10278 07315 00020028111"), self._pret("10278 07315 00020028108", "50000")
+        for fin, pret in (("11", p11), ("08", p08)):
+            p = self.proposer(self.ligne(f"ECH PRET CAP+IN 07315 200281 {fin}", "-1693.91", date(2025, 12, 6)))
+            self.assertEqual((p.nature, p.certitude, p.pret, p.bien), ("pret", rapprochement.SURE, pret, self.bien))
+
+    def test_numero_saisi_sans_espaces_ni_banque(self):
+        pret = self._pret("00020028111")
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.pret, pret)
+
+    def test_montant_proche_avec_libelle_de_pret(self):
+        pret = self._pret("")
+        e = next(x for x in pret.echeancier() if x["date"].year == 2025 and x["date"].month == 12)
+        m = -(e["mensualite"] + e["assurance"] - D("1.20"))
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 99999", str(m), date(2025, 12, 6)))
+        self.assertEqual((p.nature, p.certitude, p.pret), ("pret", rapprochement.VERIFIER, pret))
+        self.assertIn("montant proche", p.pourquoi)
+        # sans libellé de prêt, pas de rapprochement approximatif
+        self.assertNotEqual(self.proposer(self.ligne("PRLV EDF", str(m), date(2025, 12, 6))).nature, "pret")
+
+    def test_aucun_pret_dit_quoi_faire(self):
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.certitude, rapprochement.AUCUNE)
+        self.assertIn("aucun prêt enregistré", p.titre)
+
+    def test_pret_d_un_bien_hors_du_compte(self):
+        autre = Bien.objects.create(proprietaire=self.proprio, nom="Pontcharra", adresse="2 rue", code_postal="38530", ville="Pontcharra")
+        self.compte.biens.add(self.bien)
+        self._pret("10278 07315 00020028111", bien=autre)
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.certitude, rapprochement.AUCUNE)
+        self.assertIn("hors de ce compte", p.titre)
+
+    def test_credit_mutuel_seul_n_est_pas_un_pret(self):
+        p = self.proposer(self.ligne("PRLV CREDIT MUTUEL ASSURANCES", "-42.00", date(2025, 12, 6)))
+        self.assertNotIn("prêt", p.titre.lower())
