@@ -304,13 +304,15 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                                            "de naissance, n° de pièce d'identité et copie)."})]
         anciens = {"adresse_actuelle"} if not obj.adresse_actuelle else set()
         # garant résumé de la 1re étape (lien, revenus, profession) : seulement les champs remplis
-        anciens |= {f.name for f in Candidature._meta.fields if f.name.startswith(("garant_", "visale_")) and getattr(obj, f.name) in ("", None)}
+        anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
-                    if f.name not in {"id", "lot", "loyer_cc", "jeton", "statut", "cree_le", "recue_le", "complete_le", "locataire",
-                                      "consentement", "confirmation_envoyee_le", *anciens}]
+                    if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
+                                      "locataire", "consentement", "confirmation_envoyee_le", *anciens}]
         haut = ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]
         if obj.statut == Candidature.Statut.RETENUE:
             haut.insert(5, "complete_le")
+            if obj.type_garantie == "visale":
+                haut.insert(6, "visale_faite_le")
         return [
             (None, {"fields": haut}),
             ("Réponses du candidat", {"fields": reponses}),

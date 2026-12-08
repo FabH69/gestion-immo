@@ -1543,10 +1543,10 @@ class FicheLocataireTests(TestCase):
         self.assertEqual(loc.adresse_actuelle, "5 rue Neuve\n69003 Lyon")
         self.assertTrue(Rappel.objects.filter(titre__contains="Visale").exists())
         tache.refresh_from_db()
-        tache.faite = False  # décochée : le bail est rouvert
+        tache.faite = False  # décochée : le bail est rouvert, sa fin reste le départ prévu
         tache.save()
         bail.refresh_from_db()
-        self.assertEqual((bail.actif, bail.date_fin), (True, None))
+        self.assertEqual((bail.actif, bail.date_fin), (True, date(2026, 11, 15)))
 
     def test_colocataire_qui_part(self):
         a, b = Locataire.objects.create(nom="A"), Locataire.objects.create(nom="B")
@@ -1940,6 +1940,32 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
             # automatique : rien si la dernière a moins de 24 h
             sauvegarde._derniere_verification = 0
             self.assertIsNone(sauvegarde.si_necessaire())
+
+    def test_copie_temporaire_hors_de_tmp(self):
+        """PythonAnywhere : /tmp plein → « disk I/O error ». La copie de la base se fait dans le dossier des sauvegardes,
+        et un zip .tmp laissé par une sauvegarde interrompue est supprimé."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.test import override_settings
+
+        from . import sauvegarde
+        with tempfile.TemporaryDirectory() as tmp, override_settings(SAUVEGARDES_ROOT=Path(tmp) / "s", MEDIA_ROOT=Path(tmp) / "m",
+                                                                   PRIVE_ROOT=Path(tmp) / "p"):
+            (sauvegarde.dossier() / "sauvegarde-gestion-immo-vieux.tmp").write_bytes(b"x" * 10)
+            vrai = tempfile.TemporaryDirectory
+            dossiers = []
+
+            def espion(*args, **kwargs):
+                dossiers.append(kwargs.get("dir"))
+                return vrai(*args, **kwargs)
+
+            with mock.patch.object(sauvegarde.tempfile, "TemporaryDirectory", espion):
+                sauvegarde.creer()
+            self.assertEqual(dossiers, [sauvegarde.dossier()])
+            self.assertEqual(list(sauvegarde.dossier().glob("*.tmp")), [])
+            self.assertEqual([f.name for f in sauvegarde.dossier().iterdir() if f.is_dir()], [])
 
 
 class JustificatifsEtMailsTests(TestCase):

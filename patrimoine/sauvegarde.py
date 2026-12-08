@@ -45,7 +45,11 @@ def creer():
         n += 1
         cible = dossier() / f"{base}-{n}.zip"
     temporaire = cible.with_suffix(".tmp")
-    with tempfile.TemporaryDirectory() as tmp:
+    for reste in dossier().glob("*.tmp"):  # zip d'une sauvegarde interrompue : place perdue
+        reste.unlink(missing_ok=True)
+    # copie de la base dans le dossier des sauvegardes, pas dans /tmp : sur PythonAnywhere, /tmp est petit et partagé
+    # (« disk I/O error » quand il est plein)
+    with tempfile.TemporaryDirectory(dir=dossier(), ignore_cleanup_errors=True) as tmp:
         # copie cohérente de la base, même si quelqu'un l'utilise au même moment
         copie = Path(tmp) / "db.sqlite3"
         from django.db import connection

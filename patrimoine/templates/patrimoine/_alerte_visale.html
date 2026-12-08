@@ -1,0 +1,16 @@
+{% if candidatures %}
+<div class="alerte-visale" role="alert">
+  <p class="alerte-visale-titre">⚠ Garantie Visale : compléter le contrat sur le site Visale <u>avant la signature du bail</u></p>
+  <ul>
+    {% for c in candidatures %}
+    <li>
+      <span><a href="{% url 'admin:patrimoine_candidature_change' c.pk %}"><strong>{{ c.prenom }} {{ c.nom }}</strong></a> – {{ c.lot }}</span>
+      <span class="alerte-visale-actions">
+        <a class="button" href="https://www.visale.fr/" target="_blank" rel="noopener">Ouvrir visale.fr</a>
+        {% if modifiable %}<form method="post" action="{% url 'visale_faite' c.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ ici }}"><button type="submit" class="button" onclick="return confirm('Le contrat Visale est bien complété sur visale.fr ?')">C'est fait</button></form>{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

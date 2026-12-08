@@ -1,12 +1,12 @@
 # Champs Visale de la candidature et date d'envoi du message de confirmation.
-# À rebrancher sur 0133_candidature_visale_faite (PR 218) quand elle sera fusionnée.
+# Après 0136 (PR 225, qui place 0136 après 0133).
 from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0131_fusion_0130"),
+        ("patrimoine", "0136_loyers_payes_par_un_vieux_virement"),
     ]
 
     operations = [
