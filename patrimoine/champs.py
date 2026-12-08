@@ -206,7 +206,7 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "IBAN": proprio.iban,
         "Adresse": bien.adresse, "Adresse_Appart": bien.adresse, "CP": bien.code_postal, "CP_Appart": bien.code_postal,
         "Ville": bien.ville, "Ville_Appart": bien.ville, "Désignation": lot.designation, "Type_Logement": lot.get_type_display(),
-        "Étage": lot.etage, "Superficie": montant(lot.surface) if lot.surface else "", "Nb_Pièce": lot.nb_pieces or "",
+        "Étage": lot.etage, "Superficie": montant(lot.surface_affichee) if lot.surface_affichee else "", "Nb_Pièce": lot.nb_pieces or "",
         "Type_Chauffage": lot.chauffage, "Type_eau": lot.eau_chaude, "Année_construction": lot.annee_construction,
         "Équipements": lot.equipements.replace("\n", ", "), "Annexes": lot.annexes.replace("\n", ", "), "DPE": lot.classe_dpe,
         "Type_Bail": bail.get_type_display(), "Date_début_Bail": date_fr(bail.date_debut), "Date_fin_Bail": date_fr(bail.date_fin),
