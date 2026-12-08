@@ -39,7 +39,7 @@ def retirer(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0136_loyers_payes_par_un_vieux_virement"),
+        ("patrimoine", "0137_candidature_visale_confirmation"),
     ]
 
     operations = [
