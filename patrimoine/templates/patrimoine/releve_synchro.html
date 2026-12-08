@@ -16,10 +16,10 @@
       <button type="submit" class="button" name="action" value="synchroniser">Synchroniser</button>
       <label class="bq-regle">depuis le <input type="date" name="depuis" value="{{ depuis_synchro|date:'Y-m-d' }}"></label>
       <span class="bq-etat {% if synchro.bientot_expire %}orange{% else %}ok{% endif %}" title="Au-delà, la banque demande de redonner votre accord (règle européenne DSP2).">{{ synchro.banque }} · accord jusqu'au {{ synchro.valide_jusqu|date:"d/m/Y" }}</span>
-      {% if synchro.bientot_expire %}<button type="submit" class="button" name="action" value="connecter" title="Repasse par la page de la banque pour redonner votre accord">Renouveler l'accord</button>{% endif %}
+      <button type="submit" class="button" name="action" value="connecter" title="Repasse par la page de la banque pour redonner votre accord. Au retour, les opérations sont reprises depuis le 1er janvier : beaucoup de banques ne donnent plus de 90 jours d'historique que dans l'heure qui suit l'accord.">{% if synchro.bientot_expire %}Renouveler l'accord{% else %}Redonner l'accord{% endif %}</button>
       <button type="submit" class="button" name="action" value="arreter" title="Met fin à l'accord donné à la banque ; les lignes déjà reçues restent">Arrêter</button>
     </form>
-    <span class="bq-regle">{% if synchro.derniere_synchro %}Dernière synchronisation le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}{% endif %} Seules les opérations comptabilisées arrivent (pas celles « en cours »). Une ligne déjà importée par fichier n'est pas reprise.</span>
+    <span class="bq-regle">{% if synchro.derniere_synchro %}Dernière synchronisation le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}{% endif %} Seules les opérations comptabilisées arrivent (pas celles « en cours »). Une ligne déjà importée par fichier n'est pas reprise. Il manque des lignes anciennes ? « Redonner l'accord » : au retour de la banque, tout est repris depuis le 1er janvier.</span>
   {% else %}
     <form method="post" action="{{ url_synchro }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% csrf_token %}<input type="hidden" name="action" value="connecter">
       {% if synchro.expire %}<span class="bq-etat orange">L'accord avec {{ synchro.banque }} a pris fin le {{ synchro.valide_jusqu|date:"d/m/Y" }}</span>{% endif %}
