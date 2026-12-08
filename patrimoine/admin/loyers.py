@@ -714,14 +714,23 @@ class VersementAdmin(admin.ModelAdmin):
 
 
 class DepotEnCoursFilter(admin.SimpleListFilter):
-    title = "garanties"
+    """Dépôts « En cours » (encore détenus : solde du bail > 0) par défaut ; « Restitués » ou « Tous » au choix."""
+    title = "dépôts"
     parameter_name = "en_cours"
 
     def lookups(self, request, model_admin):
-        return [("oui", "En cours"), ("non", "Restituées")]
+        return [("oui", "En cours"), ("non", "Restitués"), ("tous", "Tous")]
+
+    def value(self):
+        return super().value() or "oui"
+
+    def choices(self, changelist):
+        for code, libelle in self.lookup_choices:  # pas de « Tous » de Django en tête : En cours est le choix par défaut
+            yield {"selected": self.value() == code, "query_string": changelist.get_query_string({self.parameter_name: code}),
+                   "display": libelle}
 
     def queryset(self, request, queryset):
-        if not self.value():
+        if self.value() not in ("oui", "non"):
             return queryset
         en_cours = [b.pk for b in Bail.objects.prefetch_related("mouvements_depot") if b.depot_detenu > 0]
         return queryset.filter(bail__in=en_cours) if self.value() == "oui" else queryset.exclude(bail__in=en_cours)
