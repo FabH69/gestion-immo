@@ -12,6 +12,48 @@ def _ligne_vide():
     return {"mois": [Decimal(0)] * 12, "total": Decimal(0), "loyers_hc": Decimal(0), "charges": Decimal(0)}
 
 
+def versements_courte_duree(annee, proprietaire=None, regles=False):
+    """Montants encaissés en courte durée : chaque virement de plateforme (Airbnb, Booking) ou reversement de la
+    conciergerie validé sur le relevé de banque, au montant réellement reçu sur le compte.
+    Renvoie des (lot, mois, montant). Le lot vient des réservations rapprochées du virement ; un virement qui couvre
+    plusieurs logements est réparti au prorata de leurs réservations. Mois : celui du virement (encaissements), ou
+    celui de l'arrivée des séjours (vue « loyers réglés », mois des séjours d'un reversement de la conciergerie)."""
+    from .models import LigneReleve
+
+    lignes = LigneReleve.objects.filter(nature__in=("lcd", "conciergerie"), statut=LigneReleve.Statut.RAPPROCHEE, montant__gt=0)
+    if regles:
+        lignes = lignes.filter(date__year__in=(annee - 1, annee, annee + 1))
+    else:
+        lignes = lignes.filter(date__year=annee)
+    lignes = lignes.prefetch_related("reservations_lcd__lot__bien__proprietaire")
+    resultat = []
+    for ligne in lignes:
+        reservations = list(ligne.reservations_lcd.all())
+        poids_de = {r.pk: abs(r.net or r.montant_brut) or Decimal(1) for r in reservations}
+        total_poids = sum(poids_de.values(), Decimal(0))
+        poids, lots = defaultdict(Decimal), {}
+        for r in reservations:
+            if proprietaire and r.lot.bien.proprietaire_id != proprietaire.pk:
+                continue
+            mois = r.arrivee if regles else ligne.date
+            if mois.year != annee:
+                continue
+            lots[r.lot_id] = r.lot
+            poids[(r.lot_id, mois.month)] += poids_de[r.pk]
+        if not poids:
+            continue
+        cles = sorted(poids)
+        a_repartir = (ligne.montant * sum(poids.values()) / total_poids).quantize(CENTIME, ROUND_HALF_UP)
+        for i, (lot_id, mois) in enumerate(cles):
+            if i == len(cles) - 1:
+                part = a_repartir  # le dernier prend le reste : pas de centime perdu
+            else:
+                part = (ligne.montant * poids[(lot_id, mois)] / total_poids).quantize(CENTIME, ROUND_HALF_UP)
+                a_repartir -= part
+            resultat.append((lots[lot_id], mois, part))
+    return resultat
+
+
 def _ajouter(cible, source):
     for i in range(12):
         cible["mois"][i] += source["mois"][i]
@@ -51,9 +93,19 @@ def loyers_encaisses(annee, proprietaire=None, vue="encaissements"):
         ligne["loyers_hc"] += part_hc
         ligne["charges"] += p.montant - part_hc
 
+    deja = {(p.echeance.bail.lot_id, _mois(p, regles)) for p in paiements}
+
+    # courte durée : virements de la plateforme (Airbnb, Booking) ou reversements de la conciergerie validés sur le relevé
+    for lot, mois, montant in versements_courte_duree(annee, proprietaire, regles):
+        ligne = par_lot[lot]
+        ligne["lcd"] = True
+        ligne["mois"][mois - 1] += montant
+        ligne["total"] += montant
+        ligne["loyers_hc"] += montant
+        deja.add((lot.pk, mois))
+
     # loyers repris d'un ancien suivi : comptés pour les mois sans paiement enregistré dans l'appli
     from .models import EncaissementHistorique
-    deja = {(p.echeance.bail.lot_id, _mois(p, regles)) for p in paiements}
     historiques = EncaissementHistorique.objects.filter(mois__year=annee).select_related("lot__bien__proprietaire")
     if proprietaire:
         historiques = historiques.filter(lot__bien__proprietaire=proprietaire)
@@ -71,7 +123,7 @@ def loyers_encaisses(annee, proprietaire=None, vue="encaissements"):
         proprio = lot.bien.proprietaire
         bloc_p = proprietaires.setdefault(proprio.pk, {"proprietaire": proprio, "biens": {}, "sous_total": _ligne_vide()})
         bloc_b = bloc_p["biens"].setdefault(lot.bien.pk, {"bien": lot.bien, "lots": [], "sous_total": _ligne_vide()})
-        bloc_b["lots"].append({"lot": lot, **par_lot[lot]})
+        bloc_b["lots"].append({"lot": lot, "lcd": False, **par_lot[lot]})
         _ajouter(bloc_b["sous_total"], par_lot[lot])
         _ajouter(bloc_p["sous_total"], par_lot[lot])
 

@@ -77,6 +77,18 @@ def etat_loyers_detail(request):
         return redirect("admin:patrimoine_echeance_change", ids[0])
     if ids:
         return redirect(reverse("admin:patrimoine_echeance_changelist") + "?" + urlencode({"id__in": ",".join(map(str, ids)), "reglement": "tous"}))
+    from ..models import ReservationLCD
+
+    # courte durée : les séjours dont le virement (plateforme ou conciergerie) compte ce mois-là
+    sejours = ReservationLCD.objects.filter(lot_id=lot, ligne_releve__nature__in=("lcd", "conciergerie"),
+                                            ligne_releve__statut="rapprochee", ligne_releve__montant__gt=0)
+    if request.GET.get("vue") == "regles":
+        sejours = sejours.filter(arrivee__year=annee, arrivee__month=mois)
+    else:
+        sejours = sejours.filter(ligne_releve__date__year=annee, ligne_releve__date__month=mois)
+    ids = list(sejours.order_by("arrivee").values_list("pk", flat=True))
+    if ids:
+        return redirect(reverse("admin:patrimoine_reservationlcd_changelist") + "?" + urlencode({"id__in": ",".join(map(str, ids))}))
     h = EncaissementHistorique.objects.filter(lot_id=lot, mois__year=annee, mois__month=mois).first()
     if h:
         return redirect("admin:patrimoine_encaissementhistorique_change", h.pk)
