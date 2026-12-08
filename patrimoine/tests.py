@@ -1856,6 +1856,32 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
             sauvegarde._derniere_verification = 0
             self.assertIsNone(sauvegarde.si_necessaire())
 
+    def test_copie_temporaire_hors_de_tmp(self):
+        """PythonAnywhere : /tmp plein → « disk I/O error ». La copie de la base se fait dans le dossier des sauvegardes,
+        et un zip .tmp laissé par une sauvegarde interrompue est supprimé."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.test import override_settings
+
+        from . import sauvegarde
+        with tempfile.TemporaryDirectory() as tmp, override_settings(SAUVEGARDES_ROOT=Path(tmp) / "s", MEDIA_ROOT=Path(tmp) / "m",
+                                                                   PRIVE_ROOT=Path(tmp) / "p"):
+            (sauvegarde.dossier() / "sauvegarde-gestion-immo-vieux.tmp").write_bytes(b"x" * 10)
+            vrai = tempfile.TemporaryDirectory
+            dossiers = []
+
+            def espion(*args, **kwargs):
+                dossiers.append(kwargs.get("dir"))
+                return vrai(*args, **kwargs)
+
+            with mock.patch.object(sauvegarde.tempfile, "TemporaryDirectory", espion):
+                sauvegarde.creer()
+            self.assertEqual(dossiers, [sauvegarde.dossier()])
+            self.assertEqual(list(sauvegarde.dossier().glob("*.tmp")), [])
+            self.assertEqual([f.name for f in sauvegarde.dossier().iterdir() if f.is_dir()], [])
+
 
 class JustificatifsEtMailsTests(TestCase):
     def test_justificatifs_et_mails(self):

@@ -440,6 +440,21 @@ def lignes_depot_en_attente(bail):
     return resultat
 
 
+MOIS_D_AVANCE = 2  # un virement règle au plus le loyer du mois qui suit le suivant (130 € pour deux mois d'avance)
+
+
+def peut_regler(jour, echeance):
+    """Un virement de ce jour peut-il régler ce loyer ? Jamais un loyer de plus de 2 mois après le virement : un virement de
+    septembre 2025 ne paie pas octobre 2026 (relevé de 2025 importé après coup, mois déjà comptés par l'historique)."""
+    return echeance.periode <= _ajouter_mois(jour.replace(day=1), MOIS_D_AVANCE)
+
+
+def _ajouter_mois(d, n):
+    for _ in range(n):
+        d = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return d
+
+
 def _baux_nommes(ligne, ctx):
     mots = set(ligne.texte.split())
     return [b for b in ctx.baux if b.noms & mots]
@@ -551,10 +566,11 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
     mode = _mode(ligne)
     caf = " (part CAF)" if mode == ModePaiement.CAF else ""
     qui = f"{', '.join(str(l) for l in bail.locataires.all())} – {bail.lot}"
-    restes = [(e, e.total - e.remise - sum((p.montant for p in e.paiements.all()), Decimal(0))) for e in getattr(bail, "non_payees", [])]
+    mois_ligne = ligne.date.replace(day=1)
+    restes = [(e, e.total - e.remise - sum((p.montant for p in e.paiements.all()), Decimal(0))) for e in getattr(bail, "non_payees", [])
+              if peut_regler(ligne.date, e)]
     restes = [(e, r) for e, r in restes if r > 0]
     base = "nom reconnu" if nomme else "nom absent du libellé"
-    mois_ligne = ligne.date.replace(day=1)
     exacts = [(e, r) for e, r in restes if abs(r - m) <= ARRONDI]
     if exacts:
         # plusieurs loyers du même montant restent dus (novembre payé en retard début décembre, décembre déjà créé) :
@@ -617,7 +633,7 @@ def _loyer_montant(ligne, bail, nomme, ctx, m, avec_deja=True):
                                "sur la fiche du bail, ou s'il s'agit du dépôt de garantie", bail=bail, parts=[], mode=mode), False
         return Proposition("loyer", VERIFIER, f"Avance{caf} : {qui}", f"{base} ; aucun loyer à payer, le montant reste en avance",
                            bail=bail, parts=[], mode=mode), False
-    parts = [(e, p) for e, p in Versement.repartition_proposee(bail, m) if p > 0] if bail.pk else []
+    parts = [(e, p) for e, p in Versement.repartition_proposee(bail, m, jusqu_au=ligne.date) if p > 0] if bail.pk else []
     premier, reste_premier = restes[0]
     if m < reste_premier:
         return Proposition("loyer", VERIFIER, f"Loyer {premier.periode:%m/%Y} partiel{caf} : {qui}",
@@ -684,7 +700,7 @@ def _loyer(ligne, ctx):
         p.certitude, p.choix = VERIFIER, actifs
         p.pourquoi = "plusieurs baux à ce nom : choisissez le bon"
         return p
-    candidats = [b for b in ctx.baux if any(e.reste_du == ligne.montant for e in getattr(b, "non_payees", []))]
+    candidats = [b for b in ctx.baux if any(e.reste_du == ligne.montant and peut_regler(ligne.date, e) for e in getattr(b, "non_payees", []))]
     if len(candidats) == 1:
         return _loyer_du_bail(ligne, candidats[0], False, ctx)
     if len(candidats) > 1:

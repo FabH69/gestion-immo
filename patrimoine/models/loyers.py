@@ -259,13 +259,18 @@ class Versement(models.Model):
                                           justification=f"Part du paiement du {self.date:%d/%m/%Y}")
 
     @staticmethod
-    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None):
+    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None, jusqu_au=None):
         """[(loyer, part)] : le montant couvre d'abord le loyer choisi (bouton « Encaisser » d'une ligne), puis le loyer
-        non soldé le plus ancien, puis le suivant…"""
+        non soldé le plus ancien, puis le suivant… jusqu_au : date du virement (relevé), pas de loyer plus de 2 mois après."""
         from decimal import Decimal
         reste = Decimal(montant)
         parts = []
         echeances = list(bail.echeances.exclude(statut=Echeance.Statut.PAYE).order_by("periode", "nature"))
+        if jusqu_au is not None:
+            limite = jusqu_au.replace(day=1)
+            for _ in range(2):
+                limite = (limite.replace(day=28) + timedelta(days=4)).replace(day=1)
+            echeances = [e for e in echeances if e.periode <= limite]
         if priorite is not None:
             echeances.sort(key=lambda e: e.pk != priorite.pk)
         for e in echeances:
@@ -286,8 +291,10 @@ class Versement(models.Model):
 
     @classmethod
     def imputer_avances(cls, echeance):
-        """Nouveau loyer : utilise les avances (trop-perçus) du bail, de la plus ancienne à la plus récente."""
-        for v in cls.objects.filter(bail=echeance.bail, annule=False).order_by("date", "pk"):
+        """Nouveau loyer : utilise les avances (trop-perçus) du bail, de la plus ancienne à la plus récente. Jamais une avance
+        reçue plus d'un an avant le loyer : c'est une erreur à regarder (Contrôles › avances non utilisées), pas un loyer payé."""
+        plancher = echeance.periode.replace(year=echeance.periode.year - 1)
+        for v in cls.objects.filter(bail=echeance.bail, annule=False, date__gte=plancher).order_by("date", "pk"):
             du = echeance.reste_du
             if du <= 0:
                 break
