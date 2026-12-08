@@ -12,6 +12,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from weasyprint import HTML
+from django.db.models import Q
+
 from ..etats import endettement, loyers_encaisses
 from ..models import Echeance, Lot, Pret, Proprietaire
 from .communs import _etat_csv, _pdf, annees_disponibles
@@ -89,6 +91,20 @@ def etat_loyers_detail(request):
     ids = list(sejours.order_by("arrivee").values_list("pk", flat=True))
     if ids:
         return redirect(reverse("admin:patrimoine_reservationlcd_changelist") + "?" + urlencode({"id__in": ",".join(map(str, ids))}))
+    # entrée « CONCIERGERIE … » du relevé sans réservation rattachée : la ligne du relevé (vue réglés : mois suivant)
+    from datetime import date as _date
+
+    from ..models import LigneReleve
+
+    jour = _date(annee, mois, 1)
+    if request.GET.get("vue") == "regles":
+        jour = _date(annee + (mois == 12), mois % 12 + 1, 1)
+    ligne = (LigneReleve.objects.filter(montant__gt=0, date__year=jour.year, date__month=jour.month, reservations_lcd=None)
+             .filter(Q(libelle__icontains="concierg") | Q(detail__icontains="concierg") | Q(nature__in=("lcd", "conciergerie")))
+             .exclude(statut="ignoree").select_related("compte").order_by("date").first())
+    if ligne:
+        return redirect(reverse("releve_banque") + "?" + urlencode({"compte": ligne.compte_id, "an": ligne.date.year, "onglet": "toutes",
+                                                                    "q": f"{ligne.montant:.2f}".replace(".", ",")}))
     h = EncaissementHistorique.objects.filter(lot_id=lot, mois__year=annee, mois__month=mois).first()
     if h:
         return redirect("admin:patrimoine_encaissementhistorique_change", h.pk)

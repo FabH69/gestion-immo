@@ -10,7 +10,7 @@
 {% block content %}
 {% if vue == 'regles' %}<p>Montants en euros, <strong>au mois du loyer réglé</strong> : un virement qui paie deux mois apparaît sur les deux mois. Les totaux peuvent différer de la vue « Encaissements » (loyer de décembre payé en janvier, par exemple) ; pour la déclaration, c'est la vue « Encaissements » qui compte. Les mois repris de <a href="{% url 'admin:patrimoine_encaissementhistorique_changelist' %}">votre ancien suivi</a> restent au mois d'encaissement.</p>
 {% else %}<p>Montants en euros, par date de paiement réelle. Chaque paiement est réparti entre loyer HC et charges au prorata du loyer qu'il règle. Les mois sans paiement enregistré reprennent <a href="{% url 'admin:patrimoine_encaissementhistorique_changelist' %}">votre ancien suivi</a>.</p>{% endif %}
-<p>Courte durée : le montant reçu sur le compte, versé par la plateforme (Airbnb, Booking) ou par la conciergerie, tel que validé sur le <a href="{% url 'releve_banque' %}">relevé de banque</a>{% if vue == 'regles' %}, au mois des séjours{% endif %}.</p>
+<p>Courte durée : le montant reçu sur le compte, versé par la plateforme (Airbnb, Booking) ou par la conciergerie, tel qu'il arrive sur le <a href="{% url 'releve_banque' %}">relevé de banque</a> (toute entrée « CONCIERGERIE », même pas encore validée){% if vue == 'regles' %}, au mois des séjours{% endif %}.</p>
 <form method="get" class="filtres">
   <div class="groupe-filtre" role="group" aria-label="Affichage">
     <a href="?annee={{ annee }}&proprietaire={{ proprietaire.pk|default:'' }}" class="chip{% if vue != 'regles' %} actif{% endif %}" title="Chaque paiement au mois où il est reçu (sert à la déclaration)">Encaissements</a>
