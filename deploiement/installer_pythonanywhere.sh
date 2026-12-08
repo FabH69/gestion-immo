@@ -55,7 +55,7 @@ if [ ! -f "$HOME/.gestion-immo-conciergerie-relue-lf" ]; then
   "$VENV/bin/python" manage.py relire_conciergerie --appliquer | tail -1 && touch "$HOME/.gestion-immo-conciergerie-relue-lf"
 fi
 # mises à jour de données ponctuelles (ne créent que ce qui manque)
-for maj in donnees/maj_*.py; do
+for maj in donnees/maj_*.py deploiement/maj_*.py; do
   [ -f "$maj" ] && { une_fois "$maj" "$VENV/bin/python" manage.py shell -c "exec(open('$maj', encoding='utf-8').read())" || echo "    ATTENTION : $maj n'a pas pu s'appliquer (il sera retenté à la prochaine mise à jour)"; }
 done
 if [ -f donnees/lcd/initialiser.sh ]; then

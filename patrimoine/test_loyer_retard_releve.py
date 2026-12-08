@@ -163,12 +163,12 @@ class MoisReglesALaMainTests(VieuxVirementTests):
 
 
 class RepriseJohannel330Tests(VieuxVirementTests):
-    """donnees/maj_johannel_330.py : lancé par la mise à jour, règle janvier à mai 2025 avec la ligne du 06/05/2025."""
+    """deploiement/maj_johannel_330.py : lancé par la mise à jour, règle janvier à mai 2025 avec la ligne du 06/05/2025."""
 
     def lancer(self):
         from pathlib import Path
         from django.conf import settings
-        exec(open(Path(settings.BASE_DIR) / "donnees" / "maj_johannel_330.py", encoding="utf-8").read(), {"__name__": "maj"})
+        exec(open(Path(settings.BASE_DIR) / "deploiement" / "maj_johannel_330.py", encoding="utf-8").read(), {"__name__": "maj"})
 
     def test_regle_janvier_a_mai_2025(self):
         l = self.ligne("VIR FABRICE JOHANNEL", "330", date(2025, 5, 6))
