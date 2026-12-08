@@ -268,10 +268,11 @@ def _menu():
         # Un seul menu en bas : les outils et les réglages (entrées de droits différents, filtrées une à une)
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
-             [a("modeledocument"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
+             [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
               r("sauvegardes"), a("parametresmail"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
               r("toutes_les_tables")],
-             [("Modèles location", a("modeledocument"), "outils"), ("Modèles d'annonces", a("modeleannonce"), "outils"),
+             [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
+              ("Modèles d'annonces", a("modeleannonce"), "outils"),
               ("Liste des champs", r("liste_champs"), "outils"), ("Sites utiles", a("siteutile"), "outils"),
               ("Import Excel", r("import_excel"), "biens"), ("Contrôles", r("controles"), "outils"),
               ("Balles", r("balles:accueil"), "balles"),

@@ -25,7 +25,7 @@
           fait: f => ["index_elec_entree", "index_gaz_entree", "index_eau_froide_entree", "index_eau_chaude_entree"].some(n => val(f, n)) },
         { titre: "Révision du loyer", aide: "IRL de référence, rappels", blocs: ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"],
           fait: f => !val(f, "revision_annuelle") || (val(f, "irl_trimestre") && val(f, "irl_valeur")) },
-        { titre: "Clauses particulières", aide: "Texte libre du bail", facultative: true, blocs: ["Clauses particulières", "Documents pré-remplis"],
+        { titre: "Clauses et annexes", aide: "Texte libre, pièces annexées", facultative: true, blocs: ["Clauses particulières", "Pièces annexées", "Documents pré-remplis"],
           fait: f => val(f, "notes") },
       ],
     },

@@ -30,7 +30,7 @@ from .relocation import (  # noqa: F401
 )
 from .courte_duree import CalendrierICS, ChargeLCD, ChargeLMNP, EvenementICS, ComparatifNue, EncaissementLCD, FactureSejour, LigneComparatif, LigneFactureSejour, ParametresLCD, ReservationLCD  # noqa: F401
 from .finances import _chemin_facture, AnneeCloturee, ClotureSaisie, FactureNonParvenue, AttestationPret, DeclarationFaite, DeficitReporte, DepenseRecurrente, biens_du_formulaire, LigneEcheancier, PieceComptable, Pret, PretLot, SaisieBloquee  # noqa: F401
-from .outils import AbonnementAgenda, ControleIgnore, ExecutionTache, JournalFait, ModeleDocument, NoteRapide, ParametresMail, PreferencesAccueil, Rappel, SiteUtile  # noqa: F401
+from .outils import AbonnementAgenda, ControleIgnore, DocumentAnnexe, ExecutionTache, JournalFait, ModeleDocument, NoteRapide, ParametresMail, PreferencesAccueil, Rappel, SiteUtile  # noqa: F401
 from .immobilisations import Immobilisation, ReportAmortissements  # noqa: F401
 from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, normaliser,  # noqa: F401
                      OperationPrevue, RegleRapprochement, SynchroBancaire)

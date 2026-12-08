@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from ..models import ModeleDocument, ParametresMail, SiteUtile, Rappel
+from ..models import DocumentAnnexe, ModeleDocument, ParametresMail, SiteUtile, Rappel
 
 
 @admin.register(SiteUtile)
@@ -251,3 +251,30 @@ class ModeleDocumentAdmin(admin.ModelAdmin):
 
 
 from .. import admin_utilisateurs  # noqa: E402,F401  (écran Utilisateurs avec droits par module)
+
+
+@admin.register(DocumentAnnexe)
+class DocumentAnnexeAdmin(admin.ModelAdmin):
+    """Paramètres › Documents annexes : bibliothèque des pièces jointes au bail ; chaque bail coche les siennes."""
+    list_display = ["nom", "description", "types_bail", "coche_par_defaut", "colonne_fichier", "ordre", "actif"]
+    list_editable = ["ordre", "coche_par_defaut", "actif"]
+    fields = ["nom", "description", "fichier", "fichier_actuel", "types_bail", "coche_par_defaut", "ordre", "actif"]
+    readonly_fields = ["fichier_actuel"]
+
+    @admin.display(description="fichier")
+    def colonne_fichier(self, obj):
+        if not obj.a_un_fichier:
+            return format_html('<span class="pill gris" title="Aucun document à remettre : la ligne figure seulement dans le tableau des annexes">sans fichier</span>')
+        return format_html('<a href="{}" target="_blank">Ouvrir</a>{}', reverse("annexe_bail", args=[obj.pk]),
+                           "" if obj.fichier else format_html(' <span class="pill" title="Fichier livré avec l\'appli">fourni</span>'))
+
+    @admin.display(description="fichier utilisé")
+    def fichier_actuel(self, obj):
+        if not obj or not obj.pk:
+            return "–"
+        if obj.fichier:
+            return format_html('<a href="{}" target="_blank">{}</a>', reverse("annexe_bail", args=[obj.pk]), obj.fichier.name.rsplit("/", 1)[-1])
+        if obj.fichier_fourni:
+            return format_html('<a href="{}" target="_blank">{}</a> <span class="help">(fourni par l\'appli ; choisissez un fichier ci-dessus pour le remplacer)</span>',
+                               reverse("annexe_bail", args=[obj.pk]), obj.fichier_fourni)
+        return "Aucun : la ligne apparaît dans le tableau des annexes, sans document à joindre."

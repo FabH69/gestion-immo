@@ -227,6 +227,63 @@ class ModeleDocument(models.Model):
         return types is None or bail.type in types
 
 
+class DocumentAnnexe(models.Model):
+    """Paramètres › Documents annexes : pièces jointes au bail (notice d'information, décrets 87-712 et 87-713…).
+    Chaque bail coche les siennes ; le tableau « Annexes » des modèles Word de bail ne garde que les lignes cochées."""
+
+    class Types(models.TextChoices):
+        TOUS = "tous", "Tous les baux d'habitation"
+        NU = "nu", "Location nue seulement"
+        MEUBLE = "meuble", "Location meublée seulement"
+
+    nom = models.CharField("nom (1re colonne du tableau des annexes)", max_length=120,
+                           help_text="Écrit comme dans votre modèle Word (ex. « Notice d'information ») : la ligne du tableau est reconnue par ce nom.")
+    description = models.CharField("description (2e colonne)", max_length=255, blank=True,
+                                   help_text="Texte écrit en face du nom quand la ligne est ajoutée au tableau des annexes")
+    fichier = models.FileField("fichier (PDF)", upload_to="annexes-bail/", storage=stockage_prive, blank=True,
+                               validators=[FileExtensionValidator(["pdf", "docx", "doc"], "Fichier PDF ou Word attendu.")],
+                               help_text="Document à remettre au locataire avec le bail (facultatif : l'état des lieux et les diagnostics sont propres à chaque bail)")
+    fichier_fourni = models.CharField(max_length=100, blank=True, editable=False,
+                                      help_text="Fichier livré avec l'appli (patrimoine/modeles/annexes), utilisé tant qu'aucun fichier n'est choisi")
+    types_bail = models.CharField("baux concernés", max_length=10, choices=Types.choices, default=Types.TOUS)
+    coche_par_defaut = models.BooleanField("cochée sur les nouveaux baux", default=True)
+    ordre = models.PositiveSmallIntegerField(default=0, help_text="Ordre dans le tableau des annexes")
+    actif = models.BooleanField(default=True, help_text="Décochez pour ne plus la proposer sur les baux")
+
+    TYPES_MEUBLES = ("meuble", "etudiant", "mobilite")
+
+    class Meta:
+        verbose_name = "document annexe au bail"
+        verbose_name_plural = "documents annexes au bail"
+        ordering = ["ordre", "nom"]
+
+    def __str__(self):
+        return self.nom
+
+    def convient(self, bail):
+        if self.types_bail == self.Types.NU:
+            return bail.type == "nu"
+        if self.types_bail == self.Types.MEUBLE:
+            return bail.type in self.TYPES_MEUBLES
+        return True
+
+    @property
+    def a_un_fichier(self):
+        return bool(self.fichier or self.fichier_fourni)
+
+    def ouvrir(self):
+        """(fichier ouvert en lecture binaire, nom de fichier) ou None."""
+        from pathlib import Path
+
+        if self.fichier:
+            return self.fichier.open("rb"), Path(self.fichier.name).name
+        if self.fichier_fourni:
+            chemin = Path(__file__).resolve().parent.parent / "modeles" / "annexes" / self.fichier_fourni
+            if chemin.exists():
+                return chemin.open("rb"), chemin.name
+        return None
+
+
 class NoteRapide(models.Model):
     """Bloc-notes du tableau de bord : une note par utilisateur, enregistrée au fil de la frappe."""
 

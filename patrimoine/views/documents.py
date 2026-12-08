@@ -15,7 +15,9 @@ from .communs import _contexte_bail, _pdf, _reponse_docx
 def document_bail(request, pk):
     bail = get_object_or_404(Bail.objects.select_related("lot__bien__proprietaire"), pk=pk)
     contexte = _contexte_bail(bail)
-    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=1 + len(contexte["locataires"]))
+    from ..annexes_bail import annexes_cochees
+
+    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=1 + len(contexte["locataires"]), annexes=annexes_cochees(bail))
     return _pdf(render_to_string("patrimoine/bail.html", contexte), f"bail {bail.lot} {bail.date_debut:%Y-%m-%d}")
 
 
@@ -133,8 +135,13 @@ def remplir_modele(request, pk, bail_pk):
     modele = get_object_or_404(ModeleDocument, pk=pk)
     bail = get_object_or_404(Bail.objects.select_related("lot__bien__proprietaire"), pk=bail_pk)
     type_edl = request.GET.get("edl") if request.GET.get("edl") in ("entree", "sortie") else None
+    adapter = None
+    if modele.type in (ModeleDocument.Type.BAIL_NU, ModeleDocument.Type.BAIL_MEUBLE, ModeleDocument.Type.AUTRE):
+        from ..annexes_bail import adaptateur  # annexes cochées sur le bail, colonne « LA CAUTION » seulement avec un garant
+
+        adapter = adaptateur(bail)
     with modele.fichier.open("rb") as f:
-        contenu = remplir_docx(f, champs.valeurs(bail, type_edl=type_edl))
+        contenu = remplir_docx(f, champs.valeurs(bail, type_edl=type_edl), adapter=adapter)
     noms = " ".join(l.nom for l in bail.locataires.all())
     suffixe = {"entree": " entrée", "sortie": " sortie"}.get(type_edl, "")
     return _reponse_docx(contenu, f"{modele.nom}{suffixe} {bail.lot} {noms}".strip())
@@ -175,3 +182,52 @@ def acte_cautionnement(request, pk):
     contexte = _contexte_bail(garant.bail)
     contexte.update(g=garant, montant=garant.montant_garanti(), duree_texte=duree_texte(garant.bail))
     return _pdf(render_to_string("patrimoine/acte_cautionnement.html", contexte), f"acte cautionnement {garant}")
+
+
+@staff_member_required
+def annexe_bail(request, pk):
+    """Paramètres › Documents annexes : le fichier d'une annexe (PDF fourni par l'appli ou fichier choisi)."""
+    from urllib.parse import quote
+
+    from django.http import FileResponse, Http404
+
+    from ..models import DocumentAnnexe
+
+    annexe = get_object_or_404(DocumentAnnexe, pk=pk)
+    ouvert = annexe.ouvrir()
+    if not ouvert:
+        raise Http404("Aucun fichier pour cette annexe.")
+    f, nom = ouvert
+    reponse = FileResponse(f, content_type="application/pdf" if nom.lower().endswith(".pdf") else "application/octet-stream")
+    reponse["Content-Disposition"] = f"inline; filename*=UTF-8''{quote(nom)}"
+    return reponse
+
+
+@staff_member_required
+def annexes_du_bail_zip(request, bail_pk):
+    """Toutes les annexes cochées sur le bail (celles qui ont un fichier), dans un seul .zip à remettre au locataire."""
+    import io
+    import zipfile
+    from urllib.parse import quote
+
+    from django.http import Http404, HttpResponse
+
+    from ..annexes_bail import annexes_cochees
+
+    bail = get_object_or_404(Bail.objects.select_related("lot"), pk=bail_pk)
+    tampon = io.BytesIO()
+    nb = 0
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
+        for a in annexes_cochees(bail):
+            ouvert = a.ouvrir()
+            if not ouvert:
+                continue
+            f, nom = ouvert
+            with f:
+                z.writestr(nom, f.read())
+            nb += 1
+    if not nb:
+        raise Http404("Aucune annexe avec un fichier n'est cochée sur ce bail.")
+    reponse = HttpResponse(tampon.getvalue(), content_type="application/zip")
+    reponse["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(f'Annexes du bail {bail.lot}.zip'.replace('/', '-'))}"
+    return reponse

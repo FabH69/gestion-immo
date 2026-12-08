@@ -25,7 +25,7 @@ admin.ModelAdmin.changelist_view = _changelist_view_titre_simple
 # « Enregistrer et ajouter un nouveau » n'est gardé que là où l'on saisit souvent plusieurs fiches d'affilée.
 PLUSIEURS_D_AFFILEE = {"echeance", "paiement", "rappel", "piececomptable", "chargelcd", "chargelmnp", "encaissementhistorique",
                        "siteutile", "tachepardefaut", "mouvementdepot", "reservationlcd", "photolot", "documentlocataire",
-                       "modeledocument", "modeleannonce", "tache"}
+                       "modeledocument", "documentannexe", "modeleannonce", "tache"}
 _changeform_view_django = admin.ModelAdmin.changeform_view
 
 

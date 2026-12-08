@@ -134,6 +134,10 @@ class Bail(models.Model):
     date_loyer_precedent = models.DateField("date de son dernier versement", null=True, blank=True)
     date_revision_precedente = models.DateField("date de sa dernière révision", null=True, blank=True)
     notes = models.TextField(blank=True)
+    annexes = models.ManyToManyField(
+        "patrimoine.DocumentAnnexe", blank=True, related_name="baux", verbose_name="pièces annexées",
+        help_text="Lignes gardées dans le tableau « Annexes » du bail Word (rubrique Pièces annexées). L'acte de caution solidaire "
+                  "s'ajoute tout seul quand un garant est saisi. Liste des annexes : Paramètres › Documents annexes.")
     ref_import = models.CharField("référence d'import", max_length=40, blank=True, editable=False, help_text="Identifiant Airtable d'origine")
 
     # compteur de l'état des lieux -> index du bail (suffixe _entree ou _sortie)
