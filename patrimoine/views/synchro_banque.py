@@ -1,6 +1,6 @@
 """Synchroniser le relevé d'un compte bancaire avec la banque (Enable Banking) : réglage de l'application, connexion
 d'un compte (accord donné sur la page de la banque), retour de la banque et récupération des opérations."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.contrib import admin, messages
 from django.shortcuts import get_object_or_404, redirect, render
@@ -132,24 +132,46 @@ def _annoncer(request, imp):
     deja = imp.nb_lignes - imp.nb_nouvelles - sum(imp.ecartees.values())
     texte += f" ({deja} déjà dans le relevé)." if deja > 0 else "."
     messages.success(request, f"{texte} {imp.controle}")
+    limite = getattr(imp, "historique_limite", None)
+    if limite:
+        depuis, premiere = limite
+        debut = f"à partir du {premiere:%d/%m/%Y} seulement" if premiere else "aucune opération de cette période"
+        messages.warning(request, f"Vous avez demandé les opérations depuis le {depuis:%d/%m/%Y}, la banque a rendu {debut}. "
+                                  "Beaucoup de banques ne donnent que les 90 derniers jours, sauf dans l'heure qui suit votre "
+                                  "accord. Pour la période manquante : cliquez « Redonner l'accord » (la synchronisation qui "
+                                  "suit le retour de la banque remonte au 1er janvier), ou importez le relevé de la banque "
+                                  "(fichier CSV, OFX ou PDF) de ces mois-là ; les lignes déjà là ne sont pas reprises.")
     for annee, n in sorted(imp.ecartees.items()):
         messages.warning(request, f"{n} ligne(s) de {annee} non ajoutée(s) : la saisie {annee} de ce compte est verrouillée. "
                                   f"Pour les ajouter, {ExerciceBancaire.comment_debloquer}.")
 
 
+HISTORIQUE_COURT = 80  # jours : au-delà, on demande « tout ce que la banque a » (stratégie longest)
+
+
+def debut_annee():
+    """1er janvier de l'année en cours (de l'année d'avant en tout début d'année, pour ne pas perdre décembre)."""
+    return date((timezone.localdate() - timedelta(days=90)).year, 1, 1)
+
+
 def debut_synchro(synchro):
     """Depuis quand récupérer : une semaine avant la dernière ligne reçue de la banque (une opération peut être
-    comptabilisée quelques jours après), sinon 90 jours (ce que la plupart des banques donnent au premier accord)."""
+    comptabilisée quelques jours après), sinon depuis le 1er janvier (première synchro du compte)."""
     derniere = synchro.compte.lignes.filter(releve__format="API").order_by("-date").values_list("date", flat=True).first()
-    return (derniere - timedelta(days=7)) if derniere else timezone.localdate() - timedelta(days=90)
+    return (derniere - timedelta(days=7)) if derniere else debut_annee()
 
 
-def synchroniser(acces, synchro, psu=None, depuis=None):
+def synchroniser(acces, synchro, psu=None, depuis=None, apres_accord=False):
+    """apres_accord : on revient de la page de la banque. C'est le seul moment où beaucoup de banques donnent plus de
+    90 jours d'historique : on remonte alors au 1er janvier, les lignes déjà là n'étant pas reprises."""
     if not synchro.connecte:
         raise ErreurBanque("l'accord avec la banque a pris fin. Cliquez sur « Renouveler l'accord »." if synchro.expire
                            else "ce compte n'est pas connecté à la banque.")
     depuis = depuis or debut_synchro(synchro)
-    lu = enable_banking.recuperer(acces, synchro, depuis, psu=psu)
+    if apres_accord:
+        depuis = min(depuis, debut_annee())
+    loin = (timezone.localdate() - depuis).days > HISTORIQUE_COURT
+    lu = enable_banking.recuperer(acces, synchro, depuis, psu=psu, plus_long=loin)
     imp, _ = rapprochement.ajouter_lignes(synchro.compte, f"Synchro {synchro.banque}", lu)
     synchro.derniere_synchro = timezone.now()
     synchro.dernier_message = f"{imp.nb_nouvelles} nouvelle(s) ligne(s) le {timezone.localtime():%d/%m/%Y à %H:%M}."
@@ -158,6 +180,15 @@ def synchroniser(acces, synchro, psu=None, depuis=None):
         imp.validees_auto = n
         if n:
             synchro.dernier_message = synchro.dernier_message[:-1] + f", dont {n} sûre(s) validée(s) toute(s) seule(s)."
+    imp.historique_limite = None
+    premiere = getattr(lu, "premiere_dispo", None)
+    if loin and (premiere is None or (premiere - depuis).days > 31):
+        # la banque n'a pas rendu le début de la période demandée : en général, plus de 90 jours après l'accord
+        imp.historique_limite = (depuis, premiere)
+        synchro.dernier_message += (f" Opérations rendues par la banque à partir du {premiere:%d/%m/%Y} seulement (demandé depuis "
+                                    f"le {depuis:%d/%m/%Y})." if premiere else
+                                    f" La banque n'a rendu aucune opération depuis le {depuis:%d/%m/%Y}.")
+    synchro.dernier_message = synchro.dernier_message[:255]
     synchro.save(update_fields=["derniere_synchro", "dernier_message"])
     return imp
 
@@ -192,7 +223,7 @@ def retour_banque(request):
         return redirect(retour + "#synchro")
     messages.success(request, f"Compte connecté à {synchro.banque} jusqu'au {timezone.localtime(synchro.valide_jusqu):%d/%m/%Y}.")
     try:
-        _annoncer(request, synchroniser(acces, synchro, psu=_psu(request)))
+        _annoncer(request, synchroniser(acces, synchro, psu=_psu(request), apres_accord=True))
     except ErreurBanque as e:
         messages.error(request, f"Banque : {e}")
     return redirect(retour)

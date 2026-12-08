@@ -252,3 +252,86 @@ class TacheDuSoirTests(SynchroBase):
         self.assertIn("Compte A : erreur inattendue", texte)
         self.assertEqual(LigneReleve.objects.filter(compte=autres[1].compte).count(), 1)  # B synchronisé malgré A
         self.assertFalse(LigneReleve.objects.filter(compte=expire.compte).exists())
+
+
+class HistoriqueDepuisJanvierTests(SynchroBase):
+    """Lignes manquantes depuis le 1er janvier (SCI ALFAB, Crédit Mutuel) : la 1re synchro ne prenait que 90 jours, et
+    passé l'heure qui suit l'accord beaucoup de banques ne rendent plus que 90 jours."""
+
+    def transactions(self, api):
+        return [a[3] for a in api.appels if a[1].endswith("/transactions")]
+
+    def test_retour_de_la_banque_remonte_au_1er_janvier(self):
+        from .views.synchro_banque import debut_annee
+
+        SynchroBancaire.objects.create(compte=self.compte, banque="Credit Mutuel", etat="e1")
+        jan = debut_annee()
+        api = FausseApi([operation("-1693.91", (jan - timedelta(days=3)).isoformat(), "ECH PRET", sens="DBIT"),
+                         operation("650.00", (jan + timedelta(days=4)).isoformat(), "VIR LOYER JANVIER")])
+        with mock.patch.object(enable_banking, "appel", api):
+            self.client.get("/loyers/releve-de-banque/retour-banque/?code=c1&state=e1", follow=True)
+        params = self.transactions(api)[0]
+        self.assertEqual((params["date_from"], params.get("strategy")), (jan.isoformat(), "longest"))
+        self.assertEqual(list(LigneReleve.objects.values_list("libelle", flat=True)), ["VIR LOYER JANVIER"])  # rien avant le 1/1
+
+    def test_redonner_l_accord_reprend_depuis_janvier_sans_doublon(self):
+        from .views.synchro_banque import debut_annee
+
+        s = self.connecter()
+        jan = debut_annee()
+        recente = timezone.localdate() - timedelta(days=10)
+        rapprochement.ajouter_lignes(self.compte, "Synchro", Releve("API", [Ligne(recente, "LOYER", D("650.00"))]))
+        s.etat = "e2"
+        s.save()
+        api = FausseApi([operation("650.00", (jan + timedelta(days=4)).isoformat(), "VIR LOYER JANVIER"),
+                         operation("650.00", recente.isoformat(), "VIR LOYER RECENT")])
+        with mock.patch.object(enable_banking, "appel", api):
+            self.client.get("/loyers/releve-de-banque/retour-banque/?code=c1&state=e2", follow=True)
+        self.assertEqual(self.transactions(api)[0]["date_from"], jan.isoformat())
+        self.assertEqual(LigneReleve.objects.count(), 2)  # janvier ajouté, la ligne récente pas en double
+
+    def test_banque_limitee_a_90_jours_message_clair(self):
+        self.connecter()
+        jour = timezone.localdate() - timedelta(days=60)
+        api = FausseApi([operation("650.00", jour.isoformat(), "VIR LOYER")])
+        depuis = timezone.localdate() - timedelta(days=200)
+        with mock.patch.object(enable_banking, "appel", api):
+            r = self.client.post(f"/loyers/releve-de-banque/{self.compte.pk}/synchro/",
+                                 {"action": "synchroniser", "depuis": depuis.isoformat()}, follow=True)
+        self.assertEqual(self.transactions(api)[0].get("strategy"), "longest")  # pas d'erreur WRONG_TRANSACTIONS_PERIOD
+        self.assertContains(r, f"la banque a rendu à partir du {jour:%d/%m/%Y} seulement")
+        self.assertContains(r, "Redonner l")
+        self.assertIn("seulement", SynchroBancaire.objects.get().dernier_message)
+
+    def test_synchro_courante_sans_strategie_ni_message(self):
+        self.connecter()
+        hier = timezone.localdate() - timedelta(days=1)
+        rapprochement.ajouter_lignes(self.compte, "Synchro", Releve("API", [Ligne(hier, "X", D("-5"))]))
+        api = FausseApi([operation("12.00", hier.isoformat(), "PRLV", sens="DBIT")])
+        with mock.patch.object(enable_banking, "appel", api):
+            r = self.client.post(f"/loyers/releve-de-banque/{self.compte.pk}/synchro/", {"action": "synchroniser"}, follow=True)
+        self.assertNotIn("strategy", self.transactions(api)[0])
+        self.assertNotContains(r, "la banque a rendu")
+
+    def test_page_vide_avec_cle_de_suite_on_continue(self):
+        s = self.connecter()
+        jour = (timezone.localdate() - timedelta(days=5)).isoformat()
+        pages = [{"transactions": [], "continuation_key": "k1"},
+                 {"transactions": [operation("10.00", jour, "A")], "continuation_key": "k2"},
+                 {"transactions": [operation("20.00", jour, "B")], "continuation_key": None}]
+
+        def appel(acces, methode, chemin, **kw):
+            if chemin.endswith("/transactions"):
+                return pages.pop(0)
+            return {}
+
+        with mock.patch.object(enable_banking, "appel", appel):
+            lu = enable_banking.recuperer(AccesBanque.actuel(), s, timezone.localdate() - timedelta(days=30))
+        self.assertEqual([l.libelle for l in lu.lignes], ["A", "B"])
+
+    def test_bouton_redonner_l_accord_toujours_visible(self):
+        self.connecter()
+        with mock.patch.object(enable_banking, "appel", FausseApi()):
+            r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
+        self.assertContains(r, "Redonner l'accord")
+        self.assertContains(r, "repris depuis le 1er janvier")
