@@ -163,12 +163,12 @@ class MoisReglesALaMainTests(VieuxVirementTests):
 
 
 class RepriseJohannel330Tests(VieuxVirementTests):
-    """deploiement/maj_johannel_330.py : lancé par la mise à jour, règle janvier à mai 2025 avec la ligne du 06/05/2025."""
+    """deploiement/maj_johannel_2025.py : lancé par la mise à jour, règle janvier à mai 2025 avec la ligne du 06/05/2025."""
 
     def lancer(self):
         from pathlib import Path
         from django.conf import settings
-        exec(open(Path(settings.BASE_DIR) / "deploiement" / "maj_johannel_330.py", encoding="utf-8").read(), {"__name__": "maj"})
+        exec(open(Path(settings.BASE_DIR) / "deploiement" / "maj_johannel_2025.py", encoding="utf-8").read(), {"__name__": "maj"})
 
     def test_regle_janvier_a_mai_2025(self):
         l = self.ligne("VIR FABRICE JOHANNEL", "330", date(2025, 5, 6))
@@ -181,3 +181,13 @@ class RepriseJohannel330Tests(VieuxVirementTests):
         self.assertEqual(self.echeance(self.garage, 10).statut, Echeance.Statut.A_PAYER)
         self.lancer()  # deuxième passage : rien de plus
         self.assertEqual(Versement.objects.filter(date=date(2025, 5, 6)).count(), 1)
+
+    def test_regle_juillet_et_aout_2025(self):
+        l = self.ligne("VIR FABRICE JOHANNEL", "130", date(2025, 7, 10))
+        self.lancer()
+        l.refresh_from_db()
+        self.assertEqual(l.statut, LigneReleve.Statut.RAPPROCHEE)
+        self.assertEqual([Echeance.objects.get(bail=self.garage, periode=date(2025, m, 1)).statut for m in (7, 8)],
+                         [Echeance.Statut.PAYE] * 2)
+        self.assertEqual(l.versement.avance, D("0"))
+        self.assertFalse(Echeance.objects.filter(bail=self.garage, periode=date(2025, 6, 1)).exists())
