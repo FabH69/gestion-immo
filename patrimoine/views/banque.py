@@ -260,6 +260,46 @@ class _ChoixRefuse(Exception):
     pass
 
 
+NATURES_GROUPEES = ("ignore", "depense", "pret", "tresorerie")
+
+
+def _choisir_plusieurs(request, compte, filtre, ctx):
+    """Lignes « Rien trouvé » cochées : un même choix appliqué à chacune (à ignorer, dépense à créer à son montant,
+    échéance de prêt, compte courant d'associé). Une ligne refusée reste à traiter, avec son erreur affichée dessous."""
+    nature = request.POST.get("nature")
+    ids = [x for x in request.POST.getlist("lignes") if x.isdigit()]
+    if nature not in NATURES_GROUPEES:
+        messages.error(request, "Choix groupé : choisissez « à ignorer », « une dépense à créer », « une échéance de prêt » "
+                                "ou « un mouvement de trésorerie (associé) ».")
+        return
+    lignes = list(compte.lignes.filter(filtre, pk__in=ids, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk"))
+    if not lignes:
+        messages.error(request, "Aucune ligne cochée : cochez les lignes « Rien trouvé » à traiter ensemble.")
+        return
+    faites, refusees = [], []
+    for ligne in lignes:
+        try:
+            soldes.verifier(compte.pk, ligne.date)
+            p, erreur = _choix_manuel(request, ligne, ctx)
+            if p is None or not p.validable:
+                raise _ChoixRefuse(erreur or "choix incomplet")
+            alertes = rapprochement.controles(ligne, p, ctx)
+            rapprochement.appliquer(ligne, p)
+        except (_ChoixRefuse, soldes.AnneeVerrouillee) as e:
+            refusees.append(ligne)
+            _erreur_sous_la_ligne(request, ligne, str(e))
+            continue
+        faites.append(ligne)
+        for a in alertes:
+            messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
+    if faites:
+        total = sum((l.montant for l in faites), Decimal(0))
+        messages.success(request, f"{len(faites)} ligne(s) rapprochée(s) d'un coup : {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} "
+                                  f"(total {str(total).replace('.', ',')} €).")
+    for l in refusees:
+        messages.error(request, f"Ligne du {l.date:%d/%m/%Y} non rapprochée : {request.session['erreurs_releve'][str(l.pk)]}")
+
+
 def _rechoisir(request, ligne, compte):
     """« Changer » sur une ligne déjà rapprochée : on défait l'ancien choix et on enregistre le nouveau d'un seul coup
     (si le nouveau choix est incomplet, rien n'est changé). Ex. un virement vers le compte de trésorerie saisi par
@@ -522,6 +562,9 @@ def releve(request):
             n = rapprochement.valider_sures(compte, lignes)
             messages.success(request, f"{n} ligne(s) sûre(s) validée(s).")
             return redirect(retour)
+        if action == "choisir_plusieurs":
+            _choisir_plusieurs(request, compte, filtre, ctx)
+            return redirect(retour)
         ligne = get_object_or_404(LigneReleve, pk=request.POST.get("ligne"), compte=compte)
         if action in ("ignorer_justificatif", "exiger_justificatif"):
             # pas de facture pour cette sortie (cas voulu) : plus d'alerte, avec la date notée (page Contrôles) ; rétablissable
@@ -681,6 +724,9 @@ def releve(request):
     })
     for l in toutes:
         l.verrouillee = l.date.year in contexte["annees_verrouillees"]
+    # choix groupé : seulement s'il y a ici des lignes « Rien trouvé » à cocher
+    contexte["choix_groupe"] = any(l.statut == LigneReleve.Statut.A_TRAITER and l.prop.certitude == rapprochement.AUCUNE
+                                   and not l.verrouillee for l in contexte["lignes"])
     return render(request, "patrimoine/releve.html", contexte)
 
 
