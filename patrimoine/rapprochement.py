@@ -174,7 +174,7 @@ def proposer(ligne, ctx):
     if ligne.montant > 0:
         return _vente(ligne, ctx) or _conciergerie(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne, ctx) or Proposition()
     return (_rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _interets_debit(ligne, ctx) or _frais(ligne, ctx)
-            or Proposition())
+            or _pret_introuvable(ligne, ctx) or Proposition())
 
 
 def _depuis_regle(ligne, regle, ctx):
@@ -801,13 +801,33 @@ def bien_du_pret(pret):
     return biens.pop() if len(biens) == 1 else None
 
 
+def numeros_du_pret(reference):
+    """Façons dont la banque peut écrire le n° du prêt dans le libellé, sans espaces : « 10278 07315 00020028111 » s'écrit
+    « 07315 200281 11 » chez le Crédit Mutuel (guichet + n° de compte sans les zéros de tête, coupé par des espaces)."""
+    ref = normaliser(reference).replace(" ", "")
+    chiffres = re.sub(r"\D", "", ref)
+    numeros = {ref}
+    if len(chiffres) >= 6:
+        numeros |= {chiffres, chiffres.lstrip("0")}
+        if len(chiffres) > 11:  # banque (5) + guichet (5) + compte (11) : le n° de compte seul, sans ses zéros de tête
+            numeros.add(chiffres[-11:].lstrip("0"))
+    return {n for n in numeros if len(n) >= 6}
+
+
+def numero_du_pret_dans(pret, texte):
+    colle = texte.replace(" ", "")
+    return any(n in colle for n in numeros_du_pret(pret.reference))
+
+
+ECART_PRET = Decimal("0.03")  # 3 % : assurance qui change d'un mois à l'autre, tableau reconstitué ou estimé
+
+
 def _pret(ligne, ctx):
     m = -ligne.montant
     texte = ligne.texte
     evoque = bool({"PRET", "ECH", "ECHEANCE", "CREDIT", "EMPRUNT"} & set(texte.split()))
     for pret in ctx.prets:
-        ref = normaliser(pret.reference)
-        if ref and ref in texte:
+        if numero_du_pret_dans(pret, texte):
             return Proposition("pret", SURE, f"Échéance du prêt {pret.banque} n° {pret.reference}", "n° de prêt dans le libellé", pret=pret,
                                bien=bien_du_pret(pret))
     for pret in ctx.prets:
@@ -815,7 +835,42 @@ def _pret(ligne, ctx):
             if montant == m and abs((d - ligne.date).days) <= 10:
                 return Proposition("pret", SURE if evoque else VERIFIER, f"Échéance du {d:%d/%m/%Y} du prêt {pret.banque} {pret.reference}".strip(),
                                    "montant de l'échéancier du prêt", pret=pret, bien=bien_du_pret(pret))
+    if not parle_de_pret(texte):
+        return None
+    # libellé d'échéance de prêt, montant un peu différent de l'échéancier (assurance) : l'échéance la plus proche
+    proches = [(abs(montant - m), abs((d - ligne.date).days), d, montant, pret) for pret in ctx.prets
+               for d, montant in ctx.echeances_pret(pret) if abs((d - ligne.date).days) <= 10 and abs(montant - m) <= m * ECART_PRET]
+    if proches:
+        _, _, d, montant, pret = min(proches, key=lambda x: x[:2])
+        return Proposition("pret", VERIFIER, f"Échéance du {d:%d/%m/%Y} du prêt {pret.banque} {pret.reference}".strip(),
+                           f"montant proche de l'échéancier ({_e(montant)})", pret=pret, bien=bien_du_pret(pret))
     return None
+
+
+def parle_de_pret(texte):
+    """« ECH PRET », « ECHEANCE EMPRUNT » : pas « CREDIT » seul (CREDIT AGRICOLE, CREDIT MUTUEL)."""
+    return bool({"PRET", "PRETS", "EMPRUNT"} & set(texte.split()))
+
+
+def _pret_introuvable(ligne, ctx):
+    """Libellé d'échéance de prêt sans prêt reconnu : dire pourquoi, plutôt que « Rien trouvé »."""
+    if ligne.montant >= 0 or not parle_de_pret(ligne.texte):
+        return None
+    if not hasattr(ctx, "_prets_du_titulaire"):
+        p = ctx.compte.proprietaire
+        ctx._prets_du_titulaire = list(Pret.objects.filter(Q(proprietaire=p) | Q(bien__proprietaire=p)).distinct().select_related("bien"))
+    vus = {x.pk for x in ctx.prets}
+    for pret in ctx._prets_du_titulaire:
+        if pret.pk not in vus and numero_du_pret_dans(pret, ligne.texte):
+            return Proposition(titre=f"Prêt {pret.banque} n° {pret.reference} : bien hors de ce compte",
+                               pourquoi=f"le prêt finance « {pret.bien} », qui n'est pas dans les biens gérés sur ce compte : "
+                                        "ajoutez-le au compte, ou choisissez le prêt à la main")
+    if not ctx.prets:
+        return Proposition(titre="Échéance de prêt : aucun prêt enregistré",
+                           pourquoi="créez le prêt (menu Prêts) avec son n° tel qu'il figure dans le libellé, il sera reconnu")
+    return Proposition(titre="Échéance de prêt non reconnue",
+                       pourquoi="ni le n° du libellé ni le montant ne correspondent à un prêt : indiquez le n° de prêt sur sa fiche "
+                                "(ex. « " + " ".join(re.findall(r"\d{2,}", ligne.texte)[-3:]) + " »), ou vérifiez son échéancier")
 
 
 _NOTE_SOEUR = re.compile(r"Même facture que la pièce n° (\d+) \(PDF")
