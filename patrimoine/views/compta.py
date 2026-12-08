@@ -303,7 +303,7 @@ def compta_accueil(request):
 
 @staff_member_required
 def dossier_compta(request, code):
-    """Saisie d'un seul dossier : ses factures et ses biens, l'aperçu de sa déclaration, la case « Déclaration effectuée »."""
+    """Vue d'ensemble d'un dossier : où il en est, l'aperçu de sa déclaration, la case « Déclaration effectuée »."""
     from .. import droits, dossiers
 
     dossier = dossiers.trouver(code)
@@ -314,9 +314,7 @@ def dossier_compta(request, code):
     r = dossiers.resume(dossier, annee, acces)
     biens_dossier = list(dossiers.biens(dossier, annee))
     bien = next((b for b in biens_dossier if str(b.pk) == request.GET.get("bien")), None)
-    pieces = dossiers.pieces(dossier, annee)
-    if bien:  # filtre « Bien » : factures et aperçu de ce bien seulement
-        pieces = pieces.filter(bien=bien)
+    if bien:  # filtre « Bien » : aperçu de ce bien seulement
         r["apercu"], r["resultat"] = dossiers.apercu(dossier, annee, bien)
         if dossier["formulaire"] == "2072":  # « Voir la 2072 » : seul ce bien coché, les autres restent cochables
             r["lien"] += f"&bien={bien.pk}"
@@ -327,12 +325,10 @@ def dossier_compta(request, code):
     contexte = {"blocage_bien": bloquees.get(bien.pk) if bien else None, "peut_bloquer": dossier["formulaire"] == "2072",
                 "nb_bloques": sum(1 for b in biens_dossier if b.pk in bloquees),
                 "annee": annee, "annees": _annees(), "d": r, "dossiers": dossiers.tous(), "aujourdhui": timezone.localdate(),
-                "pieces": pieces.order_by("-date_paiement", "-date", "-pk")[:15], "nb_pieces": pieces.count(),
                 "biens_dossier": biens_dossier, "bien_choisi": bien,
                 "filtre_biens": [{"libelle": "Tous les biens", "url": f"{url}?annee={annee}", "actif": bien is None}]
                 + [{"libelle": ("🔒 " if b.pk in bloquees else "") + b.nom, "url": f"{url}?annee={annee}&bien={b.pk}", "actif": b == bien}
                    for b in biens_dossier],
-                "lien_saisie": r["lien_factures"] + (f"&bien={bien.pk}" if bien else ""),
                 "onglets": dossiers.onglets(dossier, "accueil", annee), "libelle_regime": dossier["titre"],
                 "retour": request.get_full_path()}
     if acces is None or acces.get("loyers"):  # bilan au 31/12 (LMNP, société) : soldes des comptes bancaires du dossier

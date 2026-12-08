@@ -148,15 +148,21 @@ def amortissable(dossier):
     return dossier["formulaire"] in ("2031", "societe")
 
 
+def reprise_fec_possible(dossier):
+    """Reprise d'un FEC : LMNP et sociétés seulement. Le nom propre (2044) et la SCI à l'IR (2072) ne tiennent pas de
+    comptabilité en partie double."""
+    return dossier["formulaire"] not in ("2044", "2072")
+
+
 def onglets(dossier, actif, annee):
     r = resume_liens(dossier, annee)
     liste = [("accueil", "Vue d'ensemble", r["url"]), ("cloture", f"Clôture {annee}", reverse("dossier_cloture", args=[dossier["code"]]) + f"?annee={annee}"),
              ("declaration", "Déclaration", reverse("dossier_declaration", args=[dossier["code"]]) + f"?annee={annee}"),
              ("factures", "Factures", r["lien_factures"]),
-             ("a_saisir", "À classer", r["lien_a_saisir"]), ("ajouter", "Ajouter des factures", r["lien_import"])]
+             ("a_saisir", "À classer", r["lien_a_saisir"])]  # ajout de factures : Actions rapides et menu Saisie
     if amortissable(dossier):
         liste.append(("immobilisations", "Immobilisations", reverse("immobilisations", args=[dossier["code"]]) + f"?annee={annee}"))
-    if dossier["formulaire"] != "2044":  # le nom propre en revenus fonciers ne tient pas de comptabilité
+    if reprise_fec_possible(dossier):
         liste.append(("fec", "Reprise FEC", reverse("reprise_fec", args=[dossier["code"]])))
     if dossier["formulaire"] in ("2031", "societe"):  # dossiers qui ont un bilan : reprise par saisie du bilan d'ouverture
         liste.append(("fnp", "Factures non parvenues", reverse("factures_non_parvenues", args=[dossier["code"]]) + f"?annee={annee}"))
