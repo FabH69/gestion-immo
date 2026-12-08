@@ -910,3 +910,12 @@ input.champ-heure { width: 9em; }
 .bloc-treso small.treso-alerte { color: var(--rouge); font-weight: 600; }
 .bloc-treso small.treso-gris { font-style: italic; }
 .bloc-treso .lc-texte b .pill { padding: 1px 7px; font-size: 10.5px; vertical-align: 2px; }
+
+/* Accueil : alerte Visale, toujours en tête et en rouge */
+.alerte-visale { border: 2px solid var(--rouge); background: var(--rouge-c); color: var(--rouge); border-radius: 10px; padding: 12px 16px; margin: 0 0 20px; }
+.alerte-visale-titre { font-weight: 700; font-size: 1.05rem; margin: 0 0 8px; }
+.alerte-visale ul { list-style: none; margin: 0; padding: 0; }
+.alerte-visale li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid rgba(200,70,61,.25); }
+.alerte-visale li a:not(.button) { color: inherit; }
+.alerte-visale-actions { display: flex; gap: 8px; align-items: center; }
+.alerte-visale-actions form { margin: 0; }

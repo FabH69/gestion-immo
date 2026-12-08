@@ -273,9 +273,19 @@ class Candidature(models.Model):
     garant_revenus = models.DecimalField("garant : revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     message = models.TextField(blank=True)
     consentement = models.BooleanField(default=False)
+    visale_faite_le = models.DateField(
+        "contrat Visale complété sur visale.fr le", null=True, blank=True,
+        help_text="Garantie Visale : tant que cette date est vide, l'accueil affiche en rouge, tout en haut, "
+                  "« Compléter le contrat sur le site Visale avant la signature du bail ».")
 
     class Meta:
         ordering = ["-cree_le"]
+
+    @classmethod
+    def visale_a_completer(cls):
+        """Candidats retenus avec la garantie Visale dont le contrat n'est pas encore complété sur visale.fr."""
+        return cls.objects.filter(statut=cls.Statut.RETENUE, type_garantie="visale", visale_faite_le__isnull=True) \
+            .select_related("lot__bien").order_by("cree_le")
 
     def __str__(self):
         qui = f"{self.prenom} {self.nom}".strip() or "(non remplie)"
