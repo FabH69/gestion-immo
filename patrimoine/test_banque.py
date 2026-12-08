@@ -1115,10 +1115,31 @@ class ReversementConciergerieTests(Base):
         r = self.client.get("/etats/loyers-encaisses/detail/", {"lot": self.lot.pk, "annee": 2026, "mois": 11})
         self.assertTrue(r.url.startswith("/admin/patrimoine/reservationlcd/?id__in="), r.url)  # clic : les séjours versés
         self.assertEqual(self.client.get(r.url).status_code, 200)
-        # remise à traiter : le montant disparaît de l'état
+        # remise à traiter : l'argent est bien arrivé sur le compte, le montant reste (une seule fois)
         rapprochement.derapprocher(LigneReleve.objects.get(pk=l.pk))
-        self.assertEqual(loyers_encaisses(2026)["total"]["total"], 0)
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("330.00"))
         self.assertFalse(ReservationLCD.objects.filter(ligne_releve__isnull=False).exists())
+
+    def test_entree_conciergerie_pas_encore_validee_comptee(self):
+        """Chasselay : ce qui arrive de la conciergerie sur le compte compte dans l'état, même pas encore validé."""
+        from .etats import loyers_encaisses
+
+        a_traiter = self.ligne("VIR SEPA CONCIERGERIE SAONE VALLEE", "812.40", date(2026, 7, 6))
+        ignoree = self.ligne("VIR CONCIERGERIE EXEMPLE", "50.00", date(2026, 7, 9))
+        LigneReleve.objects.filter(pk=ignoree.pk).update(statut="ignoree", nature="ignore")
+        self.ligne("PRLV CONCIERGERIE FACTURE", "-90.00", date(2026, 7, 10))  # sortie : la facture, pas un encaissement
+        etat = loyers_encaisses(2026)
+        lcd = next(x for bp in etat["proprietaires"] for bb in bp["biens"] for x in bb["lots"] if x["lot"] == self.lot)
+        self.assertEqual((lcd["mois"][6], lcd["total"], lcd["lcd"]), (D("812.40"), D("812.40"), True))
+        regle = loyers_encaisses(2026, vue="regles")["total"]["mois"]
+        self.assertEqual((regle[5], regle[6]), (D("812.40"), 0))  # vue « loyers réglés » : séjours de juin
+        r = self.client.get("/etats/loyers-encaisses/detail/", {"lot": self.lot.pk, "annee": 2026, "mois": 7})
+        self.assertIn("/loyers/releve-de-banque/?compte=", r.url)  # clic : la ligne sur le relevé
+        self.assertIn("q=812%2C40", r.url)
+        self.assertContains(self.client.get(r.url), "CONCIERGERIE SAONE VALLEE")
+        # une fois validée comme reversement, la ligne n'est pas comptée deux fois
+        rapprochement.appliquer(a_traiter, self.proposer(a_traiter))
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("812.40"))
 
     def test_versement_airbnb_reparti_entre_deux_logements(self):
         from .etats import versements_courte_duree

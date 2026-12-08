@@ -13,33 +13,63 @@ def _ligne_vide():
 
 
 def versements_courte_duree(annee, proprietaire=None, regles=False):
-    """Montants encaissés en courte durée : chaque virement de plateforme (Airbnb, Booking) ou reversement de la
-    conciergerie validé sur le relevé de banque, au montant réellement reçu sur le compte.
-    Renvoie des (lot, mois, montant). Le lot vient des réservations rapprochées du virement ; un virement qui couvre
-    plusieurs logements est réparti au prorata de leurs réservations. Mois : celui du virement (encaissements), ou
-    celui de l'arrivée des séjours (vue « loyers réglés », mois des séjours d'un reversement de la conciergerie)."""
-    from .models import LigneReleve
+    """Montants encaissés en courte durée, tels qu'ils arrivent sur le compte en banque : virements de plateforme
+    (Airbnb, Booking) et reversements de la conciergerie validés sur le relevé, plus toute entrée dont le libellé
+    contient « CONCIERGERIE », même pas encore validée (seules les lignes ignorées ou rangées ailleurs sont laissées).
+    Renvoie des (lot, mois, montant). Lot : celui des réservations rapprochées du virement (réparti au prorata si
+    plusieurs logements) ; sans réservation, le logement en courte durée du bien de la ligne ou des biens du compte.
+    Mois : celui du virement (encaissements) ; vue « loyers réglés » : mois d'arrivée des séjours, ou à défaut le mois
+    précédant le virement (la conciergerie reverse le mois écoulé)."""
+    from datetime import timedelta
 
-    lignes = LigneReleve.objects.filter(nature__in=("lcd", "conciergerie"), statut=LigneReleve.Statut.RAPPROCHEE, montant__gt=0)
+    from django.db.models import Q
+
+    from .models import LigneReleve, Lot
+
+    L = LigneReleve
+    lignes = L.objects.filter(montant__gt=0).filter(
+        Q(nature__in=("lcd", "conciergerie"), statut=L.Statut.RAPPROCHEE)
+        | ((Q(libelle__icontains="concierg") | Q(detail__icontains="concierg"))
+           & ~Q(statut=L.Statut.IGNOREE) & ~Q(nature__in=("loyer", "virement", "tresorerie", "agence", "vente", "depot", "ignore"))))
     if regles:
         lignes = lignes.filter(date__year__in=(annee - 1, annee, annee + 1))
     else:
         lignes = lignes.filter(date__year=annee)
-    lignes = lignes.prefetch_related("reservations_lcd__lot__bien__proprietaire")
+    lignes = lignes.select_related("compte", "bien").prefetch_related("reservations_lcd__lot__bien__proprietaire").order_by("date", "pk")
+    lots_du_compte = {}
+
+    def lot_par_defaut(ligne):
+        """Logement en courte durée de la ligne, sans réservation : celui de son bien, sinon des biens du compte."""
+        if ligne.bien_id:
+            lot = Lot.objects.filter(bien=ligne.bien, exploitation="courte").select_related("bien__proprietaire").order_by("pk").first()
+            if lot:
+                return lot
+        if ligne.compte_id not in lots_du_compte:
+            lots_du_compte[ligne.compte_id] = (Lot.objects.filter(bien__in=ligne.compte.biens_geres(), exploitation="courte")
+                                               .select_related("bien__proprietaire").order_by("pk").first())
+        return lots_du_compte[ligne.compte_id]
+
     resultat = []
     for ligne in lignes:
         reservations = list(ligne.reservations_lcd.all())
-        poids_de = {r.pk: abs(r.net or r.montant_brut) or Decimal(1) for r in reservations}
-        total_poids = sum(poids_de.values(), Decimal(0))
-        poids, lots = defaultdict(Decimal), {}
-        for r in reservations:
-            if proprietaire and r.lot.bien.proprietaire_id != proprietaire.pk:
+        if reservations:
+            poids_de = {r.pk: abs(r.net or r.montant_brut) or Decimal(1) for r in reservations}
+            elements = [(r.lot, r.arrivee if regles else ligne.date, poids_de[r.pk]) for r in reservations]
+        else:
+            lot = lot_par_defaut(ligne)
+            if lot is None:
                 continue
-            mois = r.arrivee if regles else ligne.date
+            mois = (ligne.date.replace(day=1) - timedelta(days=1)) if regles else ligne.date
+            elements = [(lot, mois, Decimal(1))]
+        total_poids = sum((e[2] for e in elements), Decimal(0))
+        poids, lots = defaultdict(Decimal), {}
+        for lot, mois, w in elements:
+            if proprietaire and lot.bien.proprietaire_id != proprietaire.pk:
+                continue
             if mois.year != annee:
                 continue
-            lots[r.lot_id] = r.lot
-            poids[(r.lot_id, mois.month)] += poids_de[r.pk]
+            lots[lot.pk] = lot
+            poids[(lot.pk, mois.month)] += w
         if not poids:
             continue
         cles = sorted(poids)
