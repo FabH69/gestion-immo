@@ -46,7 +46,7 @@
 {% if lignes %}
 <table class="bq-table bq-releve"><thead><tr><th>{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<label class="bq-coche-tout" title="Cocher ou décocher toutes les lignes sûres"><input type="checkbox" class="js-sures-tout" checked> </label>{% endif %}Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
 {% for l in lignes %}<tr id="ligne-{{ l.pk }}">
-  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}<b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
+  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "aucune" and not l.verrouillee %}<input type="checkbox" class="js-groupe bq-coche" name="lignes" value="{{ l.pk }}" form="form-groupe" data-montant="{{ l.montant|stringformat:'s' }}" data-libelle="{{ l.date|date:'d/m/Y' }} {{ l.libelle|truncatechars:60 }}" title="Cocher pour choisir la même chose pour plusieurs lignes" aria-label="Cocher pour un choix groupé"> {% endif %}<b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
   <td class="m {% if l.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if l.montant > 0 %}+{% endif %}{{ l.montant|euros:2 }}</td>
   <td>{% if l.statut != "a_traiter" %}
     <div class="bq-prop">{% if l.erreur %}<p class="bq-erreur">⚠️ Pas enregistrée : {{ l.erreur }}</p>{% endif %}<b>{{ l.get_nature_display }}</b>
@@ -69,8 +69,8 @@
       {% if l.prop.parts %}<span class="pourquoi">{% for e, p in l.prop.parts %}{{ e.periode|date:"m/Y" }} : {{ p|euros:2 }}{% if not forloop.last %} · {% endif %}{% endfor %}</span>{% endif %}
       {% if peut_modifier and not l.verrouillee %}<div class="boutons">
         {% if l.prop.validable %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button bq-recu" name="action" value="valider">✓ Valider</button></form>{% endif %}
-        {% if peut_modifier and l.joindre and not l.verrouillee %}<form method="post" enctype="multipart/form-data" class="bq-joindre">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><input type="hidden" name="action" value="joindre">{% if l.statut == "a_traiter" and biens|length > 1 %}<select name="bien" title="Bien de la dépense créée si la ligne n'est pas une facture déjà saisie"><option value="">bien…</option>{% for b in biens %}<option value="{{ b.pk }}"{% if b == l.prop.bien %} selected{% endif %}>{{ b }}</option>{% endfor %}</select>{% endif %}<label class="button" title="{% if l.statut == 'a_traiter' %}Crée la dépense (montant et date du relevé, fournisseur lu dans le PDF) avec la pièce jointe{% else %}Joint le fichier à la facture de cette ligne{% endif %}">📎 Joindre la pièce<input type="file" name="piece" accept=".pdf,.xml,image/*" onchange="this.form.submit()"></label></form>{% endif %}
         {% include "patrimoine/releve_changer.html" with action="choisir" %}
+        {% if peut_modifier and l.joindre and not l.verrouillee %}<button type="button" class="button bq-trombone js-ouvrir-choix" data-fenetre="choix-{{ l.pk }}-choisir" data-cible="piece" title="Joindre la pièce : crée la dépense (montant et date du relevé, fournisseur lu dans le PDF)" aria-label="Joindre la pièce">📎</button>{% endif %}
       </div>{% endif %}
     </div>
   {% endif %}</td>
@@ -78,6 +78,29 @@
 <datalist id="chantiers-en-cours">{% for c in chantiers_en_cours %}<option value="{{ c }}">{% endfor %}</datalist>
 {% else %}<p class="bq-intro" style="margin:6px 0">Aucune ligne ici.{% if onglet == "a_verifier" and nb_sures %} Les {{ nb_sures }} lignes sûres sont dans l'onglet « Sûres ».{% endif %}</p>{% endif %}
 </div>
+{# choix groupé : lignes « Rien trouvé » cochées, une même réponse pour toutes #}{% if peut_modifier and choix_groupe %}<div class="bq-pied bq-pied-groupe" hidden><span class="js-groupe-texte"></span><span class="espace"></span><button type="button" class="lien-discret js-groupe-decocher" style="color:#fff">Tout décocher</button><button type="button" class="button js-groupe-ouvrir">Choisir pour ces lignes…</button></div>
+<dialog class="bq-fenetre bq-changer bq-fenetre-groupe" id="choix-groupe" aria-labelledby="titre-groupe">
+  <div class="bq-f-tete"><h2 id="titre-groupe">Que représentent ces lignes ?</h2><button type="button" class="bq-f-fermer js-fermer-choix" aria-label="Fermer">✕</button>
+    <div class="bq-f-recap"><div><b class="js-groupe-titre"></b><ul class="bq-f-liste js-groupe-liste"></ul></div><b class="js-groupe-total"></b></div></div>
+  <form method="post" id="form-groupe" class="bq-f-corps">{% csrf_token %}<input type="hidden" name="action" value="choisir_plusieurs">
+    <p class="bq-f-etape">1 · C'est… <span class="pourquoi" style="text-transform:none;letter-spacing:0;font-weight:400">(le même choix pour chaque ligne)</span></p>
+    <div class="bq-tuiles" role="group" aria-label="C'est…"></div>
+    <p class="bq-f-etape bq-f-etape2">2 · Précisez</p>
+    <div class="grille">
+      <div><label>C'est…</label><select name="nature"><option value="ignore">à ignorer (hors gestion)</option><option value="depense" data-debit>une dépense à créer</option><option value="pret" data-debit>une échéance de prêt</option><option value="tresorerie">un mouvement de trésorerie (associé)</option></select></div>
+      <div data-pour="depense"><label>Bien <b class="oblig">*</b></label><select name="bien" class="bq-bien-depense" data-requis><option value="">–</option>{% for b in biens %}<option value="{{ b.pk }}" data-famille="{{ b.famille_depense }}"{% if biens|length == 1 %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>
+      <div data-pour="depense"><label>Catégorie <b class="oblig">*</b></label><select name="rubrique" class="bq-categorie" data-requis><option value="">– à préciser –</option>{% for f, titre, choix in categories_depense %}<optgroup label="{{ titre }}" data-famille="{{ f }}">{% for code, libelle in choix %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+      <div data-pour="depense"><label>Fournisseur</label><input type="text" name="fournisseur" placeholder="libellé de chaque ligne si vide"></div>
+      <div data-pour="pret"><label>Prêt <b class="oblig">*</b></label><select name="pret" data-requis><option value="">–</option>{% for p in prets %}<option value="{{ p.pk }}"{% if prets|length == 1 %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+      <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label>{% if associes %}<select name="associe" data-requis><option value="">–</option>{% for a in associes %}<option value="{{ a }}"{% if associes|length == 1 %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>{% else %}<input type="text" name="associe" placeholder="nom de l'associé" data-requis>{% endif %}</div>
+    </div>
+    <p class="pourquoi bq-aide" data-pour="ignore">Chaque ligne cochée est rangée « à ignorer » : ni recette, ni charge.</p>
+    <p class="pourquoi bq-aide" data-pour="depense">Une dépense est créée <b>pour chaque ligne</b>, à son montant et à sa date, dans le bien et la catégorie choisis. Les PDF se joignent ensuite ligne par ligne avec 📎.</p>
+    <p class="pourquoi bq-aide" data-pour="pret">Chaque ligne sert de preuve de paiement d'une échéance de ce prêt : rien n'est créé.</p>
+    <p class="pourquoi bq-aide" data-pour="tresorerie">Apports (entrées) ou remboursements (sorties) en compte courant de cet associé : jamais dans les déclarations.</p>
+  </form>
+  <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-choix">Annuler</button><button class="button js-groupe-valider" type="submit" form="form-groupe">✓ Enregistrer pour ces lignes</button></div>
+</dialog>{% endif %}
 {# barre « Valider les lignes sûres » : seulement là où les lignes sûres sont affichées (onglets Sûres et Toutes) #}{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<form method="post" class="bq-pied" id="form-sures">{% csrf_token %}<input type="hidden" name="choix" value="1"><span class="js-sures-texte">{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }} sur {{ nb_sures }}</span><span class="espace"></span><button class="button js-sures-bouton" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }}</button></form>{% endif %}
 {% if comptes_courants %}<div class="bq-carte" style="margin-top:14px"><h2>Comptes courants d'associés – {{ compte.proprietaire }} <a class="button" style="float:right" href="{% url 'comptes_courants' compte.proprietaire_id %}">Voir le détail</a></h2>
 <p class="bq-regle">Apports et remboursements validés depuis les relevés : jamais une recette ni une charge.</p>
@@ -172,5 +195,99 @@ document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
   bloc.addEventListener("input", calculer);
   calculer();
 });
+/* Fenêtre « Choisir » : s'ouvre au clic, tuiles « C'est… » avec icône, pièce à glisser */
+(function () {
+  var ICONES = {loyer: "🏠", vente: "🤝", avoir: "↩️", facture: "🧾", pret: "🏦", depense: "➕", acompte_immo: "🏗️", tresorerie: "👤",
+    virement: "🔁", depot: "🔐", agence: "🏢", lcd: "🛏️", conciergerie: "🧹", ignore: "🚫"};
+  var COURTS = {loyer: "Un loyer", vente: "Virement du notaire (vente)", avoir: "Remboursement d'un avoir", facture: "Facture déjà saisie",
+    pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Associé (compte courant)",
+    virement: "Vers / depuis un autre compte", agence: "Acompte de l'agence", lcd: "Versement Airbnb / Booking",
+    conciergerie: "Reversement conciergerie", ignore: "À ignorer"};
+  document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {
+    var f = d.querySelector("form.bq-f-corps"), nature = f && f.querySelector("select[name=nature]"), tuiles = d.querySelector(".bq-tuiles");
+    if (nature && tuiles) {
+      nature.closest("div").hidden = true;  // la liste reste dans le formulaire, les tuiles la pilotent
+      Array.prototype.forEach.call(nature.options, function (o) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "bq-tuile"; b.dataset.valeur = o.value; b.title = o.textContent;
+        var court = COURTS[o.value] || o.textContent;
+        if (o.value === "depot") court = o.textContent.indexOf("rendu") >= 0 ? "Dépôt rendu au locataire" : "Dépôt de garantie encaissé";
+        b.innerHTML = "<i aria-hidden=\"true\">" + (ICONES[o.value] || "•") + "</i>";
+        b.appendChild(document.createTextNode(court));
+        b.addEventListener("click", function () { nature.value = o.value; nature.dispatchEvent(new Event("change")); });
+        tuiles.appendChild(b);
+      });
+      function marquer() {
+        tuiles.querySelectorAll(".bq-tuile").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.valeur === nature.value ? "true" : "false"); });
+      }
+      nature.addEventListener("change", marquer); marquer();
+    }
+    // le bien choisi pour la dépense sert aussi à la pièce jointe
+    var bienChoix = f && f.querySelector(".bq-bien-depense"), bienPiece = d.querySelector(".bq-f-piece-bien");
+    if (bienChoix && bienPiece) bienChoix.addEventListener("change", function () { if (bienChoix.value) bienPiece.value = bienChoix.value; });
+    // glisser le PDF sur la zone de la pièce
+    var zone = d.querySelector(".bq-f-piece");
+    if (zone) {
+      ["dragenter", "dragover"].forEach(function (t) { zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add("survol"); }); });
+      zone.addEventListener("dragleave", function () { zone.classList.remove("survol"); });
+      zone.addEventListener("drop", function (e) {
+        e.preventDefault(); zone.classList.remove("survol");
+        var champ = zone.querySelector("input[type=file]");
+        if (e.dataTransfer.files.length) { champ.files = e.dataTransfer.files; zone.submit(); }
+      });
+    }
+    d.querySelectorAll(".js-fermer-choix").forEach(function (b) { b.addEventListener("click", function () { d.close(); }); });
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });  // clic à côté de la fenêtre
+    if (d.hasAttribute("data-ouvrir") && d.showModal) d.showModal();
+  });
+  document.querySelectorAll(".js-ouvrir-choix").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var d = document.getElementById(b.dataset.fenetre);
+      if (!d) return;
+      if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+      if (b.dataset.cible === "piece") { var z = d.querySelector(".bq-f-piece"); if (z) { z.scrollIntoView({block: "center"}); z.classList.add("survol"); setTimeout(function () { z.classList.remove("survol"); }, 1200); } }
+    });
+  });
+})();
+/* Choix groupé : barre en bas dès qu'une ligne « Rien trouvé » est cochée, fenêtre avec la liste et le total */
+(function () {
+  var cases = Array.prototype.slice.call(document.querySelectorAll(".js-groupe")), barre = document.querySelector(".bq-pied-groupe");
+  var d = document.getElementById("choix-groupe");
+  if (!cases.length || !barre || !d) return;
+  function euros(x) { return (x > 0 ? "+" : "−") + Math.abs(x).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " €"; }
+  function cochees() { return cases.filter(function (c) { return c.checked; }); }
+  function majour() {
+    var c = cochees(), n = c.length;
+    barre.hidden = !n;
+    document.body.classList.toggle("bq-groupe-actif", n > 0);  // place pour la barre fixe sur téléphone
+    barre.querySelector(".js-groupe-texte").textContent = n + " ligne" + (n > 1 ? "s" : "") + " « Rien trouvé » cochée" + (n > 1 ? "s" : "");
+    barre.querySelector(".js-groupe-ouvrir").textContent = "Choisir pour " + (n > 1 ? "ces " + n + " lignes…" : "cette ligne…");
+  }
+  cases.forEach(function (c) { c.addEventListener("change", majour); });
+  barre.querySelector(".js-groupe-decocher").addEventListener("click", function () { cases.forEach(function (c) { c.checked = false; }); majour(); });
+  barre.querySelector(".js-groupe-ouvrir").addEventListener("click", function () {
+    var c = cochees(), total = 0, credit = false, liste = d.querySelector(".js-groupe-liste");
+    liste.innerHTML = "";
+    c.forEach(function (x) {
+      var m = parseFloat(x.dataset.montant), li = document.createElement("li");
+      total += m; credit = credit || m > 0;
+      li.textContent = x.dataset.libelle + " · " + euros(m);
+      liste.appendChild(li);
+    });
+    d.querySelector(".js-groupe-titre").textContent = c.length + " ligne" + (c.length > 1 ? "s" : "") + " cochée" + (c.length > 1 ? "s" : "");
+    d.querySelector(".js-groupe-total").textContent = euros(total);
+    d.querySelector(".js-groupe-total").className = "js-groupe-total " + (total > 0 ? "bq-credit" : "bq-debit");
+    d.querySelector(".js-groupe-valider").textContent = "✓ Enregistrer pour " + (c.length > 1 ? "ces " + c.length + " lignes" : "cette ligne");
+    // dépense et prêt : seulement de l'argent sorti
+    var nature = d.querySelector("select[name=nature]");
+    d.querySelectorAll(".bq-tuile").forEach(function (t) {
+      var o = nature.querySelector("option[value=" + t.dataset.valeur + "]");
+      t.hidden = credit && o.hasAttribute("data-debit");
+    });
+    if (credit && nature.selectedOptions[0].hasAttribute("data-debit")) { nature.value = "ignore"; nature.dispatchEvent(new Event("change")); }
+    d.showModal();
+  });
+  majour();
+})();
 </script>
 {% endblock %}

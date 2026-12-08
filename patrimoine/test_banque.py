@@ -1196,7 +1196,7 @@ class ReversementConciergerieTests(Base):
         l.refresh_from_db()
         self.assertEqual(l.statut, "a_traiter")
         self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
-        self.assertContains(r, '<details class="bq-changer" open>')
+        self.assertContains(r, 'class="bq-fenetre bq-changer" id="choix-%s-choisir" aria-labelledby="titre-%s-choisir" data-ouvrir>' % (l.pk, l.pk))
         self.assertContains(r, 'name="mois_conciergerie" value="2026-10"')
         r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
             "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": ""}, follow=True)
