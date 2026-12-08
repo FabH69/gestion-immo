@@ -135,3 +135,28 @@ class AffecterVieilleAvanceTests(VieuxVirementTests):
         self.assertEqual(self.echeance(self.garage, 10).statut, Echeance.Statut.A_PAYER)  # octobre 2026 pas touché
         v.refresh_from_db()
         self.assertEqual(v.avance, D("65"))
+
+
+class MoisReglesALaMainTests(VieuxVirementTests):
+    """330 € le 06/05/2025 = janvier à avril 2025 (65 €) + 70 € en mai : 5 € payés en trop."""
+
+    def test_changer_avec_mois_regles_cree_les_loyers_manquants(self):
+        l = self.ligne("VIR FABRICE JOHANNEL", "330", date(2025, 5, 6))
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "choisir", "ligne": l.pk, "nature": "loyer", "bail": self.garage.pk,
+                              "mois_du": "2025-01", "mois_au": "2025-05"}, follow=True)
+        self.assertEqual(r.status_code, 200)
+        l.refresh_from_db()
+        self.assertEqual(l.statut, LigneReleve.Statut.RAPPROCHEE)
+        loyers = Echeance.objects.filter(bail=self.garage, periode__year=2025).order_by("periode")
+        self.assertEqual([(e.periode.month, e.statut) for e in loyers], [(m, Echeance.Statut.PAYE) for m in range(1, 6)])
+        self.assertEqual(l.versement.avance, D("5"))
+        self.assertEqual(self.echeance(self.garage, 10).statut, Echeance.Statut.A_PAYER)  # 2026 pas touché
+
+    def test_mois_hors_bail_refuse(self):
+        from . import rapprochement as r
+
+        l = self.ligne("VIR FABRICE JOHANNEL", "130", date(2025, 5, 6))
+        p, erreur = r.loyers_des_mois(l, self.garage, "2020-01", "2020-02")
+        self.assertIsNone(p)
+        self.assertIn("en dehors des dates du bail", erreur)
