@@ -248,3 +248,97 @@ class RecapAgenceTests(Base):
         r = self.client.get("/admin/patrimoine/agencegestion/")
         self.assertContains(r, "Rue des Tilleuls")
         self.assertContains(r, f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/")
+
+
+class RepriseAnneePasseeTests(Base):
+    """Bien confié à l'agence depuis longtemps mais suivi après coup : loyers 2025 absents ou payés par les acomptes."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/"
+
+    def test_loyers_absents_preremplis_comme_l_annee_en_cours(self):
+        # 2025 repris après coup : le bail courait mais aucun loyer n'avait été créé dans l'appli
+        Echeance.objects.filter(bail=self.bail).delete()
+        self.assertEqual(len(ag.loyers_manquants(self.agence, self.proprio, 2025)), 12)
+        r = self.client.get(self.url)
+        self.assertContains(r, "12 mois sans loyer dans l'appli")
+        self.assertContains(r, f'name="nouveau-{self.bail.pk}-2025-03" value="750.00"')
+        self.assertEqual(r.context["bilan"].loyers, D("9000"))  # prérempli avec le loyer dû, comme en 2026
+        self.assertFalse(Echeance.objects.filter(bail=self.bail).exists())  # rien de créé à l'affichage
+        data = {f"nouveau-{self.bail.pk}-2025-{m:02d}": "750" for m in range(1, 13)}
+        data.update({"nb_charges": 0, f"nouveau-{self.bail.pk}-2025-04": "0"})
+        self.client.post(self.url, data)
+        self.assertEqual(Echeance.objects.filter(bail=self.bail, statut=Echeance.Statut.PAYE).count(), 11)
+        avril = self.e(4)
+        self.assertEqual((avril.statut, avril.ligne_recap_agence.montant), (Echeance.Statut.A_PAYER, D("0")))
+        self.assertEqual(Versement.objects.get(paiements__echeance=self.e(3)).mode, "agence")
+        self.assertEqual(ag.loyers_manquants(self.agence, self.proprio, 2025), [])
+        self.assertEqual(ag.encaisser_loyers_agence(date(2026, 1, 1)), 0)  # le 0 du récap n'est pas ré-encaissé
+        # le bien géré en direct n'est pas concerné
+        self.assertEqual(Echeance.objects.filter(bail=self.bail_direct).count(), 12)
+
+    def test_loyers_absents_seulement_sur_les_mois_echus(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        mois = [m for _, m in ag.loyers_manquants(self.agence, self.proprio, 2025, aujourdhui=date(2025, 6, 15))]
+        self.assertEqual(mois, [date(2025, m, 1) for m in range(1, 7)])
+
+    def test_loyer_absent_avec_historique_pas_compte_deux_fois(self):
+        from .models import EncaissementHistorique
+        Echeance.objects.filter(bail=self.bail, periode=date(2025, 2, 1)).delete()
+        EncaissementHistorique.objects.create(lot=self.bail.lot, mois=date(2025, 2, 1), montant=D("750"))
+        r = self.client.get(self.url)
+        self.assertContains(r, "suivi repris : 750,00")
+        data = {f"loyer-{e.pk}": "750" for e in Echeance.objects.filter(bail=self.bail)}
+        data.update({"nb_charges": 0, f"nouveau-{self.bail.pk}-2025-02": "750"})
+        self.client.post(self.url, data)
+        fevrier = [l for l in loyers_detailles(self.bien, 2025) if l["date"].month == 2]
+        self.assertEqual(len(fevrier), 1)  # le paiement de l'agence remplace la ligne du suivi repris
+
+    def test_loyer_absent_annee_declaree_refuse(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))
+        data = {f"nouveau-{self.bail.pk}-2025-{m:02d}": "750" for m in range(1, 13)}
+        data["nb_charges"] = 0
+        r = self.client.post(self.url, data, follow=True)
+        self.assertContains(r, "Récap non appliqué")
+        self.assertFalse(Echeance.objects.filter(bail=self.bail).exists())
+
+    def test_agence_depuis_limite_la_creation(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        self.bien.agence_depuis = date(2025, 9, 1)
+        self.bien.save()
+        self.assertEqual([m.month for _, m in ag.loyers_manquants(self.agence, self.proprio, 2025)], [9, 10, 11, 12])
+
+    def test_acompte_saisi_comme_loyer_redevient_acompte(self):
+        # mars 2025 : le virement de l'agence (680 € nets) a été rapproché comme loyer avant le réglage de l'agence
+        mars = self.e(3)
+        l = self.ligne("VIR AG DU PARC", "680", date(2025, 3, 20))
+        v = Versement.objects.create(bail=self.bail, date=l.date, montant=D("680"), mode="virement")
+        v.repartir([(mars, D("680"))])
+        l.versement, l.nature, l.statut, l.cree = v, "loyer", LigneReleve.Statut.RAPPROCHEE, True
+        l.save()
+        r = self.client.get(self.url)
+        self.assertContains(r, "Déjà réglé : virement du 20/03/2025")
+        self.assertContains(r, f'name="remplacer-{mars.pk}" value="1" checked')
+        data = {f"loyer-{e.pk}": "750" for e in Echeance.objects.filter(bail=self.bail)}
+        data.update({"nb_charges": 0, f"remplacer-{mars.pk}": "1"})
+        self.client.post(self.url, data)
+        l.refresh_from_db()
+        self.assertEqual((l.nature, l.agence, l.versement), ("agence", self.agence, None))
+        self.assertFalse(Versement.objects.filter(pk=v.pk).exists())
+        mars.refresh_from_db()
+        self.assertEqual((mars.statut, mars.montant_paye), (Echeance.Statut.PAYE, D("750")))
+        self.assertEqual(Versement.objects.get(paiements__echeance=mars).mode, "agence")
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2025), (D("680"), 1))
+
+    def test_paiement_du_locataire_garde_si_decoche(self):
+        mai = self.e(5)
+        Versement.objects.create(bail=self.bail, date=date(2025, 5, 5), montant=D("750"), mode="cheque").repartir([(mai, D("750"))])
+        r = self.client.get(self.url)
+        self.assertContains(r, f'name="remplacer-{mai.pk}" value="1">')  # pas coché : aucun lien avec l'agence
+        data = {f"loyer-{e.pk}": "750" for e in Echeance.objects.filter(bail=self.bail)}
+        data["nb_charges"] = 0
+        self.client.post(self.url, data)
+        self.assertEqual(Versement.objects.get(paiements__echeance=mai).mode, "cheque")
+        self.assertEqual(self.e(5).montant_paye, D("750"))  # pas de double encaissement
