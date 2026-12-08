@@ -17,8 +17,9 @@ for ancien in patrimoine/models.py patrimoine/views.py patrimoine/admin.py; do
 done
 echo "1/5 Installation des bibliothèques (quelques minutes)…"
 [ -d "$VENV" ] || $PYTHON -m venv "$VENV"
-"$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -r requirements.txt
+"$VENV/bin/pip" install -q --no-cache-dir --upgrade pip
+"$VENV/bin/pip" install -q --no-cache-dir -r requirements.txt
+rm -rf "$HOME/.cache/pip"  # quota disque PythonAnywhere : pas de cache de téléchargement
 
 [ -f "$SECRET" ] || "$VENV/bin/python" -c "import secrets; print(secrets.token_urlsafe(50))" > "$SECRET"
 chmod 600 "$SECRET"
