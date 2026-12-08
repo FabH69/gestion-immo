@@ -1141,6 +1141,20 @@ class ReversementConciergerieTests(Base):
         rapprochement.appliquer(a_traiter, self.proposer(a_traiter))
         self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("812.40"))
 
+    def test_logement_en_conciergerie_sans_net_des_plateformes(self):
+        """Logement confié à la conciergerie : l'état montre ce qu'elle verse, pas le net versé par Airbnb / Booking."""
+        from .etats import loyers_encaisses
+        from .models import ReservationLCD
+
+        airbnb = LigneReleve.objects.create(compte=self.compte, date=date(2026, 10, 5), libelle="AIRBNB PAYMENTS", montant=D("280.00"),
+                                            empreinte="airbnb-net", statut="rapprochee", nature="lcd")
+        ReservationLCD.objects.filter(reference="HM1").update(ligne_releve=airbnb)
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("280.00"))  # sans conciergerie : le net de la plateforme
+        self.ligne("VIR CONCIERGERIE SAONE VALLEE", "350.00", date(2026, 11, 6))
+        etat = loyers_encaisses(2026)
+        self.assertEqual(etat["total"]["total"], D("350.00"))
+        self.assertEqual(etat["total"]["mois"][9:11], [0, D("350.00")])
+
     def test_versement_airbnb_reparti_entre_deux_logements(self):
         from .etats import versements_courte_duree
         from .models import ReservationLCD
