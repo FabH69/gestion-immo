@@ -160,3 +160,24 @@ class MoisReglesALaMainTests(VieuxVirementTests):
         p, erreur = r.loyers_des_mois(l, self.garage, "2020-01", "2020-02")
         self.assertIsNone(p)
         self.assertIn("en dehors des dates du bail", erreur)
+
+
+class RepriseJohannel330Tests(VieuxVirementTests):
+    """donnees/maj_johannel_330.py : lancé par la mise à jour, règle janvier à mai 2025 avec la ligne du 06/05/2025."""
+
+    def lancer(self):
+        from pathlib import Path
+        from django.conf import settings
+        exec(open(Path(settings.BASE_DIR) / "donnees" / "maj_johannel_330.py", encoding="utf-8").read(), {"__name__": "maj"})
+
+    def test_regle_janvier_a_mai_2025(self):
+        l = self.ligne("VIR FABRICE JOHANNEL", "330", date(2025, 5, 6))
+        self.lancer()
+        l.refresh_from_db()
+        self.assertEqual(l.statut, LigneReleve.Statut.RAPPROCHEE)
+        for m in range(1, 6):
+            self.assertEqual(Echeance.objects.get(bail=self.garage, periode=date(2025, m, 1)).statut, Echeance.Statut.PAYE)
+        self.assertEqual(l.versement.avance, D("5"))
+        self.assertEqual(self.echeance(self.garage, 10).statut, Echeance.Statut.A_PAYER)
+        self.lancer()  # deuxième passage : rien de plus
+        self.assertEqual(Versement.objects.filter(date=date(2025, 5, 6)).count(), 1)
