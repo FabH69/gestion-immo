@@ -712,7 +712,7 @@ class CandidatureEtGarantTests(TestCase):
         page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
         self.assertIn("690 € charges comprises", page)
         self.assertIn('name="piece-visale"', page)
-        self.assertIn("Attestation Visale", page)
+        self.assertIn("Votre visa ou attestation Visale", page)
         self.assertIn('name="piece-caf"', page)
         self.assertIn("Attestation ou simulation CAF", page)
         self.assertNotIn("650 €", page)
@@ -804,6 +804,86 @@ class CandidatureEtGarantTests(TestCase):
         self.client.post("/admin/patrimoine/candidature/", {"action": "delete_selected", "post": "yes", "_selected_action": [c.pk]})
         self.assertFalse(Candidature.objects.filter(pk=c.pk).exists())
 
+    def test_visale_numero_validite_montant_et_document(self):
+        """Garantie Visale : n° de visa, date de validité, loyer maximum et document obligatoires, repris dans le bail."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, type_garantie="visale")
+        url = f"/candidature/{c.jeton}/"
+        page = self.client.get(url).content.decode()
+        self.assertIn('name="visale_numero"', page)
+        self.assertIn('name="visale_validite"', page)
+        self.assertIn('name="visale_montant_max"', page)
+        self.assertEqual(page.count('name="piece-visale"'), 1)  # dans le bloc Visale, plus dans la liste des justificatifs
+        base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000", "situation": "cdi",
+                "revenus_mensuels": "2400", "consentement": "on"}
+        r = self.client.post(url, base)
+        self.assertContains(r, "Ce champ est obligatoire")
+        self.assertContains(r, "Joignez votre visa")
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            r = self.client.post(url, {**base, "visale_numero": "V123456789", "visale_validite": "2027-03-31",
+                                       "visale_montant_max": "800", "piece-visale": [SimpleUploadedFile("visa.pdf", b"%PDF")]})
+            self.assertContains(r, "Merci Léa")
+        c.refresh_from_db()
+        self.assertEqual((c.visale_numero, c.visale_validite, c.visale_montant_max), ("V123456789", date(2027, 3, 31), 800))
+        self.assertEqual(c.pieces.filter(type="visale").count(), 1)
+        self.assertEqual(c.detail_visale, "Visa n° V123456789, valable jusqu'au 31/03/2027, loyer max 800 €")
+        self.assertEqual(c.valeurs_bail(Locataire.objects.create(nom="Durand"))["detail_garantie"], c.detail_visale)
+        # avec un garant : les champs Visale ne sont pas demandés
+        g = Candidature.objects.create(lot=self.lot, type_garantie="garant")
+        r = self.client.post(f"/candidature/{g.jeton}/", {**base, "garant_lien": "père", "garant_revenus": "3000",
+                                                          "garant_profession": "Comptable"})
+        self.assertContains(r, "Merci Léa")
+
+    def test_message_de_confirmation_apres_retenir(self):
+        """« Retenir » ouvre le message de confirmation pré-rempli (nom, adresse, début, dépôt = 1 mois HC, IBAN du compte
+        du bien, assurance), modifiable, puis envoyé ; avec un garant, il demande ses éléments via le lien de la 2e étape."""
+        from django.core import mail
+        from django.test import override_settings
+
+        from .models import Candidature, CompteBancaire, ParametresMail
+
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien")
+        bien = self.lot.bien
+        bien.adresse, bien.code_postal, bien.ville = "12 rue des Lilas", "69004", "Lyon"
+        bien.save()
+        autre_bien = Bien.objects.create(proprietaire=bien.proprietaire, nom="Autre", adresse="2 rue", code_postal="69001", ville="Lyon")
+        CompteBancaire.objects.create(proprietaire=bien.proprietaire, nom="Autre compte", iban="FR7600000000000000000000001").biens.add(autre_bien)
+        CompteBancaire.objects.create(proprietaire=bien.proprietaire, nom="Compte Lilas", iban="FR7612345678901234567890123").biens.add(bien)
+        Annonce.objects.create(lot=self.lot, loyer_cc=Decimal("750"), charges=Decimal("50"), disponible_le=date(2027, 1, 15))
+        c = Candidature.objects.create(lot=self.lot, statut="recue", civilite="M.", prenom="Paul", nom="Martin",
+                                       email="paul@example.com", type_garantie="garant")
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/confirmation/")
+        self.assertEqual(len(mail.outbox), 0)  # rien ne part sans relecture
+        texte = self.client.get(r["Location"]).context["texte"]
+        for attendu in ("Bonjour Monsieur Martin", "situé 12 rue des Lilas, 69004 Lyon", "date de début au 15/01/2027",
+                        "1 mois de loyer hors charges, soit 700 €", "FR76 1234 5678 9012 3456 7890 123",
+                        "assurance habitation du logement à partir du 15/01/2027", "éléments de votre garant",
+                        f"http://testserver/candidature/{c.jeton}/bail/"):
+            self.assertIn(attendu, texte)
+        with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/confirmation/",
+                                 {"email": "paul@example.com", "objet": "Votre candidature", "texte": texte + "\nPS : modifié"})
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/change/")
+        self.assertEqual((mail.outbox[-1].to, mail.outbox[-1].subject), (["paul@example.com"], "Votre candidature"))
+        self.assertIn("PS : modifié", mail.outbox[-1].body)
+        c.refresh_from_db()
+        self.assertTrue(c.confirmation_envoyee_le)
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Message de confirmation envoyé le")
+        # sans garant : pas de demande d'éléments du garant
+        c.type_garantie = "visale"
+        c.save()
+        texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
+        self.assertNotIn("votre garant", texte)
+        self.assertIn("état civil", texte)
+
     def test_retenir_puis_creer_le_bail(self):
         from urllib.parse import parse_qs, urlparse
 
@@ -821,15 +901,16 @@ class CandidatureEtGarantTests(TestCase):
         self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Retenir ce candidat")
         # 1. retenir : statut, autres candidatures, tâche ; pas encore de locataire
         r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
-        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/change/")
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/confirmation/")
         c.refresh_from_db()
         autre.refresh_from_db()
         self.assertEqual((c.statut, autre.statut), ("retenue", "refusee"))
         self.assertFalse(Locataire.objects.filter(nom="Durand").exists())
         self.assertTrue(changement.taches.get(libelle__startswith="Étudier les dossiers").faite)
-        fiche = self.client.get(r["Location"]).content.decode()
+        fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn(f"/candidature/{c.jeton}/bail/", fiche)
         self.assertIn("Créer le bail sans attendre", fiche)
+        self.assertIn("Préparer le message de confirmation", fiche)
         # 2. le candidat complète la 2e étape (l'ancien lien y mène)
         self.client.logout()
         self.assertRedirects(self.client.get(f"/candidature/{c.jeton}/"), f"/candidature/{c.jeton}/bail/")
@@ -906,12 +987,16 @@ class CandidatureEtGarantTests(TestCase):
             self.assertEqual(c.revenus_mensuels, 2600)
             self.assertEqual(sorted(c.pieces.values_list("type", flat=True)), ["impots", "salaires"])
             self.assertTrue(mail.outbox[-1].subject.startswith("Dossier mis à jour"))
-            # retenu : 2e lien envoyé automatiquement
+            # retenu : message de confirmation relu puis envoyé, avec le lien des éléments du garant
             self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
-            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+            r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/", follow=True)
+            self.assertContains(r, "éléments de votre garant")
+            texte = r.context["texte"]
+            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/confirmation/",
+                             {"email": "lea@example.com", "objet": "Retenu", "texte": texte})
             self.assertEqual(mail.outbox[-1].to, ["lea@example.com"])
             self.assertIn(f"/candidature/{c.jeton}/bail/", mail.outbox[-1].body)
-            self.assertIn("Compléter mon dossier de bail", mail.outbox[-1].alternatives[0][0])
+            self.assertIn(f'href="http://testserver/candidature/{c.jeton}/bail/"', mail.outbox[-1].alternatives[0][0])
             self.client.logout()
             bail_url = f"{url}bail/"
             page = self.client.get(bail_url).content.decode()
@@ -1897,7 +1982,7 @@ class JustificatifsEtMailsTests(TestCase):
         lot = Lot.objects.create(bien=bien, designation="Apt 3")
         ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="abcd efgh ijkl mnop", nom_expediteur="Fabien")
         self.assertEqual(ParametresMail.objects.get().mot_de_passe, "abcdefghijklmnop")
-        c = Candidature.objects.create(lot=lot, type_garantie="visale", email="lea@example.com")
+        c = Candidature.objects.create(lot=lot, type_garantie="aucune", email="lea@example.com")
         base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "06", "adresse_rue": "3 rue",
                 "adresse_code_postal": "69003", "adresse_ville": "Lyon", "situation": "cdi", "revenus_mensuels": "2400",
                 "consentement": "on", "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0", "garants-MIN_NUM_FORMS": "0",
