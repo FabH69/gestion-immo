@@ -33,7 +33,7 @@ def retirer(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("patrimoine", "0131_fusion_0130"),
+        ("patrimoine", "0133_candidature_visale_faite"),
     ]
 
     operations = [migrations.RunPython(retirer, migrations.RunPython.noop)]
