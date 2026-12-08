@@ -608,18 +608,19 @@ class VersementAdmin(admin.ModelAdmin):
     @admin.action(description="Affecter aux loyers impayés (du plus ancien au plus récent)")
     def affecter_avance(self, request, queryset):
         """La partie d'un paiement reçu qui ne règle encore aucun loyer (avance) règle les loyers impayés de son bail,
-        du plus ancien au plus récent. Aperçu avant de valider."""
+        du plus ancien au plus récent, jamais plus d'un an après la date du paiement (un virement de 2025 ne règle pas
+        2026). Aperçu avant de valider."""
         propositions = []
         for v in queryset.filter(annule=False).select_related("bail__lot__bien").order_by("date", "pk"):
             avance = v.avance
             if avance > 0:
-                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, avance) if p > 0]
+                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, avance, jusqu_au=v.date, mois_max=12) if p > 0]
                 if parts:
                     propositions.append((v, avance, parts))
         if request.POST.get("appliquer"):
             n = 0
             for v, avance, _ in propositions:
-                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, v.avance) if p > 0]  # recalcul : un paiement précédent a pu régler un loyer
+                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, v.avance, jusqu_au=v.date, mois_max=12) if p > 0]  # recalcul : un paiement précédent a pu régler un loyer
                 v.repartir(parts)
                 n += len(parts)
             self.message_user(request, f"{n} loyer(s) réglé(s) avec les paiements reçus cochés.", messages.SUCCESS)

@@ -119,3 +119,19 @@ class VieuxVirementTests(Base):
         v.refresh_from_db()
         self.assertEqual(v.avance, D("130"))
         self.assertTrue(Paiement.objects.filter(pk=recent.pk).exists())
+
+
+class AffecterVieilleAvanceTests(VieuxVirementTests):
+    def test_affecter_ne_regle_que_l_annee_du_virement(self):
+        from django.contrib.auth.models import User
+
+        e = Echeance.objects.create(bail=self.garage, periode=date(2025, 12, 1), loyer_hc=D("65"), charges=D("0"),
+                                    date_exigibilite=date(2025, 12, 1))
+        v = Versement.objects.create(bail=self.garage, date=date(2025, 9, 16), montant=D("130"))
+        self.client.force_login(User.objects.filter(is_superuser=True).first())
+        self.client.post("/admin/patrimoine/versement/", {"action": "affecter_avance", "_selected_action": [v.pk], "appliquer": "1"})
+        e.refresh_from_db()
+        self.assertEqual(e.statut, Echeance.Statut.PAYE)
+        self.assertEqual(self.echeance(self.garage, 10).statut, Echeance.Statut.A_PAYER)  # octobre 2026 pas touché
+        v.refresh_from_db()
+        self.assertEqual(v.avance, D("65"))

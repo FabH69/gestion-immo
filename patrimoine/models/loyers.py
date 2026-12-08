@@ -259,7 +259,7 @@ class Versement(models.Model):
                                           justification=f"Part du paiement du {self.date:%d/%m/%Y}")
 
     @staticmethod
-    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None, jusqu_au=None):
+    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None, jusqu_au=None, mois_max=2):
         """[(loyer, part)] : le montant couvre d'abord le loyer choisi (bouton « Encaisser » d'une ligne), puis le loyer
         non soldé le plus ancien, puis le suivant… jusqu_au : date du virement (relevé), pas de loyer plus de 2 mois après."""
         from decimal import Decimal
@@ -268,7 +268,7 @@ class Versement(models.Model):
         echeances = list(bail.echeances.exclude(statut=Echeance.Statut.PAYE).order_by("periode", "nature"))
         if jusqu_au is not None:
             limite = jusqu_au.replace(day=1)
-            for _ in range(2):
+            for _ in range(mois_max):
                 limite = (limite.replace(day=28) + timedelta(days=4)).replace(day=1)
             echeances = [e for e in echeances if e.periode <= limite]
         if priorite is not None:
