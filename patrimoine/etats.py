@@ -19,7 +19,9 @@ def versements_courte_duree(annee, proprietaire=None, regles=False):
     Renvoie des (lot, mois, montant). Lot : celui des réservations rapprochées du virement (réparti au prorata si
     plusieurs logements) ; sans réservation, le logement en courte durée du bien de la ligne ou des biens du compte.
     Mois : celui du virement (encaissements) ; vue « loyers réglés » : mois d'arrivée des séjours, ou à défaut le mois
-    précédant le virement (la conciergerie reverse le mois écoulé)."""
+    précédant le virement (la conciergerie reverse le mois écoulé).
+    Logement dont la conciergerie a versé quelque chose dans l'année : seuls ses versements comptent, les virements
+    Airbnb / Booking de ce logement sont laissés de côté (montant versé par la conciergerie, pas net des plateformes)."""
     from datetime import timedelta
 
     from django.db.models import Q
@@ -51,6 +53,7 @@ def versements_courte_duree(annee, proprietaire=None, regles=False):
 
     resultat = []
     for ligne in lignes:
+        conciergerie = ligne.nature == "conciergerie" or "CONCIERG" in ligne.texte
         reservations = list(ligne.reservations_lcd.all())
         if reservations:
             poids_de = {r.pk: abs(r.net or r.montant_brut) or Decimal(1) for r in reservations}
@@ -80,8 +83,10 @@ def versements_courte_duree(annee, proprietaire=None, regles=False):
             else:
                 part = (ligne.montant * poids[(lot_id, mois)] / total_poids).quantize(CENTIME, ROUND_HALF_UP)
                 a_repartir -= part
-            resultat.append((lots[lot_id], mois, part))
-    return resultat
+            resultat.append((lots[lot_id], mois, part, conciergerie))
+    # logement confié à une conciergerie : seul compte ce qu'elle verse, pas le net des plateformes (Airbnb, Booking)
+    geres = {lot.pk for lot, _, _, c in resultat if c}
+    return [(lot, mois, part) for lot, mois, part, c in resultat if c or lot.pk not in geres]
 
 
 def _ajouter(cible, source):
