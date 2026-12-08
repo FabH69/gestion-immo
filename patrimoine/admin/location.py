@@ -430,9 +430,13 @@ class BailForm(forms.ModelForm):
         if not self.instance.pk and debut <= date.today() and len(fermes) == len(autres):
             texte += (f" En enregistrant, ce bail sera terminé le {debut - timedelta(days=1):%d/%m/%Y} (veille de l'entrée) : "
                       "vérifiez que c'est le bon logement.")
+        elif all(b.date_fin for b in autres):
+            fin_max = max(b.date_fin for b in autres)
+            texte += (f" Le locataire en place part le {fin_max:%d/%m/%Y} : choisissez une date d'entrée à partir du "
+                      f"{fin_max + timedelta(days=1):%d/%m/%Y}. Colocation : ajoutez le locataire dans le bail existant.")
         else:
             texte += (" Colocation : ajoutez le locataire dans le bail existant plutôt que d'en créer un second. Départ du "
-                      "locataire en place : mettez d'abord la date de fin de son bail.")
+                      "locataire en place : déclarez son départ (Changement de locataire), la date de fin de son bail suivra.")
         self.add_error("lot", texte + " Pour enregistrer malgré tout, cochez « Enregistrer quand même ».")
 
 

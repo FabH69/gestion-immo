@@ -1458,10 +1458,10 @@ class FicheLocataireTests(TestCase):
         self.assertEqual(loc.adresse_actuelle, "5 rue Neuve\n69003 Lyon")
         self.assertTrue(Rappel.objects.filter(titre__contains="Visale").exists())
         tache.refresh_from_db()
-        tache.faite = False  # décochée : le bail est rouvert
+        tache.faite = False  # décochée : le bail est rouvert, sa fin reste le départ prévu
         tache.save()
         bail.refresh_from_db()
-        self.assertEqual((bail.actif, bail.date_fin), (True, None))
+        self.assertEqual((bail.actif, bail.date_fin), (True, date(2026, 11, 15)))
 
     def test_colocataire_qui_part(self):
         a, b = Locataire.objects.create(nom="A"), Locataire.objects.create(nom="B")
