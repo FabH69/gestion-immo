@@ -240,3 +240,59 @@ class RegleMontantAnneeTests(_Base):
         r = self.client.post(url, donnees)
         self.assertEqual(r.status_code, 302, getattr(r, "context", None) and [f.errors for f in r.context["inline_admin_formsets"][0].formset])
         self.assertFalse(RegleRapprochement.objects.exists())
+
+
+class DupliquerRegleTests(_Base):
+    """Case « Dupliquer » sur la fiche du compte : copie complète de la règle, juste sous l'originale."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = f"/admin/patrimoine/comptebancaire/{self.compte.pk}/change/"
+        self.regle = RegleRapprochement.objects.create(compte=self.compte, motif="ACM", montant=D("-32.10"), annee=2026,
+                                                       action=A.DEPENSE, bien=self.lmnp, rubrique="pno", fournisseur="ACM")
+        RegleRapprochement.objects.create(compte=self.compte, motif="ZZZ", action=A.IGNORER)
+        RegleRapprochement.objects.create(compte=self.compte, motif="AAA", action=A.IGNORER)
+
+    def donnees(self, **coches):
+        d = {"proprietaire": self.proprio.pk, "nom": "Compte perso", "banque": "Banque fictive", "mode": "releve", "actif": "on",
+             "regles-TOTAL_FORMS": 3, "regles-INITIAL_FORMS": 3}
+        for i, r in enumerate(RegleRapprochement.objects.order_by("motif", "pk")):
+            d.update({f"regles-{i}-id": r.pk, f"regles-{i}-compte": self.compte.pk, f"regles-{i}-motif": r.motif,
+                      f"regles-{i}-action": r.action, f"regles-{i}-bien": r.bien_id or "", f"regles-{i}-rubrique": r.rubrique,
+                      f"regles-{i}-montant": r.montant or "", f"regles-{i}-annee": r.annee or "",
+                      f"regles-{i}-fournisseur": r.fournisseur})
+        d.update(coches)
+        return d
+
+    def test_case_dupliquer_affichee(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, 'name="regles-0-dupliquer"')
+
+    def test_copie_complete_juste_sous_l_originale(self):
+        r = self.client.post(self.url, self.donnees(**{"regles-1-dupliquer": "on"}), follow=True)
+        self.assertContains(r, "Règle « ACM » dupliquée")
+        copies = RegleRapprochement.objects.filter(motif="ACM").order_by("pk")
+        self.assertEqual(copies.count(), 2)
+        champs = ["compte_id", "motif", "montant", "annee", "action", "bien_id", "rubrique", "fournisseur", "bail_id", "pret_id",
+                  "associe", "compte_lie_id"]
+        self.assertEqual([getattr(copies[1], c) for c in champs], [getattr(copies[0], c) for c in champs])
+        r = self.client.get(self.url)
+        self.assertEqual([f.instance.motif for f in r.context["inline_admin_formsets"][0].formset.forms], ["AAA", "ACM", "ACM", "ZZZ"])
+        self.assertEqual(r.context["inline_admin_formsets"][0].formset.forms[1].instance, self.regle)
+
+    def test_supprimer_l_emporte_et_sans_case_rien(self):
+        self.client.post(self.url, self.donnees(**{"regles-1-dupliquer": "on", "regles-1-DELETE": "on"}))
+        self.assertFalse(RegleRapprochement.objects.filter(motif="ACM").exists())
+        self.client.post(self.url, self.donnees())
+        self.assertEqual(RegleRapprochement.objects.count(), 2)
+
+    def test_copie_modifiable_ensuite(self):
+        self.client.post(self.url, self.donnees(**{"regles-1-dupliquer": "on"}))
+        d = self.donnees()
+        d.update({"regles-TOTAL_FORMS": 4, "regles-INITIAL_FORMS": 4, "regles-2-bien": self.nu.pk, "regles-2-rubrique": "",
+                  "regles-2-montant": "-28.00"})
+        d["regles-2-action"] = "ignorer"
+        r = self.client.post(self.url, d)
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(RegleRapprochement.objects.get(pk=self.regle.pk).montant, D("-32.10"))
+        self.assertTrue(RegleRapprochement.objects.filter(motif="ACM", montant=D("-28.00"), action=A.IGNORER).exists())
