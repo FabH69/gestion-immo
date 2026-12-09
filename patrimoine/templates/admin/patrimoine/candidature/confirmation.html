@@ -12,7 +12,7 @@
 {% block content %}
 <form method="post" id="form-confirmation">{% csrf_token %}
 <div class="carte">
-  <p class="aide" style="margin-top:0">Message pré-rempli avec le nom du candidat, l'adresse du logement, la date de début, le dépôt de garantie, l'IBAN du compte du bien et la date d'assurance{% if avec_garant %}, ainsi que le lien pour compléter les éléments du garant{% else %}, ainsi que le lien pour compléter son dossier de bail{% endif %}. Modifiez-le librement avant de l'envoyer.</p>
+  <p class="aide" style="margin-top:0">Message pré-rempli avec le nom du candidat, l'adresse du logement, la date de début, le dépôt de garantie (l'IBAN est à transmettre séparément), la date d'assurance, la signature (avec « représentant de la SCI … » pour une société){% if avec_garant %}, ainsi que le lien pour compléter les éléments du garant et son état civil complet{% else %}, ainsi que le lien pour compléter son état civil complet{% endif %}. Modifiez-le librement avant de l'envoyer.</p>
   {% if manque %}<p class="manque">À compléter dans le texte (« [à préciser] ») : {{ manque|join:", " }}.</p>{% endif %}
   <label for="email">À</label>
   <input type="email" id="email" name="email" value="{{ email }}" required>

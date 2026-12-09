@@ -841,8 +841,8 @@ class CandidatureEtGarantTests(TestCase):
         self.assertContains(r, "Merci Léa")
 
     def test_message_de_confirmation_apres_retenir(self):
-        """« Retenir » ouvre le message de confirmation pré-rempli (nom, adresse, début, dépôt = 1 mois HC, IBAN du compte
-        du bien, assurance), modifiable, puis envoyé ; avec un garant, il demande ses éléments via le lien de la 2e étape."""
+        """« Retenir » ouvre le message de confirmation pré-rempli (nom, adresse, début, dépôt = 1 mois HC, IBAN transmis à part,
+        assurance, signature de la SCI), modifiable, puis envoyé ; avec un garant, il demande ses éléments via le lien de la 2e étape."""
         from django.core import mail
         from django.test import override_settings
 
@@ -863,11 +863,28 @@ class CandidatureEtGarantTests(TestCase):
         self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/confirmation/")
         self.assertEqual(len(mail.outbox), 0)  # rien ne part sans relecture
         texte = self.client.get(r["Location"]).context["texte"]
-        for attendu in ("Bonjour Monsieur Martin", "situé 12 rue des Lilas, 69004 Lyon", "date de début au 15/01/2027",
-                        "1 mois de loyer hors charges, soit 700 €", "FR76 1234 5678 9012 3456 7890 123",
-                        "assurance habitation du logement à partir du 15/01/2027", "éléments de votre garant",
-                        f"http://testserver/candidature/{c.jeton}/bail/"):
-            self.assertIn(attendu, texte)
+        bien.proprietaire.nom, bien.proprietaire.type = "SCI ALFAB", "sci_ir"
+        bien.proprietaire.save()
+        texte = self.client.get(r["Location"]).context["texte"]
+        attendu = (
+            "Monsieur MARTIN,\n\n"
+            "J'ai le plaisir de vous informer que votre candidature a été retenue pour la location du logement situé "
+            "12 rue des Lilas, 69004 Lyon.\n\n"
+            "Je vous propose de rédiger le bail avec une date de début au 15/01/2027 et de vous l'envoyer pour signature électronique.\n\n"
+            "Dès la signature, je vous remercie :\n"
+            "- de virer le dépôt de garantie, égal à 1 mois de loyer hors charges, soit 700 €, sur le compte IBAN que je vais "
+            "vous transmettre séparément ;\n"
+            "- de me transmettre une attestation d'assurance habitation du logement à partir du 15/01/2027.\n\n"
+            "Pour préparer le bail, merci de compléter en ligne les éléments de votre garant (identité, adresse, pièce d'identité), "
+            "ainsi que votre état civil complet.\n\n"
+            "Vous trouverez ci-dessous le lien pour compléter les éléments demandés:\n"
+            f"http://testserver/candidature/{c.jeton}/bail/\n\n"
+            "Merci de me confirmer que tout est en ordre de votre côté avant que je vous envoie l'ensemble des documents. "
+            "N'hésitez pas à revenir vers moi si vous avez des questions.\n\n"
+            "Bien cordialement.\n\nFabien\nreprésentant de la SCI ALFAB")
+        self.assertEqual(texte, attendu)
+        self.assertNotIn("FR76", texte)  # l'IBAN est transmis séparément
+        self.assertNotContains(self.client.get(r["Location"]), "IBAN du compte du bien")
         with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
             r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/confirmation/",
                                  {"email": "paul@example.com", "objet": "Votre candidature", "texte": texte + "\nPS : modifié"})
@@ -882,7 +899,12 @@ class CandidatureEtGarantTests(TestCase):
         c.save()
         texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
         self.assertNotIn("votre garant", texte)
-        self.assertIn("état civil", texte)
+        self.assertIn("Pour préparer le bail, merci de compléter en ligne votre état civil complet.", texte)
+        # personne physique : signature sans « représentant de »
+        bien.proprietaire.type = "nom_propre"
+        bien.proprietaire.save()
+        texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
+        self.assertTrue(texte.endswith("Bien cordialement.\n\nFabien"))
 
     def test_retenir_puis_creer_le_bail(self):
         from urllib.parse import parse_qs, urlparse
