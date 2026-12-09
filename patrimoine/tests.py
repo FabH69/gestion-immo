@@ -731,6 +731,50 @@ class CandidatureEtGarantTests(TestCase):
         fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn('name="loyer_cc"', fiche)
 
+    def test_taux_effort_revenus_du_foyer(self):
+        """Revenus de l'autre titulaire demandés dès l'étape 1 et ajoutés au calcul du taux d'effort."""
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Léa", nom="Durand", loyer_cc=900,
+                                       revenus_mensuels=2000, aides_logement=100)
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 40)  # (900 - 100) / 2000
+        c.cotitulaire_revenus = 1200
+        c.save()
+        self.assertEqual(c.revenus_foyer, 3200)
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 25)  # (900 - 100) / 3200
+        page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
+        self.assertIn('name="cotitulaire_revenus"', page)
+        self.assertIn("revenus du foyer", page)
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        liste = self.client.get("/admin/patrimoine/candidature/").content.decode()
+        self.assertIn("3200 € <span", liste)
+        self.assertIn("(2000 + 1200)", liste)
+        self.assertIn("25 %", liste)
+
+    def test_garant_trois_fois_le_loyer(self):
+        """Garant : vert si ses revenus atteignent 3 fois le loyer charges comprises, rouge sinon."""
+        from .models import Candidature, GarantCandidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Léa", nom="Durand", loyer_cc=800,
+                                       revenus_mensuels=2000, type_garantie="garant", garant_revenus=2000)
+        self.assertEqual(c.garant_multiple(c.loyer_affiche), 2.5)
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        liste = self.client.get("/admin/patrimoine/candidature/").content.decode()
+        self.assertIn("arant ≥ 3 × le loyer", liste)
+        self.assertIn("✘ 2,5 × le loyer", liste)
+        # 2e étape : les revenus détaillés des garants remplacent le total de la 1re étape
+        for revenus in (1500, 1200):
+            GarantCandidature.objects.create(candidature=c, nom="Durand", prenom="Paul", date_naissance=date(1960, 1, 1),
+                                             lieu_naissance="Lyon", adresse_rue="1 rue", code_postal="69000", ville="Lyon",
+                                             revenus_mensuels=revenus, piece_identite_numero="X1")
+        fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
+        self.assertIn("✔ 3,4 × le loyer", fiche)
+        # sans garant : rien à contrôler
+        c.type_garantie = "visale"
+        c.save()
+        self.assertIsNone(c.garant_multiple(c.loyer_affiche))
+        self.assertNotIn("× le loyer", self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode())
+
     def test_nom_candidat_des_l_ajout(self):
         """Le nom saisi à l'ajout identifie la candidature dans la liste, pré-remplit le formulaire et le « Bonjour » du mail."""
         from . import mails
