@@ -855,12 +855,36 @@ def _recoder_regle(request, regle):
         messages.success(request, texte + ".")
 
 
+class RegleInlineForm(RegleRapprochementForm):
+    """Sur la fiche du compte : case « Dupliquer » à côté de « Supprimer » (copie créée à l'enregistrement)."""
+    dupliquer = forms.BooleanField(
+        label="dupliquer", required=False,
+        help_text="À l'enregistrement, une copie de la règle (mêmes champs, catégorie et bien compris) est ajoutée juste "
+                  "en dessous, pour la modifier.")
+
+
+def _dupliquer_regles(request, formset):
+    """Copie chaque règle cochée « Dupliquer » (pas celles cochées « Supprimer »), juste après l'originale."""
+    supprimees = set(formset.deleted_forms)
+    for f in formset.forms:
+        if f in supprimees or not f.instance.pk or not f.cleaned_data.get("dupliquer"):
+            continue
+        copie = RegleRapprochement.objects.get(pk=f.instance.pk)
+        copie.pk = None
+        copie.save()
+        messages.success(request, f"Règle « {copie.motif} » dupliquée : la copie est juste en dessous, modifiez-la.")
+
+
 class RegleRapprochementInline(admin.TabularInline):
     model = RegleRapprochement
-    form = RegleRapprochementForm
+    form = RegleInlineForm
     extra = 0
     fk_name = "compte"
-    fields = ["motif", "montant", "annee", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur"]
+    fields = ["motif", "montant", "annee", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur",
+              "dupliquer"]
+
+    def get_queryset(self, request):  # une copie (même libellé) juste sous l'originale
+        return super().get_queryset(request).order_by("motif", "pk")
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     class Media:
@@ -998,6 +1022,7 @@ class CompteBancaireAdmin(admin.ModelAdmin):
             for f in formset.forms:
                 if f.instance.pk and f.has_changed() and {"rubrique", "bien"} & set(f.changed_data):
                     _recoder_regle(request, f.instance)
+            _dupliquer_regles(request, formset)
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("proprietaire").prefetch_related("biens")
