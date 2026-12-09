@@ -307,14 +307,13 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
                     if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
-                                      "locataire", "consentement", "confirmation_envoyee_le", *anciens}]
-        haut = ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]
+                                      "locataire", "consentement", "confirmation_envoyee_le", "retenue_le", "relance_le", *anciens}]
+        # statut, dates et boutons de suite : dans la colonne « Suivi du dossier » (gabarit candidature/change_form.html)
+        haut = ["lot", "loyer_cc", "lien_a_envoyer", "taux_effort"]
         if obj.type_garantie == "garant":
-            haut.insert(haut.index("taux_effort") + 1, "garant_3_fois")
-        if obj.statut == Candidature.Statut.RETENUE:
-            haut.insert(5, "complete_le")
-            if obj.type_garantie == "visale":
-                haut.insert(6, "visale_faite_le")
+            haut.append("garant_3_fois")
+        if obj.statut == Candidature.Statut.RETENUE and obj.type_garantie == "visale":
+            haut.append("visale_faite_le")  # date corrigible à la main (le bouton « C'est fait » met celle du jour)
         return [
             (None, {"fields": haut}),
             ("Réponses du candidat", {"fields": reponses}),
@@ -403,6 +402,94 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         self.request_courante = request
         return super().get_form(request, obj, **kwargs)
 
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj is not None:
+            context["suivi"] = self.suivi_dossier(request, obj)
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def suivi_dossier(self, request, obj):
+        """Étapes du dossier (colonne « Suivi du dossier ») : ce qui est fait avec sa date, l'étape en cours en orange
+        avec ses boutons, les étapes à venir en gris."""
+        from .. import mails
+
+        S = Candidature.Statut
+        retenue = obj.statut == S.RETENUE
+        ici = reverse("admin:patrimoine_candidature_change", args=[obj.pk])
+        bouton = lambda url, texte, principal=False, confirmer="": format_html(
+            '<button type="submit" class="button{}" formaction="{}" formnovalidate{}>{}</button>',
+            " default" if principal else "", url,
+            format_html(' onclick="return confirm(\'{}\')"', confirmer) if confirmer else "", texte)
+        lien = lambda url, texte, principal=False: format_html('<a class="button{}" href="{}">{}</a>', " default" if principal else "", url, texte)
+        etapes = []
+
+        def etape(cle, titre, icone, fait, quand=None, detail="", actions=(), attente=""):
+            etapes.append({"cle": cle, "titre": titre, "icone": icone, "fait": fait, "quand": quand, "detail": detail,
+                           "actions": mark_safe(" ".join(str(a) for a in actions)), "attente": attente})
+
+        etape("lien", "Lien créé", "✉️", True, obj.cree_le, "Lien personnel du formulaire de candidature")
+        taux = obj.taux_effort(obj.loyer_affiche)
+        etape("recue", "Dossier reçu", "📥", bool(obj.recue_le), obj.recue_le,
+              "1re étape remplie" + (f" · taux d'effort {taux} %" if taux is not None else ""))
+        if obj.statut == S.REFUSEE:
+            etape("refusee", "Non retenu", "✖️", True, None, "Une autre candidature a été retenue pour ce logement, ou ce dossier a été écarté.")
+            return self._suivi_final(etapes, obj)
+        etape("retenue", "Candidat retenu", "⭐", retenue, obj.retenue_le,
+              "Statut passé à « Retenue »" if retenue else "Les autres candidatures du logement passeront en « non retenue »",
+              [bouton(reverse("admin:patrimoine_candidature_retenir", args=[obj.pk]), "Retenir ce candidat", True,
+                      "Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue ». Vous relirez "
+                      "ensuite le message de confirmation avant de l\\'envoyer.")] if obj.statut == S.RECUE else ())
+        lien_conf = reverse("admin:patrimoine_candidature_confirmation", args=[obj.pk])
+        etape("confirmation", "Confirmation envoyée", "📨", bool(obj.confirmation_envoyee_le), obj.confirmation_envoyee_le,
+              "Mail avec l'adresse, la date d'entrée, le dépôt, le RIB et le lien du dossier de bail",
+              [lien(lien_conf, "Revoir le message")] if obj.confirmation_envoyee_le else
+              [lien(lien_conf, "Préparer le message de confirmation", True)] if retenue else ())
+        actions, attente = [], ""
+        if retenue and not obj.complete_le:
+            url = mails.lien_candidature(obj, request)
+            if ParametresMail.objects.filter(pk=1).exists():
+                actions.append(bouton(reverse("envoyer_lien_candidature", args=[obj.pk]), "Relancer le candidat", True,
+                                      "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
+            else:
+                mailto = f"mailto:{obj.email}?subject={quote(mails.objet_invitation(obj))}&body={quote(mails.texte_invitation(obj, url))}"
+                actions.append(lien(mailto, "Relancer le candidat", True))
+            actions.append(format_html('<button type="button" class="button copier-lien" data-lien="{}">Copier le lien</button>', url))
+            depuis = obj.relance_le or obj.confirmation_envoyee_le or obj.retenue_le
+            if depuis:
+                jours = (timezone.localdate() - timezone.localtime(depuis).date()).days
+                attente = ("Relancé" if obj.relance_le else "En attente du candidat") + (
+                    " aujourd'hui" if jours == 0 else " hier" if jours == 1 else f" depuis {jours} jours")
+            else:
+                attente = "En attente du candidat"
+        etape("complet", "Dossier de bail complété", "📝", bool(obj.complete_le), obj.complete_le,
+              "2e étape : état civil, adresse, garants, assurance, RIB", actions, attente)
+        if obj.type_garantie == "visale":
+            etape("visale", "Contrat Visale complété", "🛡️", bool(obj.visale_faite_le), obj.visale_faite_le,
+                  "Sur visale.fr, avant la signature du bail",
+                  [bouton(reverse("visale_faite", args=[obj.pk]) + "?next=" + quote(ici), "C'est fait", False,
+                          "Le contrat Visale est bien complété sur visale.fr ?")] if retenue and not obj.visale_faite_le else ())
+        creer = reverse("creer_bail_candidature", args=[obj.pk])
+        if obj.locataire_id:
+            detail = format_html('Locataire : <a href="{}">{}</a>', reverse("admin:patrimoine_locataire_change", args=[obj.locataire_id]), obj.locataire)
+            actions = [bouton(creer, "Rouvrir le bail pré-rempli")]
+        else:
+            detail = "Le locataire et le bail sont créés depuis le dossier, à vérifier avant d'enregistrer"
+            actions = ([bouton(creer, "Créer le bail", True)] if obj.complete_le else
+                       [bouton(creer, "Créer le bail sans attendre", False,
+                               "Le candidat n\\'a pas encore complété son dossier de bail. Créer le bail quand même ?")]) if retenue else []
+        etape("bail", "Bail créé", "🔑", bool(obj.locataire_id), None, detail, actions)
+        return self._suivi_final(etapes, obj)
+
+    @staticmethod
+    def _suivi_final(etapes, obj):
+        courante = next((e for e in etapes if not e["fait"]), None)
+        for e in etapes:
+            e["etat"] = "faite" if e["fait"] else ("courante" if e is courante else "a-venir")
+            e["avec_heure"] = hasattr(e["quand"], "hour")  # visale_faite_le n'est qu'une date
+            if e["avec_heure"]:
+                e["quand"] = timezone.localtime(e["quand"])
+        return {"etapes": etapes, "faites": sum(e["fait"] for e in etapes), "total": len(etapes), "statut": obj.get_statut_display(),
+                "refusee": obj.statut == Candidature.Statut.REFUSEE}
+
     def response_add(self, request, obj, post_url_continue=None):
         return redirect("admin:patrimoine_candidature_change", obj.pk)
 
@@ -454,8 +541,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                 return redirect("admin:patrimoine_candidature_change", pk)
             else:
                 messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
-        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose()),
-                                 ("IBAN du compte du bien", c.iban_depot())] if not v]
+        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose())]
+                 if not v]
         return render(request, "admin/patrimoine/candidature/confirmation.html", {
             **self.admin_site.each_context(request), "title": "Message de confirmation au candidat retenu", "opts": self.model._meta,
             "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": envoi_possible, "manque": manque,

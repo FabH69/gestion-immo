@@ -286,6 +286,8 @@ class Candidature(models.Model):
     visale_montant_max = models.DecimalField("Visale : loyer maximum garanti (€ charges comprises)", max_digits=10, decimal_places=2,
                                              null=True, blank=True)
     confirmation_envoyee_le = models.DateTimeField("message de confirmation envoyé le", null=True, blank=True, editable=False)
+    retenue_le = models.DateTimeField("retenue le", null=True, blank=True, editable=False)
+    relance_le = models.DateTimeField("dernière relance du dossier de bail le", null=True, blank=True, editable=False)
     garant_nom = models.CharField("garant : nom et prénom", max_length=200, blank=True)
     garant_lien = models.CharField("garant : lien", max_length=100, blank=True)
     garant_email = models.EmailField("garant : e-mail", blank=True)
@@ -451,8 +453,11 @@ class Candidature(models.Model):
     def retenir(self):
         """Dossier retenu (1re étape) : statut « Retenue », autres candidatures du logement non retenues,
         tâche « choisir le locataire » cochée. Le locataire sera créé avec le bail, après la seconde étape."""
+        from django.utils import timezone
+
         self.statut = self.Statut.RETENUE
-        self.save(update_fields=["statut"])
+        self.retenue_le = timezone.now()
+        self.save(update_fields=["statut", "retenue_le"])
         Candidature.objects.filter(lot=self.lot, statut__in=[self.Statut.ENVOYEE, self.Statut.RECUE]).exclude(pk=self.pk) \
             .update(statut=self.Statut.REFUSEE)
         for t in Tache.objects.filter(changement__lot=self.lot, changement__termine=False, faite=False,

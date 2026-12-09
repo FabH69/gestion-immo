@@ -248,6 +248,11 @@ def envoyer_lien_candidature(request, pk):
     elif mails.envoyer([email], mails.objet_invitation(c),
                        mails.texte_invitation(c, lien := mails.lien_candidature(c, request)),
                        html=mails.html_invitation(c, lien)):
+        if c.statut == Candidature.Statut.RETENUE and c.confirmation_envoyee_le:
+            from django.utils import timezone
+
+            c.relance_le = timezone.now()  # « Relancer le candidat » du suivi du dossier
+            c.save(update_fields=["relance_le"])
         messages.success(request, f"Lien envoyé à {email}.")
     else:
         messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")

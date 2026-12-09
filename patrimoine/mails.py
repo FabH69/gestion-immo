@@ -115,40 +115,58 @@ def objet_confirmation(candidature):
     return f"Votre candidature est retenue – {candidature.lot.designation}"
 
 
+def _qualite_signataire(proprietaire):
+    """« représentant de la SCI ALFAB » quand le bien appartient à une société ; rien pour une personne physique."""
+    if not proprietaire or proprietaire.type == proprietaire.Type.NOM_PROPRE:
+        return ""
+    nom = proprietaire.nom.strip()
+    forme = {"sci_ir": "SCI", "sci_is": "SCI", "sarl_famille": "SARL"}.get(proprietaire.type)
+    if forme and not nom.upper().startswith(forme):
+        nom = f"{forme} {nom}"
+    for f in ("SCI", "SARL", "SAS", "SA "):
+        if nom.upper().startswith(f):
+            return f"représentant de la {nom}"
+    return f"représentant de {nom}"
+
+
 def texte_confirmation(candidature, url):
-    """Message au candidat retenu, pré-rempli (nom, adresse du bien, début du bail, dépôt, IBAN, assurance) et modifiable
-    avant l'envoi. Avec un garant, il demande en plus de compléter l'identité du garant via le lien de la 2e étape."""
+    """Message au candidat retenu, pré-rempli (civilité et nom, adresse du bien, début du bail, dépôt, assurance) et
+    modifiable avant l'envoi. L'IBAN n'y figure pas : il est transmis séparément. Avec un garant, il demande en plus de
+    compléter les éléments du garant via le lien de la 2e étape ; l'état civil complet est demandé dans tous les cas."""
     c = candidature
     bien = c.lot.bien
     a_preciser = "[à préciser]"
     titre = {"M.": "Monsieur", "Mme": "Madame"}.get(c.civilite)
-    bonjour = f"Bonjour {titre} {c.nom}," if titre and c.nom else (f"Bonjour {c.prenom} {c.nom}".rstrip() + ",")
+    nom = (c.nom or "").upper()
+    if titre and nom:
+        appel = f"{titre} {nom},"
+    else:
+        appel = (" ".join(x for x in [c.prenom, nom] if x) or "Madame, Monsieur") + ","
     adresse = ", ".join(x for x in [bien.adresse, f"{bien.code_postal} {bien.ville}".strip()] if x) or a_preciser
     debut = c.date_debut_proposee()
     debut = f"{debut:%d/%m/%Y}" if debut else a_preciser
     depot = c.depot_propose()
     hc = c.loyer_hc_propose()
     mois = round(depot / hc) if depot and hc else (2 if c.lot.meuble else 1)
-    iban = c.iban_depot() or a_preciser
     if c.type_garantie == "garant":
-        lien = ("Pour préparer le bail, merci de compléter en ligne les éléments de votre garant (identité, adresse, "
-                "pièce d'identité), ainsi que votre état civil :")
+        elements = ("Pour préparer le bail, merci de compléter en ligne les éléments de votre garant (identité, adresse, "
+                    "pièce d'identité), ainsi que votre état civil complet.")
     else:
-        lien = "Pour préparer le bail, merci de compléter en ligne votre état civil et votre adresse actuelle :"
-    signature = _signature()
-    return (f"{bonjour}\n\n"
-            f"J'ai le plaisir de vous informer que votre candidature a été retenue pour la location du logement situé {adresse}"
-            f" ({c.lot.designation}).\n\n"
-            f"Je vous propose de rédiger le bail avec une date de début au {debut}. "
-            "Le bail vous sera transmis pour signature électronique.\n\n"
-            "Après la signature, je vous remercie :\n"
+        elements = "Pour préparer le bail, merci de compléter en ligne votre état civil complet."
+    signature = "\n".join(x for x in [_signature(), _qualite_signataire(bien.proprietaire)] if x)
+    return (f"{appel}\n\n"
+            f"J'ai le plaisir de vous informer que votre candidature a été retenue pour la location du logement situé {adresse}.\n\n"
+            f"Je vous propose de rédiger le bail avec une date de début au {debut} et de vous l'envoyer pour signature "
+            "électronique.\n\n"
+            "Dès la signature, je vous remercie :\n"
             f"- de virer le dépôt de garantie, égal à {mois} mois de loyer hors charges, soit {_montant(depot) if depot else a_preciser}, "
-            f"sur le compte IBAN {iban} ;\n"
+            "sur le compte IBAN que je vais vous transmettre séparément ;\n"
             f"- de me transmettre une attestation d'assurance habitation du logement à partir du {debut}.\n\n"
-            f"{lien}\n{url}\n\n"
+            f"{elements}\n\n"
+            f"Vous trouverez ci-dessous le lien pour compléter les éléments demandés:\n{url}\n\n"
             "Merci de me confirmer que tout est en ordre de votre côté avant que je vous envoie l'ensemble des documents. "
             "N'hésitez pas à revenir vers moi si vous avez des questions.\n\n"
-            f"Bien cordialement,\n{signature}").rstrip()
+            f"Bien cordialement.\n\n{signature}").rstrip()
 
 
 def html_texte(texte):
