@@ -1,0 +1,36 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}{% if suivi %}<link rel="stylesheet" href="{% static 'patrimoine/suivi_candidature.css' %}">{% endif %}{% endblock %}
+{% block field_sets %}{% if suivi %}
+<div class="suivi-grille">
+  <div class="suivi-champs">{{ block.super }}</div>
+  <aside class="suivi-dossier" aria-label="Suivi du dossier">
+    <div class="suivi-entete"><h2>Suivi du dossier</h2><span class="suivi-statut{% if suivi.refusee %} refusee{% endif %}">{{ suivi.statut }}</span></div>
+    <p class="suivi-sous">{{ suivi.faites }} étape{{ suivi.faites|pluralize }} faite{{ suivi.faites|pluralize }} sur {{ suivi.total }}{% if not suivi.refusee and suivi.faites < suivi.total %} · la prochaine est en orange{% endif %}</p>
+    <ol class="suivi-etapes">
+    {% for e in suivi.etapes %}
+      <li class="suivi-etape {{ e.etat }}" data-etape="{{ e.cle }}">
+        <span class="suivi-ico" aria-hidden="true">{{ e.icone }}</span>
+        <div class="suivi-corps">
+          <div class="suivi-ligne"><b>{{ e.titre }}</b>
+            <span class="suivi-date">{% if e.quand %}{% if e.avec_heure %}{{ e.quand|date:"d/m/Y · H:i" }}{% else %}{{ e.quand|date:"d/m/Y" }}{% endif %}{% elif e.fait %}fait{% elif e.etat == "courante" %}en attente{% else %}à venir{% endif %}</span></div>
+          {% if e.detail %}<p>{{ e.detail }}</p>{% endif %}
+          {% if e.attente %}<div class="suivi-encart"><div>⏳ {{ e.attente }}</div>{{ e.actions }}</div>
+          {% elif e.actions %}<div class="suivi-actions">{{ e.actions }}</div>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+    </ol>
+  </aside>
+</div>
+<script>
+document.addEventListener("click", function (ev) {
+  var b = ev.target.closest(".copier-lien");
+  if (!b) return;
+  ev.preventDefault();
+  var lien = b.dataset.lien, fait = function () { var t = b.textContent; b.textContent = "Lien copié ✓"; setTimeout(function () { b.textContent = t; }, 1800); };
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(lien).then(fait); }
+  else { var z = document.createElement("textarea"); z.value = lien; document.body.appendChild(z); z.select(); document.execCommand("copy"); z.remove(); fait(); }
+});
+</script>
+{% else %}{{ block.super }}{% endif %}{% endblock %}
