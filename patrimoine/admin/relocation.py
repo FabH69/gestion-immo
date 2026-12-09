@@ -289,10 +289,10 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     date_hierarchy = "recue_le"
     navigation_par = "mois"
     inlines = [GarantCandidatureInline, CotitulaireCandidatureInline, PieceCandidatureInline]
-    list_display = ["candidat", "bien", "statut", "revenus_mensuels", "taux_effort", "type_garantie", "recue_le"]
+    list_display = ["candidat", "bien", "statut", "revenus", "taux_effort", "type_garantie", "garant_3_fois", "recue_le"]
     list_filter = ["statut", BienCandidatureFilter]
     list_select_related = ["lot__bien"]
-    readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "suite"]
+    readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "garant_3_fois", "suite"]
     actions = ["retenir", "refuser"]
 
     def get_fieldsets(self, request, obj=None):
@@ -309,6 +309,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                     if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
                                       "locataire", "consentement", "confirmation_envoyee_le", *anciens}]
         haut = ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]
+        if obj.type_garantie == "garant":
+            haut.insert(haut.index("taux_effort") + 1, "garant_3_fois")
         if obj.statut == Candidature.Statut.RETENUE:
             haut.insert(5, "complete_le")
             if obj.type_garantie == "visale":
@@ -333,6 +335,28 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     @admin.display(description="bien", ordering="lot__bien__nom")
     def bien(self, obj):
         return str(obj.lot)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("garants")
+
+    @admin.display(description="revenus du foyer", ordering="revenus_mensuels")
+    def revenus(self, obj):
+        total = obj.revenus_foyer
+        if total is None:
+            return "–"
+        if obj.cotitulaire_revenus:
+            return format_html('{} € <span style="color:#666">({} + {})</span>', f"{total:.0f}",
+                               f"{obj.revenus_mensuels or 0:.0f}", f"{obj.cotitulaire_revenus:.0f}")
+        return f"{total:.0f} €"
+
+    @admin.display(description="garant ≥ 3 × le loyer")
+    def garant_3_fois(self, obj):
+        fois = obj.garant_multiple(obj.loyer_affiche)
+        if fois is None:
+            return "–"
+        ok = fois >= 3
+        return format_html('<strong style="color:{}">{} {} × le loyer</strong>', "#2e7d32" if ok else "#c62828",
+                           "✔" if ok else "✘", f"{fois:.1f}".replace(".", ","))
 
     @admin.display(description="taux d'effort")
     def taux_effort(self, obj):

@@ -18,8 +18,8 @@ class CandidatureForm(forms.ModelForm):
         model = Candidature
         fields = [
             "civilite", "prenom", "nom", "email", "telephone",
-            "situation", "employeur", "revenus_mensuels", "aides_logement", "nb_occupants", "date_entree_souhaitee",
-            "type_garantie", "garant_lien", "garant_revenus", "garant_profession",
+            "situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement", "nb_occupants",
+            "date_entree_souhaitee", "type_garantie", "garant_lien", "garant_revenus", "garant_profession",
             "visale_numero", "visale_validite", "visale_montant_max", "message", "consentement",
         ]
         widgets = {

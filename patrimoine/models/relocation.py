@@ -271,6 +271,10 @@ class Candidature(models.Model):
     ])
     employeur = models.CharField(max_length=150, blank=True)
     revenus_mensuels = models.DecimalField("revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cotitulaire_revenus = models.DecimalField(
+        "revenus nets mensuels de l'autre titulaire du bail (€)", max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Conjoint ou colocataire qui signera aussi le bail. Laissez vide si vous louez seul. "
+                  "Le taux d'effort est calculé sur les revenus du foyer.")
     aides_logement = models.DecimalField("aides au logement (€ par mois)", max_digits=10, decimal_places=2, null=True, blank=True,
                                          help_text="APL ou ALS versée par la CAF, si vous en touchez (ou montant estimé par le simulateur CAF)")
     nb_occupants = models.PositiveSmallIntegerField("nombre d'occupants", null=True, blank=True)
@@ -321,11 +325,31 @@ class Candidature(models.Model):
         """Loyer charges comprises montré au candidat : celui saisi sur la candidature, sinon celui du lot."""
         return self.loyer_cc or self.lot.loyer_reference
 
-    def taux_effort(self, loyer_cc):
-        """Part du loyer, aides au logement déduites, dans les revenus du candidat (en %)."""
-        if not self.revenus_mensuels or not loyer_cc:
+    @property
+    def revenus_foyer(self):
+        """Revenus nets mensuels du candidat et de l'autre titulaire du bail (conjoint, colocataire)."""
+        if not self.revenus_mensuels and not self.cotitulaire_revenus:
             return None
-        return round(max(loyer_cc - (self.aides_logement or 0), 0) / self.revenus_mensuels * 100)
+        return (self.revenus_mensuels or 0) + (self.cotitulaire_revenus or 0)
+
+    def taux_effort(self, loyer_cc):
+        """Part du loyer, aides au logement déduites, dans les revenus du foyer (en %)."""
+        revenus = self.revenus_foyer
+        if not revenus or not loyer_cc:
+            return None
+        return round(max(loyer_cc - (self.aides_logement or 0), 0) / revenus * 100)
+
+    @property
+    def revenus_garants(self):
+        """Revenus nets mensuels des garants : ceux détaillés à la 2e étape, sinon le total donné à la 1re."""
+        detail = [g.revenus_mensuels for g in self.garants.all() if g.revenus_mensuels]
+        return sum(detail) if detail else self.garant_revenus
+
+    def garant_multiple(self, loyer_cc):
+        """Combien de fois le loyer charges comprises les garants gagnent (None sans garant ou sans revenus)."""
+        if self.type_garantie != "garant" or not loyer_cc or not self.revenus_garants:
+            return None
+        return self.revenus_garants / loyer_cc
 
     @property
     def adresse_complete(self):
