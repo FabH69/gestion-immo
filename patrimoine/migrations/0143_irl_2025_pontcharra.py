@@ -85,7 +85,7 @@ def renseigner(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("patrimoine", "0141_bail_garage_saint_genis_2025"),
+        ("patrimoine", "0142_candidature_revenus_cotitulaire"),
     ]
 
     operations = [
