@@ -430,8 +430,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                 return redirect("admin:patrimoine_candidature_change", pk)
             else:
                 messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
-        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose()),
-                                 ("IBAN du compte du bien", c.iban_depot())] if not v]
+        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose())]
+                 if not v]
         return render(request, "admin/patrimoine/candidature/confirmation.html", {
             **self.admin_site.each_context(request), "title": "Message de confirmation au candidat retenu", "opts": self.model._meta,
             "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": envoi_possible, "manque": manque,
