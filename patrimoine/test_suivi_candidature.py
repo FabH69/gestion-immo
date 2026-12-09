@@ -91,3 +91,12 @@ class SuiviCandidatureTests(TestCase):
 
     def test_ajout_sans_suivi(self):
         self.assertNotIn("Suivi du dossier", self.client.get("/admin/patrimoine/candidature/add/").content.decode())
+
+    def test_suivi_a_gauche(self):
+        """Demande du 09/12/2026 : la colonne de suivi est à gauche des champs sur PC (et au-dessus sur téléphone)."""
+        from pathlib import Path
+
+        css = (Path(__file__).parent / "static" / "patrimoine" / "suivi_candidature.css").read_text()
+        self.assertIn("grid-template-columns: 380px minmax(0, 1fr)", css)
+        self.assertRegex(css, r"\.suivi-dossier \{ order: -1;")
+        self.assertIn("flex-direction: column;", css)
