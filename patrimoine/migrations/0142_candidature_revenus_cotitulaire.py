@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0139_candidature_suivi_dossier"),
+        ("patrimoine", "0141_bail_garage_saint_genis_2025"),
     ]
 
     operations = [
