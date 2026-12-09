@@ -876,7 +876,7 @@ class CandidatureEtGarantTests(TestCase):
         self.assertIn("PS : modifié", mail.outbox[-1].body)
         c.refresh_from_db()
         self.assertTrue(c.confirmation_envoyee_le)
-        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Message de confirmation envoyé le")
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Confirmation envoyée")
         # sans garant : pas de demande d'éléments du garant
         c.type_garantie = "visale"
         c.save()
