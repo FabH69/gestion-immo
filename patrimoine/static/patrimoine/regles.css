@@ -21,7 +21,12 @@
 #regles-group td.field-associe::before { content: "Associé"; }
 #regles-group td.field-compte_lie::before { content: "Autre compte"; }
 #regles-group td.field-fournisseur::before { content: "Fournisseur"; }
-#regles-group td.delete { align-self: flex-end; margin-left: auto; }
+#regles-group td.field-dupliquer { align-self: flex-end; margin-left: auto; }
+#regles-group td.field-dupliquer::before { content: "Dupliquer"; color: #2e6b9e; }
+#regles-group td.field-dupliquer input { transform: scale(1.3); }
+#regles-group td.field-dupliquer .help { display: none; }
+#regles-group td.delete { align-self: flex-end; margin-left: -6px; }
+#regles-group td.field-montant::before { max-width: 11em; }  /* libellé sur 2 lignes : Dupliquer et Supprimer tiennent sur la ligne */
 #regles-group td.delete::before { content: "Supprimer"; display: block; font-size: 11px; color: #ba2121; margin-bottom: 2px; }
 #regles-group td.delete input { transform: scale(1.3); }
 #regles-group input[name$="-motif"] { width: 10em; }
