@@ -448,9 +448,14 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             url = mails.lien_candidature(obj, request)
             if ParametresMail.objects.filter(pk=1).exists():
                 actions.append(bouton(reverse("envoyer_lien_candidature", args=[obj.pk]), "Relancer le candidat", True,
-                                      "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
+                                      "Envoyer au candidat un rappel de ce qui est demandé, avec le lien de son dossier de bail ?"
+                                      if mails.est_relance(obj) else "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
             else:
-                mailto = f"mailto:{obj.email}?subject={quote(mails.objet_invitation(obj))}&body={quote(mails.texte_invitation(obj, url))}"
+                if mails.est_relance(obj):
+                    objet, corps = mails.objet_relance(obj), mails.texte_relance(obj, url)
+                else:
+                    objet, corps = mails.objet_invitation(obj), mails.texte_invitation(obj, url)
+                mailto = f"mailto:{obj.email}?subject={quote(objet)}&body={quote(corps)}"
                 actions.append(lien(mailto, "Relancer le candidat", True))
             actions.append(format_html('<button type="button" class="button copier-lien" data-lien="{}">Copier le lien</button>', url))
             depuis = obj.relance_le or obj.confirmation_envoyee_le or obj.retenue_le
