@@ -135,6 +135,8 @@ def _choix_manuel(request, ligne, ctx):
         depot = _montant(post.get("part_depot", "")) if post.get("part_depot", "").strip() else None
         if depot is not None and not (0 <= depot < ligne.montant):
             return None, f"Dépôt de garantie : indiquez une part entre 0 et {ligne.montant} €, le reste va sur les loyers."
+        if post.get("mois_du", "").strip():
+            return rapprochement.loyers_des_mois(ligne, bail, post.get("mois_du"), post.get("mois_au"), depot or None)
         return rapprochement._loyer_du_bail(ligne, bail, True, ctx, depot=depot or None), None
     if nature == "lcd":
         return _choix_lcd(ligne, post, ctx)

@@ -552,6 +552,55 @@ def _loyer_du_bail(ligne, bail, nomme, ctx=None, depot=None):
     return p
 
 
+def loyers_des_mois(ligne, bail, du, au, depot=None):
+    """« Changer » › un loyer, mois réglés indiqués à la main (« du » / « au », AAAA-MM) : virement qui paie plusieurs mois
+    d'un coup, dont certains jamais créés dans l'appli (330 € le 06/05/2025 = janvier à mai 2025). Les loyers manquants
+    sont créés en validant ; ce qui dépasse reste en avance. (proposition, None) ou (None, erreur)."""
+    import calendar
+    from datetime import date
+
+    def mois(texte):
+        try:
+            a, m = map(int, (texte or "").strip().split("-")[:2])
+            return date(a, m, 1)
+        except ValueError:
+            return None
+
+    debut, fin = mois(du), mois(au) or mois(du)
+    if debut is None or fin is None or fin < debut:
+        return None, "Mois réglés : indiquez le premier et le dernier mois (le dernier après le premier)."
+    if bail.date_debut and debut < bail.date_debut.replace(day=1) or bail.date_fin and fin > bail.date_fin.replace(day=1):
+        return None, f"Mois réglés : en dehors des dates du bail de {bail.lot}."
+    reste = ligne.montant - (depot or 0)
+    parts, periode = [], debut
+    while periode <= fin and reste > 0:
+        e = Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).first()
+        if e is None:
+            loyer, charges = bail.montants_du_mois(periode)
+            dernier = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
+            e = Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
+                         date_exigibilite=periode.replace(day=min(bail.jour_echeance, dernier.day)))
+            du_mois = e.total
+        else:
+            du_mois = e.reste_du
+        if du_mois > 0:
+            part = min(du_mois, reste)
+            parts.append((e, part))
+            reste -= part
+        periode = _ajouter_mois(periode, 1)
+    if not parts:
+        return None, "Ces mois sont déjà tous réglés."
+    qui = f"{', '.join(str(l) for l in bail.locataires.all())} – {bail.lot}"
+    mois_txt = f"{debut:%m/%Y}" if debut == fin else f"{debut:%m/%Y} à {fin:%m/%Y}"
+    pourquoi = "mois choisis ; les loyers jamais créés le sont en validant"
+    if reste > 0:
+        pourquoi += f" ; {_e(reste)} en trop gardés en avance"
+    p = Proposition("loyer", VERIFIER, f"Loyers {mois_txt} : {qui}", pourquoi, bail=bail, parts=parts, mode=_mode(ligne))
+    if depot:
+        p.part_depot = depot
+    return p, None
+
+
 def _avec_depot(p, depot, pourquoi):
     p.part_depot = depot
     p.certitude = VERIFIER
