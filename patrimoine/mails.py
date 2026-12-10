@@ -156,7 +156,8 @@ def texte_relance(candidature, url):
     demandes = ["votre état civil complet (date et lieu de naissance) et votre adresse actuelle ;"]
     if c.type_garantie == "garant":
         demandes.append("les éléments de votre garant (identité, adresse, pièce d'identité) ;")
-    demandes.append("votre attestation d'assurance habitation" + (f" à partir du {debut:%d/%m/%Y}" if debut else "") + " ;")
+    demandes.append("votre attestation d'assurance habitation" + (f" à partir du {debut:%d/%m/%Y}" if debut else "")
+                    + " (elle peut être transmise plus tard, au moment de l'état des lieux d'entrée) ;")
     demandes.append("votre RIB.")
     signature = "\n".join(x for x in [_signature(), _qualite_signataire(bien.proprietaire)] if x)
     return (f"{_appel(c)}\n\n"

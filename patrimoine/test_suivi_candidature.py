@@ -128,6 +128,7 @@ class RelanceCandidatTests(TestCase):
         self.assertIn("logement situé 12 chemin des Vignes, 69670 Vaugneray, pour lequel votre candidature a été retenue", texte)
         self.assertIn("- votre état civil complet (date et lieu de naissance) et votre adresse actuelle ;", texte)
         self.assertIn("- votre attestation d'assurance habitation", texte)
+        self.assertIn("(elle peut être transmise plus tard, au moment de l'état des lieux d'entrée) ;", texte)
         self.assertIn("- votre RIB.", texte)
         self.assertNotIn("garant", texte)
         self.assertNotIn("IBAN", texte)
