@@ -10,6 +10,7 @@
 # (déclaration faite, « Bloquer la saisie », exercice clôturé) n'est pas touchée : le script le dit et sera retenté à la
 # mise à jour suivante, une fois l'année débloquée. Relancé, il ne change rien de plus.
 import importlib
+from datetime import date
 from decimal import Decimal
 
 from django.apps import apps
@@ -34,11 +35,32 @@ def _baux_pontcharra():
     return baux
 
 
+def _suppose(p):
+    """Paiement « Supposé réglé » d'un ancien rattrapage : pas un vrai encaissement, remplacé par celui de l'agence."""
+    return any((x or "").startswith(Bail.PAIEMENT_SUPPOSE) for x in (p.notes, p.versement.notes if p.versement_id else ""))
+
+
+def _remplacable(p):
+    return p.versement_id is not None and (p.versement.mode == ModePaiement.AGENCE or _suppose(p))
+
+
 def _corriger(e, nouveau):
     ancien_du = e.total - (e.remise or 0)
-    parts = list(e.paiements.select_related("versement"))
-    if any(p.versement_id is None or p.versement.mode != ModePaiement.AGENCE for p in parts if not (p.versement and p.versement.annule)):
-        return f"réglé par un autre paiement que l'agence, laissé à {e.loyer_hc} € (à vérifier)"
+    parts = [p for p in e.paiements.select_related("versement") if not (p.versement_id and p.versement.annule)]
+    autres = [p for p in parts if not _remplacable(p)]
+    if autres:
+        v = autres[0].versement
+        quoi = f"{v.get_mode_display().lower()} du {v.date:%d/%m/%Y}" if v else "un paiement"
+        return f"réglé par un autre paiement que l'agence ({quoi}), laissé à {e.loyer_hc} € HC (à vérifier)"
+    if any(_suppose(p) for p in parts):  # « Supposé réglé » : retiré, le loyer est encaissé par l'agence
+        for p in parts:
+            v = p.versement
+            if v.paiements.exclude(echeance=e).exists():
+                p.delete()
+            else:
+                v.delete()
+        e.refresh_from_db()
+        parts = []
     e.loyer_hc = nouveau
     e.save(update_fields=["loyer_hc"])
     nouveau_du = e.total - (e.remise or 0)
@@ -48,7 +70,7 @@ def _corriger(e, nouveau):
             ligne.montant = nouveau_du
             ligne.save(update_fields=["montant"])
         ag._regler(e, ligne.montant, ligne.recap)
-    elif parts:
+    else:
         for p in parts:
             v = p.versement
             if v.paiements.exclude(echeance=e).exists():
@@ -68,14 +90,17 @@ def _maj_loyers_pontcharra():
         for annee in ANNEES:
             loyers = Echeance.objects.filter(bail=bail, nature=Echeance.Nature.LOYER, periode__year=annee, ajustee=False,
                                              remise=0).order_by("periode")
-            changes = []
+            changes, remplaces, verrou = [], 0, False
+            suppose = set(Echeance.objects.filter(pk__in=loyers.values("pk"), paiements__notes__startswith=Bail.PAIEMENT_SUPPOSE)
+                          .values_list("pk", flat=True))
+            suppose |= set(loyers.filter(paiements__versement__notes__startswith=Bail.PAIEMENT_SUPPOSE).values_list("pk", flat=True))
             for e in loyers:
                 nouveau, _ = bail.montants_du_mois(e.periode)
-                if nouveau == e.loyer_hc:
+                if nouveau == e.loyer_hc and e.pk not in suppose:
                     continue
                 motif = rapprochement._verrou([bien], annee)
                 if motif:
-                    bloque = True
+                    bloque = verrou = True
                     print(f"    Pontcharra {nom} : loyers {annee} pas corrigés, année verrouillée ({motif}).")
                     break
                 ancien = e.loyer_hc
@@ -88,9 +113,16 @@ def _maj_loyers_pontcharra():
                         changes[-1][1] = e.periode
                     else:
                         changes.append([e.periode, e.periode, ancien, nouveau])
+                    if e.pk in suppose:
+                        remplaces += 1
+            if not loyers.exists():
+                print(f"    Pontcharra {nom} {annee} : aucun loyer dans l'appli (le récap les préremplit d'après le bail).")
+            elif not changes and not verrou:
+                print(f"    Pontcharra {nom} {annee} : loyers déjà au bon montant ({bail.loyer_au(date(annee, 12, 1))} € HC en décembre).")
             if changes:
                 texte = ", ".join(f"{d:%m}{'' if d == f else f'–{f:%m}'}/{annee} : {a} → {n} €" for d, f, a, n in changes)
-                print(f"    Pontcharra {nom} : loyer HC corrigé ({texte}).")
+                print(f"    Pontcharra {nom} : loyer HC corrigé ({texte})"
+                      + (f", {remplaces} « Supposé réglé » remplacé(s) par « Encaissé par l'agence »." if remplaces else "."))
     if bloque:
         raise SystemExit(1)
 
