@@ -17,6 +17,7 @@ CHIFFRES = [
 # Actions rapides : (code, libellé, droit — « module » ou « module:modification » —, lien, proposée d'origine)
 CATALOGUE_ACTIONS = [
     ("encaisser", "Encaisser un loyer", "loyers:modification", "admin:patrimoine_echeance_virement", True),
+    ("releve", "Accéder aux relevés", "loyers", "releve_banque", True),
     ("quittance", "Créer une quittance", "loyers", "envoyer_quittance", True),
     ("relancer", "Relancer un impayé", "loyers", "relances_impayes", True),
     ("annonce", "Créer une annonce", "relocation:modification", "admin:patrimoine_annonce_add", True),
@@ -46,7 +47,7 @@ COMPTA = [
 ]
 # données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
 # (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
-AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}}
+AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}, "actions": {"releve"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 TRESORERIE = [
     ("lignes", "Nouvelles lignes du relevé à classer", None),
