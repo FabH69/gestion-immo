@@ -110,3 +110,30 @@ class RepriseVirementsGrangerTests(Base):
         self.assertFalse(LigneReleve.objects.exclude(statut=LigneReleve.Statut.RAPPROCHEE).exists())
         self.reprise()  # relancée : rien ne bouge
         self.assertEqual(sum(e.montant_paye for e in bail.echeances.all()), D("664"))
+
+    def suite(self):
+        exec(open("deploiement/maj_granger_2025_suite.py", encoding="utf-8").read(), {})
+
+    def test_suite_paiements_saisis_a_la_main_et_aout_le_31_juillet(self):
+        """Janvier et février reliés à des paiements saisis sur l'ancien bail (loyers 2025 en trop sur ce bail),
+        août payé le 31/07 (2e virement de juillet) : après la suite, les 8 loyers sont payés, rien en double."""
+        from .models import LigneReleve, Paiement
+        self.lancer()
+        for m in (1, 2):
+            e = Echeance.objects.create(bail=self.ancien, periode=date(2025, m, 1), loyer_hc=D("83"), date_exigibilite=date(2025, m, 1))
+            p = Paiement.recu(e, date(2025, m, 3), D("83"))
+            ligne = self.ligne(f"VIR GRANGER 10278-20-2500{m}", "83", jour=date(2025, m, 3))
+            LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.RAPPROCHEE, nature="loyer",
+                                                           versement=p.versement, cree=False)
+        Echeance.objects.create(bail=self.ancien, periode=date(2025, 8, 1), loyer_hc=D("83"), date_exigibilite=date(2025, 8, 1))
+        for m in range(3, 8):
+            self.ligne(f"VIR GRANGER 10278-20-2510{m}", "83", jour=date(2025, m, 2))
+        self.ligne("VIR GRANGER 10278-20-25213450031", "83", jour=date(2025, 7, 31))
+        self.reprise()
+        self.suite()
+        bail = Bail.objects.get(lot=self.lot, date_debut=date(2025, 1, 1))
+        self.assertEqual(list(bail.echeances.order_by("periode").values_list("statut", flat=True)), [Echeance.Statut.PAYE] * 8)
+        self.assertFalse(Echeance.objects.filter(bail=self.ancien, periode__year=2025).exists())
+        self.assertFalse(self.ancien.versements.exists())
+        self.suite()  # relancée : rien ne bouge
+        self.assertEqual(sum(e.montant_paye for e in bail.echeances.all()), D("664"))
