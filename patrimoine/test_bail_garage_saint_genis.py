@@ -66,3 +66,47 @@ class BailGarageSaintGenisTests(Base):
         self.assertEqual((p.nature, p.bail.lot), ("loyer", self.lot))
         self.assertEqual([e.periode for e, _ in p.parts], [date(2025, 1, 1)])  # le plus ancien loyer non payé
         self.assertEqual(p.certitude, "verifier", p.pourquoi)  # plusieurs loyers de 83 € dus : à vérifier
+
+
+class RepriseVirementsGrangerTests(Base):
+    """Virements validés avant le bail de régularisation (sur l'ancien bail terminé en 2024), puis reprise maj_granger_2025."""
+
+    lancer = BailGarageSaintGenisTests.lancer
+
+    def setUp(self):
+        super().setUp()
+        self.alfab = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=self.alfab, nom="Garages St Genis", adresse="2 rue du Guillot", code_postal="69290",
+                                   ville="Saint-Genis-les-Ollières", vendu=True, date_vente=date(2025, 8, 31))
+        self.lot = Lot.objects.create(bien=bien, designation="Garage St Genis 1", type=Lot.Type.GARAGE, vendu=True)
+        from .models import CompteBancaire
+        self.ancien = Bail.objects.create(lot=self.lot, type=Bail.Type.PARKING, date_debut=date(2021, 9, 1),
+                                          date_fin=date(2024, 9, 1), actif=False, loyer_hc=D("75"))
+        self.ancien.locataires.add(Locataire.objects.create(nom="GRANGER", prenom="Patrick"))
+        self.compte = CompteBancaire.objects.create(proprietaire=self.alfab, nom="Compte ALFAB", banque="Banque fictive",
+                                                    mode=CompteBancaire.Mode.RELEVE)
+
+    def reprise(self):
+        exec(open("deploiement/maj_granger_2025.py", encoding="utf-8").read(), {})
+
+    def test_virements_remis_sur_les_loyers_du_mois(self):
+        from . import rapprochement
+        from .models import LigneReleve
+        for m in range(1, 7):  # validés avant la mise à jour : sur l'ancien bail
+            ligne = self.ligne(f"VIR GRANGER 10278-20-2500{m}", "83", jour=date(2025, m, 3))
+            p = self.proposer(ligne)
+            p.bail = self.ancien
+            p.parts = []
+            rapprochement.appliquer(ligne, p)
+        juillet = self.ligne("VIR GRANGER 10278-20-25183450030", "83", jour=date(2025, 7, 2))
+        LigneReleve.objects.filter(pk=juillet.pk).update(statut=LigneReleve.Statut.IGNOREE)
+        self.ligne("VIR GRANGER 10278-20-25213450031", "83", jour=date(2025, 8, 1))
+        self.lancer()
+        self.reprise()
+        bail = Bail.objects.get(lot=self.lot, date_debut=date(2025, 1, 1))
+        statuts = list(bail.echeances.order_by("periode").values_list("statut", flat=True))
+        self.assertEqual(statuts, [Echeance.Statut.PAYE] * 8)
+        self.assertFalse(self.ancien.versements.exists())
+        self.assertFalse(LigneReleve.objects.exclude(statut=LigneReleve.Statut.RAPPROCHEE).exists())
+        self.reprise()  # relancée : rien ne bouge
+        self.assertEqual(sum(e.montant_paye for e in bail.echeances.all()), D("664"))
