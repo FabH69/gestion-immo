@@ -69,7 +69,11 @@ def recap_agence(request, agence, proprietaire, annee):
             remplacer = [e.pk for e in echeances if request.POST.get(f"remplacer-{e.pk}")]
             b = ag.appliquer(recap, encaisses, _charges_postees(request, biens), remplacer, nouveaux)
         except ag.RecapRefuse as e:
-            messages.error(request, f"Récap non appliqué : {e}.")
+            # année verrouillée : les loyers et les charges ne bougent pas, mais les acomptes, le solde et sa date
+            # (virement de régularisation reçu l'année suivante, à reconnaître sur le relevé) restent enregistrables
+            recap.save()
+            messages.warning(request, f"Loyers et charges non appliqués : {e}. Les acomptes, le solde annoncé et la date du "
+                                      f"virement de régularisation sont enregistrés : le virement sera reconnu sur le relevé.")
             return redirect(request.path)
         messages.success(request, f"Récap {annee} appliqué : loyers bruts {_e(b.loyers)}, charges {_e(b.charges)}, "
                                   f"honoraires {_e(b.honoraires)}. Ils sont repris dans les déclarations {annee}.")

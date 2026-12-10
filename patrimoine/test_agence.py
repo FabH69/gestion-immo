@@ -241,8 +241,24 @@ class RecapAgenceTests(Base):
     def test_declaration_faite_refuse(self):
         DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))
         r = self.poster(charges=[("honoraires", "Gestion", "6", "720")])
-        self.assertContains(r, "Récap non appliqué")
+        self.assertContains(r, "Loyers et charges non appliqués")
         self.assertFalse(PieceComptable.objects.exists())
+
+    def test_annee_declaree_solde_enregistre_et_reconnu_en_janvier(self):
+        # 2025 déclarée : les loyers ne bougent pas, mais le solde versé le 16/01/2026 se rattache au récap 2025
+        DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))
+        r = self.poster(loyers={f"loyer-{self.e(3).pk}": "0"}, acomptes="8000", solde_annonce="1000", date_solde="2026-01-16")
+        self.assertContains(r, "Loyers et charges non appliqués")
+        recap = RecapAgence.objects.get()
+        self.assertEqual((recap.solde_annonce, recap.acomptes, recap.date_solde, recap.applique_le),
+                         (D("1000"), D("8000"), date(2026, 1, 16), None))
+        self.assertEqual(self.e(3).statut, Echeance.Statut.PAYE)  # loyer de l'année déclarée pas touché
+        l = self.ligne("VIR AG DU PARC SOLDE", "1000", date(2026, 1, 16))
+        p = self.proposer(l)
+        self.assertIn("Solde du récap 2025", p.titre)
+        rapprochement.appliquer(l, p)
+        self.assertEqual(RecapAgence.objects.get().ligne_solde, l)
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("0"), 0))
 
     def test_liste_des_agences_avec_lien_recap(self):
         r = self.client.get("/admin/patrimoine/agencegestion/")
@@ -301,7 +317,7 @@ class RepriseAnneePasseeTests(Base):
         data = {f"nouveau-{self.bail.pk}-2025-{m:02d}": "750" for m in range(1, 13)}
         data["nb_charges"] = 0
         r = self.client.post(self.url, data, follow=True)
-        self.assertContains(r, "Récap non appliqué")
+        self.assertContains(r, "Loyers et charges non appliqués")
         self.assertFalse(Echeance.objects.filter(bail=self.bail).exists())
 
     def test_agence_depuis_limite_la_creation(self):
