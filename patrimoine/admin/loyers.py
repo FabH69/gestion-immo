@@ -2,6 +2,7 @@
 from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
@@ -404,11 +405,18 @@ class EcheanceAdmin(admin.ModelAdmin):
     def encaisser(self, obj):
         if not obj.pk:
             return "–"
+        fiche = reverse("admin:patrimoine_echeance_change", args=[obj.pk])
+        lien_nr = reverse("loyer_non_recouvrable", args=[obj.pk]) + "?" + urlencode({"next": _retour_encaisser.get() or fiche})
+        if obj.est_non_recouvrable:
+            return format_html('<span class="pill gris">✗ Non recouvrable</span> {} € annulés le {} ({}). '
+                               '<a class="button annuler" href="{}">Annuler « non recouvrable »</a>',
+                               obj.montant_non_recouvrable, obj.non_recouvrable_le.strftime("%d/%m/%Y"), obj.motif_remise, lien_nr)
         if obj.reste_du <= 0:
             return "Rien à encaisser : ce loyer est soldé."
-        return format_html('<a class="button" href="{}">Encaisser</a> <span class="help">Ouvre le formulaire prérempli avec le reste dû ({} €).</span>',
-                           url_encaisser(obj, _retour_encaisser.get() or reverse("admin:patrimoine_echeance_change", args=[obj.pk])),
-                           obj.reste_du)
+        return format_html('<a class="button" href="{}">Encaisser</a> <a class="button annuler" href="{}" title="Le locataire ne '
+                           'paiera pas : le loyer est annulé (plus un impayé, pas une recette), date et motif gardés">Non recouvrable</a> '
+                           '<span class="help">Encaisser ouvre le formulaire prérempli avec le reste dû ({} €).</span>',
+                           url_encaisser(obj, _retour_encaisser.get() or fiche), lien_nr, obj.reste_du)
 
     @admin.display(description="échéance", ordering="date_exigibilite")
     def echeance_le(self, obj):
@@ -427,6 +435,9 @@ class EcheanceAdmin(admin.ModelAdmin):
             pdf = format_html('{} <a class="lien-action" href="{}?bail={}">Relancer</a>', pdf, reverse("relances_impayes"), obj.bail_id)
         # un simple lien vers le formulaire d'encaissement prérempli (reste dû, aujourd'hui, virement) : un clic pour valider
         retour = reverse("admin:patrimoine_echeance_changelist") + (f"?{self._requete}" if getattr(self, "_requete", "") else "")
+        if obj.date_exigibilite < timezone.localdate():
+            pdf = format_html('{} <a class="lien-action" href="{}?{}" title="Le locataire ne paiera pas : annuler ce loyer">Non recouvrable</a>',
+                              pdf, reverse("loyer_non_recouvrable", args=[obj.pk]), urlencode({"next": retour}))
         return format_html('<a class="bouton-encaisser" href="{}" title="Encaisser le reste dû ({} €) : date, montant et mode modifiables">'
                            'Encaisser</a>{}', url_encaisser(obj, retour), obj.reste_du, pdf)
 
@@ -463,6 +474,9 @@ class EcheanceAdmin(admin.ModelAdmin):
     @admin.display(description="statut", ordering="statut")
     def statut_colore(self, obj):
         if obj.statut == "paye":
+            if obj.est_non_recouvrable:
+                return format_html('<span class="pill gris" title="Déclaré non recouvrable le {} : {} € annulés">✗ Non recouvrable</span>',
+                                   obj.non_recouvrable_le.strftime("%d/%m/%Y"), obj.montant_non_recouvrable)
             if obj.remise:
                 return format_html('<span class="pill ok" title="Soldé avec une remise de {} €">✓ Soldé (remise)</span>', obj.remise)
             return format_html('<span class="pill ok">✓ Payé</span>')

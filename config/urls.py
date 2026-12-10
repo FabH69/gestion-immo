@@ -67,6 +67,7 @@ urlpatterns = [
     path("loyers/comptes-courants/<int:proprietaire>/", views.comptes_courants, name="comptes_courants"),
     path("loyers/agence/<int:agence>/<int:proprietaire>/<int:annee>/", views.recap_agence, name="recap_agence"),
     path("impayes/<int:pk>/lettre.pdf", views.lettre_relance, name="lettre_relance"),
+    path("loyers/<int:pk>/non-recouvrable/", views.loyer_non_recouvrable, name="loyer_non_recouvrable"),
     path("impayes/<int:pk>/solder/", views.solder_impayes, name="solder_impayes"),
     path("impayes/<int:pk>/preparer-mail/", views.preparer_mail_relance, name="preparer_mail_relance"),
     path("taches/<int:pk>/faite/", views.tache_faite, name="tache_faite"),
