@@ -324,7 +324,7 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         virtuel = loyer_virtuel(bail, mois)
         e, _ = Echeance.objects.get_or_create(bail=bail, periode=mois, nature=Echeance.Nature.LOYER, defaults={
             "loyer_hc": virtuel.loyer_hc, "charges": virtuel.charges, "date_exigibilite": virtuel.date_exigibilite})
-        m = max(ZERO, min(nouveaux[cle_manquant(bail, mois)], e.total - (e.remise or 0)))
+        m = _ajuster_au_recap(e, nouveaux[cle_manquant(bail, mois)])
         LigneRecapAgence.objects.update_or_create(echeance=e, defaults={"recap": recap, "montant": m})
         _regler(e, m, recap)
     for pk in remplacer:  # loyers 2025 déjà payés par les acomptes saisis comme loyers : on les rend à l'agence
@@ -338,7 +338,7 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         e = echeances.get(pk)
         if e is None:
             continue
-        m = max(ZERO, min(m, e.total - (e.remise or 0)))
+        m = _ajuster_au_recap(e, m)
         LigneRecapAgence.objects.update_or_create(echeance=e, defaults={"recap": recap, "montant": m})
         _regler(e, m, recap)
     # dépenses : on repart de zéro pour ne jamais compter deux fois
@@ -358,6 +358,18 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         c.code = code
         c.save()
     return bilan(recap)
+
+
+def _ajuster_au_recap(e, m):
+    """Montant du récap pour ce loyer. Plus que le loyer dû (révision de loyer pas saisie dans l'appli, ex. Pontcharra
+    2025) : le récap de l'agence fait foi, le loyer dû est relevé d'autant (loyer HC, noté « modifié à la main »)."""
+    m = max(ZERO, m)
+    du = e.total - (e.remise or 0)
+    if m > du:
+        e.loyer_hc += m - du
+        e.ajustee = True
+        e.save(update_fields=["loyer_hc", "ajustee"])
+    return m
 
 
 def _regler(echeance, m, recap):

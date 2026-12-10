@@ -320,6 +320,15 @@ class RecapAgenceTests(Base):
         self.assertEqual(RecapAgence.objects.get().ligne_solde, l)
         self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("0"), 0))
 
+    def test_encaisse_plus_que_le_du_corrige_le_loyer(self):
+        # révision pas saisie : l'agence a encaissé 760 € au lieu de 750 € dus
+        mars = self.e(3)
+        self.poster(loyers={f"loyer-{mars.pk}": "760"})
+        mars.refresh_from_db()
+        self.assertEqual((mars.loyer_hc, mars.ajustee, mars.statut, mars.montant_paye), (D("710"), True, Echeance.Statut.PAYE, D("760")))
+        self.assertEqual(mars.ligne_recap_agence.montant, D("760"))
+        self.assertEqual(self.e(4).loyer_hc, D("700"))  # les autres mois ne bougent pas
+
     def test_liste_des_agences_avec_lien_recap(self):
         r = self.client.get("/admin/patrimoine/agencegestion/")
         self.assertContains(r, "Rue des Tilleuls")
