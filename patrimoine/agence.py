@@ -81,12 +81,26 @@ def est_encaisse_par_agence(echeance):
 
 
 # --- relevé de banque -----------------------------------------------------------------------------------------------
+def _lignes_acomptes(agence, proprietaire, annee):
+    soldes = RecapAgence.objects.exclude(ligne_solde=None).values("ligne_solde_id")
+    return LigneReleve.objects.filter(nature=LigneReleve.Nature.AGENCE, agence=agence, compte__proprietaire=proprietaire,
+                                      date__year=annee).exclude(pk__in=soldes)
+
+
 def acomptes_du_releve(agence, proprietaire, annee):
     """Virements de l'agence rapprochés sur les relevés de l'année (hors virements de solde d'un récap)."""
-    soldes = RecapAgence.objects.exclude(ligne_solde=None).values("ligne_solde_id")
-    qs = LigneReleve.objects.filter(nature=LigneReleve.Nature.AGENCE, agence=agence, compte__proprietaire=proprietaire,
-                                    date__year=annee).exclude(pk__in=soldes)
+    qs = _lignes_acomptes(agence, proprietaire, annee)
     return qs.aggregate(s=Sum("montant"))["s"] or ZERO, qs.count()
+
+
+def lignes_acomptes(agence, proprietaire, annee):
+    """Détail des acomptes comptés : les lignes du relevé, par date. Une ligne de janvier d'un montant différent des
+    autres est souvent le solde du récap de l'année d'avant : signalée (« solde_probable »)."""
+    lignes = list(_lignes_acomptes(agence, proprietaire, annee).select_related("compte").order_by("date", "pk"))
+    montants = [l.montant for l in lignes]
+    for l in lignes:
+        l.solde_probable = l.date.month == 1 and montants.count(l.montant) == 1 and len(lignes) > 2
+    return lignes
 
 
 def recap_pour_solde(agence, ligne, annee):

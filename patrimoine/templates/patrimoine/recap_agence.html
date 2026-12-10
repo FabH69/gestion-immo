@@ -61,6 +61,12 @@
   <div><label>Date du virement de régularisation</label><br><input type="date" name="date_solde" value="{{ recap.date_solde|date:'Y-m-d' }}"></div>
   <div><label>Récap de l'agence (PDF)</label><br>{% if recap.fichier %}<a href="{{ recap.fichier.url }}" target="_blank">📄 ouvrir</a> {% endif %}<input type="file" name="fichier" accept=".pdf,image/*"></div>
 </div>
+{% if lignes_acomptes %}<details class="bq-regle"{% if bilan.ecart_solde %} open{% endif %}><summary>Détail des {{ lignes_acomptes|length }} acompte(s) du relevé de banque en {{ annee }} : {{ bilan.acomptes_releve|euros:2 }}</summary>
+<table class="bq-table"><thead><tr><th>Date</th><th>Libellé</th><th class="m">Montant</th><th></th></tr></thead><tbody>
+{% for l in lignes_acomptes %}<tr><td>{{ l.date|date:"d/m/Y" }}</td><td>{{ l.libelle }}</td><td class="m">{{ l.montant|euros:2 }}</td>
+<td>{% if l.solde_probable %}<span class="bq-etat orange">Solde du récap {{ annee|add:"-1" }} ?</span> <small>si c'est le cas : relevé › « Choisir… » › Agence › « le solde du récap {{ annee|add:"-1" }} »</small> {% endif %}<a href="{{ releve }}?compte={{ l.compte_id }}&onglet=faites&an={{ l.date.year }}&q={{ l.montant|stringformat:'.2f' }}">voir sur le relevé</a></td></tr>{% endfor %}
+</tbody></table>
+<p>Un virement de janvier qui solde l'année d'avant n'est pas un acompte de {{ annee }} : sur le relevé, choisissez « le solde du récap {{ annee|add:"-1" }} », il sort de ce total.</p></details>{% endif %}
 <p><label>Notes</label><br><textarea name="notes" rows="2" style="width:100%">{{ recap.notes }}</textarea></p>
 <p class="bq-regle">Solde calculé = loyers encaissés − charges − honoraires − acomptes. Positif : l'agence vous doit ce montant ; négatif : vous le lui devez.</p>
 </div>

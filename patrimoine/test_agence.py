@@ -186,6 +186,26 @@ class SoldeChoisiAlaMainTests(Base):
         recap = RecapAgence.objects.get()
         self.assertEqual((recap.ligne_solde, recap.solde_annonce), (l, D("1400")))  # l'écart reste visible
 
+    def test_detail_des_acomptes_et_solde_n_1_signale(self):
+        # janvier 2025 : solde du récap 2024 (1 334,79) compté comme acompte 2025 ; puis 11 acomptes de 1 400
+        def acompte(montant, jour):
+            l = self.ligne("VIR SARL AG DU PARC", montant, jour)
+            LigneReleve.objects.filter(pk=l.pk).update(nature="agence", agence=self.agence, statut=LigneReleve.Statut.RAPPROCHEE)
+            return l
+        janvier = acompte("1334.79", date(2025, 1, 16))
+        for m in range(2, 13):
+            acompte("1400", date(2025, m, 10))
+        url = f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/"
+        r = self.client.get(url)
+        self.assertContains(r, "Détail des 12 acompte(s) du relevé de banque en 2025")
+        self.assertContains(r, "Solde du récap 2024 ?", count=1)
+        self.assertEqual(r.context["bilan"].acomptes, D("16734.79"))
+        rapprochement.derapprocher(LigneReleve.objects.get(pk=janvier.pk))  # sur le relevé : « Dérapprocher » puis « Choisir… »
+        self.choisir(janvier, agence_solde="2024")
+        r = self.client.get(url)
+        self.assertEqual(r.context["bilan"].acomptes, D("15400"))  # le solde 2024 sort des acomptes 2025
+        self.assertEqual(RecapAgence.objects.get(annee=2024).ligne_solde, janvier)
+
     def test_sans_choix_reste_un_acompte(self):
         l = self.ligne("VIR SARL AG DU PARC 153073", "680", date(2026, 2, 16))
         self.choisir(l, agence_solde="")

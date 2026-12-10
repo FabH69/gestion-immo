@@ -118,7 +118,7 @@ def recap_agence(request, agence, proprietaire, annee):
               "codes": ag.codes_possibles(defaut) if defaut else []} for i in range(LIGNES_VIDES)]
     contexte = {**admin.site.each_context(request), "title": f"Récap {annee} de l'agence {agence} – {proprietaire}",
                 "agence": agence, "proprietaire": proprietaire, "annee": annee, "recap": recap, "biens": biens,
-                "groupes": groupes, "manquants": manquants,
+                "groupes": groupes, "manquants": manquants, "lignes_acomptes": ag.lignes_acomptes(agence, proprietaire, annee),
                 "nb_autres": sum(1 for g in groupes for l in g["lignes"] if l["autres"]), "charges": charges + vides, "nb_charges": len(charges) + LIGNES_VIDES, "bilan": b,
                 "natures": ChargeRecapAgence.Nature.choices, "peut_modifier": peut_modifier,
                 "precedent": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee - 1]),
