@@ -153,6 +153,46 @@ class ReleveAgenceTests(Base):
         self.assertEqual((l.nature, l.agence), ("agence", self.agence))
 
 
+class SoldeChoisiAlaMainTests(Base):
+    """Virement de solde du récap 2025 reçu en janvier 2026, sans solde saisi dans le récap : choisi à la main."""
+
+    def choisir(self, l, **champs):
+        data = {"ligne": l.pk, "action": "choisir", "nature": "agence", "agence": self.agence.pk}
+        data.update(champs)
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", data, follow=True)
+
+    def test_fenetre_propose_le_solde_du_recap(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
+        self.assertContains(r, '<option value="2025">le solde du récap 2025</option>', html=False)
+        self.assertContains(r, "Agence (acompte ou solde du récap)")
+        self.assertIsNotNone(l)
+
+    def test_solde_choisi_cree_et_relie_le_recap(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        self.choisir(l, agence_solde="2025")
+        l.refresh_from_db()
+        recap = RecapAgence.objects.get(annee=2025)
+        self.assertEqual((l.nature, l.agence, recap.ligne_solde, recap.solde_annonce, recap.date_solde),
+                         ("agence", self.agence, l, D("1378.37"), date(2026, 1, 16)))
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("0"), 0))
+        r = self.client.get(f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/")
+        self.assertContains(r, "Virement reçu")
+
+    def test_solde_garde_le_montant_deja_saisi(self):
+        RecapAgence.objects.create(agence=self.agence, proprietaire=self.proprio, annee=2025, solde_annonce=D("1400"))
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        self.choisir(l, agence_solde="2025")
+        recap = RecapAgence.objects.get()
+        self.assertEqual((recap.ligne_solde, recap.solde_annonce), (l, D("1400")))  # l'écart reste visible
+
+    def test_sans_choix_reste_un_acompte(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "680", date(2026, 2, 16))
+        self.choisir(l, agence_solde="")
+        self.assertFalse(RecapAgence.objects.exists())
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("680"), 1))
+
+
 class RecapAgenceTests(Base):
     def setUp(self):
         super().setUp()

@@ -89,6 +89,17 @@ def acomptes_du_releve(agence, proprietaire, annee):
     return qs.aggregate(s=Sum("montant"))["s"] or ZERO, qs.count()
 
 
+def recap_pour_solde(agence, ligne, annee):
+    """Récap de l'année dont cette ligne du relevé est le virement de solde (choisi à la main sur le relevé) : créé s'il
+    n'existe pas encore ; sans solde annoncé, il prend le montant et la date de la ligne. Les loyers et les charges du
+    récap ne bougent pas (le solde ne touche qu'à la trésorerie, jamais aux déclarations)."""
+    recap, _ = RecapAgence.objects.get_or_create(agence=agence, proprietaire=ligne.compte.proprietaire, annee=annee)
+    if recap.solde_annonce is None:
+        recap.solde_annonce, recap.date_solde = ligne.montant, ligne.date
+        recap.save(update_fields=["solde_annonce", "date_solde"])
+    return recap
+
+
 # --- récap annuel ---------------------------------------------------------------------------------------------------
 def biens_du_recap(agence, proprietaire):
     return list(Bien.objects.filter(agence=agence, proprietaire=proprietaire).order_by("nom"))
