@@ -38,6 +38,55 @@ def montant(texte, defaut=None):
         return defaut
 
 
+@dataclass
+class Detail:
+    """Une ligne du compte rendu de l'agence pour un loyer : loyer HC et rappel de loyer sont des recettes (loyers
+    bruts) ; charges, taxe d'ordures ménagères refacturée et régularisation de charges sont des charges récupérées sur
+    le locataire, pas des recettes (provisions : déclarées hors charges, comme pour tout loyer)."""
+    loyer: Decimal = None
+    charges: Decimal = None
+    rappel: Decimal = None
+    tom: Decimal = None
+    regul: Decimal = None
+
+    def __post_init__(self):
+        for nom in ("loyer", "charges", "rappel", "tom", "regul"):
+            if getattr(self, nom) is None:
+                setattr(self, nom, ZERO)
+
+    @property
+    def recettes(self):
+        return self.loyer + self.rappel
+
+    @property
+    def charges_locatives(self):
+        return self.charges + self.tom + self.regul
+
+    @property
+    def total(self):
+        return self.recettes + self.charges_locatives
+
+
+def loyer_de_base(echeance):
+    """Loyer HC dû du mois sans le rappel de loyer qu'un récap y a ajouté."""
+    ligne = getattr(echeance, "ligne_recap_agence", None) if echeance.pk else None
+    return echeance.loyer_hc - ((ligne.rappel or ZERO) if ligne is not None else ZERO)
+
+
+def detail_initial(echeance):
+    """Détail proposé dans la grille : celui du récap déjà saisi, sinon le loyer et les charges du mois (ce que l'agence a
+    encaissé selon l'appli, partiel : les charges d'abord)."""
+    ligne = getattr(echeance, "ligne_recap_agence", None) if echeance.pk else None
+    if ligne is not None and ligne.loyer_hc is not None:
+        return Detail(ligne.loyer_hc, ligne.charges, ligne.rappel, ligne.tom, ligne.regul)
+    m = valeur_initiale(echeance) if echeance.pk else echeance.total - (echeance.remise or 0)
+    du = echeance.total - (echeance.remise or 0)
+    if m >= du:
+        return Detail(m - echeance.charges, echeance.charges)
+    c = min(echeance.charges, m)
+    return Detail(m - c, c)
+
+
 # --- loyers encaissés par l'agence ----------------------------------------------------------------------------------
 def gere_par_agence(echeance):
     bien = echeance.bail.lot.bien
@@ -149,6 +198,11 @@ class Bilan:
     acomptes_releve: Decimal = ZERO
     nb_acomptes_releve: int = 0
     solde_annonce: Decimal = None
+    recettes: Decimal = ZERO  # loyers HC + rappels de loyer : ce qui est déclaré (provisions de charges)
+    rappels: Decimal = ZERO
+    charges_locatives: Decimal = ZERO  # charges, TOM et régularisations encaissées sur les locataires
+    tom: Decimal = ZERO
+    regul: Decimal = ZERO
     non_encaisses: list = field(default_factory=list)  # [(échéance, manque)]
 
     @property
@@ -181,12 +235,20 @@ def bilan(recap, encaisses=None, charges=None, nouveaux=None):
                for bail, mois in loyers_manquants(recap.agence, recap.proprietaire, recap.annee)]
     for e, m in lignes:
         du = e.total - (e.remise or 0)
-        if m is None:
-            m = valeur_initiale(e) if e.pk else du
+        d = m if isinstance(m, Detail) else detail_initial(e) if m is None else None
+        if d is None:  # total seul (ancienne saisie) : les charges du mois d'abord
+            c = min(e.charges, max(m, ZERO))
+            d = Detail(m - c, c)
         b.dus += du
-        b.loyers += m
-        if m < du:
-            b.non_encaisses.append((e, du - m))
+        b.loyers += d.total
+        b.recettes += d.recettes
+        b.rappels += d.rappel
+        b.charges_locatives += d.charges_locatives
+        b.tom += d.tom
+        b.regul += d.regul
+        manque = du - d.total if not isinstance(m, Detail) else (du if d.total <= 0 else loyer_de_base(e) - d.loyer)
+        if manque > 0:
+            b.non_encaisses.append((e, manque))
     for c in (charges if charges is not None else recap.charges.all()):
         if c.nature == ChargeRecapAgence.Nature.HONORAIRES:
             b.honoraires += c.montant
@@ -324,9 +386,7 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         virtuel = loyer_virtuel(bail, mois)
         e, _ = Echeance.objects.get_or_create(bail=bail, periode=mois, nature=Echeance.Nature.LOYER, defaults={
             "loyer_hc": virtuel.loyer_hc, "charges": virtuel.charges, "date_exigibilite": virtuel.date_exigibilite})
-        m = _ajuster_au_recap(e, nouveaux[cle_manquant(bail, mois)])
-        LigneRecapAgence.objects.update_or_create(echeance=e, defaults={"recap": recap, "montant": m})
-        _regler(e, m, recap)
+        _enregistrer_ligne(recap, e, nouveaux[cle_manquant(bail, mois)])
     for pk in remplacer:  # loyers 2025 déjà payés par les acomptes saisis comme loyers : on les rend à l'agence
         e = echeances.get(pk)
         if e is not None:
@@ -338,9 +398,7 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         e = echeances.get(pk)
         if e is None:
             continue
-        m = _ajuster_au_recap(e, m)
-        LigneRecapAgence.objects.update_or_create(echeance=e, defaults={"recap": recap, "montant": m})
-        _regler(e, m, recap)
+        _enregistrer_ligne(recap, e, m)
     # dépenses : on repart de zéro pour ne jamais compter deux fois
     for ancienne in recap.charges.all():
         if ancienne.piece_id:
@@ -358,6 +416,35 @@ def appliquer(recap, encaisses, charges, remplacer=(), nouveaux=None):
         c.code = code
         c.save()
     return bilan(recap)
+
+
+def _enregistrer_ligne(recap, e, m):
+    """Ligne du récap pour ce loyer (total seul ou détail) et paiement de l'agence au même montant."""
+    if isinstance(m, Detail):
+        total = _ajuster_au_detail(e, m)
+        champs = {"montant": total, "loyer_hc": m.loyer, "charges": m.charges, "rappel": m.rappel, "tom": m.tom, "regul": m.regul}
+    else:
+        total = _ajuster_au_recap(e, m)
+        champs = {"montant": total, "loyer_hc": None, "charges": None, "rappel": None, "tom": None, "regul": None}
+    LigneRecapAgence.objects.update_or_create(echeance=e, defaults={"recap": recap, **champs})
+    _regler(e, total, recap)
+
+
+def _ajuster_au_detail(e, d):
+    """Le compte rendu de l'agence fait foi : le loyer du mois prend ses charges (elles évoluent d'un mois à l'autre), sa
+    TOM et sa régularisation de charges ; son loyer HC s'il est plus haut que le dû (révision pas saisie) plus le rappel
+    de loyer. Un loyer HC plus bas que le dû reste dû pour la différence (loyer non encaissé par l'agence). Tout à 0 :
+    rien n'a été encaissé, le loyer n'est pas touché et redevient impayé. Renvoie le total encaissé."""
+    if d.total <= 0:
+        return ZERO
+    base = loyer_de_base(e)
+    loyer = max(base, d.loyer) + d.rappel
+    charges = d.charges_locatives
+    if (loyer, charges) != (e.loyer_hc, e.charges):
+        e.loyer_hc, e.charges = loyer, charges
+        e.ajustee = True
+        e.save(update_fields=["loyer_hc", "charges", "ajustee"])
+    return d.total
 
 
 def _ajuster_au_recap(e, m):

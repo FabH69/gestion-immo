@@ -40,6 +40,18 @@ def _charges_postees(request, biens):
     return charges
 
 
+COLONNES = (("hc", "loyer"), ("ch", "charges"), ("rappel", "rappel"), ("tom", "tom"), ("regul", "regul"))
+
+
+def _saisie(request, nom):
+    """Montant saisi pour un loyer : le détail du compte rendu (loyer HC, charges, rappel, TOM, régularisation) ou, à
+    défaut, un total seul (nom du champ sans suffixe). None si rien n'est saisi."""
+    valeurs = {attr: ag.montant(request.POST.get(f"{nom}-{suffixe}")) for suffixe, attr in COLONNES}
+    if any(v is not None for v in valeurs.values()):
+        return ag.Detail(**valeurs)
+    return ag.montant(request.POST.get(nom))
+
+
 def recap_agence(request, agence, proprietaire, annee):
     agence = get_object_or_404(AgenceGestion, pk=agence)
     proprietaire = get_object_or_404(Proprietaire, pk=proprietaire)
@@ -51,12 +63,12 @@ def recap_agence(request, agence, proprietaire, annee):
         echeances = ag.echeances_du_recap(agence, proprietaire, annee)
         encaisses = {}
         for e in echeances:
-            m = ag.montant(request.POST.get(f"loyer-{e.pk}"))
+            m = _saisie(request, f"loyer-{e.pk}")
             if m is not None:
                 encaisses[e.pk] = m
         nouveaux = {}
         for bail, mois in ag.loyers_manquants(agence, proprietaire, annee):
-            m = ag.montant(request.POST.get(ag.cle_manquant(bail, mois)))
+            m = _saisie(request, ag.cle_manquant(bail, mois))
             if m is not None:
                 nouveaux[ag.cle_manquant(bail, mois)] = m
         recap.acomptes = ag.montant(request.POST.get("acomptes"))
@@ -98,14 +110,19 @@ def recap_agence(request, agence, proprietaire, annee):
         du = e.total - (e.remise or 0)
         autres = ag.autres_paiements(e)
         par_bail.setdefault(e.bail, []).append({
-            "e": e, "nom": f"loyer-{e.pk}", "du": du, "valeur": valeur, "manque": du - valeur if valeur < du else 0,
+            "e": e, "nom": f"loyer-{e.pk}", "du": du, "valeur": valeur, "d": ag.detail_initial(e), "du_hc": ag.loyer_de_base(e), "manque": du - valeur if valeur < du else 0,
             "impaye": e.statut != Echeance.Statut.PAYE, "autres": autres,
             "acompte_probable": any(ag.est_acompte_probable(v, agence) for v, _ in autres)})
     for bail, mois in manquants:  # mois sans loyer dans l'appli : préremplis d'après le bail, créés à l'enregistrement
         e = ag.loyer_virtuel(bail, mois)
         par_bail.setdefault(bail, []).append({"e": e, "nom": ag.cle_manquant(bail, mois), "du": e.total, "valeur": e.total,
+                                              "d": ag.detail_initial(e), "du_hc": e.loyer_hc,
                                               "manque": 0, "nouveau": True, "autres": [],
                                               "historique": historiques.get((bail.lot_id, mois))})
+    for lignes in par_bail.values():
+        for l in lignes:
+            d = l["d"]
+            l["colonnes"] = [("hc", d.loyer), ("ch", d.charges), ("rappel", d.rappel), ("tom", d.tom), ("regul", d.regul)]
     groupes = []
     for bail in sorted(par_bail, key=lambda b: (b.lot.bien.nom, b.lot.designation, b.date_debut, b.pk)):
         lignes = sorted(par_bail[bail], key=lambda l: (l["e"].periode, l["e"].nature))
@@ -123,7 +140,7 @@ def recap_agence(request, agence, proprietaire, annee):
                 "natures": ChargeRecapAgence.Nature.choices, "peut_modifier": peut_modifier,
                 "precedent": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee - 1]),
                 "suivant": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee + 1]),
-                "releve": reverse("releve_banque")}
+                "releve": reverse("releve_banque"), "colonnes": [c for c, _ in COLONNES]}
     return render(request, "patrimoine/recap_agence.html", contexte)
 
 
