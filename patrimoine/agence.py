@@ -81,12 +81,37 @@ def est_encaisse_par_agence(echeance):
 
 
 # --- relevé de banque -----------------------------------------------------------------------------------------------
+def _lignes_acomptes(agence, proprietaire, annee):
+    soldes = RecapAgence.objects.exclude(ligne_solde=None).values("ligne_solde_id")
+    return LigneReleve.objects.filter(nature=LigneReleve.Nature.AGENCE, agence=agence, compte__proprietaire=proprietaire,
+                                      date__year=annee).exclude(pk__in=soldes)
+
+
 def acomptes_du_releve(agence, proprietaire, annee):
     """Virements de l'agence rapprochés sur les relevés de l'année (hors virements de solde d'un récap)."""
-    soldes = RecapAgence.objects.exclude(ligne_solde=None).values("ligne_solde_id")
-    qs = LigneReleve.objects.filter(nature=LigneReleve.Nature.AGENCE, agence=agence, compte__proprietaire=proprietaire,
-                                    date__year=annee).exclude(pk__in=soldes)
+    qs = _lignes_acomptes(agence, proprietaire, annee)
     return qs.aggregate(s=Sum("montant"))["s"] or ZERO, qs.count()
+
+
+def lignes_acomptes(agence, proprietaire, annee):
+    """Détail des acomptes comptés : les lignes du relevé, par date. Une ligne de janvier d'un montant différent des
+    autres est souvent le solde du récap de l'année d'avant : signalée (« solde_probable »)."""
+    lignes = list(_lignes_acomptes(agence, proprietaire, annee).select_related("compte").order_by("date", "pk"))
+    montants = [l.montant for l in lignes]
+    for l in lignes:
+        l.solde_probable = l.date.month == 1 and montants.count(l.montant) == 1 and len(lignes) > 2
+    return lignes
+
+
+def recap_pour_solde(agence, ligne, annee):
+    """Récap de l'année dont cette ligne du relevé est le virement de solde (choisi à la main sur le relevé) : créé s'il
+    n'existe pas encore ; sans solde annoncé, il prend le montant et la date de la ligne. Les loyers et les charges du
+    récap ne bougent pas (le solde ne touche qu'à la trésorerie, jamais aux déclarations)."""
+    recap, _ = RecapAgence.objects.get_or_create(agence=agence, proprietaire=ligne.compte.proprietaire, annee=annee)
+    if recap.solde_annonce is None:
+        recap.solde_annonce, recap.date_solde = ligne.montant, ligne.date
+        recap.save(update_fields=["solde_annonce", "date_solde"])
+    return recap
 
 
 # --- récap annuel ---------------------------------------------------------------------------------------------------

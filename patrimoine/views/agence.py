@@ -69,7 +69,11 @@ def recap_agence(request, agence, proprietaire, annee):
             remplacer = [e.pk for e in echeances if request.POST.get(f"remplacer-{e.pk}")]
             b = ag.appliquer(recap, encaisses, _charges_postees(request, biens), remplacer, nouveaux)
         except ag.RecapRefuse as e:
-            messages.error(request, f"Récap non appliqué : {e}.")
+            # année verrouillée : les loyers et les charges ne bougent pas, mais les acomptes, le solde et sa date
+            # (virement de régularisation reçu l'année suivante, à reconnaître sur le relevé) restent enregistrables
+            recap.save()
+            messages.warning(request, f"Loyers et charges non appliqués : {e}. Les acomptes, le solde annoncé et la date du "
+                                      f"virement de régularisation sont enregistrés : le virement sera reconnu sur le relevé.")
             return redirect(request.path)
         messages.success(request, f"Récap {annee} appliqué : loyers bruts {_e(b.loyers)}, charges {_e(b.charges)}, "
                                   f"honoraires {_e(b.honoraires)}. Ils sont repris dans les déclarations {annee}.")
@@ -114,7 +118,7 @@ def recap_agence(request, agence, proprietaire, annee):
               "codes": ag.codes_possibles(defaut) if defaut else []} for i in range(LIGNES_VIDES)]
     contexte = {**admin.site.each_context(request), "title": f"Récap {annee} de l'agence {agence} – {proprietaire}",
                 "agence": agence, "proprietaire": proprietaire, "annee": annee, "recap": recap, "biens": biens,
-                "groupes": groupes, "manquants": manquants,
+                "groupes": groupes, "manquants": manquants, "lignes_acomptes": ag.lignes_acomptes(agence, proprietaire, annee),
                 "nb_autres": sum(1 for g in groupes for l in g["lignes"] if l["autres"]), "charges": charges + vides, "nb_charges": len(charges) + LIGNES_VIDES, "bilan": b,
                 "natures": ChargeRecapAgence.Nature.choices, "peut_modifier": peut_modifier,
                 "precedent": reverse("recap_agence", args=[agence.pk, proprietaire.pk, annee - 1]),

@@ -153,6 +153,66 @@ class ReleveAgenceTests(Base):
         self.assertEqual((l.nature, l.agence), ("agence", self.agence))
 
 
+class SoldeChoisiAlaMainTests(Base):
+    """Virement de solde du récap 2025 reçu en janvier 2026, sans solde saisi dans le récap : choisi à la main."""
+
+    def choisir(self, l, **champs):
+        data = {"ligne": l.pk, "action": "choisir", "nature": "agence", "agence": self.agence.pk}
+        data.update(champs)
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", data, follow=True)
+
+    def test_fenetre_propose_le_solde_du_recap(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
+        self.assertContains(r, '<option value="2025">le solde du récap 2025</option>', html=False)
+        self.assertContains(r, "Agence (acompte ou solde du récap)")
+        self.assertIsNotNone(l)
+
+    def test_solde_choisi_cree_et_relie_le_recap(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        self.choisir(l, agence_solde="2025")
+        l.refresh_from_db()
+        recap = RecapAgence.objects.get(annee=2025)
+        self.assertEqual((l.nature, l.agence, recap.ligne_solde, recap.solde_annonce, recap.date_solde),
+                         ("agence", self.agence, l, D("1378.37"), date(2026, 1, 16)))
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("0"), 0))
+        r = self.client.get(f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/")
+        self.assertContains(r, "Virement reçu")
+
+    def test_solde_garde_le_montant_deja_saisi(self):
+        RecapAgence.objects.create(agence=self.agence, proprietaire=self.proprio, annee=2025, solde_annonce=D("1400"))
+        l = self.ligne("VIR SARL AG DU PARC 153073", "1378.37", date(2026, 1, 16))
+        self.choisir(l, agence_solde="2025")
+        recap = RecapAgence.objects.get()
+        self.assertEqual((recap.ligne_solde, recap.solde_annonce), (l, D("1400")))  # l'écart reste visible
+
+    def test_detail_des_acomptes_et_solde_n_1_signale(self):
+        # janvier 2025 : solde du récap 2024 (1 334,79) compté comme acompte 2025 ; puis 11 acomptes de 1 400
+        def acompte(montant, jour):
+            l = self.ligne("VIR SARL AG DU PARC", montant, jour)
+            LigneReleve.objects.filter(pk=l.pk).update(nature="agence", agence=self.agence, statut=LigneReleve.Statut.RAPPROCHEE)
+            return l
+        janvier = acompte("1334.79", date(2025, 1, 16))
+        for m in range(2, 13):
+            acompte("1400", date(2025, m, 10))
+        url = f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/"
+        r = self.client.get(url)
+        self.assertContains(r, "Détail des 12 acompte(s) du relevé de banque en 2025")
+        self.assertContains(r, "Solde du récap 2024 ?", count=1)
+        self.assertEqual(r.context["bilan"].acomptes, D("16734.79"))
+        rapprochement.derapprocher(LigneReleve.objects.get(pk=janvier.pk))  # sur le relevé : « Dérapprocher » puis « Choisir… »
+        self.choisir(janvier, agence_solde="2024")
+        r = self.client.get(url)
+        self.assertEqual(r.context["bilan"].acomptes, D("15400"))  # le solde 2024 sort des acomptes 2025
+        self.assertEqual(RecapAgence.objects.get(annee=2024).ligne_solde, janvier)
+
+    def test_sans_choix_reste_un_acompte(self):
+        l = self.ligne("VIR SARL AG DU PARC 153073", "680", date(2026, 2, 16))
+        self.choisir(l, agence_solde="")
+        self.assertFalse(RecapAgence.objects.exists())
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("680"), 1))
+
+
 class RecapAgenceTests(Base):
     def setUp(self):
         super().setUp()
@@ -241,8 +301,24 @@ class RecapAgenceTests(Base):
     def test_declaration_faite_refuse(self):
         DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))
         r = self.poster(charges=[("honoraires", "Gestion", "6", "720")])
-        self.assertContains(r, "Récap non appliqué")
+        self.assertContains(r, "Loyers et charges non appliqués")
         self.assertFalse(PieceComptable.objects.exists())
+
+    def test_annee_declaree_solde_enregistre_et_reconnu_en_janvier(self):
+        # 2025 déclarée : les loyers ne bougent pas, mais le solde versé le 16/01/2026 se rattache au récap 2025
+        DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))
+        r = self.poster(loyers={f"loyer-{self.e(3).pk}": "0"}, acomptes="8000", solde_annonce="1000", date_solde="2026-01-16")
+        self.assertContains(r, "Loyers et charges non appliqués")
+        recap = RecapAgence.objects.get()
+        self.assertEqual((recap.solde_annonce, recap.acomptes, recap.date_solde, recap.applique_le),
+                         (D("1000"), D("8000"), date(2026, 1, 16), None))
+        self.assertEqual(self.e(3).statut, Echeance.Statut.PAYE)  # loyer de l'année déclarée pas touché
+        l = self.ligne("VIR AG DU PARC SOLDE", "1000", date(2026, 1, 16))
+        p = self.proposer(l)
+        self.assertIn("Solde du récap 2025", p.titre)
+        rapprochement.appliquer(l, p)
+        self.assertEqual(RecapAgence.objects.get().ligne_solde, l)
+        self.assertEqual(ag.acomptes_du_releve(self.agence, self.proprio, 2026), (D("0"), 0))
 
     def test_liste_des_agences_avec_lien_recap(self):
         r = self.client.get("/admin/patrimoine/agencegestion/")
@@ -301,7 +377,7 @@ class RepriseAnneePasseeTests(Base):
         data = {f"nouveau-{self.bail.pk}-2025-{m:02d}": "750" for m in range(1, 13)}
         data["nb_charges"] = 0
         r = self.client.post(self.url, data, follow=True)
-        self.assertContains(r, "Récap non appliqué")
+        self.assertContains(r, "Loyers et charges non appliqués")
         self.assertFalse(Echeance.objects.filter(bail=self.bail).exists())
 
     def test_agence_depuis_limite_la_creation(self):

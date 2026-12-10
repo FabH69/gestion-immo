@@ -232,8 +232,19 @@ def _choix_manuel(request, ligne, ctx):
         return p, None
     if nature == "agence":
         agence = next((a for a in ctx.agences if str(a.pk) == post.get("agence")), None)
-        return (P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence), None) if agence else (
-            None, "Choisissez l'agence de gestion.")
+        if agence is None:
+            return None, "Choisissez l'agence de gestion."
+        solde = (post.get("agence_solde") or "").strip()
+        if solde.isdigit():  # solde du récap annuel d'une année passée (virement de régularisation)
+            from ..agence import recap_pour_solde
+
+            annee = int(solde)
+            if not ligne.date.year - 3 <= annee < ligne.date.year:
+                return None, "Solde du récap : choisissez une année passée."
+            recap = recap_pour_solde(agence, ligne, annee)
+            sens = "versé par l'agence" if ligne.montant > 0 else "rendu à l'agence"
+            return P("agence", rapprochement.VERIFIER, f"Solde du récap {annee} {sens} : {agence}", agence=agence, recap=recap), None
+        return P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence), None
     if nature == "ignore":
         return P("ignore", rapprochement.VERIFIER, "Ignorer"), None
     return None, "Choisissez ce qu'est cette ligne."

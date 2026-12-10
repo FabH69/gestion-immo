@@ -201,7 +201,7 @@ document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
     virement: "🔁", depot: "🔐", agence: "🏢", lcd: "🛏️", conciergerie: "🧹", ignore: "🚫"};
   var COURTS = {loyer: "Un loyer", vente: "Virement du notaire (vente)", avoir: "Remboursement d'un avoir", facture: "Facture déjà saisie",
     pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Associé (compte courant)",
-    virement: "Vers / depuis un autre compte", agence: "Acompte de l'agence", lcd: "Versement Airbnb / Booking",
+    virement: "Vers / depuis un autre compte", agence: "Agence (acompte ou solde du récap)", lcd: "Versement Airbnb / Booking",
     conciergerie: "Reversement conciergerie", ignore: "À ignorer"};
   document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {
     var f = d.querySelector("form.bq-f-corps"), nature = f && f.querySelector("select[name=nature]"), tuiles = d.querySelector(".bq-tuiles");
