@@ -65,6 +65,20 @@ class MajLoyersPontcharraTests(TestCase):
         self.assertEqual(self.e(2025, 8).loyer_hc, D("420.92"))
         self.assertEqual(self.e(2026, 1).loyer_hc, D("439.65"))  # 2026 corrigé quand même
 
+    def test_suppose_regle_2026_remplace_par_l_agence(self):
+        # comme chez Fabien : 2026 réglé par des paiements « Supposé réglé (rattrapage 2026) », pas par l'agence
+        for m in range(1, 12):
+            e = self.e(2026, m)
+            Versement.objects.filter(paiements__echeance=e).delete()
+            e.refresh_from_db()
+            Versement.objects.create(bail=self.bail, date=e.periode, montant=e.total, mode="virement",
+                                     notes="Supposé réglé (rattrapage 2026)").repartir([(e, e.total)])
+        self.lancer()
+        e = self.e(2026, 3)
+        self.assertEqual((e.loyer_hc, e.statut, e.montant_paye), (D("439.65"), Echeance.Statut.PAYE, D("442.65")))
+        self.assertEqual(list(Versement.objects.filter(paiements__echeance=e, annule=False).values_list("mode", flat=True)), ["agence"])
+        self.assertFalse(Versement.objects.filter(notes__startswith="Supposé réglé").exists())
+
     def test_loyer_paye_par_le_locataire_signale(self):
         e = self.e(2026, 2)
         Versement.objects.filter(paiements__echeance=e).delete()
