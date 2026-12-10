@@ -129,6 +129,48 @@ def _qualite_signataire(proprietaire):
     return f"représentant de {nom}"
 
 
+def _appel(c):
+    """« Madame ILEKTI, » ; à défaut prénom et nom, ou « Madame, Monsieur, »."""
+    titre = {"M.": "Monsieur", "Mme": "Madame"}.get(c.civilite)
+    nom = (c.nom or "").upper()
+    if titre and nom:
+        return f"{titre} {nom},"
+    return (" ".join(x for x in [c.prenom, nom] if x) or "Madame, Monsieur") + ","
+
+
+def est_relance(candidature):
+    """Le candidat retenu a déjà reçu le message de confirmation : « Relancer le candidat » envoie le rappel."""
+    return candidature.statut == "retenue" and bool(candidature.confirmation_envoyee_le)
+
+
+def objet_relance(candidature):
+    return f"Rappel – votre dossier de bail pour {candidature.lot.designation}"
+
+
+def texte_relance(candidature, url):
+    """Petit rappel au candidat retenu qui n'a pas encore complété son dossier de bail : ce qui est demandé et le lien."""
+    c = candidature
+    bien = c.lot.bien
+    adresse = ", ".join(x for x in [bien.adresse, f"{bien.code_postal} {bien.ville}".strip()] if x)
+    debut = c.date_debut_proposee()
+    demandes = ["votre état civil complet (date et lieu de naissance) et votre adresse actuelle ;"]
+    if c.type_garantie == "garant":
+        demandes.append("les éléments de votre garant (identité, adresse, pièce d'identité) ;")
+    demandes.append("votre attestation d'assurance habitation" + (f" à partir du {debut:%d/%m/%Y}" if debut else "")
+                    + " (elle peut être transmise plus tard, au moment de l'état des lieux d'entrée) ;")
+    demandes.append("votre RIB.")
+    signature = "\n".join(x for x in [_signature(), _qualite_signataire(bien.proprietaire)] if x)
+    return (f"{_appel(c)}\n\n"
+            f"Je reviens vers vous au sujet du logement{f' situé {adresse}' if adresse else f' {c.lot.designation}'}, "
+            "pour lequel votre candidature a été retenue. Pour que je puisse préparer le bail"
+            f"{f' avant votre entrée prévue le {debut:%d/%m/%Y}' if debut else ''}, il me manque encore votre dossier "
+            "complété :\n"
+            + "\n".join(f"- {d}" for d in demandes) + "\n\n"
+            f"Vous pouvez le compléter ici :\n{url}\n\n"
+            "Si vous rencontrez une difficulté ou si votre projet a changé, n'hésitez pas à me le dire en répondant à ce message.\n\n"
+            f"Bien cordialement.\n\n{signature}").rstrip()
+
+
 def texte_confirmation(candidature, url):
     """Message au candidat retenu, pré-rempli (civilité et nom, adresse du bien, début du bail, dépôt, assurance) et
     modifiable avant l'envoi. L'IBAN n'y figure pas : il est transmis séparément. Avec un garant, il demande en plus de
@@ -136,12 +178,7 @@ def texte_confirmation(candidature, url):
     c = candidature
     bien = c.lot.bien
     a_preciser = "[à préciser]"
-    titre = {"M.": "Monsieur", "Mme": "Madame"}.get(c.civilite)
-    nom = (c.nom or "").upper()
-    if titre and nom:
-        appel = f"{titre} {nom},"
-    else:
-        appel = (" ".join(x for x in [c.prenom, nom] if x) or "Madame, Monsieur") + ","
+    appel = _appel(c)
     adresse = ", ".join(x for x in [bien.adresse, f"{bien.code_postal} {bien.ville}".strip()] if x) or a_preciser
     debut = c.date_debut_proposee()
     debut = f"{debut:%d/%m/%Y}" if debut else a_preciser
@@ -161,7 +198,8 @@ def texte_confirmation(candidature, url):
             "Dès la signature, je vous remercie :\n"
             f"- de virer le dépôt de garantie, égal à {mois} mois de loyer hors charges, soit {_montant(depot) if depot else a_preciser}, "
             "sur le compte IBAN que je vais vous transmettre séparément ;\n"
-            f"- de me transmettre une attestation d'assurance habitation du logement à partir du {debut}.\n\n"
+            f"- de me transmettre une attestation d'assurance habitation du logement à partir du {debut} "
+            "(elle peut être transmise plus tard, au moment de l'état des lieux d'entrée).\n\n"
             f"{elements}\n\n"
             f"Vous trouverez ci-dessous le lien pour compléter les éléments demandés:\n{url}\n\n"
             "Merci de me confirmer que tout est en ordre de votre côté avant que je vous envoie l'ensemble des documents. "

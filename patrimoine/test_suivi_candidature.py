@@ -63,6 +63,8 @@ class SuiviCandidatureTests(TestCase):
         with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
             self.client.post(f"/candidatures/{c.pk}/envoyer-lien/")
         self.assertIn(f"/candidature/{c.jeton}/bail/", mail.outbox[-1].body)
+        self.assertEqual(mail.outbox[-1].subject, "Rappel – votre dossier de bail pour Vaugneray")
+        self.assertIn("Je reviens vers vous", mail.outbox[-1].body)
         c.refresh_from_db()
         self.assertTrue(c.relance_le)
         self.assertIn("Relancé aujourd&#x27;hui", self.fiche(c))
@@ -100,3 +102,63 @@ class SuiviCandidatureTests(TestCase):
         self.assertIn("grid-template-columns: 380px minmax(0, 1fr)", css)
         self.assertRegex(css, r"\.suivi-dossier \{ order: -1;")
         self.assertIn("flex-direction: column;", css)
+
+
+class RelanceCandidatTests(TestCase):
+    """« Relancer le candidat » après la confirmation : petit rappel de ce qui est demandé (et non plus l'invitation)."""
+
+    def setUp(self):
+        proprio = Proprietaire.objects.create(nom="ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Vaugneray", adresse="12 chemin des Vignes",
+                                   code_postal="69670", ville="Vaugneray")
+        self.lot = Lot.objects.create(bien=bien, designation="Vaugneray T3")
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien Hunault")
+        self.client.force_login(User.objects.create_superuser("admin", "a@x.fr", "x"))
+
+    def candidat(self, **champs):
+        return Candidature.objects.create(lot=self.lot, statut="retenue", civilite="Mme", prenom="Linda", nom="Ilekti",
+                                          email="l@x.fr", retenue_le=timezone.now(), **champs)
+
+    def test_texte_rappelle_ce_qui_est_demande(self):
+        from . import mails
+
+        c = self.candidat(confirmation_envoyee_le=timezone.now())
+        texte = mails.texte_relance(c, "https://exemple/lien")
+        self.assertTrue(texte.startswith("Madame ILEKTI,"))
+        self.assertIn("logement situé 12 chemin des Vignes, 69670 Vaugneray, pour lequel votre candidature a été retenue", texte)
+        self.assertIn("- votre état civil complet (date et lieu de naissance) et votre adresse actuelle ;", texte)
+        self.assertIn("- votre attestation d'assurance habitation", texte)
+        self.assertIn("(elle peut être transmise plus tard, au moment de l'état des lieux d'entrée) ;", texte)
+        self.assertIn("- votre RIB.", texte)
+        self.assertNotIn("garant", texte)
+        self.assertNotIn("IBAN", texte)
+        self.assertIn("https://exemple/lien", texte)
+        self.assertTrue(texte.endswith("Bien cordialement.\n\nFabien Hunault\nreprésentant de la SCI ALFAB"))
+
+    def test_avec_garant_demande_ses_elements(self):
+        from . import mails
+
+        c = self.candidat(confirmation_envoyee_le=timezone.now(), type_garantie="garant")
+        self.assertIn("- les éléments de votre garant (identité, adresse, pièce d'identité) ;", mails.texte_relance(c, "u"))
+
+    def test_avant_la_confirmation_le_bouton_renvoie_l_invitation(self):
+        c = self.candidat()
+        with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            self.client.post(f"/candidatures/{c.pk}/envoyer-lien/")
+        self.assertNotIn("Rappel", mail.outbox[-1].subject)
+        c.refresh_from_db()
+        self.assertIsNone(c.relance_le)
+
+    def test_relance_mise_en_forme_et_message(self):
+        c = self.candidat(confirmation_envoyee_le=timezone.now())
+        with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            r = self.client.post(f"/candidatures/{c.pk}/envoyer-lien/", follow=True)
+        self.assertContains(r, "Relance envoyée à l@x.fr.")
+        html = mail.outbox[-1].alternatives[0][0]
+        self.assertIn(f'<a href="http://testserver/candidature/{c.jeton}/bail/">', html)
+
+    def test_sans_parametres_mail_la_messagerie_reprend_le_rappel(self):
+        ParametresMail.objects.all().delete()
+        c = self.candidat(confirmation_envoyee_le=timezone.now())
+        page = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
+        self.assertIn("mailto:l@x.fr?subject=Rappel%20%E2%80%93%20votre%20dossier%20de%20bail", page)
