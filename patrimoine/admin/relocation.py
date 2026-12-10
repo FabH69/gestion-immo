@@ -446,16 +446,14 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         actions, attente = [], ""
         if retenue and not obj.complete_le:
             url = mails.lien_candidature(obj, request)
-            if ParametresMail.objects.filter(pk=1).exists():
+            if mails.est_relance(obj):  # le rappel s'ouvre d'abord : relu et modifiable avant l'envoi
+                actions.append(lien(reverse("admin:patrimoine_candidature_relance", args=[obj.pk]), "Relancer le candidat", True))
+            elif ParametresMail.objects.filter(pk=1).exists():
                 actions.append(bouton(reverse("envoyer_lien_candidature", args=[obj.pk]), "Relancer le candidat", True,
-                                      "Envoyer au candidat un rappel de ce qui est demandé, avec le lien de son dossier de bail ?"
-                                      if mails.est_relance(obj) else "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
+                                      "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
             else:
-                if mails.est_relance(obj):
-                    objet, corps = mails.objet_relance(obj), mails.texte_relance(obj, url)
-                else:
-                    objet, corps = mails.objet_invitation(obj), mails.texte_invitation(obj, url)
-                mailto = f"mailto:{obj.email}?subject={quote(objet)}&body={quote(corps)}"
+                mailto = (f"mailto:{obj.email}?subject={quote(mails.objet_invitation(obj))}"
+                          f"&body={quote(mails.texte_invitation(obj, url))}")
                 actions.append(lien(mailto, "Relancer le candidat", True))
             actions.append(format_html('<button type="button" class="button copier-lien" data-lien="{}">Copier le lien</button>', url))
             depuis = obj.relance_le or obj.confirmation_envoyee_le or obj.retenue_le
@@ -554,8 +552,46 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             "avec_garant": c.type_garantie == "garant",
         })
 
+    def relance_vue(self, request, pk):
+        """Rappel au candidat retenu qui n'a pas complété son dossier de bail : pré-rempli, relu et modifiable avant
+        l'envoi (ou préparé dans la messagerie si les Paramètres › Mails ne sont pas remplis)."""
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import render
+        from django.utils import timezone
+
+        from .. import mails
+
+        c = get_object_or_404(Candidature.objects.select_related("lot__bien__proprietaire"), pk=pk)
+        if not self.has_change_permission(request, c):
+            raise PermissionDenied
+        if c.statut != Candidature.Statut.RETENUE:
+            messages.warning(request, "Retenez d'abord ce candidat.")
+            return redirect("admin:patrimoine_candidature_change", pk)
+        email = request.POST.get("email", c.email).strip()
+        objet = request.POST.get("objet", mails.objet_relance(c))
+        texte = request.POST.get("texte") or mails.texte_relance(c, mails.lien_candidature(c, request))
+        if request.method == "POST":
+            if not email:
+                messages.error(request, "Indiquez l'e-mail du candidat.")
+            elif mails.envoyer([email], objet, texte, html=mails.html_texte(texte)):
+                c.email = email
+                c.relance_le = timezone.now()
+                c.save(update_fields=["email", "relance_le"])
+                messages.success(request, f"Relance envoyée à {email}.")
+                return redirect("admin:patrimoine_candidature_change", pk)
+            else:
+                messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
+        return render(request, "admin/patrimoine/candidature/confirmation.html", {
+            **self.admin_site.each_context(request), "title": "Relance du candidat retenu", "opts": self.model._meta,
+            "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": ParametresMail.objects.filter(pk=1).exists(),
+            "fil": "Relance", "bouton_envoi": "Envoyer la relance",
+            "aide": "Rappel pré-rempli : ce qui reste demandé au candidat (état civil, adresse, garant s'il y en a un, assurance, "
+                    "RIB) et le lien de son dossier de bail. Modifiez-le librement avant de l'envoyer.",
+        })
+
     def get_urls(self):
         return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir"),
+                path("<int:pk>/relance/", self.admin_site.admin_view(self.relance_vue), name="patrimoine_candidature_relance"),
                 path("<int:pk>/confirmation/", self.admin_site.admin_view(self.confirmation_vue),
                      name="patrimoine_candidature_confirmation")] + super().get_urls()
 
