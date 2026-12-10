@@ -30,7 +30,7 @@
 <div class="bq-carte"><h2>1. Loyers encaissés par l'agence</h2>
 {% if nb_autres %}<p class="bq-regle">⚠ {{ nb_autres }} loyer(s) déjà réglé(s) par un paiement saisi ou rapproché du relevé. Si c'était en fait l'acompte de l'agence, laissez cochée la case « c'était l'acompte » : à l'enregistrement, la ligne du relevé devient un acompte et le loyer est encaissé par l'agence au montant du récap (loyer brut).</p>{% endif %}
 {% if manquants %}<p class="bq-regle"><span class="bq-etat orange">{{ manquants|length }} mois sans loyer dans l'appli</span> le bail courait mais le loyer n'avait pas été créé (année reprise après coup, suivie dans un tableur…) : il est prérempli d'après le bail et sera créé, encaissé par l'agence, à l'enregistrement du récap.</p>{% endif %}
-<p class="bq-regle">Préremplis avec le loyer dû. Mettez le montant du récap ; <b>0</b> si l'agence ne l'a pas encaissé : le loyer redevient impayé.</p>
+<p class="bq-regle">Préremplis avec le loyer dû. Mettez le montant du récap ; <b>0</b> si l'agence ne l'a pas encaissé : le loyer redevient impayé. Plus que le dû (révision de loyer pas encore dans l'appli) : le loyer dû est corrigé à ce montant.</p>
 {% if groupes %}<table class="bq-table">
 <thead><tr><th>Mois</th><th class="m">Dû</th><th class="m">Encaissé par l'agence</th><th>État</th></tr></thead>
 <tbody>{% for g in groupes %}<tr><td colspan="4"><b>{{ g.bail.lot }}</b> <small>{{ g.noms }}</small></td></tr>

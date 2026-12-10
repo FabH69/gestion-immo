@@ -18,20 +18,64 @@ from django.db import transaction
 
 from patrimoine import agence as ag
 from patrimoine import rapprochement
-from patrimoine.models import Bail, Echeance, LigneRecapAgence, ModePaiement
+from patrimoine.models import Bail, Echeance, LigneRecapAgence, ModePaiement, RevisionLoyer
 
 ANNEES = (2025, 2026)
+
+
+def _norm(t):
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn").split())
+
+
+def _trouver_bail(m, nom, prenom):
+    """Bail du locataire en 2025 : même recherche que la migration 0143, sinon (nom saisi autrement, plusieurs baux)
+    parmi les baux des biens de Pontcharra, celui dont un locataire contient le nom, le plus récent."""
+    bail = m.bail_du_locataire(Bail, nom, prenom)
+    if bail is not None:
+        return bail
+    candidats = []
+    for b in (Bail.objects.filter(date_debut__lte=date(2025, 12, 31)).exclude(date_fin__lt=date(2025, 1, 1))
+              .select_related("lot__bien").prefetch_related("locataires").order_by("-date_debut")):
+        lieu = _norm(f"{b.lot.bien.nom} {b.lot.bien.adresse} {b.lot.bien.ville}")
+        if not any(x in lieu for x in ("pontcharra", "vindry", "pierre morel")):
+            continue
+        if any(_norm(nom) in _norm(f"{l.nom} {l.prenom}") and _norm(prenom) in _norm(f"{l.nom} {l.prenom}")
+               for l in b.locataires.all()):
+            candidats.append(b)
+    return candidats[0] if candidats else None
+
+
+def _irl_2025(bail, entree):
+    """Révision 2025 et loyer actuel du compte rendu de l'agence (comme la migration 0143), même si la migration n'a
+    pas retrouvé le bail ou l'a sauté (date de dernière révision déjà plus récente)."""
+    _, _, _, _, trimestre, annee, valeur, date_revision, loyer, avant = entree
+    if avant is not None and not RevisionLoyer.objects.filter(bail=bail, date_effet=date_revision).exists():
+        RevisionLoyer.objects.filter(bail=bail, date_effet__year=2025).delete()
+        RevisionLoyer.objects.create(bail=bail, date_effet=date_revision, ancien_loyer=avant[0], ancien_irl=avant[1],
+                                     nouvel_irl=valeur, trimestre=f"{trimestre} {annee}", nouveau_loyer=loyer, appliquee=True)
+    if RevisionLoyer.objects.filter(bail=bail, appliquee=True, date_effet__gt=date_revision).exists():
+        return  # révision 2026 déjà saisie : elle donne le loyer actuel
+    bail.loyer_hc, bail.irl_trimestre, bail.irl_valeur = loyer, trimestre, valeur
+    bail.indice_reference = f"IRL {trimestre} {annee} : {str(valeur).replace('.', ',')}"
+    bail.date_derniere_revision = date_revision
+    bail.save(update_fields=["loyer_hc", "irl_trimestre", "irl_valeur", "indice_reference", "date_derniere_revision"])
 
 
 def _baux_pontcharra():
     m = importlib.import_module("patrimoine.migrations.0143_irl_2025_pontcharra")
     baux = []
-    for nom, prenom, etage, *_ in m.BAUX:
-        bail = m.bail_du_locataire(Bail, nom, prenom)
+    for entree in m.BAUX:
+        nom, prenom, etage = entree[:3]
+        bail = _trouver_bail(m, nom, prenom)
         if bail is None:
-            print(f"    Pontcharra {etage} ({prenom} {nom}) : bail introuvable ou en double, rien fait.")
-        else:
-            baux.append((f"{etage} {prenom} {nom}", bail))
+            print(f"    Pontcharra {etage} ({prenom} {nom}) : aucun bail 2025 de ce locataire trouvé, rien fait.")
+            continue
+        _irl_2025(bail, entree)
+        bail = Bail.objects.get(pk=bail.pk)
+        print(f"    Pontcharra {etage} {prenom} {nom} : bail {bail.lot} ; loyer HC janvier 2025 {bail.loyer_au(date(2025, 1, 1))} €, "
+              f"décembre 2025 {bail.loyer_au(date(2025, 12, 1))} €, charges {bail.charges} €.")
+        baux.append((f"{etage} {prenom} {nom}", bail))
     return baux
 
 
