@@ -12,6 +12,7 @@ from .loyers import (  # noqa: F401
     envoyer_quittance,
     lettre_relance,
     lettre_revision,
+    loyer_non_recouvrable,
     MOIS_FR,
     pdf_echeance,
     preparer_mail_quittance,

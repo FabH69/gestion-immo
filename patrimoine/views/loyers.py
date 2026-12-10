@@ -19,7 +19,7 @@ from .communs import _contexte_bail, _pdf
 def pdf_echeance(echeance):
     """(contenu PDF, nom du fichier, est_quittance) : quittance si l'échéance est soldée, reçu si elle est payée en partie,
     sinon avis d'échéance."""
-    est_quittance = echeance.statut == Echeance.Statut.PAYE
+    est_quittance = echeance.statut == Echeance.Statut.PAYE and not echeance.est_non_recouvrable
     code, libelle = echeance.document
     paiements = list(echeance.paiements.order_by("date", "pk"))
     dernier_paiement = paiements[-1] if paiements else None
@@ -246,6 +246,35 @@ def solder_impayes(request, pk):
             mois = ", ".join(relances.mois_texte(e.periode) for e, _ in lignes)
             messages.success(request, f"{bail.lot} : {mois} soldé (remise « {relances.MOTIF_HORS_APPLI} », visible sur le loyer).")
     return redirect(request.POST.get("next") or reverse("relances_impayes"))
+
+
+@staff_member_required
+def loyer_non_recouvrable(request, pk):
+    """Bouton « Non recouvrable » d'un loyer impayé : page de confirmation avec le motif, puis le loyer est annulé (le reste
+    dû est abandonné, date et motif gardés sur le loyer). Le même écran permet de revenir en arrière."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    from .. import droits
+
+    e = get_object_or_404(Echeance.objects.select_related("bail__lot__bien").prefetch_related("bail__locataires", "paiements"), pk=pk)
+    suite = request.POST.get("next") or request.GET.get("next") or ""
+    if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}):
+        suite = ""
+    fiche = reverse("admin:patrimoine_echeance_change", args=[e.pk])
+    if request.method == "POST":
+        mois = f"{MOIS_FR[e.periode.month - 1]} {e.periode.year}"
+        if request.POST.get("action") == "reprendre":
+            if e.reprendre_non_recouvrable():
+                messages.success(request, f"{e.bail.lot} – {mois} : le loyer est de nouveau dû ({e.reste_du} € restant).")
+        elif e.declarer_non_recouvrable(request.POST.get("motif", ""), le=timezone.localdate()):
+            messages.success(request, f"{e.bail.lot} – {mois} : {e.montant_non_recouvrable} € déclarés non recouvrables. "
+                                      "Le loyer est annulé : il n'est plus un impayé ni une recette.")
+        else:
+            messages.warning(request, "Rien à annuler : ce loyer ne reste pas dû.")
+        return redirect(suite or fiche)
+    return render(request, "patrimoine/loyer_non_recouvrable.html", {
+        **admin.site.each_context(request), "title": "Loyer non recouvrable", "e": e, "suite": suite or fiche,
+        "mois": f"{MOIS_FR[e.periode.month - 1]} {e.periode.year}", "locataires": ", ".join(str(l) for l in e.bail.locataires.all()),
+        "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION})
 
 
 def _pdf_relance(bail, niveau, lignes):

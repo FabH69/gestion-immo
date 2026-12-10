@@ -28,6 +28,9 @@ def _oublier_paiements(paiement):
             getattr(objet, "_prefetched_objects_cache", {}).pop("paiements", None)
 
 
+MOTIF_NON_RECOUVRABLE = "Non recouvrable"
+
+
 class Echeance(models.Model):
     """Loyer dû pour un mois donné sur un bail (ou somme à part : régularisation annuelle des charges)."""
 
@@ -55,6 +58,11 @@ class Echeance(models.Model):
                                  help_text="Partie du loyer que vous ne demandez plus (geste commercial, impayé abandonné) : "
                                            "elle solde le loyer sans encaissement")
     motif_remise = models.CharField("motif de la remise", max_length=255, blank=True)
+    non_recouvrable_le = models.DateField("déclaré non recouvrable le", null=True, blank=True, editable=False,
+                                          help_text="Loyer que le locataire ne paiera pas (parti sans payer, insolvable) : il "
+                                                    "est annulé, ce n'est plus un impayé ni une recette")
+    montant_non_recouvrable = models.DecimalField("montant non recouvrable (€)", max_digits=10, decimal_places=2, default=0,
+                                                  editable=False)
 
     class Meta:
         verbose_name = "loyer"
@@ -91,6 +99,38 @@ class Echeance(models.Model):
         if self.statut == self.Statut.PARTIEL or (self.statut == self.Statut.PAYE and self.montant_paye > 0):
             return "recu-partiel", "Reçu de paiement partiel"
         return "avis-echeance", "Avis d'échéance"
+
+    @property
+    def est_non_recouvrable(self):
+        return self.non_recouvrable_le is not None
+
+    def declarer_non_recouvrable(self, motif="", le=None):
+        """Bouton « Non recouvrable » : le reste dû est abandonné (remise « Non recouvrable : motif »), avec la date. Le loyer
+        n'est plus un impayé ; aucune recette n'est créée (les déclarations ne comptent que l'argent reçu) ; ce qui a déjà
+        été payé reste payé. Rien n'est supprimé : on peut revenir en arrière (reprendre_non_recouvrable)."""
+        reste = self.reste_du
+        if reste <= 0 or self.est_non_recouvrable:
+            return False
+        motif = (motif or "").strip()
+        self.remise = (self.remise or 0) + reste
+        self.montant_non_recouvrable = reste
+        self.non_recouvrable_le = le or date.today()
+        self.motif_remise = (f"{MOTIF_NON_RECOUVRABLE} : {motif}" if motif else MOTIF_NON_RECOUVRABLE)[:255]
+        self.save(update_fields=["remise", "montant_non_recouvrable", "non_recouvrable_le", "motif_remise"])
+        self.mettre_a_jour_statut()
+        return True
+
+    def reprendre_non_recouvrable(self):
+        """Annule la déclaration « non recouvrable » (erreur, le locataire finit par payer) : le loyer redevient dû."""
+        if not self.est_non_recouvrable:
+            return False
+        self.remise = max(Decimal(0), (self.remise or 0) - self.montant_non_recouvrable)
+        if self.motif_remise.startswith(MOTIF_NON_RECOUVRABLE):
+            self.motif_remise = ""
+        self.montant_non_recouvrable, self.non_recouvrable_le = 0, None
+        self.save(update_fields=["remise", "montant_non_recouvrable", "non_recouvrable_le", "motif_remise"])
+        self.mettre_a_jour_statut()
+        return True
 
     @property
     def fin_periode(self):

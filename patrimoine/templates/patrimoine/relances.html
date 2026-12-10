@@ -17,9 +17,9 @@
 <div class="module relance-carte">
   <h2 style="margin-top:0">{{ detail.bail.lot.bien.nom }} – {{ detail.bail.lot.designation }} : {% for l in detail.bail.locataires.all %}{{ l }}{% if not forloop.last %}, {% endif %}{% endfor %}</h2>
   <table>
-    <thead><tr><th>Loyer</th><th>Échu le</th><th class="m">Reste dû</th></tr></thead>
-    <tbody>{% for e, reste in detail.lignes %}<tr><td>{{ e.periode|date:"F Y"|capfirst }}</td><td>{{ e.date_exigibilite|date:"d/m/Y" }}</td><td class="m">{{ reste|euros }}</td></tr>{% endfor %}
-    <tr><td><b>Total</b></td><td></td><td class="m"><b>{{ detail.total|euros }}</b></td></tr></tbody>
+    <thead><tr><th>Loyer</th><th>Échu le</th><th class="m">Reste dû</th>{% if peut_modifier %}<th></th>{% endif %}</tr></thead>
+    <tbody>{% for e, reste in detail.lignes %}<tr><td>{{ e.periode|date:"F Y"|capfirst }}</td><td>{{ e.date_exigibilite|date:"d/m/Y" }}</td><td class="m">{{ reste|euros }}</td>{% if peut_modifier %}<td class="m"><a class="lien-action" href="{% url 'loyer_non_recouvrable' e.pk %}?next={{ request.get_full_path|urlencode }}" title="Le locataire ne paiera pas : annuler ce loyer (plus un impayé, pas une recette)">Non recouvrable</a></td>{% endif %}</tr>{% endfor %}
+    <tr><td><b>Total</b></td><td></td><td class="m"><b>{{ detail.total|euros }}</b></td>{% if peut_modifier %}<td></td>{% endif %}</tr></tbody>
   </table>
   {% if peut_modifier %}
   <form method="get" id="form-relance">

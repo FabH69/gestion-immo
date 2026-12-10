@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>
+.nr-carte { padding: 18px; max-width: 640px; }
+.nr-carte table { width: 100%; margin-bottom: 12px; }
+.nr-carte td.m { text-align: right; white-space: nowrap; }
+.nr-carte label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.nr-carte input[type=text] { width: 100%; box-sizing: border-box; }
+.nr-carte .legende { color: var(--body-quiet-color); font-size: 13px; }
+.nr-carte .boutons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_echeance_changelist' %}">Loyers</a> › <a href="{% url 'admin:patrimoine_echeance_change' e.pk %}">{{ e.bail.lot }} – {{ mois }}</a> › Non recouvrable</div>{% endblock %}
+{% block content %}
+<div class="module nr-carte">
+  <h2 style="margin-top:0">{{ e.bail.lot }} – {{ mois }}</h2>
+  <p>{{ locataires|default:"Locataire non renseigné" }}</p>
+  <table>
+    <tr><td>Loyer dû</td><td class="m">{{ e.total|euros }}</td></tr>
+    <tr><td>Déjà payé</td><td class="m">{{ e.montant_paye|euros }}</td></tr>
+    {% if e.est_non_recouvrable %}<tr><td><b>Non recouvrable</b></td><td class="m"><b>{{ e.montant_non_recouvrable|euros }}</b></td></tr>
+    {% else %}<tr><td><b>Reste dû</b></td><td class="m"><b>{{ e.reste_du|euros }}</b></td></tr>{% endif %}
+  </table>
+  {% if e.est_non_recouvrable %}
+    <p>Déclaré non recouvrable le {{ e.non_recouvrable_le|date:"d/m/Y" }}{% if e.motif_remise %} ({{ e.motif_remise }}){% endif %}. Ce loyer est annulé : il n'est plus un impayé ni une recette.</p>
+    {% if peut_modifier %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ suite }}"><input type="hidden" name="action" value="reprendre">
+      <p class="legende">Erreur, ou le locataire finit par payer ? Le loyer redevient dû ({{ e.montant_non_recouvrable|euros }}) ; vous pourrez ensuite l'encaisser.</p>
+      <div class="boutons"><button type="submit" class="button">Annuler « non recouvrable » : le loyer redevient dû</button> <a class="button annuler" href="{{ suite }}">Retour</a></div>
+    </form>
+    {% endif %}
+  {% elif e.reste_du <= 0 %}
+    <p>Ce loyer ne reste pas dû : rien à annuler.</p>
+    <div class="boutons"><a class="button annuler" href="{{ suite }}">Retour</a></div>
+  {% elif peut_modifier %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ suite }}"><input type="hidden" name="action" value="declarer">
+      <p class="legende">Le locataire ne paiera pas ce loyer (parti sans payer, insolvable, procédure perdue…). Le reste dû est annulé : le loyer
+        ne compte plus dans les impayés ni dans les relances, et il n'entre pas dans les recettes (les déclarations ne comptent que l'argent reçu).
+        Ce qui a déjà été payé reste payé. Rien n'est supprimé : la date et le motif restent visibles sur le loyer, et vous pouvez revenir en arrière.</p>
+      <label for="id_motif">Motif</label>
+      <input type="text" id="id_motif" name="motif" maxlength="200" placeholder="ex. locataire parti sans laisser d'adresse">
+      <div class="boutons"><button type="submit" class="button default">Déclarer non recouvrable ({{ e.reste_du|euros }})</button> <a class="button annuler" href="{{ suite }}">Retour</a></div>
+    </form>
+  {% else %}
+    <p class="legende">Vous n'avez pas le droit de modifier les loyers.</p>
+  {% endif %}
+</div>
+{% endblock %}
