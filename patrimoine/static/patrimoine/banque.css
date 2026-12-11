@@ -130,3 +130,8 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
   .bq-f-recap b { font-size: 14px; }
 }
 @media (max-width: 700px) { body.bq-groupe-actif #content { padding-bottom: 150px; } }
+
+/* Récap agence : saisie mois par mois, lignes serrées (12 mois × plusieurs locataires) */
+.bq-table.recap-detail td { padding: 2px 6px; }
+.bq-table.recap-detail tr:not(.recap-ligne) td { padding-top: 8px; }
+.bq-table.recap-detail input[type="text"] { padding: 2px 6px; height: 26px; min-height: 0; line-height: 1.2; font-size: 13px; }

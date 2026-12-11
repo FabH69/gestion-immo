@@ -233,6 +233,7 @@ class RecapAgenceTests(Base):
         r = self.client.get(self.url)
         self.assertContains(r, "Récap 2025 de l&#x27;agence Agence du Parc")
         self.assertContains(r, 'value="700.00"', count=12)  # loyer HC
+        self.assertContains(r, 'class="bq-table recap-detail"')  # lignes serrées (banque.css)
         self.assertContains(r, 'value="50.00"', count=12)  # charges
         self.assertContains(r, "Honoraires de gestion")
 
