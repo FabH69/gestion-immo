@@ -1,0 +1,31 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_bail_changelist' %}">Baux</a> › <a href="{{ retour }}">{{ bail }}</a> › Importer un garant d'une candidature</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 900px; }
+.choix { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--hairline-color); }
+.choix:last-child { border-bottom: 0; }
+.choix input { margin-top: 4px; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); }
+.conseil { background: #e8f5ee; color: #1e7a4a; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; margin-left: 6px; }
+.actions-imp { margin-top: 14px; display: flex; gap: 8px; }
+</style>{% endblock %}
+{% block content %}
+<form method="post">{% csrf_token %}
+<div class="carte">
+  <p class="aide" style="margin-top:0">Choisissez la candidature : ses garants (saisis par le candidat dans son dossier de bail) sont ajoutés à ce bail, avec leur pièce d'identité. Un garant déjà présent sur le bail n'est pas ajouté une seconde fois.</p>
+  {% for x in candidatures %}
+  <label class="choix">
+    <input type="radio" name="candidature" value="{{ x.c.pk }}" {% if forloop.first %}checked{% endif %} required>
+    <span><strong>{{ x.c.prenom }} {{ x.c.nom }}</strong> – {{ x.c.lot }}{% if x.conseillee %}<span class="conseil">ce bail</span>{% endif %}<br>
+      <span class="aide">Garant{{ x.c.garants.all|length|pluralize }} : {% for g in x.c.garants.all %}{{ g }}{% if g.lien %} ({{ g.lien }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if x.c.complete_le %} · dossier reçu le {{ x.c.complete_le|date:"d/m/Y" }}{% endif %}</span></span>
+  </label>
+  {% empty %}
+  <p>Aucune candidature n'a de garant saisi au dossier de bail.</p>
+  {% endfor %}
+  <div class="actions-imp">
+    {% if candidatures %}<button type="submit" class="button default">Importer le garant</button>{% endif %}
+    <a class="button annuler" href="{{ retour }}">Retour au bail</a>
+  </div>
+</div>
+</form>
+{% endblock %}
