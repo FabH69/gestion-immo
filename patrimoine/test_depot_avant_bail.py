@@ -99,3 +99,44 @@ class GarantsCandidatSurLeBailTests(Base):
         self.assertTrue(any("rattaché(s) au bail : Karim ILEKTI" in str(m) for m in r.context["messages"]))
         page = self.client.get(f"/admin/patrimoine/bail/{b.pk}/change/").content.decode()
         self.assertIn('value="Karim"', page)  # visible dans « Garants (cautions) »
+
+
+class ImporterGarantCandidatureTests(Base):
+    """Bail › Garants et documents › « Importer un garant d'une candidature »."""
+
+    def test_importer_garant(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from .models import Candidature, Garant, GarantCandidature
+
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 4e")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Sonia")
+        b = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2027, 1, 1), loyer_hc=D("800"), charges=D("0"), jour_echeance=5)
+        b.locataires.add(loc)
+        c = Candidature.objects.create(lot=lot, statut="retenue", prenom="Sonia", nom="ILEKTI", locataire=loc, type_garantie="garant")
+        GarantCandidature.objects.create(candidature=c, civilite="M.", prenom="Karim", nom="ILEKTI", date_naissance=date(1960, 1, 1),
+                                         lieu_naissance="Alger", adresse_rue="12 rue des Lilas", code_postal="69290", ville="Craponne",
+                                         email="k@example.com", telephone="0699999999", lien="père", profession="Artisan",
+                                         revenus_mensuels=D("3200"), piece_identite_numero="AB123")
+        fiche = self.client.get(f"/admin/patrimoine/bail/{b.pk}/change/").content.decode()
+        self.assertIn("Importer un garant d'une candidature</a>", fiche)
+        url = f"/admin/patrimoine/bail/{b.pk}/importer-garant/"
+        page = self.client.get(url).content.decode()
+        self.assertIn("Sonia ILEKTI", page)
+        self.assertIn("M. Karim ILEKTI (père)", page)
+        self.assertIn(">ce bail</span>", page)
+        r = self.client.post(url, {"candidature": c.pk}, follow=True)
+        g = b.garants.get()
+        self.assertEqual((g.prenom, g.lien, g.locataire, g.adresse, g.piece_identite_numero),
+                         ("Karim", "père", loc, "12 rue des Lilas\n69290 Craponne", "AB123"))
+        self.assertTrue(any("Garant(s) importé(s)" in str(m) for m in r.context["messages"]))
+        # une seconde fois : pas de doublon
+        r = self.client.post(url, {"candidature": c.pk}, follow=True)
+        self.assertEqual(b.garants.count(), 1)
+        self.assertTrue(any("déjà sur ce bail" in str(m) for m in r.context["messages"]))
+        # garant déjà créé sur la fiche du locataire (sans bail) : rattaché, pas recopié
+        b.garants.all().delete()
+        orphelin = Garant.objects.create(locataire=loc, nom="ILEKTI", prenom="Karim")
+        self.client.post(url, {"candidature": c.pk})
+        orphelin.refresh_from_db()
+        self.assertEqual((orphelin.bail, Garant.objects.count()), (b, 1))
