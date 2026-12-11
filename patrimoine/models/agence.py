@@ -47,6 +47,15 @@ class LigneRecapAgence(models.Model):
     recap = models.ForeignKey(RecapAgence, on_delete=models.CASCADE, related_name="lignes")
     echeance = models.OneToOneField(Echeance, on_delete=models.CASCADE, related_name="ligne_recap_agence", verbose_name="loyer")
     montant = models.DecimalField("encaissé par l'agence (€)", max_digits=10, decimal_places=2)
+    # détail du compte rendu de l'agence (vide pour un récap saisi avant : seul le total était demandé)
+    loyer_hc = models.DecimalField("loyer HC (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    charges = models.DecimalField("provisions ou forfait de charges (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    rappel = models.DecimalField("rappel de loyer (€)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                 help_text="Révision rétroactive : recette, ajoutée au loyer du mois")
+    tom = models.DecimalField("taxe d'ordures ménagères refacturée (€)", max_digits=10, decimal_places=2, null=True, blank=True,
+                              help_text="Charge récupérée sur le locataire : pas une recette")
+    regul = models.DecimalField("régularisation de charges (€)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                help_text="Négative si l'agence a rendu un trop-perçu au locataire : pas une recette")
 
     class Meta:
         verbose_name = "loyer du récap d'agence"

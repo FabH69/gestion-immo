@@ -232,7 +232,8 @@ class RecapAgenceTests(Base):
     def test_page_prerempli(self):
         r = self.client.get(self.url)
         self.assertContains(r, "Récap 2025 de l&#x27;agence Agence du Parc")
-        self.assertContains(r, 'value="750.00"', count=12)
+        self.assertContains(r, 'value="700.00"', count=12)  # loyer HC
+        self.assertContains(r, 'value="50.00"', count=12)  # charges
         self.assertContains(r, "Honoraires de gestion")
 
     def test_recap_complet(self):
@@ -348,7 +349,7 @@ class RepriseAnneePasseeTests(Base):
         self.assertEqual(len(ag.loyers_manquants(self.agence, self.proprio, 2025)), 12)
         r = self.client.get(self.url)
         self.assertContains(r, "12 mois sans loyer dans l'appli")
-        self.assertContains(r, f'name="nouveau-{self.bail.pk}-2025-03" value="750.00"')
+        self.assertContains(r, f'name="nouveau-{self.bail.pk}-2025-03-hc" value="700.00"')
         self.assertEqual(r.context["bilan"].loyers, D("9000"))  # prérempli avec le loyer dû, comme en 2026
         self.assertFalse(Echeance.objects.filter(bail=self.bail).exists())  # rien de créé à l'affichage
         data = {f"nouveau-{self.bail.pk}-2025-{m:02d}": "750" for m in range(1, 13)}
@@ -427,3 +428,68 @@ class RepriseAnneePasseeTests(Base):
         self.client.post(self.url, data)
         self.assertEqual(Versement.objects.get(paiements__echeance=mai).mode, "cheque")
         self.assertEqual(self.e(5).montant_paye, D("750"))  # pas de double encaissement
+
+
+class DetailCompteRenduTests(Base):
+    """Colonnes du compte rendu de l'agence : loyer HC, charges (variables), rappel de loyer, TOM, régularisation."""
+
+    def setUp(self):
+        super().setUp()
+        ag.encaisser_loyers_agence(date(2025, 12, 31))
+        self.url = f"/loyers/agence/{self.agence.pk}/{self.proprio.pk}/2025/"
+
+    def poster(self, lignes):
+        data = {"nb_charges": 0}
+        for e in Echeance.objects.filter(bail=self.bail):
+            hc, ch, rappel, tom, regul = lignes.get(e.periode.month, ("700", "50", "", "", ""))
+            data.update({f"loyer-{e.pk}-hc": hc, f"loyer-{e.pk}-ch": ch, f"loyer-{e.pk}-rappel": rappel,
+                         f"loyer-{e.pk}-tom": tom, f"loyer-{e.pk}-regul": regul})
+        return self.client.post(self.url, data, follow=True)
+
+    def test_colonnes_et_effet_fiscal(self):
+        # charges 55 € de janvier à mars puis 50 € ; rappel de loyer 12 € en juin ; TOM 98 € et régul −27,03 € en décembre
+        lignes = {m: ("700", "55", "", "", "") for m in (1, 2, 3)}
+        lignes[6] = ("700", "50", "12", "", "")
+        lignes[12] = ("700", "50", "", "98", "-27.03")
+        r = self.poster(lignes)
+        self.assertEqual(self.e(1).charges, D("55"))
+        self.assertEqual(self.e(6).loyer_hc, D("712"))  # rappel ajouté au loyer du mois : recette
+        self.assertEqual(self.e(12).charges, D("120.97"))  # 50 + 98 − 27,03 : récupéré sur le locataire
+        self.assertEqual(Echeance.objects.filter(bail=self.bail, statut=Echeance.Statut.PAYE).count(), 12)
+        l = self.e(12).ligne_recap_agence
+        self.assertEqual((l.loyer_hc, l.charges, l.tom, l.regul, l.montant), (D("700"), D("50"), D("98"), D("-27.03"), D("820.97")))
+        b = r.context["bilan"]
+        self.assertEqual(b.recettes, D("8412"))  # 12 × 700 + 12 de rappel
+        self.assertEqual(b.charges_locatives, D("600") + D("15") + D("98") - D("27.03"))
+        # déclaration (provisions pour charges) : seuls loyers HC et rappel sont des loyers bruts
+        self.assertEqual(sum(l["montant"] for l in loyers_detailles(self.bien, 2025)), D("8412"))
+
+    def test_reenregistrer_ne_cumule_pas_le_rappel(self):
+        self.poster({6: ("700", "50", "12", "", "")})
+        r = self.client.get(self.url)
+        self.assertContains(r, f'name="loyer-{self.e(6).pk}-rappel" value="12.00"')
+        self.poster({6: ("700", "50", "12", "", "")})
+        self.assertEqual(self.e(6).loyer_hc, D("712"))
+        self.poster({6: ("700", "50", "", "", "")})
+        self.assertEqual(self.e(6).loyer_hc, D("700"))
+
+    def test_loyer_plus_bas_reste_du_et_tout_a_zero_impaye(self):
+        r = self.poster({4: ("650", "50", "", "", ""), 5: ("0", "0", "", "", "")})
+        self.assertEqual((self.e(4).statut, self.e(4).reste_du), (Echeance.Statut.PARTIEL, D("50")))
+        self.assertEqual(self.e(5).statut, Echeance.Statut.A_PAYER)
+        self.assertEqual(dict((e.periode.month, m) for e, m in r.context["bilan"].non_encaisses), {4: D("50"), 5: D("750")})
+
+    def test_loyer_plus_haut_corrige_le_du(self):
+        self.poster({m: ("720", "50", "", "", "") for m in range(1, 13)})
+        self.assertEqual(self.e(2).loyer_hc, D("720"))
+        self.assertEqual(self.e(2).statut, Echeance.Statut.PAYE)
+
+    def test_mois_cree_a_l_enregistrement_avec_detail(self):
+        Echeance.objects.filter(bail=self.bail).delete()
+        data = {"nb_charges": 0}
+        for m in range(1, 13):
+            cle = f"nouveau-{self.bail.pk}-2025-{m:02d}"
+            data.update({f"{cle}-hc": "700", f"{cle}-ch": "55" if m <= 3 else "50"})
+        self.client.post(self.url, data)
+        self.assertEqual((self.e(2).charges, self.e(2).statut), (D("55"), Echeance.Statut.PAYE))
+        self.assertEqual(self.e(7).ligne_recap_agence.charges, D("50"))

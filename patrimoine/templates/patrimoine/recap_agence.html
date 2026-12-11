@@ -11,7 +11,7 @@
   {% if recap.applique_le %}<span class="bq-etat ok">Appliqué le {{ recap.applique_le|date:"d/m/Y" }}</span>{% else %}<span class="bq-etat gris">Pas encore saisi</span>{% endif %}
 </div>
 <div class="bq-chiffres">
-  <div class="bq-chiffre"><span>Loyers encaissés</span><b class="bq-credit">{{ bilan.loyers|euros:2 }}</b></div>
+  <div class="bq-chiffre"><span>Encaissé par l'agence</span><b class="bq-credit">{{ bilan.loyers|euros:2 }}</b><small>dont loyers déclarés {{ bilan.recettes|euros:2 }}{% if bilan.rappels %} (rappels {{ bilan.rappels|euros:2 }}){% endif %} · charges récupérées {{ bilan.charges_locatives|euros:2 }}</small></div>
   <div class="bq-chiffre"><span>Charges + honoraires</span><b class="bq-debit">{{ bilan.frais|euros:2 }}</b></div>
   <div class="bq-chiffre"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b></div>
   <div class="bq-chiffre"><span>Solde calculé</span><b>{{ bilan.solde_calcule|euros:2 }}</b></div>
@@ -30,16 +30,38 @@
 <div class="bq-carte"><h2>1. Loyers encaissés par l'agence</h2>
 {% if nb_autres %}<p class="bq-regle">⚠ {{ nb_autres }} loyer(s) déjà réglé(s) par un paiement saisi ou rapproché du relevé. Si c'était en fait l'acompte de l'agence, laissez cochée la case « c'était l'acompte » : à l'enregistrement, la ligne du relevé devient un acompte et le loyer est encaissé par l'agence au montant du récap (loyer brut).</p>{% endif %}
 {% if manquants %}<p class="bq-regle"><span class="bq-etat orange">{{ manquants|length }} mois sans loyer dans l'appli</span> le bail courait mais le loyer n'avait pas été créé (année reprise après coup, suivie dans un tableur…) : il est prérempli d'après le bail et sera créé, encaissé par l'agence, à l'enregistrement du récap.</p>{% endif %}
-<p class="bq-regle">Préremplis avec le loyer dû. Mettez le montant du récap ; <b>0</b> si l'agence ne l'a pas encaissé : le loyer redevient impayé. Plus que le dû (révision de loyer pas encore dans l'appli) : le loyer dû est corrigé à ce montant.</p>
-{% if groupes %}<table class="bq-table">
-<thead><tr><th>Mois</th><th class="m">Dû</th><th class="m">Encaissé par l'agence</th><th>État</th></tr></thead>
-<tbody>{% for g in groupes %}<tr><td colspan="4"><b>{{ g.bail.lot }}</b> <small>{{ g.noms }}</small></td></tr>
-{% for l in g.lignes %}<tr>
+<p class="bq-regle">Recopiez chaque mois le compte rendu de l'agence. Préremplis avec le loyer et les charges dus. <b>Loyer HC</b> et <b>rappel de loyer</b> sont des recettes (déclarées) ; <b>charges</b>, <b>TOM</b> refacturée et <b>régularisation de charges</b> (négative si l'agence a rendu un trop-perçu) sont récupérées sur le locataire : pas des recettes. Les charges du mois prennent le montant de l'agence ; un loyer HC plus haut que le dû (révision pas encore dans l'appli) corrige le loyer dû. Tout à <b>0</b> si l'agence n'a rien encaissé : le loyer redevient impayé.</p>
+{% if groupes %}<table class="bq-table recap-detail">
+<thead><tr><th>Mois</th><th class="m">Loyer HC dû</th><th class="m">Loyer HC</th><th class="m">Charges</th><th class="m">Rappel de loyer</th><th class="m">TOM</th><th class="m">Régul. charges</th><th class="m">Total encaissé</th><th>État</th></tr></thead>
+<tbody>{% for g in groupes %}<tr><td colspan="9"><b>{{ g.bail.lot }}</b> <small>{{ g.noms }}</small></td></tr>
+{% for l in g.lignes %}<tr class="recap-ligne">
   <td>{{ l.e.periode|date:"F Y"|capfirst }}{% if l.e.est_regularisation %} · régularisation des charges{% endif %}</td>
-  <td class="m">{{ l.du|euros:2 }}</td>
-  <td class="m"><input type="text" inputmode="decimal" name="{{ l.nom }}" value="{{ l.valeur|stringformat:'.2f' }}" size="9" style="text-align:right" aria-label="Encaissé {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>
+  <td class="m">{{ l.du_hc|euros:2 }}</td>
+  {% for suffixe, v in l.colonnes %}<td class="m"><input type="text" inputmode="decimal" name="{{ l.nom }}-{{ suffixe }}" value="{% if v %}{{ v|stringformat:'.2f' }}{% elif suffixe == 'hc' or suffixe == 'ch' %}0.00{% endif %}" size="7" style="text-align:right" data-col="{{ suffixe }}" aria-label="{{ suffixe }} {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>{% endfor %}
+  <td class="m recap-total">{{ l.d.total|euros:2 }}</td>
   <td>{% for v, part in l.autres %}<small>Déjà réglé : {{ v.get_mode_display|lower }} du {{ v.date|date:"d/m/Y" }} ({{ part|euros:2 }})</small>{% endfor %}{% if l.autres and peut_modifier %}<label><input type="checkbox" name="remplacer-{{ l.e.pk }}" value="1"{% if l.acompte_probable %} checked{% endif %}> c'était l'acompte de l'agence</label>{% elif l.nouveau %}<span class="bq-etat gris">Créé à l'enregistrement</span>{% if l.historique is not None %} <small>suivi repris : {{ l.historique|euros:2 }}</small>{% endif %}{% elif l.impaye %}<span class="bq-etat rouge">Impayé</span>{% elif l.manque %}<span class="bq-etat orange">Partiel</span>{% else %}<span class="bq-etat bleu">Encaissé par l'agence</span>{% endif %}</td>
-</tr>{% endfor %}{% endfor %}</tbody></table>
+</tr>{% endfor %}{% endfor %}</tbody>
+<tfoot><tr><th>Total {{ annee }}</th><th></th>{% for suffixe in colonnes %}<th class="m" data-total="{{ suffixe }}"></th>{% endfor %}<th class="m" data-total="tout"></th><th></th></tr></tfoot></table>
+<script>
+(function () {
+  var table = document.querySelector(".recap-detail");
+  if (!table) return;
+  function lire(i) { var v = parseFloat((i.value || "").replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? 0 : v; }
+  function euros(v) { return v.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €"; }
+  function calculer() {
+    var totaux = {tout: 0};
+    table.querySelectorAll("tr.recap-ligne").forEach(function (tr) {
+      var t = 0;
+      tr.querySelectorAll("input[data-col]").forEach(function (i) { var v = lire(i); t += v; totaux[i.dataset.col] = (totaux[i.dataset.col] || 0) + v; });
+      tr.querySelector(".recap-total").textContent = euros(t);
+      totaux.tout += t;
+    });
+    table.querySelectorAll("[data-total]").forEach(function (th) { th.textContent = euros(totaux[th.dataset.total] || 0); });
+  }
+  table.addEventListener("input", calculer);
+  calculer();
+})();
+</script>
 {% else %}<p class="bq-intro">Aucun loyer en {{ annee }} pour les biens confiés à {{ agence }} ({% for b in biens %}{{ b }}{% if b.agence_depuis %} : géré par l'agence depuis le {{ b.agence_depuis|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}aucun bien : choisissez l'agence sur la fiche du bien{% endfor %}).</p>{% endif %}
 </div>
 <div class="bq-carte"><h2>2. Charges payées par l'agence et facture de gestion</h2>
