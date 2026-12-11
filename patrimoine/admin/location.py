@@ -504,6 +504,32 @@ def signaler_candidats_sans_fiche(request):
             c.lot.designation, nom, reverse("creer_bail_candidature", args=[c.pk]), jeton))
 
 
+def importer_garants_candidature(bail, candidature, locataires=None):
+    """Copie sur le bail les garants saisis par le candidat (sans doublon nom + prénom). Renvoie les noms ajoutés."""
+    locataires = locataires if locataires is not None else list(bail.locataires.all())
+    if not locataires:
+        return []
+    garanti = next((l for l in locataires if l.pk == candidature.locataire_id), locataires[0])
+    deja = {(g.nom.lower(), g.prenom.lower()) for g in bail.garants.all()}
+    ajoutes = []
+    for g in candidature.garants.all():
+        if (g.nom.lower(), g.prenom.lower()) in deja:
+            continue
+        # le garant déjà créé sur la fiche du locataire (« Créer le bail ») est rattaché plutôt que recopié
+        existant = Garant.objects.filter(locataire__in=locataires, bail__isnull=True, nom__iexact=g.nom, prenom__iexact=g.prenom).first()
+        if existant:
+            existant.bail = bail
+            existant.save(update_fields=["bail"])
+        else:
+            Garant.objects.create(
+                bail=bail, locataire=garanti, civilite=g.civilite, nom=g.nom, prenom=g.prenom, date_naissance=g.date_naissance,
+                lieu_naissance=g.lieu_naissance, adresse=g.adresse_complete, email=g.email, telephone=g.telephone, lien=g.lien,
+                profession=g.profession, revenus_mensuels=g.revenus_mensuels, piece_identite_numero=g.piece_identite_numero,
+                piece_identite_fichier=g.piece_identite_fichier.name)
+        ajoutes.append(str(g))
+    return ajoutes
+
+
 def _rattacher_garants(request, bail):
     """Garants des locataires du bail pas encore rattachés à un bail (ceux du dossier de candidature) : rattachés à celui-ci."""
     if not bail.actif:
@@ -546,7 +572,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         ("argent", "Argent", ["Conditions financières", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
-        ("garants", "Garants et documents", ["Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
+        ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
         ("historique", "Historique", [], []),
     ]
 
@@ -614,7 +640,45 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     autocomplete_fields = ["locataires"]
     # Pas de filtre de période (« Cette année / Année dernière / Tout / Période… ») : retiré à la demande, la liste
     # montre tous les baux du statut choisi. Un ancien lien qui porte encore une période est redirigé sans elle.
-    readonly_fields = ["documents", "etat_depot", "historique", "echeance_conge"]
+    readonly_fields = ["documents", "etat_depot", "historique", "echeance_conge", "importer_garant"]
+
+    @admin.display(description="importer")
+    def importer_garant(self, obj):
+        if not obj.pk:
+            return "Enregistrez le bail pour importer un garant d'une candidature."
+        return format_html('<a class="button" href="{}">Importer un garant d\'une candidature</a> '
+                           '<span class="help">Reprend le garant saisi par le candidat dans son dossier (identité, adresse, '
+                           'pièce d\'identité…). Les garants se modifient ensuite dans « Garants (cautions) » ci-dessous.</span>',
+                           reverse("admin:patrimoine_bail_importer_garant", args=[obj.pk]))
+
+    def get_urls(self):
+        return [path("<int:pk>/importer-garant/", self.admin_site.admin_view(self.importer_garant_view),
+                     name="patrimoine_bail_importer_garant")] + super().get_urls()
+
+    def importer_garant_view(self, request, pk):
+        """Choisir une candidature : ses garants (saisis par le candidat au dossier de bail) sont ajoutés à ce bail."""
+        from ..models import Candidature
+
+        bail = get_object_or_404(Bail, pk=pk)
+        retour = reverse("admin:patrimoine_bail_change", args=[pk]) + "#garants"
+        locataires = list(bail.locataires.all())
+        if request.method == "POST":
+            c = get_object_or_404(Candidature, pk=request.POST.get("candidature"))
+            ajoutes = importer_garants_candidature(bail, c, locataires)
+            if ajoutes:
+                messages.success(request, f"Garant(s) importé(s) de la candidature de {c.prenom} {c.nom} : {', '.join(ajoutes)}.")
+            else:
+                messages.info(request, "Aucun garant ajouté : ils sont déjà sur ce bail.")
+            return redirect(retour)
+        candidatures = (Candidature.objects.filter(garants__isnull=False).distinct().select_related("lot__bien")
+                        .prefetch_related("garants").order_by("-complete_le", "-pk"))
+        ids = {l.pk for l in locataires}
+        proposees = sorted(candidatures, key=lambda c: (c.locataire_id not in ids, c.lot_id != bail.lot_id))
+        return render(request, "admin/patrimoine/bail/importer_garant.html", {
+            **self.admin_site.each_context(request), "title": "Importer un garant d'une candidature", "bail": bail,
+            "candidatures": [{"c": c, "conseillee": c.locataire_id in ids or c.lot_id == bail.lot_id} for c in proposees],
+            "retour": retour, "opts": self.model._meta,
+        })
 
     def changelist_view(self, request, extra_context=None):
         anciens = [k for k in request.GET if k.startswith("date_debut__")]
@@ -647,6 +711,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                                      ("duree_annees", "rappel_conge_vente"), "echeance_conge"]}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
+        ("Garants", {"fields": ["importer_garant"]}),
         ("Pièces annexées", {"fields": ["annexes"],
                              "description": "Cochez les pièces jointes à ce bail : seules leurs lignes restent dans le tableau « Annexes » du bail Word "
                                             "(📎 = document à remettre, téléchargeable dans « Documents pré-remplis »). Sans garant, la ligne "
