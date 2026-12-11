@@ -77,7 +77,7 @@ class GarantsCandidatSurLeBailTests(Base):
         g = Garant.objects.create(locataire=loc, nom="ILEKTI", prenom="Karim", lien="père")
         r = self.client.get(f"/admin/patrimoine/bail/add/?lot={lot.pk}&locataires={loc.pk}")
         self.assertContains(r, "Garant(s) repris du dossier du candidat")
-        self.assertContains(r, "Karim ILEKTI")
+        self.assertContains(r, "Karim ILEKTI (caution de")
         form = r.context["adminform"].form
         data = {}
         for nom, champ in form.fields.items():
@@ -90,7 +90,8 @@ class GarantsCandidatSurLeBailTests(Base):
             for k, champ in mf.fields.items():
                 data[f"{mf.prefix}-{k}"] = mf.initial.get(k, 0)
         data.update({"lot": lot.pk, "locataires": [loc.pk], "type": "nu", "date_debut": "2027-01-01", "loyer_hc": "800",
-                     "charges": "0", "jour_echeance": "5", "depot_garantie": "800", "actif": "on"})
+                     "charges": "0", "jour_echeance": "5", "depot_garantie": "800", "actif": "on",
+                     "garants-TOTAL_FORMS": "0"})  # bloc pré-rempli retiré : la fiche du dossier est quand même rattachée
         r = self.client.post("/admin/patrimoine/bail/add/", data, follow=True)
         b = Bail.objects.filter(lot=lot).first()
         self.assertIsNotNone(b, r.context["adminform"].form.errors if "adminform" in r.context else "")
@@ -167,3 +168,75 @@ class ImporterGarantCandidatureTests(Base):
         self.assertIn("Garant ICI", page)
         self.assertNotIn("Garant AILLEURS", page)
         self.assertNotIn("Garant DEJAPRIS", page)
+
+
+class LocataireGarantiTests(Base):
+    """Bloc « Garants (cautions) » du bail : la liste « Locataire garanti » ne montre que les locataires du bail."""
+
+    def test_liste_limitee_aux_locataires_du_bail(self):
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 7e")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Sonia")
+        Locataire.objects.create(nom="BELLIVIER", prenom="Yan")
+        b = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2027, 1, 1), loyer_hc=D("800"), charges=D("0"), jour_echeance=5)
+        b.locataires.add(loc)
+        r = self.client.get(f"/admin/patrimoine/bail/{b.pk}/change/")
+        champ = r.context["inline_admin_formsets"][0].formset.form.base_fields["locataire"]
+        self.assertEqual(list(champ.queryset), [loc])
+        self.assertEqual(champ.initial, loc.pk)
+        # bail en création ouvert depuis une candidature (?locataires=) : même chose
+        r = self.client.get(f"/admin/patrimoine/bail/add/?lot={lot.pk}&locataires={loc.pk}")
+        fs = next(f for f in r.context["inline_admin_formsets"] if f.formset.prefix == "garants")
+        self.assertEqual(list(fs.formset.form.base_fields["locataire"].queryset), [loc])
+        self.assertNotIn("BELLIVIER", r.content.decode())
+
+    def test_bail_en_creation_sans_locataire(self):
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 8e")
+        libre = Locataire.objects.create(nom="LIBRE", prenom="Ana")
+        r = self.client.get("/admin/patrimoine/bail/add/")
+        fs = next(f for f in r.context["inline_admin_formsets"] if f.formset.prefix == "garants")
+        qs = fs.formset.form.base_fields["locataire"].queryset
+        self.assertIn(libre, qs)
+        self.assertFalse(qs.filter(baux__actif=True).exists())  # déjà dans un autre logement : exclus
+
+
+class GarantPreRempliTests(Base):
+    """« Créer le bail » depuis une candidature : le bloc « Garants (cautions) » est déjà rempli ; à l'enregistrement,
+    un seul garant sur le bail (la fiche créée depuis le dossier est fusionnée, sa pièce d'identité reprise)."""
+
+    def test_bloc_garant_pre_rempli_puis_cree(self):
+        from .models import Garant
+
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 9e")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Sonia")
+        Garant.objects.create(locataire=loc, nom="ILEKTI", prenom="Karim", lien="père", email="k@example.com",
+                              telephone="0699999999", piece_identite_numero="AB123", piece_identite_fichier="pieces-identite/cni.pdf")
+        r = self.client.get(f"/admin/patrimoine/bail/add/?lot={lot.pk}&locataires={loc.pk}")
+        page = r.content.decode()
+        self.assertIn('name="garants-0-prenom" value="Karim"', page)
+        self.assertIn('name="garants-0-email" value="k@example.com"', page)
+        self.assertIn("déjà rempli(s) dans « Garants (cautions) »", page)
+        form = r.context["adminform"].form
+        data = {}
+        for nom, champ in form.fields.items():
+            v = form.initial.get(nom, champ.initial)
+            if v is None:
+                continue
+            data[nom] = [x.pk if hasattr(x, "pk") else x for x in v] if isinstance(v, (list, tuple)) else (v() if callable(v) else v)
+        for fs in r.context["inline_admin_formsets"]:
+            mf = fs.formset.management_form
+            for k in mf.fields:
+                data[f"{mf.prefix}-{k}"] = mf.initial.get(k, 0)
+            for f in fs.formset.forms:
+                for nom, champ in f.fields.items():
+                    v = f.initial.get(nom)
+                    if v not in (None, ""):
+                        data[f"{f.prefix}-{nom}"] = v
+        data.update({"lot": lot.pk, "locataires": [loc.pk], "type": "nu", "date_debut": "2027-01-01", "loyer_hc": "800",
+                     "charges": "0", "jour_echeance": "5", "depot_garantie": "800", "actif": "on",
+                     "garants-0-type_caution": "solidaire", "garants-0-telephone": "0611111111"})  # modifié dans le bloc
+        r = self.client.post("/admin/patrimoine/bail/add/", data, follow=True)
+        b = Bail.objects.filter(lot=lot).first()
+        self.assertIsNotNone(b, r.context["adminform"].form.errors if "adminform" in r.context else "")
+        self.assertEqual(Garant.objects.filter(locataire=loc).count(), 1)  # pas de doublon
+        g = b.garants.get()
+        self.assertEqual((g.prenom, g.telephone, g.piece_identite_fichier.name), ("Karim", "0611111111", "pieces-identite/cni.pdf"))
