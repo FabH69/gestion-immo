@@ -159,6 +159,8 @@ CHAMPS = [
         ("Mode_charges", "Provisions, forfait…"), ("Dépôt_Gar", "Dépôt de garantie"), ("Dépôt_Gar_lettres", "Dépôt de garantie en lettres"),
         ("Jour_paiement", "Jour d'échéance du loyer"), ("IRL_Ref", "Valeur de l'IRL de référence (ex. 145,77)"),
         ("IRL_Ref_Période", "Trimestre de l'IRL de référence (ex. 3e trimestre 2025)"), ("IRL_Trimestre", "Trimestre seul (ex. 3e trimestre)"),
+        ("IRL_Date_parution", "Date de parution de l'IRL de référence (ex. 15/10/2025)"),
+        ("IRL_Publication", "« , publié le 15/10/2025 » à coller après l'indice ; vide si la date de parution n'est pas saisie"),
         ("Date_revision", "Date anniversaire de révision (ex. 25 février)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux"),
     ]),
     ("Locataires", [
@@ -215,6 +217,8 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "Dépôt_Gar": montant(bail.depot_garantie), "Dépôt_Gar_lettres": euros_en_lettres(bail.depot_garantie),
         "Jour_paiement": "1er" if bail.jour_echeance == 1 else bail.jour_echeance, "IRL_Ref": str(bail.irl_valeur or "").replace(".", ","),
         "IRL_Ref_Période": _trimestre_texte(bail), "IRL_Trimestre": re.sub(r"\s*\d{4}$", "", _trimestre_texte(bail)),
+        "IRL_Date_parution": date_fr(bail.irl_date_parution) if bail.irl_date_parution else "",
+        "IRL_Publication": f", publié le {date_fr(bail.irl_date_parution)}" if bail.irl_date_parution else "",
         "Date_revision": f"{bail.date_debut.day} {MOIS[bail.date_debut.month - 1]}", "Nb_exemplaire_bail": 2,
         "Date_jour": date_longue(aujourdhui), "Date_jour_courte": date_fr(aujourdhui),
     }
