@@ -51,9 +51,47 @@ class GarantInline(admin.StackedInline):
         return "Disponible une fois le garant enregistré et rattaché à un bail."
 
 
+CHAMPS_GARANT_REPRIS = ["locataire", "civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "adresse", "email", "telephone",
+                        "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
+
+
+def garants_a_reprendre(request):
+    """Bail en création ouvert depuis une candidature (?locataires=) : garants du dossier, pas encore sur un bail."""
+    if request.method != "GET":
+        return []
+    ids = [i for i in request.GET.get("locataires", "").split(",") if i.isdigit()]
+    return list(Garant.objects.filter(locataire_id__in=ids, bail__isnull=True)) if ids else []
+
+
 class GarantBailInline(GarantInline):
     fields = ["locataire"] + GarantInline.fields
     verbose_name_plural = "Garants (cautions)"
+
+    def get_extra(self, request, obj=None, **kwargs):
+        return len(garants_a_reprendre(request)) if obj is None else 0
+
+    def get_formset(self, request, obj=None, **kwargs):
+        """« Locataire garanti » : seulement les locataires de ce bail (sur un bail en création, ceux déjà choisis),
+        et non toute la liste des locataires des autres logements. Un seul locataire : il est présélectionné."""
+        formset = super().get_formset(request, obj, **kwargs)
+        champ = formset.form.base_fields.get("locataire")
+        if champ is None:
+            return formset
+        ids = set()
+        if obj is not None and obj.pk:
+            ids |= set(obj.locataires.values_list("pk", flat=True))
+            ids |= set(obj.garants.values_list("locataire_id", flat=True))  # garant déjà saisi pour un ancien locataire : gardé
+        ids |= {int(i) for i in request.GET.get("locataires", "").split(",") if i.isdigit()}
+        ids |= {int(i) for i in request.POST.getlist("locataires") if str(i).isdigit()}
+        if ids:
+            champ.queryset = Locataire.objects.filter(pk__in=ids)
+            champ.help_text = "Locataire du bail dont ce garant se porte caution."
+            if len(ids) == 1:
+                champ.initial = next(iter(ids))
+        else:
+            # bail en création sans locataire choisi : pas les locataires déjà installés dans un autre logement
+            champ.queryset = Locataire.objects.exclude(baux__actif=True)
+        return formset
 
 
 class MouvementDepotInline(admin.TabularInline):
@@ -572,10 +610,24 @@ def _rattacher_garants(request, bail):
     """Garants des locataires du bail pas encore rattachés à un bail (ceux du dossier de candidature) : rattachés à celui-ci."""
     if not bail.actif:
         return
-    orphelins = Garant.objects.filter(locataire__in=bail.locataires.all(), bail__isnull=True)
-    noms = [str(g) for g in orphelins]
+    noms = []
+    for o in Garant.objects.filter(locataire__in=bail.locataires.all(), bail__isnull=True):
+        meme = bail.garants.filter(locataire=o.locataire, nom__iexact=o.nom, prenom__iexact=o.prenom).first()
+        if meme:
+            # déjà saisi dans le bloc « Garants (cautions) » (pré-rempli) : on y reporte la copie de la pièce d'identité
+            # et ce qui manque, puis la fiche en double du dossier de candidature est retirée
+            for champ in ("piece_identite_fichier", "piece_identite_numero", "date_naissance", "lieu_naissance", "adresse",
+                          "email", "telephone", "lien", "profession", "revenus_mensuels", "civilite"):
+                if not getattr(meme, champ) and getattr(o, champ):
+                    setattr(meme, champ, getattr(o, champ))
+            meme.save()
+            o.delete()
+            noms.append(str(meme))
+        else:
+            o.bail = bail
+            o.save(update_fields=["bail"])
+            noms.append(str(o))
     if noms:
-        orphelins.update(bail=bail)
         messages.success(request, f"Garant(s) rattaché(s) au bail : {', '.join(noms)}.")
 
 
@@ -593,8 +645,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             ids = [i for i in request.GET["locataires"].split(",") if i.isdigit()]
             garants = Garant.objects.filter(locataire_id__in=ids, bail__isnull=True)
             if garants:
-                messages.info(request, "Garant(s) repris du dossier du candidat, rattaché(s) au bail dès l'enregistrement : "
-                              + ", ".join(f"{g} (caution de {g.locataire})" for g in garants) + ".")
+                messages.info(request, "Garant(s) repris du dossier du candidat, déjà rempli(s) dans « Garants (cautions) » "
+                              "(onglet Garants et documents) : " + ", ".join(f"{g} (caution de {g.locataire})" for g in garants)
+                              + ". Vérifiez puis enregistrez : le garant est créé sur le bail.")
         return super().add_view(request, form_url, extra_context)
 
     @admin.action(description="Refaire la répartition de l'historique (logements cochés, après une correction des baux)")
@@ -607,6 +660,15 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             if bail:
                 _signaler_chevauchement(request, bail)
         return super().change_view(request, object_id, form_url, extra_context)
+
+    def get_formset_kwargs(self, request, obj, inline, prefix):
+        kwargs = super().get_formset_kwargs(request, obj, inline, prefix)
+        if isinstance(inline, GarantBailInline) and obj is not None and not obj.pk:
+            repris = garants_a_reprendre(request)
+            if repris:  # bloc « Garants (cautions) » déjà rempli avec le garant du dossier de candidature
+                kwargs["initial"] = [{c: (g.locataire_id if c == "locataire" else getattr(g, c)) for c in CHAMPS_GARANT_REPRIS}
+                                     for g in repris]
+        return kwargs
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
