@@ -87,6 +87,39 @@ def _garant_etape_1(candidature):
     return {k: x for k, x in v.items() if x not in ("", None)}
 
 
+def _normaliser_telephone(numero):
+    chiffres = "".join(c for c in numero or "" if c.isdigit())
+    if chiffres.startswith("33") and len(chiffres) == 11:
+        chiffres = "0" + chiffres[2:]
+    return chiffres
+
+
+def _coordonnees_distinctes(form, cotitulaires, garants):
+    """Chaque signataire (locataire, deuxième titulaire, garants) a son propre e-mail et son propre portable :
+    l'e-mail sert à la signature électronique du bail. Un doublon est signalé sous le champ et bloque l'envoi."""
+    personnes = [("du locataire", form)]
+    personnes += [("du deuxième titulaire", f) for f in cotitulaires.forms if f.has_changed()]
+    if garants is not None:
+        personnes += [("du garant" if i == 0 else "du second garant", f) for i, f in enumerate(garants.forms)
+                      if i == 0 or f.has_changed()]
+    ok = True
+    for champ, normaliser, quoi, suite in (
+            ("email", lambda v: (v or "").strip().lower(), "Cet e-mail",
+             "chaque personne doit avoir le sien (l'e-mail sert à la signature électronique du bail)."),
+            ("telephone", _normaliser_telephone, "Ce numéro", "chaque personne doit avoir son propre portable.")):
+        vus = {}
+        for qui, f in personnes:
+            valeur = normaliser(f.cleaned_data.get(champ))
+            if not valeur:
+                continue
+            if valeur in vus:
+                f.add_error(champ, f"{quoi} est déjà celui {vus[valeur]} : {suite}")
+                ok = False
+            else:
+                vus[valeur] = qui
+    return ok
+
+
 def _initial(objets, champs):
     return [{c: getattr(o, c) for c in champs} for o in objets]
 
@@ -160,7 +193,8 @@ def candidature_bail(request, jeton):
         if avec_garant:
             garants.forms[0].empty_permitted = False
         erreurs_pieces = _verifier_pieces(request, PIECES_BAIL)
-        if form.is_valid() and (not avec_garant or garants.is_valid()) and cotitulaires.is_valid() and not erreurs_pieces:
+        if form.is_valid() and (not avec_garant or garants.is_valid()) and cotitulaires.is_valid() and not erreurs_pieces \
+                and _coordonnees_distinctes(form, cotitulaires, garants if avec_garant else None):
             candidature = form.save(commit=False)
             candidature.complete_le = timezone.now()
             candidature.save()

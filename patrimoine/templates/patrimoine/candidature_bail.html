@@ -25,7 +25,7 @@
   {% if form.non_field_errors %}<div class="carte erreur">{{ form.non_field_errors }}</div>{% endif %}
   <div class="carte"><h2>Votre état civil et votre adresse actuelle</h2><div class="grille">
     {% for f in form %}
-    <div class="{% if f.name == 'adresse_rue' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    <div class="{% if f.name == 'adresse_rue' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endfor %}
   </div></div>
   {{ cotitulaires.management_form }}
@@ -36,7 +36,7 @@
     {% for e in c.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
     {% for h in c.hidden_fields %}{{ h }}{% endfor %}
     <div class="grille">{% for f in c.visible_fields %}
-      <div>{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+      <div>{{ f.label_tag }}{{ f }}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endfor %}</div>
   </details>
   {% endfor %}
@@ -61,6 +61,7 @@
   {% endif %}
   <div class="carte"><h2>Documents pour le bail</h2>
     <p class="aide">PDF ou photo, 10 Mo maximum par fichier.</p>
+    {% if avec_garant %}<p class="aide"><strong>Pièce d'identité du garant (obligatoire)</strong> : à déposer dans le bloc « Garant » ci-dessus{% if fichiers_garants.0 %} – déjà reçue{% endif %}.</p>{% endif %}
     {% for p in types_pieces %}{% if p.code != "visa" or candidature.type_garantie == "visale" %}
     <div style="margin-top:12px"><label for="piece-{{ p.code }}">{{ p.libelle }}{% if p.deja %} <span class="aide">– {{ p.deja }} fichier{{ p.deja|pluralize }} déjà reçu{{ p.deja|pluralize }}</span>{% endif %}</label>
       <input type="file" id="piece-{{ p.code }}" name="piece-{{ p.code }}" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp,image/*">
@@ -70,5 +71,32 @@
   <div class="carte"><button type="submit">{% if deja %}Envoyer mon dossier corrigé{% else %}Envoyer mon dossier de bail{% endif %}</button></div>
 </form>
 {% include "patrimoine/_envoi_unique.html" %}
+<script>
+/* Alerte dès la saisie : e-mail et portable propres à chaque personne (le contrôle définitif se fait à l'envoi). */
+(function () {
+  function norme(champ, v) {
+    v = (v || "").trim().toLowerCase();
+    if (champ === "telephone") { v = v.replace(/\D/g, ""); if (v.length === 11 && v.indexOf("33") === 0) v = "0" + v.slice(2); }
+    return v;
+  }
+  function verifier() {
+    ["email", "telephone"].forEach(function (champ) {
+      var vus = {};
+      document.querySelectorAll('[data-unique="' + champ + '"]').forEach(function (el) {
+        var alerte = el.parentNode.querySelector(".alerte-doublon");
+        if (!alerte) { alerte = document.createElement("div"); alerte.className = "erreur alerte-doublon"; el.parentNode.appendChild(alerte); }
+        var v = norme(champ, el.value);
+        alerte.textContent = v && vus[v] ? (champ === "email"
+          ? "Cet e-mail est déjà celui " + vus[v] + " : chaque personne doit avoir le sien (l'e-mail sert à la signature électronique du bail)."
+          : "Ce numéro est déjà celui " + vus[v] + " : chaque personne doit avoir son propre portable.") : "";
+        if (v && !vus[v]) vus[v] = el.closest(".carte").querySelector("h2").textContent.trim().split("(")[0].trim()
+          .replace(/^Votre état civil.*/, "du locataire").replace(/^(Garant|Second garant|Deuxième titulaire du bail)$/, function (t) { return "du " + t.charAt(0).toLowerCase() + t.slice(1); });
+      });
+    });
+  }
+  document.addEventListener("input", function (e) { if (e.target.dataset && e.target.dataset.unique) verifier(); });
+  verifier();
+})();
+</script>
 {% endif %}
 {% endblock %}
