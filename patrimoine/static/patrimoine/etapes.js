@@ -23,8 +23,10 @@
           fait: f => nonNul(f, "depot_garantie") || val(f, "type_garantie") || lignes("garants-group") > 0 },
         { titre: "Compteurs", aide: "Index d'entrée", facultative: true, blocs: ["Relevés des compteurs"],
           fait: f => ["index_elec_entree", "index_gaz_entree", "index_eau_froide_entree", "index_eau_chaude_entree"].some(n => val(f, n)) },
-        { titre: "Révision du loyer", aide: "IRL de référence, rappels", blocs: ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"],
+        { titre: "Révision du loyer", aide: "IRL de référence, rappels", blocs: ["Révision annuelle et rappels", "Historique des révisions"],
           fait: f => !val(f, "revision_annuelle") || (val(f, "irl_trimestre") && val(f, "irl_valeur")) },
+        { titre: "Zone tendue", aide: "Loyer de référence, complément", facultative: true, blocs: ["Zone tendue"],
+          fait: f => ["loyer_reference", "loyer_reference_majore", "complement_loyer", "loyer_precedent"].some(n => nonNul(f, n)) },
         { titre: "Clauses et annexes", aide: "Texte libre, pièces annexées", facultative: true, blocs: ["Clauses particulières", "Pièces annexées", "Documents pré-remplis"],
           fait: f => val(f, "notes") },
       ],
@@ -35,6 +37,8 @@
     const form = Object.keys(FORMULAIRES).map(id => document.getElementById(id)).find(Boolean);
     if (!form) return;
     const conf = FORMULAIRES[form.id];
+    // rubrique repliée qui contient une erreur : dépliée (Django ne le fait pas pour les champs sur une même ligne)
+    form.querySelectorAll("fieldset.collapse details").forEach(d => { if (d.querySelector(".errorlist, .errors")) d.open = true; });
     const conteneur = form.querySelector(":scope > div");
     const blocs = [...conteneur.children].filter(c => c.matches("fieldset, .inline-group"));
     const titreDe = b => b.id ? "#" + b.id : (b.querySelector("h2")?.textContent || "").trim().replace(/^[▸▶►]\s*/, "");
@@ -87,7 +91,9 @@
     }, { rootMargin: "-30% 0px -60% 0px" });
     sections.forEach(s => obs.observe(s));
     rail.addEventListener("click", ev => { const a = ev.target.closest("a"); if (!a) return; ev.preventDefault();
-      document.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
+      const cible = document.querySelector(a.getAttribute("href"));
+      cible.querySelectorAll("details").forEach(d => d.open = true);  // rubriques repliées de l'étape : dépliées au clic
+      cible.scrollIntoView({ behavior: "smooth", block: "start" }); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer); else demarrer();
 })();
