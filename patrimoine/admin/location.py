@@ -670,10 +670,14 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             else:
                 messages.info(request, "Aucun garant ajouté : ils sont déjà sur ce bail.")
             return redirect(retour)
-        candidatures = (Candidature.objects.filter(garants__isnull=False).distinct().select_related("lot__bien")
-                        .prefetch_related("garants").order_by("-complete_le", "-pk"))
         ids = {l.pk for l in locataires}
-        proposees = sorted(candidatures, key=lambda c: (c.locataire_id not in ids, c.lot_id != bail.lot_id))
+        # seulement les candidatures de ce logement (ou de ses locataires), sans les garants déjà sur le bail d'un autre logement
+        autres_baux = set(Garant.objects.filter(bail__isnull=False).exclude(bail__lot=bail.lot)
+                          .values_list("locataire_id", flat=True))
+        candidatures = (Candidature.objects.filter(garants__isnull=False).filter(Q(lot=bail.lot) | Q(locataire__in=ids))
+                        .distinct().select_related("lot__bien").prefetch_related("garants").order_by("-complete_le", "-pk"))
+        proposees = sorted((c for c in candidatures if not c.locataire_id or c.locataire_id in ids or c.locataire_id not in autres_baux),
+                           key=lambda c: (c.locataire_id not in ids, c.lot_id != bail.lot_id))
         return render(request, "admin/patrimoine/bail/importer_garant.html", {
             **self.admin_site.each_context(request), "title": "Importer un garant d'une candidature", "bail": bail,
             "candidatures": [{"c": c, "conseillee": c.locataire_id in ids or c.lot_id == bail.lot_id} for c in proposees],

@@ -140,3 +140,30 @@ class ImporterGarantCandidatureTests(Base):
         self.client.post(url, {"candidature": c.pk})
         orphelin.refresh_from_db()
         self.assertEqual((orphelin.bail, Garant.objects.count()), (b, 1))
+
+    def test_seulement_les_garants_de_ce_logement(self):
+        from .models import Candidature, Garant, GarantCandidature
+
+        lot, autre_lot = Lot.objects.create(bien=self.bien, designation="Apt 5e"), Lot.objects.create(bien=self.bien, designation="Apt 6e")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Sonia")
+        b = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2027, 1, 1), loyer_hc=D("800"), charges=D("0"), jour_echeance=5)
+        b.locataires.add(loc)
+
+        def candidature(lot, nom, locataire=None):
+            c = Candidature.objects.create(lot=lot, statut="retenue", prenom="X", nom=nom, locataire=locataire, type_garantie="garant")
+            GarantCandidature.objects.create(candidature=c, prenom="G", nom=f"Garant {nom}", date_naissance=date(1960, 1, 1),
+                                             lieu_naissance="Lyon", adresse_rue="1 rue", code_postal="69000", ville="Lyon",
+                                             piece_identite_numero="1")
+            return c
+
+        candidature(lot, "ICI")
+        candidature(autre_lot, "AILLEURS")  # candidature d'un autre logement : pas proposée
+        loc2 = Locataire.objects.create(nom="VOISIN")
+        b2 = Bail.objects.create(lot=autre_lot, type=Bail.Type.NU, date_debut=date(2027, 1, 1), loyer_hc=D("700"), charges=D("0"), jour_echeance=5)
+        b2.locataires.add(loc2)
+        candidature(lot, "DEJAPRIS", locataire=loc2)  # même logement, mais son garant est déjà sur le bail d'un autre logement
+        Garant.objects.create(locataire=loc2, bail=b2, nom="Garant DEJAPRIS", prenom="G")
+        page = self.client.get(f"/admin/patrimoine/bail/{b.pk}/importer-garant/").content.decode()
+        self.assertIn("Garant ICI", page)
+        self.assertNotIn("Garant AILLEURS", page)
+        self.assertNotIn("Garant DEJAPRIS", page)
