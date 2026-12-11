@@ -528,6 +528,17 @@ def signaler_candidats_sans_fiche(request):
             c.lot.designation, nom, reverse("creer_bail_candidature", args=[c.pk]), jeton))
 
 
+def _rattacher_garants(request, bail):
+    """Garants des locataires du bail pas encore rattachés à un bail (ceux du dossier de candidature) : rattachés à celui-ci."""
+    if not bail.actif:
+        return
+    orphelins = Garant.objects.filter(locataire__in=bail.locataires.all(), bail__isnull=True)
+    noms = [str(g) for g in orphelins]
+    if noms:
+        orphelins.update(bail=bail)
+        messages.success(request, f"Garant(s) rattaché(s) au bail : {', '.join(noms)}.")
+
+
 @admin.register(Bail)
 class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
@@ -537,6 +548,13 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     def add_view(self, request, form_url="", extra_context=None):
         if request.method == "GET" and "locataires" not in request.GET:
             signaler_candidats_sans_fiche(request)
+        if request.method == "GET" and request.GET.get("locataires"):
+            # bail ouvert depuis une candidature : les garants saisis par le candidat sont sur la fiche du locataire
+            ids = [i for i in request.GET["locataires"].split(",") if i.isdigit()]
+            garants = Garant.objects.filter(locataire_id__in=ids, bail__isnull=True)
+            if garants:
+                messages.info(request, "Garant(s) repris du dossier du candidat, rattaché(s) au bail dès l'enregistrement : "
+                              + ", ".join(f"{g} (caution de {g.locataire})" for g in garants) + ".")
         return super().add_view(request, form_url, extra_context)
 
     @admin.action(description="Refaire la répartition de l'historique (logements cochés, après une correction des baux)")
@@ -553,6 +571,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         _signaler_depot_recu_avant(request, form.instance)
+        _rattacher_garants(request, form.instance)
         if "_continue" not in request.POST:  # sinon la fiche rouverte le signale déjà
             _signaler_chevauchement(request, form.instance)
     onglets = [

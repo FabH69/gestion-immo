@@ -200,6 +200,15 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 limite_propre=aujourdhui + timedelta(days=tresorerie.ALERTE_JOURS), genre="tresorerie")
 
     if avec_taches:
+        # dossier de bail (2e étape) renvoyé par le candidat retenu : le bail est à créer
+        from .models import Candidature
+
+        for c in (Candidature.objects.filter(statut=Candidature.Statut.RETENUE, complete_le__isnull=False, locataire__isnull=True)
+                  .select_related("lot__bien")):
+            recu = timezone.localtime(c.complete_le)
+            ajouter(recu.date(), f"Dossier de bail reçu : {c.prenom} {c.nom}".strip() + " – créer le bail",
+                    f"{c.lot} · complété le {recu:%d/%m/%Y à %H:%M}", "Entrée et sortie",
+                    reverse("admin:patrimoine_candidature_change", args=[c.pk]), genre="entrees", important=True)
         taches = (Tache.objects.filter(faite=False, changement__termine=False, echeance__isnull=False)
                   .select_related("changement__lot__bien"))
         for t in taches:

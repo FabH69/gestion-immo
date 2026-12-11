@@ -64,3 +64,38 @@ class DepotAvantBailTests(Base):
         r = self.client.get(lien)
         self.assertContains(r, "VIR CAUTION MARTIN APPT")
         self.assertContains(r, "Dépôt de garantie encaissé")
+
+
+class GarantsCandidatSurLeBailTests(Base):
+    """« Créer le bail » depuis une candidature : le garant saisi par le candidat (sur la fiche du locataire) arrive sur le bail."""
+
+    def test_garant_du_locataire_rattache_au_bail(self):
+        from .models import Garant
+
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 3e")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Sonia")
+        g = Garant.objects.create(locataire=loc, nom="ILEKTI", prenom="Karim", lien="père")
+        r = self.client.get(f"/admin/patrimoine/bail/add/?lot={lot.pk}&locataires={loc.pk}")
+        self.assertContains(r, "Garant(s) repris du dossier du candidat")
+        self.assertContains(r, "Karim ILEKTI")
+        form = r.context["adminform"].form
+        data = {}
+        for nom, champ in form.fields.items():
+            v = form.initial.get(nom, champ.initial)
+            if v is None:
+                continue
+            data[nom] = [x.pk if hasattr(x, "pk") else x for x in v] if isinstance(v, (list, tuple)) else (v() if callable(v) else v)
+        for fs in r.context["inline_admin_formsets"]:
+            mf = fs.formset.management_form
+            for k, champ in mf.fields.items():
+                data[f"{mf.prefix}-{k}"] = mf.initial.get(k, 0)
+        data.update({"lot": lot.pk, "locataires": [loc.pk], "type": "nu", "date_debut": "2027-01-01", "loyer_hc": "800",
+                     "charges": "0", "jour_echeance": "5", "depot_garantie": "800", "actif": "on"})
+        r = self.client.post("/admin/patrimoine/bail/add/", data, follow=True)
+        b = Bail.objects.filter(lot=lot).first()
+        self.assertIsNotNone(b, r.context["adminform"].form.errors if "adminform" in r.context else "")
+        g.refresh_from_db()
+        self.assertEqual(g.bail, b)
+        self.assertTrue(any("rattaché(s) au bail : Karim ILEKTI" in str(m) for m in r.context["messages"]))
+        page = self.client.get(f"/admin/patrimoine/bail/{b.pk}/change/").content.decode()
+        self.assertIn('value="Karim"', page)  # visible dans « Garants (cautions) »
