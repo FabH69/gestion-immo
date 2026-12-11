@@ -978,6 +978,7 @@ class CandidatureEtGarantTests(TestCase):
         self.assertNotIn('name="cotitulaires-1-nom"', page)
         self.assertIn('<details class="carte repli" id="second-garant">', page)  # replié
         self.assertIn('<details class="carte repli" id="deuxieme-titulaire">', page)
+        self.assertLess(page.index('id="deuxieme-titulaire"'), page.index("<h2>Garant</h2>"))  # 2e titulaire avant le garant
         self.assertNotIn('name="piece-rib"', page)
         etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "0612345678",
                   "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
