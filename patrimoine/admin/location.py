@@ -579,6 +579,19 @@ def _rattacher_garants(request, bail):
         messages.success(request, f"Garant(s) rattaché(s) au bail : {', '.join(noms)}.")
 
 
+def _champs_du_fieldset(options):
+    for ligne in options.get("fields", []):
+        yield from (ligne if isinstance(ligne, (list, tuple)) else [ligne])
+
+
+def _replie(options, get):
+    """Ajoute la classe « collapse » (rubrique repliée) sauf si un champ de la rubrique est prérempli par l'adresse."""
+    classes = list(options.get("classes", []))
+    if any(get.get(c) for c in _champs_du_fieldset(options)):
+        return {**options, "classes": [c for c in classes if c != "collapse"]}
+    return options if "collapse" in classes else {**options, "classes": classes + ["collapse"]}
+
+
 @admin.register(Bail)
 class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
@@ -641,7 +654,12 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if obj is not None:
             return [(t, {**o, "description": "Les garants se saisissent dans l'onglet « Garants et documents »."} if t == "Garantie" else o)
                     for t, o in fieldsets]
-        return fieldsets
+        return [(t, _replie(o, request.GET) if t in self.REPLIES_A_LA_CREATION else o) for t, o in fieldsets]
+
+    # « Ajouter un bail » : rubriques secondaires repliées (clic pour déplier). Django les rouvre seul si un champ a une erreur ;
+    # elles restent ouvertes si un de leurs champs arrive prérempli dans l'adresse (ex. bail créé depuis une candidature).
+    REPLIES_A_LA_CREATION = {"Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
+                             "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis"}
 
     class Media:
         js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js"]

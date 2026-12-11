@@ -35,6 +35,8 @@
     const form = Object.keys(FORMULAIRES).map(id => document.getElementById(id)).find(Boolean);
     if (!form) return;
     const conf = FORMULAIRES[form.id];
+    // rubrique repliée qui contient une erreur : dépliée (Django ne le fait pas pour les champs sur une même ligne)
+    form.querySelectorAll("fieldset.collapse details").forEach(d => { if (d.querySelector(".errorlist, .errors")) d.open = true; });
     const conteneur = form.querySelector(":scope > div");
     const blocs = [...conteneur.children].filter(c => c.matches("fieldset, .inline-group"));
     const titreDe = b => b.id ? "#" + b.id : (b.querySelector("h2")?.textContent || "").trim().replace(/^[▸▶►]\s*/, "");
@@ -87,7 +89,9 @@
     }, { rootMargin: "-30% 0px -60% 0px" });
     sections.forEach(s => obs.observe(s));
     rail.addEventListener("click", ev => { const a = ev.target.closest("a"); if (!a) return; ev.preventDefault();
-      document.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
+      const cible = document.querySelector(a.getAttribute("href"));
+      cible.querySelectorAll("details").forEach(d => d.open = true);  // rubriques repliées de l'étape : dépliées au clic
+      cible.scrollIntoView({ behavior: "smooth", block: "start" }); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer); else demarrer();
 })();
