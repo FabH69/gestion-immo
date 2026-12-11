@@ -164,3 +164,9 @@ TACHE_QUOTIDIENNE_AUTO = "test" not in sys.argv  # mails des rappels, calendrier
 if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+
+# Bouton « Conserver » (chevauchement de baux) : garde le loyer de l'ancien locataire jusqu'à la date de fin de son bail
+# alors que le nouveau est déjà entré. Contraire à l'art. 15 de la loi de 1989 : à mettre à False (ou retirer) dans la
+# version commercialisable de l'appli. Voir VERSION_COMMERCIALE.md.
+OPTION_CONSERVER_LOYER_PREAVIS = os.environ.get("OPTION_CONSERVER_LOYER_PREAVIS", "1") == "1"

@@ -8,7 +8,7 @@ from .models import Bail, Echeance, Locataire, MouvementDepot, Paiement, Verseme
 from .test_banque import Base
 
 
-class ChevauchementTests(Base):
+class ChevauchementBase(Base):
     def setUp(self):
         super().setUp()
         self.bail.depot_garantie = D("800")
@@ -20,6 +20,9 @@ class ChevauchementTests(Base):
         self.nouveau = Bail.objects.create(lot=self.bail.lot, type=Bail.Type.NU, date_debut=date(2026, 11, 21),
                                            loyer_hc=D("820"), charges=D("40"))
         self.nouveau.locataires.add(Locataire.objects.create(nom="Martin", prenom="Léa"))
+
+
+class ChevauchementTests(ChevauchementBase):
 
     def test_calcul_trop_percu(self):
         c = chevauchement.calcul(self.bail)
@@ -106,3 +109,46 @@ class ChevauchementTests(Base):
         r = self.client.get(f"/baux/{self.bail.pk}/depot/restituer/")
         self.assertContains(r, "Lui rendre le trop-perçu de loyer (280")
         self.assertNotContains(r, "Arrêter son loyer")
+
+
+class ConserverTests(ChevauchementBase):
+    """Bouton « Conserver » : le loyer reste dû jusqu'à la fin du bail (option à retirer de la version commercialisable)."""
+
+    def test_conserver_garde_le_loyer(self):
+        r = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/")
+        self.assertContains(r, "Conserver jusqu'au 30/11/2026")
+        r = self.client.post(f"/baux/{self.bail.pk}/conserver-loyer/", follow=True)
+        self.assertContains(r, "Loyer conservé jusqu&#x27;au 30/11/2026")
+        self.assertContains(r, "Revenir sur ce choix")
+        self.assertNotContains(r, "Arrêter son loyer")
+        self.bail.refresh_from_db()
+        self.nov.refresh_from_db()
+        self.assertTrue(self.bail.loyer_conserve_preavis)
+        self.assertEqual((self.bail.date_fin, self.nov.total, self.nov.montant_paye), (date(2026, 11, 30), D("840"), D("840")))
+        self.assertIsNone(chevauchement.calcul(self.bail))
+        r = self.client.get(f"/baux/{self.bail.pk}/depot/restituer/")
+        self.assertNotContains(r, "Nouveau locataire entré avant la fin du préavis")
+
+    def test_revenir_sur_ce_choix(self):
+        self.client.post(f"/baux/{self.bail.pk}/conserver-loyer/")
+        self.client.post(f"/baux/{self.bail.pk}/conserver-loyer/", {"annuler": "1"})
+        self.bail.refresh_from_db()
+        self.assertFalse(self.bail.loyer_conserve_preavis)
+        self.assertEqual(chevauchement.calcul(self.bail)["trop_percu"], D("280.00"))
+
+    def test_bouton_restitution(self):
+        r = self.client.get(f"/baux/{self.bail.pk}/depot/restituer/")
+        self.assertContains(r, "Conserver le loyer jusqu'au 30/11/2026")
+
+    def test_reglage_coupe_version_commerciale(self):
+        from django.test import override_settings
+
+        chevauchement.conserver(self.bail)
+        with override_settings(OPTION_CONSERVER_LOYER_PREAVIS=False):
+            self.assertIsNotNone(chevauchement.calcul(self.bail))  # l'arrêt du loyer est de nouveau proposé
+            r = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/")
+            self.assertContains(r, "Arrêter son loyer le 20/11/2026")
+            self.assertNotContains(r, "Conserver")
+            self.client.post(f"/baux/{self.bail.pk}/conserver-loyer/", {"annuler": "1"})
+            self.bail.refresh_from_db()
+            self.assertTrue(self.bail.loyer_conserve_preavis)  # bouton coupé : rien ne change

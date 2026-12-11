@@ -25,12 +25,26 @@ def bail_suivant(bail):
             .exclude(pk=bail.pk).order_by("date_debut").first())
 
 
+def conserver_permis():
+    """Bouton « Conserver » disponible (réglage OPTION_CONSERVER_LOYER_PREAVIS, à couper dans la version commercialisable)."""
+    from django.conf import settings
+
+    return getattr(settings, "OPTION_CONSERVER_LOYER_PREAVIS", False)
+
+
+def conserver(bail, oui=True):
+    """« Conserver » : le loyer reste dû jusqu'à la date de fin du bail malgré l'entrée du locataire suivant (plus de
+    trop-perçu proposé). oui=False revient sur ce choix."""
+    Bail.objects.filter(pk=bail.pk).update(loyer_conserve_preavis=oui)
+    bail.loyer_conserve_preavis = oui
+
+
 def calcul(bail):
     """Ce que change l'arrêt du loyer la veille de l'entrée du locataire suivant, sans rien enregistrer ; None si les deux
     baux ne se chevauchent pas. Dict : suivant, fin_loyer, ancienne_fin, jours, lignes [(loyer, dû avant, dû après, payé,
     trop-perçu)], trop_percu (total déjà payé en trop, à rendre)."""
     suivant = bail_suivant(bail)
-    if not suivant:
+    if not suivant or (bail.loyer_conserve_preavis and conserver_permis()):
         return None
     fin_loyer = suivant.date_debut - timedelta(days=1)
     ancienne_fin = bail.date_fin

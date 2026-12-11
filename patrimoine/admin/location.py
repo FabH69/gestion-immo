@@ -495,19 +495,33 @@ def _signaler_chevauchement(request, bail):
 
     anciens = [bail] + [b for b in Bail.objects.filter(lot_id=bail.lot_id, date_debut__lt=bail.date_debut, date_fin__gte=bail.date_debut)
                         .exclude(pk=bail.pk) if chevauchement.bail_suivant(b) == bail]
+    jeton = get_token(request)
     for ancien in anciens:
+        if ancien.loyer_conserve_preavis and chevauchement.conserver_permis() and chevauchement.bail_suivant(ancien):
+            messages.info(request, format_html(
+                'Loyer de {} conservé jusqu\'au {} malgré l\'entrée du locataire suivant (choix « Conserver »). '
+                '<form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+                '<button type="submit" name="annuler" value="1" class="button">Revenir sur ce choix</button></form>',
+                ", ".join(str(x) for x in ancien.locataires.all()) or ancien.lot, f"{ancien.date_fin:%d/%m/%Y}",
+                reverse("conserver_loyer_bail", args=[ancien.pk]), jeton))
+            continue
         c = chevauchement.calcul(ancien)
         if not c:
             continue
+        conserver = format_html(
+            ' <form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+            '<button type="submit" class="button annuler" title="Le loyer reste dû et compté en loyer jusqu\'à la date de fin du bail">'
+            'Conserver jusqu\'au {}</button></form>', reverse("conserver_loyer_bail", args=[ancien.pk]), jeton,
+            f"{c['ancienne_fin']:%d/%m/%Y}") if chevauchement.conserver_permis() else ""
         noms = ", ".join(str(x) for x in ancien.locataires.all()) or str(ancien.lot)
         trop = (f" Il a déjà payé {fiches.eur(c['trop_percu'])} de trop : à lui rendre (proposé à la restitution du dépôt)."
                 if c["trop_percu"] else "")
         messages.warning(request, format_html(
             "Le locataire suivant entre le {} alors que {} sort le {} : son loyer s'arrête le {} (loi de 1989, art. 15).{} "
             '<form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
-            '<button type="submit" class="button">Arrêter son loyer le {}</button></form>',
+            '<button type="submit" class="button">Arrêter son loyer le {}</button></form>{}',
             f"{c['suivant'].date_debut:%d/%m/%Y}", noms, f"{c['ancienne_fin']:%d/%m/%Y}", f"{c['fin_loyer']:%d/%m/%Y}", trop,
-            reverse("arreter_loyer_bail", args=[ancien.pk]), get_token(request), f"{c['fin_loyer']:%d/%m/%Y}"))
+            reverse("arreter_loyer_bail", args=[ancien.pk]), jeton, f"{c['fin_loyer']:%d/%m/%Y}", conserver))
 
 
 def signaler_candidats_sans_fiche(request):

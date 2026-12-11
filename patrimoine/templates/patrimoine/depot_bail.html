@@ -12,6 +12,9 @@ avant la sortie prévue le {{ chevauche.ancienne_fin|date:"d/m/Y" }}. Le loyer d
 {% for l in chevauche.lignes %}<tr><td>{{ l.loyer.periode|date:"m/Y" }}</td><td>{{ l.avant|euros:2 }}</td><td>{{ l.apres|euros:2 }}</td><td>{{ l.paye|euros:2 }}</td><td><strong>{{ l.trop|euros:2 }}</strong></td></tr>{% endfor %}
 </tbody></table>{% endif %}
 <p class="help">Trop-perçu = loyer charges comprises × jours en trop / jours du mois. Il est rendu au locataire, avec le dépôt ou par un virement à part.</p>
+{% if conserver_permis %}<form method="post" action="{% url 'conserver_loyer_bail' bail.pk %}">{% csrf_token %}
+<button type="submit" class="button annuler">Conserver le loyer jusqu'au {{ chevauche.ancienne_fin|date:"d/m/Y" }}</button>
+<span class="help">Le loyer reste dû et compté en loyer jusqu'à la date de fin du bail : pas de trop-perçu.</span></form>{% endif %}
 </div>
 {% endif %}
 <form method="post" class="module formulaire-court">{% csrf_token %}

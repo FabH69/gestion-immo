@@ -148,7 +148,8 @@ def depot_bail(request, pk, sens):
     titre = "Encaisser le dépôt de garantie" if sens == "encaisser" else "Restituer le dépôt de garantie"
     return render(request, "patrimoine/depot_bail.html", {
         **admin.site.each_context(request), "title": titre, "bail": bail, "form": form, "sens": sens, "detenu": detenu,
-        "retour": retour, "mouvements": bail.mouvements_depot.order_by("date"), "chevauche": c, "trop_percu": trop})
+        "retour": retour, "mouvements": bail.mouvements_depot.order_by("date"), "chevauche": c, "trop_percu": trop,
+        "conserver_permis": chevauchement.conserver_permis()})
 
 
 @staff_member_required
@@ -171,4 +172,22 @@ def arreter_loyer_bail(request, pk):
                 reverse("depot_bail", args=[bail.pk, "restituer"])))
         else:
             messages.success(request, texte + " Rien n'avait été payé en trop.")
+    return redirect(retour)
+
+
+@staff_member_required
+def conserver_loyer_bail(request, pk):
+    """Bouton « Conserver » : le loyer de l'ancien locataire reste dû (et compté en loyer) jusqu'à la date de fin de son
+    bail, même si le suivant est entré avant. « annuler » revient sur ce choix. Réglage OPTION_CONSERVER_LOYER_PREAVIS."""
+    bail = get_object_or_404(Bail, pk=pk)
+    retour = reverse("admin:patrimoine_bail_change", args=[bail.pk])
+    if request.method != "POST" or not chevauchement.conserver_permis():
+        return redirect(retour)
+    if request.POST.get("annuler"):
+        chevauchement.conserver(bail, False)
+        messages.info(request, "Choix « Conserver » annulé : l'arrêt du loyer à l'entrée du locataire suivant est de nouveau proposé.")
+    else:
+        chevauchement.conserver(bail, True)
+        messages.success(request, f"Loyer conservé jusqu'au {bail.date_fin:%d/%m/%Y} (date de fin du bail) : il reste compté en "
+                                  "loyer, aucun trop-perçu n'est proposé.")
     return redirect(retour)
