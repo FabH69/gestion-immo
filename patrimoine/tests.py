@@ -1063,7 +1063,12 @@ class CandidatureEtGarantTests(TestCase):
         self.assertTrue(items[0]["important"])
         self.assertEqual(a_faire(date.today(), avec_taches=False), [])  # sans le droit Location : rien
         self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
-        self.assertContains(self.client.get("/admin/"), "Dossier de bail reçu : Sonia ILEKTI")
+        accueil = self.client.get("/admin/").content.decode()
+        self.assertIn("Dossier de bail reçu : Sonia ILEKTI", accueil)
+        # rond rouge sur « Candidatures » dans le menu tant que le bail n'est pas créé
+        self.assertIn('<span>Candidatures</span><span class="menu-pastille" title="dossiers à étudier et dossiers de bail reçus">1</span>', accueil)
+        Candidature.objects.filter(pk=c.pk).update(statut="refusee")
+        self.assertNotIn('<span>Candidatures</span><span class="menu-pastille"', self.client.get("/admin/").content.decode())
 
     def test_relance_sans_rib(self):
         from . import mails
