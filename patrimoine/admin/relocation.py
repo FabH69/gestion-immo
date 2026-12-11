@@ -377,8 +377,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             envoi = format_html(
                 ' <button type="submit" class="button default" formaction="{}" formnovalidate>Envoyer le lien par mail depuis l\'appli</button>',
                 reverse("envoyer_lien_candidature", args=[obj.pk]))
-        etape = ("<p><strong>2e étape – dossier de bail</strong> (état civil, adresse, autres titulaires, garants détaillés, "
-                 "Visale, assurance, RIB)</p>") if obj.statut == Candidature.Statut.RETENUE else ""
+        etape = ("<p><strong>2e étape – dossier de bail</strong> (état civil, adresse, deuxième titulaire, garants détaillés, "
+                 "Visale, assurance)</p>") if obj.statut == Candidature.Statut.RETENUE else ""
         return format_html(
             '{}<input type="text" value="{}" readonly style="width:100%;max-width:560px" onclick="this.select()"> '
             '<p><a class="button" href="{}">Préparer le mail dans Outlook (mis en forme)</a> '
