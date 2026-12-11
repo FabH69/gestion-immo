@@ -12,7 +12,7 @@
 {% block content %}
 <form method="post">{% csrf_token %}
 <div class="carte">
-  <p class="aide" style="margin-top:0">Choisissez la candidature : ses garants (saisis par le candidat dans son dossier de bail) sont ajoutés à ce bail, avec leur pièce d'identité. Un garant déjà présent sur le bail n'est pas ajouté une seconde fois.</p>
+  <p class="aide" style="margin-top:0">Choisissez la candidature : ses garants (saisis par le candidat dans son dossier de bail) sont ajoutés à ce bail, avec leur pièce d'identité. Seules les candidatures de ce logement sont proposées. Un garant déjà présent sur le bail n'est pas ajouté une seconde fois.</p>
   {% for x in candidatures %}
   <label class="choix">
     <input type="radio" name="candidature" value="{{ x.c.pk }}" {% if forloop.first %}checked{% endif %} required>
@@ -20,7 +20,7 @@
       <span class="aide">Garant{{ x.c.garants.all|length|pluralize }} : {% for g in x.c.garants.all %}{{ g }}{% if g.lien %} ({{ g.lien }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if x.c.complete_le %} · dossier reçu le {{ x.c.complete_le|date:"d/m/Y" }}{% endif %}</span></span>
   </label>
   {% empty %}
-  <p>Aucune candidature n'a de garant saisi au dossier de bail.</p>
+  <p>Aucune candidature de ce logement n'a de garant saisi au dossier de bail.</p>
   {% endfor %}
   <div class="actions-imp">
     {% if candidatures %}<button type="submit" class="button default">Importer le garant</button>{% endif %}
