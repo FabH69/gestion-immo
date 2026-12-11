@@ -59,7 +59,7 @@ def _paragraphes_invitation(candidature):
     """Texte du mail selon l'étape : 1re (étude du dossier) ou 2e (candidat retenu, éléments du bail)."""
     if candidature.statut == "retenue":
         return ("Bonne nouvelle : votre candidature est retenue. Pour préparer le bail, je vous invite à compléter votre dossier "
-                "en ligne (date et lieu de naissance, adresse actuelle, autres titulaires du bail, garants, attestation d'assurance, RIB) :",
+                "en ligne (date et lieu de naissance, adresse actuelle, deuxième titulaire du bail, garants, attestation d'assurance) :",
                 "Compléter mon dossier de bail")
     return ("Afin d'étudier votre candidature, je vous invite à compléter votre dossier en ligne "
             "et à y déposer vos justificatifs (pièce d'identité, justificatifs de revenus, etc.) :", "Compléter mon dossier")
@@ -157,8 +157,7 @@ def texte_relance(candidature, url):
     if c.type_garantie == "garant":
         demandes.append("les éléments de votre garant (identité, adresse, pièce d'identité) ;")
     demandes.append("votre attestation d'assurance habitation" + (f" à partir du {debut:%d/%m/%Y}" if debut else "")
-                    + " (elle peut être transmise plus tard, au moment de l'état des lieux d'entrée) ;")
-    demandes.append("votre RIB.")
+                    + " (elle peut être transmise plus tard, au moment de l'état des lieux d'entrée).")
     signature = "\n".join(x for x in [_signature(), _qualite_signataire(bien.proprietaire)] if x)
     return (f"{_appel(c)}\n\n"
             f"Je reviens vers vous au sujet du logement{f' situé {adresse}' if adresse else f' {c.lot.designation}'}, "

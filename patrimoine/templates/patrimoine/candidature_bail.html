@@ -13,6 +13,14 @@
   <p class="aide" style="margin-bottom:0">Pour rédiger le bail, complétez ces informations. Elles ne servent qu'à la préparation du bail.</p>
   {% endif %}
 </div>
+<style>
+  details.repli > summary { cursor: pointer; list-style: none; }
+  details.repli > summary::-webkit-details-marker { display: none; }
+  details.repli > summary h2 { display: inline; }
+  details.repli > summary::before { content: "▸ "; color: #667085; }
+  details.repli[open] > summary::before { content: "▾ "; }
+  details.repli[open] > summary { margin-bottom: 14px; }
+</style>
 <form method="post" enctype="multipart/form-data" novalidate class="envoi-unique">{% csrf_token %}
   {% if form.non_field_errors %}<div class="carte erreur">{{ form.non_field_errors }}</div>{% endif %}
   <div class="carte"><h2>Votre état civil et votre adresse actuelle</h2><div class="grille">
@@ -20,22 +28,15 @@
     <div class="{% if f.name == 'adresse_rue' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endfor %}
   </div></div>
-  {{ cotitulaires.management_form }}
-  {% for c in cotitulaires %}
-  <div class="carte"><h2>{% if forloop.first %}Autre titulaire du bail{% else %}Deuxième autre titulaire{% endif %} <span class="aide">(facultatif)</span></h2>
-    {% if forloop.first %}<p class="aide">Conjoint, partenaire ou colocataire qui signera aussi le bail.</p>{% endif %}
-    {% for e in c.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
-    {% for h in c.hidden_fields %}{{ h }}{% endfor %}
-    <div class="grille">{% for f in c.visible_fields %}
-      <div>{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
-    {% endfor %}</div>
-  </div>
-  {% endfor %}
   {% if avec_garant %}
   {{ garants.management_form }}
   {% for g in garants %}
-  <div class="carte"><h2>{% if forloop.first %}Garant{% else %}Second garant <span class="aide">(facultatif)</span>{% endif %}</h2>
-    {% if forloop.first %}<p class="aide">La personne qui se porte caution solidaire. S'il y a deux garants (par exemple vos deux parents), remplissez aussi le second bloc.</p>{% endif %}
+  {% if forloop.first %}<div class="carte"><h2>Garant</h2>
+    <p class="aide">La personne qui se porte caution solidaire. Tous les champs sont obligatoires.</p>
+  {% else %}<details class="carte repli" id="second-garant"{% if g.errors or g.initial or g.is_bound and g.has_changed %} open{% endif %}>
+    <summary><h2>Second garant <span class="aide">(facultatif)</span></h2></summary>
+    <p class="aide">S'il y a deux garants (par exemple vos deux parents). S'il est rempli, tous ses champs sont obligatoires.</p>
+  {% endif %}
     {% for e in g.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
     {% for h in g.hidden_fields %}{{ h }}{% endfor %}
     <div class="grille">
@@ -43,9 +44,21 @@
       <div class="{% if f.name in 'adresse_rue piece_identite_fichier' %}plein{% endif %}">{{ f.label_tag }}{{ f }}{% if f.name == 'piece_identite_fichier' %}{% for a in fichiers_garants %}{% if forloop.counter0 == forloop.parentloop.parentloop.counter0 and a %}<div class="aide">Copie déjà reçue : inutile de la redéposer.</div>{% endif %}{% endfor %}{% endif %}{% if f.help_text %}<div class="aide">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
     {% endfor %}
     </div>
-  </div>
+  {% if forloop.first %}</div>{% else %}</details>{% endif %}
   {% endfor %}
   {% endif %}
+  {{ cotitulaires.management_form }}
+  {% for c in cotitulaires %}
+  <details class="carte repli" id="deuxieme-titulaire"{% if c.errors or c.initial or cotitulaire_attendu or c.is_bound and c.has_changed %} open{% endif %}>
+    <summary><h2>Deuxième titulaire du bail <span class="aide">(facultatif)</span></h2></summary>
+    <p class="aide">Conjoint, partenaire ou colocataire qui signera aussi le bail.</p>
+    {% for e in c.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
+    {% for h in c.hidden_fields %}{{ h }}{% endfor %}
+    <div class="grille">{% for f in c.visible_fields %}
+      <div>{{ f.label_tag }}{{ f }}{% for e in f.errors %}<div class="erreur">{{ e }}</div>{% endfor %}</div>
+    {% endfor %}</div>
+  </details>
+  {% endfor %}
   <div class="carte"><h2>Documents pour le bail</h2>
     <p class="aide">PDF ou photo, 10 Mo maximum par fichier.</p>
     {% for p in types_pieces %}{% if p.code != "visa" or candidature.type_garantie == "visale" %}

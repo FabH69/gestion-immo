@@ -16,7 +16,7 @@ from .communs import _pdf
 
 
 PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "visale", "caf", "autre"]
-PIECES_BAIL = ["visa", "assurance", "rib"]
+PIECES_BAIL = ["visa", "assurance"]  # pas de RIB : c'est le bailleur qui transmet le sien
 DOUBLE_CLIC = 120  # secondes : un second envoi aussi rapproché ne redéclenche pas de mail
 
 
@@ -63,6 +63,28 @@ def _remplacer(formset, anciens, garder_fichier=None):
         obj.pk = None
         obj.candidature = formset.instance
         obj.save()
+
+
+def _garant_etape_1(candidature):
+    """Ce que le candidat a déjà dit de son garant (1re étape ou fiche), pour ne pas le lui faire ressaisir."""
+    import re
+
+    c = candidature
+    v = {"lien": c.garant_lien, "profession": c.garant_profession, "revenus_mensuels": c.garant_revenus,
+         "email": c.garant_email, "telephone": c.garant_telephone}
+    mots = c.garant_nom.split()
+    if mots:
+        # « nom et prénom » : le mot tout en majuscules est le nom, sinon le dernier mot
+        nom = [m for m in mots if m.isupper() and len(m) > 1] or mots[-1:]
+        v["nom"] = " ".join(nom)
+        v["prenom"] = " ".join(m for m in mots if m not in nom)
+    adresse = " ".join(c.garant_adresse.split())
+    trouve = re.match(r"^(.*?)[,\s]+(\d{5})\s+(.+)$", adresse)
+    if trouve:
+        v["adresse_rue"], v["code_postal"], v["ville"] = trouve.groups()
+    elif adresse:
+        v["adresse_rue"] = adresse
+    return {k: x for k, x in v.items() if x not in ("", None)}
 
 
 def _initial(objets, champs):
@@ -128,9 +150,11 @@ def candidature_bail(request, jeton):
     garants_existants = list(candidature.garants.all())
     cotitulaires_existants = list(candidature.cotitulaires.all())
     vides = {"queryset": candidature.garants.none()}
+    fichiers_garants = [bool(g.piece_identite_fichier) for g in garants_existants]
     if request.method == "POST" and not ferme:
         form = CandidatureBailForm(request.POST, instance=candidature)
-        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants", **vides)
+        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants",
+                                 fichiers_recus=fichiers_garants, **vides)
         cotitulaires = CotitulairesFormSet(request.POST, instance=candidature, prefix="cotitulaires",
                                            queryset=candidature.cotitulaires.none())
         if avec_garant:
@@ -156,21 +180,17 @@ def candidature_bail(request, jeton):
                     "email", "telephone", "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
         if garants_existants:
             initial = _initial(garants_existants, champs_g)
-        elif candidature.garant_lien or candidature.garant_revenus:
-            initial = [{"lien": candidature.garant_lien, "profession": candidature.garant_profession,
-                        "revenus_mensuels": candidature.garant_revenus}]
         else:
-            initial = []
-        garants = GarantsFormSet(instance=candidature, prefix="garants", initial=initial, **vides)
+            initial = [_garant_etape_1(candidature)] if _garant_etape_1(candidature) else []
+        garants = GarantsFormSet(instance=candidature, prefix="garants", initial=initial, fichiers_recus=fichiers_garants, **vides)
         cotitulaires = CotitulairesFormSet(instance=candidature, prefix="cotitulaires", queryset=candidature.cotitulaires.none(),
                                            initial=_initial(cotitulaires_existants, ["civilite", "prenom", "nom", "date_naissance",
                                                                                      "lieu_naissance", "email", "telephone"]))
         erreurs_pieces = {}
-    fichiers_garants = [bool(g.piece_identite_fichier) for g in garants_existants]
     return render(request, "patrimoine/candidature_bail.html", {
         "form": form, "garants": garants, "cotitulaires": cotitulaires, "avec_garant": avec_garant, "fichiers_garants": fichiers_garants,
         "types_pieces": _types_pieces(candidature, PIECES_BAIL, erreurs_pieces), "candidature": candidature, "lot": lot,
-        "bien": lot.bien, "ferme": ferme, "deja": deja,
+        "bien": lot.bien, "ferme": ferme, "deja": deja, "cotitulaire_attendu": bool(candidature.cotitulaire_revenus),
     })
 
 

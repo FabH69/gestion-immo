@@ -68,11 +68,13 @@ class CandidatureBailForm(forms.ModelForm):
 
     class Meta:
         model = Candidature
-        fields = ["civilite", "date_naissance", "lieu_naissance", "adresse_rue", "adresse_code_postal", "adresse_ville"]
+        fields = ["civilite", "prenom", "nom", "email", "telephone",
+                  "date_naissance", "lieu_naissance", "adresse_rue", "adresse_code_postal", "adresse_ville"]
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # nom, prénom, e-mail, téléphone : déjà saisis à la 1re étape, repris ici (le candidat corrige s'il le faut)
         for nom in self.fields:
             self.fields[nom].required = nom != "civilite"
         self.fields["adresse_rue"].label = "Adresse actuelle : n° et rue"
@@ -86,6 +88,13 @@ class GarantCandidatureForm(forms.ModelForm):
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
                    "piece_identite_fichier": forms.ClearableFileInput(attrs={"accept": ",".join(EXTENSIONS_PIECE) + ",image/*"})}
 
+    def __init__(self, *args, fichier_deja_recu=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        # tous les champs du garant sont obligatoires (le second garant reste facultatif : ignoré s'il est laissé vide) ;
+        # la copie de la pièce d'identité déjà reçue n'a pas à être redéposée
+        for nom, champ in self.fields.items():
+            champ.required = nom != "piece_identite_fichier" or not fichier_deja_recu
+
     def clean_piece_identite_fichier(self):
         f = self.cleaned_data.get("piece_identite_fichier")
         if f and hasattr(f, "size"):
@@ -96,8 +105,21 @@ class GarantCandidatureForm(forms.ModelForm):
         return f
 
 
+class _GarantsBaseFormSet(forms.BaseInlineFormSet):
+    """fichiers_recus[i] : la copie de pièce d'identité du garant de rang i est déjà reçue (pas à redéposer)."""
+
+    def __init__(self, *args, fichiers_recus=(), **kwargs):
+        self.fichiers_recus = list(fichiers_recus)
+        super().__init__(*args, **kwargs)
+
+    def get_form_kwargs(self, index):
+        kwargs = super().get_form_kwargs(index)
+        kwargs["fichier_deja_recu"] = index is not None and index < len(self.fichiers_recus) and self.fichiers_recus[index]
+        return kwargs
+
+
 GarantsFormSet = forms.inlineformset_factory(
-    Candidature, GarantCandidature, form=GarantCandidatureForm, extra=2, max_num=2, can_delete=False)
+    Candidature, GarantCandidature, form=GarantCandidatureForm, formset=_GarantsBaseFormSet, extra=2, max_num=2, can_delete=False)
 
 
 class CotitulaireForm(forms.ModelForm):
@@ -108,4 +130,4 @@ class CotitulaireForm(forms.ModelForm):
 
 
 CotitulairesFormSet = forms.inlineformset_factory(
-    Candidature, CotitulaireCandidature, form=CotitulaireForm, extra=2, max_num=2, can_delete=False)
+    Candidature, CotitulaireCandidature, form=CotitulaireForm, extra=1, max_num=1, can_delete=False)
