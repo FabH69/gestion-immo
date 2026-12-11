@@ -951,6 +951,74 @@ class CandidatureEtGarantTests(TestCase):
         texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
         self.assertTrue(texte.endswith("Bien cordialement.\n\nFabien"))
 
+    def test_dossier_de_bail_prerempli_et_garant_complet(self):
+        """2e étape : ce que le candidat a déjà donné est repris ; garant entièrement obligatoire ;
+        second garant et deuxième titulaire facultatifs et repliés ; pas de RIB demandé."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", civilite="Mme", prenom="Sonia", nom="ILEKTI",
+                                       email="sonia@example.com", telephone="0612345678", type_garantie="garant",
+                                       garant_nom="ILEKTI Karim", garant_lien="père", garant_profession="Artisan",
+                                       garant_revenus=Decimal("3200"), garant_email="k@example.com",
+                                       garant_adresse="12 rue des Lilas 69290 Craponne")
+        url = f"/candidature/{c.jeton}/bail/"
+        page = self.client.get(url).content.decode()
+        for attendu in ('name="prenom" value="Sonia"', 'name="nom" value="ILEKTI"', 'value="sonia@example.com"',
+                        'value="0612345678"', 'name="garants-0-nom" value="ILEKTI"', 'name="garants-0-prenom" value="Karim"',
+                        'name="garants-0-ville" value="Craponne"', 'name="garants-0-code_postal" value="69290"',
+                        'name="garants-0-email" value="k@example.com"', 'value="Artisan"'):
+            self.assertIn(attendu, page)
+        self.assertNotIn("Autre titulaire", page)
+        self.assertNotIn("Deuxième autre titulaire", page)
+        self.assertNotIn('name="cotitulaires-1-nom"', page)
+        self.assertIn('<details class="carte repli" id="second-garant">', page)  # replié
+        self.assertIn('<details class="carte repli" id="deuxieme-titulaire">', page)
+        self.assertNotIn('name="piece-rib"', page)
+        etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "0612345678",
+                  "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
+                  "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
+                  "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
+        garant = {"garants-0-civilite": "M.", "garants-0-prenom": "Karim", "garants-0-nom": "ILEKTI", "garants-0-date_naissance": "1960-01-01",
+                  "garants-0-lieu_naissance": "Alger", "garants-0-adresse_rue": "12 rue des Lilas", "garants-0-code_postal": "69290",
+                  "garants-0-ville": "Craponne", "garants-0-email": "k@example.com", "garants-0-telephone": "0699999999",
+                  "garants-0-lien": "père", "garants-0-profession": "Artisan", "garants-0-revenus_mensuels": "3200",
+                  "garants-0-piece_identite_numero": "AB123"}
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            # garant sans téléphone ni copie de pièce d'identité : refusé
+            incomplet = {**etape2, **garant, "garants-0-telephone": ""}
+            r = self.client.post(url, incomplet)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.context["garants"].forms[0].errors.keys(), {"telephone", "piece_identite_fichier"})
+            self.assertIn('id="second-garant">', r.content.decode())  # second garant vide : reste replié
+            # second garant commencé mais incomplet : refusé, et le bloc s'ouvre
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF"),
+                                       "garants-1-prenom": "Nadia"})
+            self.assertIn('id="second-garant" open>', r.content.decode())
+            self.assertIn("nom", r.context["garants"].forms[1].errors)
+            r = self.client.post(url, {**etape2, **garant, "telephone": "0700000000",
+                                       "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            self.assertContains(r, "Merci Sonia")
+            c.refresh_from_db()
+            self.assertEqual((c.telephone, c.garants.count(), c.cotitulaires.count()), ("0700000000", 1, 0))
+            # dossier corrigé ensuite : copie déjà reçue, pas à redéposer
+            r = self.client.post(url, {**etape2, **garant})
+            self.assertContains(r, "Merci Sonia")
+            self.assertTrue(c.garants.get().piece_identite_fichier.name)
+
+    def test_relance_sans_rib(self):
+        from . import mails
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", prenom="Sonia", nom="ILEKTI", type_garantie="garant")
+        texte = mails.texte_relance(c, "http://x/")
+        self.assertNotIn("RIB", texte)
+        self.assertIn("état des lieux d'entrée).", texte)
+
     def test_retenir_puis_creer_le_bail(self):
         from urllib.parse import parse_qs, urlparse
 
@@ -985,8 +1053,9 @@ class CandidatureEtGarantTests(TestCase):
         self.assertIn("votre candidature est retenue", page)
         self.assertIn('name="piece-visa"', page)
         self.assertNotIn("garants-TOTAL_FORMS", page)  # Visale : pas de garant
-        donnees = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
-                   "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+        donnees = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000",
+                   "date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                   "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
                    "cotitulaires-0-prenom": "Tom", "cotitulaires-0-nom": "Durand", "cotitulaires-0-date_naissance": "1994-01-02",
                    "cotitulaires-0-lieu_naissance": "Lyon"}
         self.assertContains(self.client.post(f"/candidature/{c.jeton}/bail/", donnees), "dossier de bail")
@@ -1070,15 +1139,18 @@ class CandidatureEtGarantTests(TestCase):
             self.assertIn('value="père"', page)  # résumé de la 1re étape repris
             self.assertIn("Second garant", page)
             self.assertIn('name="piece-assurance"', page)
-            self.assertIn('name="piece-rib"', page)
-            etape2 = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
-                      "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+            self.assertNotIn('name="piece-rib"', page)  # le RIB est fourni par le bailleur
+            etape2 = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000",
+                      "date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                      "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
                       "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
             r = self.client.post(bail_url, etape2)
             self.assertContains(r, "Ce champ est obligatoire")  # le garant détaillé est demandé
             garant = {"garants-0-prenom": "Paul", "garants-0-nom": "Durand", "garants-0-date_naissance": "1965-04-02",
                       "garants-0-lieu_naissance": "Lyon", "garants-0-adresse_rue": "5 rue Haute", "garants-0-code_postal": "69005",
-                      "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345"}
+                      "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345",
+                      "garants-0-civilite": "M.", "garants-0-email": "paul@example.com", "garants-0-telephone": "0611111111",
+                      "garants-0-profession": "Médecin", "garants-0-revenus_mensuels": "4000"}
             r = self.client.post(bail_url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF-1.4 test"),
                                             "piece-assurance": [SimpleUploadedFile("assur.pdf", b"%PDF")]})
             self.assertContains(r, "Merci Léa")
