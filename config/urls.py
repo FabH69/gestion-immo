@@ -50,6 +50,7 @@ urlpatterns = [
     path("candidatures/<int:pk>/preparer-mail/", views.preparer_mail_candidature, name="preparer_mail_candidature"),
     path("candidatures/<int:pk>/envoyer-lien/", views.envoyer_lien_candidature, name="envoyer_lien_candidature"),
     path("candidatures/<int:pk>/creer-bail/", views.creer_bail_candidature, name="creer_bail_candidature"),
+    path("candidatures/<int:pk>/bail-signe/", views.bail_signe_candidature, name="bail_signe_candidature"),
     path("reglages/sauvegardes/<str:nom>", views.telecharger_sauvegarde, name="telecharger_sauvegarde"),
     path("garants/<int:pk>/acte-de-cautionnement.pdf", views.acte_cautionnement, name="acte_cautionnement"),
     path("lots/<int:pk>/photos.zip", views.photos_zip, name="photos_zip"),

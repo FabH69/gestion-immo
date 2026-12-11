@@ -31,9 +31,9 @@ class SuiviCandidatureTests(TestCase):
         self.assertIn("Suivi du dossier", page)
         self.assertIn("suivi_candidature.css", page)
         self.assertEqual(etats(page), {"lien": "faite", "recue": "faite", "retenue": "courante", "confirmation": "a-venir",
-                                       "complet": "a-venir", "bail": "a-venir"})  # pas de Visale : pas d'étape Visale
+                                       "complet": "a-venir", "bail": "a-venir", "signe": "a-venir"})  # pas de Visale : pas d'étape Visale
         self.assertIn("Retenir ce candidat", page)
-        self.assertIn("2 étapes faites sur 6", page)
+        self.assertIn("2 étapes faites sur 7", page)
 
     def test_retenir_note_la_date_et_attend_le_dossier_de_bail(self):
         c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Linda", nom="Ilekti", email="l@x.fr",
@@ -45,7 +45,7 @@ class SuiviCandidatureTests(TestCase):
         c.save()
         page = self.fiche(c)
         self.assertEqual(etats(page), {"lien": "faite", "recue": "faite", "retenue": "faite", "confirmation": "faite",
-                                       "complet": "courante", "visale": "a-venir", "bail": "a-venir"})
+                                       "complet": "courante", "visale": "a-venir", "bail": "a-venir", "signe": "a-venir"})
         self.assertIn(timezone.localtime(c.retenue_le).strftime("%d/%m/%Y · %H:%M"), page)
         self.assertIn("Revoir le message", page)
         self.assertIn("En attente du candidat aujourd&#x27;hui", page)
@@ -53,7 +53,7 @@ class SuiviCandidatureTests(TestCase):
         self.assertIn(f'data-lien="http://testserver/candidature/{c.jeton}/bail/"', page)  # Copier le lien
         self.assertIn("C&#x27;est fait", page)
         self.assertIn("Créer le bail sans attendre", page)
-        self.assertIn("4 étapes faites sur 7", page)
+        self.assertIn("4 étapes faites sur 8", page)
 
     def test_relancer_envoie_le_lien_et_note_la_relance(self):
         ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien")

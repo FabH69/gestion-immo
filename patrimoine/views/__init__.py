@@ -42,6 +42,7 @@ from .documents import (  # noqa: F401
 from .relocation import (  # noqa: F401
     _verifier_pieces,
     annonce_pdf,
+    bail_signe_candidature,
     candidature_bail,
     candidature_publique,
     creer_bail_candidature,

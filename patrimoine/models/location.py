@@ -81,6 +81,8 @@ class Bail(models.Model):
         "rappel de la révision annuelle", default=True,
         help_text="Décoché : la révision de ce bail n'apparaît plus dans « À faire » (révision volontairement non appliquée).")
     actif = models.BooleanField(default=True)
+    signe_le = models.DateField("bail signé le", null=True, blank=True,
+                                help_text="Rempli par le bouton « Bail signé » du suivi de la candidature : le premier loyer est alors créé.")
     # location nue : durée du bail et congé pour vente (le congé doit être reçu 6 mois au moins avant l'échéance)
     duree_annees = models.PositiveSmallIntegerField(
         "durée du bail (location nue)", null=True, blank=True, choices=[(3, "3 ans"), (6, "6 ans")],
@@ -410,6 +412,37 @@ class Bail(models.Model):
                 reduction = (self.reduction_montant * Decimal(jours_reduits) / Decimal(nb_jours)).quantize(Decimal("0.01"))
                 loyer = max(loyer - reduction, Decimal(0))
         return loyer, charges
+
+    def premier_loyer(self):
+        """Premier loyer du bail (mois d'entrée) : au prorata des jours si l'entrée a lieu en cours de mois.
+        Renvoie un dict : periode, du, au, jours, nb_jours, loyer_hc, charges, total, prorata (bool)."""
+        periode = self.date_debut.replace(day=1)
+        nb_jours = calendar.monthrange(periode.year, periode.month)[1]
+        au = periode.replace(day=nb_jours)
+        if self.date_fin and self.date_fin < au:
+            au = self.date_fin
+        loyer, charges = self.montants_du_mois(periode)
+        jours = (au - self.date_debut).days + 1
+        return {"periode": periode, "du": self.date_debut, "au": au, "jours": jours, "nb_jours": nb_jours,
+                "loyer_hc": loyer, "charges": charges, "total": loyer + charges, "prorata": jours < nb_jours}
+
+    def marquer_signe(self, quand=None):
+        """Bouton « Bail signé » : note la date de signature et crée tout de suite le loyer du mois d'entrée (au prorata),
+        sans attendre la création automatique des loyers du mois. Renvoie (premier_loyer, echeance)."""
+        from .loyers import Echeance, Versement
+
+        self.signe_le = quand or date.today()
+        self.save(update_fields=["signe_le"])
+        p = self.premier_loyer()
+        echeance, cree = Echeance.objects.get_or_create(
+            bail=self, periode=p["periode"], nature=Echeance.Nature.LOYER,
+            defaults={"loyer_hc": p["loyer_hc"], "charges": p["charges"],
+                      "date_exigibilite": p["periode"].replace(day=min(self.jour_echeance, p["nb_jours"]))})
+        if cree:
+            Versement.imputer_avances(echeance)
+        else:
+            echeance.actualiser_loyer()
+        return p, echeance
 
     DUREES_MOIS = {"nu": 36, "meuble": 12, "etudiant": 9, "mobilite": 10, "commercial": 108, "professionnel": 72, "parking": 12}
 

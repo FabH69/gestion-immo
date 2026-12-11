@@ -482,7 +482,31 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                        [bouton(creer, "Créer le bail sans attendre", False,
                                "Le candidat n\\'a pas encore complété son dossier de bail. Créer le bail quand même ?")]) if retenue else []
         etape("bail", "Bail créé", "🔑", bool(obj.locataire_id), None, detail, actions)
+        self._etape_signature(etape, obj, bouton)
         return self._suivi_final(etapes, obj)
+
+    @staticmethod
+    def _etape_signature(etape, obj, bouton):
+        """« Bail signé » : la signature électronique est faite hors de l'appli ; le bouton la note et calcule le premier
+        loyer (au prorata si l'entrée a lieu en cours de mois), créé aussitôt dans Loyers."""
+        from ..views.relocation import texte_premier_loyer
+
+        bail = obj.bail_cree()
+        if bail is None:
+            etape("signe", "Bail signé", "✍️", False, None, "Après la création du bail : signature, puis calcul du premier loyer")
+            return
+        loyers = reverse("admin:patrimoine_echeance_changelist") + f"?bail={bail.pk}&reglement=tous"
+        if bail.signe_le:
+            detail = format_html('{}. <a href="{}">Voir le loyer</a>', texte_premier_loyer(bail.premier_loyer()), loyers)
+            etape("signe", "Bail signé", "✍️", True, bail.signe_le, detail)
+            return
+        champ = format_html('<input type="date" name="date_signature" value="{}" aria-label="Date de signature" '
+                            'style="margin-right:6px">', timezone.localdate().isoformat())
+        etape("signe", "Bail signé", "✍️", False, None,
+              "Signature électronique faite de votre côté : notez-la ici, le premier loyer est calculé aussitôt. "
+              f"{texte_premier_loyer(bail.premier_loyer())}.",
+              [champ, bouton(reverse("bail_signe_candidature", args=[obj.pk]), "Bail signé", True,
+                             "Le bail est bien signé ? Le premier loyer va être créé dans Loyers.")])
 
     @staticmethod
     def _suivi_final(etapes, obj):
