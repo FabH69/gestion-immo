@@ -4735,6 +4735,22 @@ class RegimesFiscauxTests(TestCase):
         self.assertIn("Risque de passage en LMP", textes)
         self.assertIn("courte durée non classée", textes)
 
+    def test_plafond_micro_bic_meuble_selon_annee(self):
+        from . import regimes
+
+        self.assertEqual(regimes.micro_bic_classique(2025), Decimal("77700"))
+        self.assertEqual(regimes.micro_bic_classique(2026), Decimal("83600"))
+        self.assertEqual(regimes.micro_bic_classique(2027), Decimal("83600"))
+        b = self._bien(self.foyer, "Chasselay", regime_fiscal="lmnp", option_fiscale="micro")
+        ligne = {"bien": b, "recettes": Decimal("80000"), "par_categorie": {"classique": Decimal("80000")}}
+        textes_2025 = " ".join(a["texte"] for a in regimes.alertes_seuils([ligne], 2025))
+        textes_2026 = " ".join(a["texte"] for a in regimes.alertes_seuils([ligne], 2026))
+        self.assertIn("Micro-BIC impossible", textes_2025)
+        self.assertIn("77 700", textes_2025)
+        self.assertNotIn("Micro-BIC impossible", textes_2026)
+        self.assertIn("approchez du plafond du micro-BIC", textes_2026)
+        self.assertEqual(regimes.synthese(2026)["plafond_micro_bic"], Decimal("83600"))
+
     def test_alertes_incoherences_de_fiche(self):
         from . import regimes
 
