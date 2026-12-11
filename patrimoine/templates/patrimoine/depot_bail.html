@@ -3,6 +3,17 @@
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_bail_changelist' %}">Baux</a> › <a href="{{ retour }}">{{ bail }}</a> › {{ title }}</div>{% endblock %}
 {% block content_title %}<h1>{{ title }}</h1><p class="sous-titre-page">{{ bail.lot }} · {{ bail.locataires.all|join:", " }} · prévu au bail : {{ bail.depot_garantie|euros:2 }} · détenu aujourd'hui : {{ detenu|euros:2 }}</p>{% endblock %}
 {% block content %}
+{% if chevauche %}
+<div class="module"><h2>Nouveau locataire entré avant la fin du préavis</h2>
+<p>{{ chevauche.suivant.locataires.all|join:", "|default:"Le locataire suivant" }} est entré le {{ chevauche.suivant.date_debut|date:"d/m/Y" }},
+avant la sortie prévue le {{ chevauche.ancienne_fin|date:"d/m/Y" }}. Le loyer de ce locataire s'arrête donc le
+<strong>{{ chevauche.fin_loyer|date:"d/m/Y" }}</strong> (loi du 6 juillet 1989, art. 15 : le préavis n'est dû que tant que le logement n'est pas reloué).</p>
+{% if chevauche.lignes %}<table class="historique-loyers"><thead><tr><th>Loyer</th><th>Dû avant</th><th>Dû après</th><th>Déjà payé</th><th>Trop-perçu</th></tr></thead><tbody>
+{% for l in chevauche.lignes %}<tr><td>{{ l.loyer.periode|date:"m/Y" }}</td><td>{{ l.avant|euros:2 }}</td><td>{{ l.apres|euros:2 }}</td><td>{{ l.paye|euros:2 }}</td><td><strong>{{ l.trop|euros:2 }}</strong></td></tr>{% endfor %}
+</tbody></table>{% endif %}
+<p class="help">Trop-perçu = loyer charges comprises × jours en trop / jours du mois. Il est rendu au locataire, avec le dépôt ou par un virement à part.</p>
+</div>
+{% endif %}
 <form method="post" class="module formulaire-court">{% csrf_token %}
   {% if form.non_field_errors %}<p class="errornote">{{ form.non_field_errors|join:" " }}</p>{% endif %}
   {% for champ in form %}
@@ -13,6 +24,8 @@
     {{ champ.errors }}
   </div>
   {% endfor %}
+  {% if sens == "restituer" and trop_percu %}<p class="help">Trop-perçu de loyer à rendre : <strong>{{ trop_percu|euros:2 }}</strong>. Case cochée,
+  il s'ajoute au montant rendu dans votre virement (il n'entre pas dans le dépôt : c'est du loyer qui n'est plus dû).</p>{% endif %}
   {% if sens == "restituer" %}<p class="help js-solde-depot" data-detenu="{{ detenu|stringformat:'s' }}"></p>
   <p class="help">Délai légal : 1 mois après la remise des clés si l'état des lieux de sortie est conforme, 2 mois sinon.
   Le montant rendu plus la retenue ne peuvent pas dépasser le dépôt détenu ; quand ils l'égalent, le dépôt est soldé.</p>

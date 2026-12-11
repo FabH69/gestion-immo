@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .. import retenue_depot
+from .. import chevauchement, retenue_depot
 from ..fiches import eur
 from ..models import Bail, MouvementDepot
 from ..models.loyers import MODES_SAISIE, ModePaiement
@@ -28,9 +28,29 @@ class DepotForm(forms.Form):
     motif = forms.CharField(label="motif (dégradations)", max_length=255, required=False,
                             help_text="Ex. peinture du séjour, sur devis ou facture")
 
-    def __init__(self, *args, sens, detenu, bail=None, **kwargs):
+    arreter_loyer = forms.BooleanField(required=False, initial=True)
+    rendre_trop_percu = forms.BooleanField(required=False, initial=True)
+
+    def __init__(self, *args, sens, detenu, bail=None, chevauche=None, trop_percu=Decimal(0), **kwargs):
         super().__init__(*args, **kwargs)
         self.sens, self.detenu, self.bail = sens, detenu, bail
+        self.chevauche, self.trop_percu = chevauche, trop_percu
+        if sens == "encaisser" or not chevauche:
+            del self.fields["arreter_loyer"]
+        else:
+            c = chevauche
+            self.fields["arreter_loyer"].label = f"arrêter son loyer le {c['fin_loyer']:%d/%m/%Y}"
+            self.fields["arreter_loyer"].help_text = (
+                f"Nouveau locataire entré le {c['suivant'].date_debut:%d/%m/%Y}, avant la fin du préavis ({c['ancienne_fin']:%d/%m/%Y}) : "
+                "le loyer s'arrête la veille (loi du 6 juillet 1989, art. 15). Le dernier loyer est recalculé au prorata et la "
+                "date de sortie passe au " + f"{c['fin_loyer']:%d/%m/%Y}.")
+        if sens == "encaisser" or trop_percu <= 0:
+            del self.fields["rendre_trop_percu"]
+        else:
+            self.fields["rendre_trop_percu"].label = f"lui rendre le trop-perçu de loyer ({eur(trop_percu)}) dans le même virement"
+            self.fields["rendre_trop_percu"].help_text = (
+                "Décoché : le trop-perçu reste en avance sur ses paiements reçus, à rendre par un virement à part "
+                "(Paiements reçus › « Rembourser l'avance au locataire »).")
         if sens == "encaisser":
             del self.fields["retenue"], self.fields["pour"], self.fields["motif"]
         else:
@@ -49,7 +69,7 @@ class DepotForm(forms.Form):
             if hors_bail:
                 self.add_error("date", hors_bail)
         if self.sens == "restituer":
-            if not (montant or retenue):
+            if not (montant or retenue or self.rend_trop_percu):
                 self.add_error("montant", "Indiquez le montant restitué ou retenu.")
             if montant + retenue > self.detenu:
                 self.add_error("montant", f"Restitution et retenue dépassent le dépôt détenu ({eur(self.detenu)}).")
@@ -59,6 +79,26 @@ class DepotForm(forms.Form):
                     self.add_error("motif" if "motif" in probleme else "retenue", probleme)
         return donnees
 
+    @property
+    def rend_trop_percu(self):
+        """Trop-perçu de loyer rendu avec le dépôt (case cochée, et loyer arrêté quand il vient du chevauchement)."""
+        d = getattr(self, "cleaned_data", {})
+        return "rendre_trop_percu" in self.fields and bool(d.get("rendre_trop_percu"))
+
+    def trop_percu_rendu(self):
+        """Montant du trop-perçu qui sera rendu (sans le chevauchement si « arrêter son loyer » est décoché)."""
+        if not self.rend_trop_percu:
+            return Decimal(0)
+        if self.chevauche and not self.cleaned_data.get("arreter_loyer"):
+            return self.trop_percu - self.chevauche["trop_percu"]
+        return self.trop_percu
+
+
+def _trop_percu(bail):
+    """(calcul du chevauchement ou None, trop-perçu total à rendre : chevauchement + avances déjà là)."""
+    c = chevauchement.calcul(bail)
+    return c, (c["trop_percu"] if c else Decimal(0)) + chevauchement.avance_a_rendre(bail)
+
 
 @staff_member_required
 def depot_bail(request, pk, sens):
@@ -67,8 +107,10 @@ def depot_bail(request, pk, sens):
     bail = get_object_or_404(Bail.objects.select_related("lot__bien"), pk=pk)
     detenu = bail.depot_detenu
     retour = reverse("admin:patrimoine_bail_change", args=[bail.pk]) + "#argent"
+    c, trop = _trop_percu(bail) if sens == "restituer" else (None, Decimal(0))
+    options = {"sens": sens, "detenu": detenu, "bail": bail, "chevauche": c, "trop_percu": trop}
     if request.method == "POST":
-        form = DepotForm(request.POST, sens=sens, detenu=detenu, bail=bail)
+        form = DepotForm(request.POST, **options)
         if form.is_valid():
             d = form.cleaned_data
             if sens == "encaisser":
@@ -77,6 +119,10 @@ def depot_bail(request, pk, sens):
                 messages.success(request, format_html('Dépôt de garantie de {} encaissé le {}. <a href="{}">Créer le reçu (Word)</a>',
                                                       eur(m.montant), f"{m.date:%d/%m/%Y}", reverse("recu_depot_mouvement", args=[m.pk])))
             else:
+                rendre = form.trop_percu_rendu()
+                if c and d.get("arreter_loyer"):
+                    chevauchement.appliquer(bail)
+                trop_rendu = chevauchement.rembourser(bail, d["date"], plafond=rendre) if rendre > 0 else Decimal(0)
                 rendu = None
                 if d["montant"]:
                     rendu = MouvementDepot.objects.create(bail=bail, type=MouvementDepot.Type.RESTITUTION, date=d["date"],
@@ -86,12 +132,43 @@ def depot_bail(request, pk, sens):
                 texte = f"Dépôt de garantie : {eur(d['montant'])} rendu le {d['date']:%d/%m/%Y}"
                 if retenues:
                     texte += ", " + retenue_depot.texte(retenues)
+                if c and d.get("arreter_loyer"):
+                    texte += (f". Loyer arrêté le {c['fin_loyer']:%d/%m/%Y} (entrée du locataire suivant), trop-perçu de "
+                              f"{eur(c['trop_percu'])}")
+                if trop_rendu:
+                    texte += (f". Trop-perçu de loyer rendu : {eur(trop_rendu)}, virement total à faire au locataire : "
+                              f"{eur(d['montant'] + trop_rendu)}")
+                elif c and d.get("arreter_loyer") and c["trop_percu"]:
+                    texte += " gardé en avance, à rendre par un virement à part"
                 messages.success(request, texte + f". Reste détenu : {eur(bail.depot_detenu)}.")
             return redirect(retour)
     else:
         montant = max(bail.depot_garantie - detenu, Decimal(0)) if sens == "encaisser" else detenu
-        form = DepotForm(initial={"date": timezone.localdate(), "montant": montant}, sens=sens, detenu=detenu, bail=bail)
+        form = DepotForm(initial={"date": timezone.localdate(), "montant": montant}, **options)
     titre = "Encaisser le dépôt de garantie" if sens == "encaisser" else "Restituer le dépôt de garantie"
     return render(request, "patrimoine/depot_bail.html", {
         **admin.site.each_context(request), "title": titre, "bail": bail, "form": form, "sens": sens, "detenu": detenu,
-        "retour": retour, "mouvements": bail.mouvements_depot.order_by("date")})
+        "retour": retour, "mouvements": bail.mouvements_depot.order_by("date"), "chevauche": c, "trop_percu": trop})
+
+
+@staff_member_required
+def arreter_loyer_bail(request, pk):
+    """Bouton de la fiche du bail : arrête le loyer la veille de l'entrée du locataire suivant (art. 15) ; le trop-perçu
+    reste en avance sur ses paiements reçus, à rendre avec le dépôt ou par un virement à part."""
+    bail = get_object_or_404(Bail, pk=pk)
+    retour = reverse("admin:patrimoine_bail_change", args=[bail.pk])
+    if request.method != "POST":
+        return redirect(retour)
+    c = chevauchement.appliquer(bail)
+    if not c:
+        messages.info(request, "Aucun bail suivant ne commence avant la sortie de ce locataire : rien à changer.")
+    else:
+        texte = f"Loyer arrêté le {c['fin_loyer']:%d/%m/%Y} (entrée du locataire suivant le {c['suivant'].date_debut:%d/%m/%Y})."
+        if c["trop_percu"]:
+            messages.success(request, format_html(
+                '{} Trop-perçu à lui rendre : {}. <a href="{}">Le rendre avec le dépôt de garantie</a> ou par un virement à '
+                "part (Paiements reçus › « Rembourser l'avance au locataire »).", texte, eur(c["trop_percu"]),
+                reverse("depot_bail", args=[bail.pk, "restituer"])))
+        else:
+            messages.success(request, texte + " Rien n'avait été payé en trop.")
+    return redirect(retour)

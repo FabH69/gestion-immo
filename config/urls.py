@@ -27,6 +27,7 @@ urlpatterns = [
     path("prets/<int:pk>/amortissement.pdf", views.document_amortissement, name="document_amortissement"),
     path("baux/<int:pk>/revision/", views.revision_loyer, name="revision_loyer"),
     path("baux/<int:pk>/depot/<str:sens>/", views.depot_bail, name="depot_bail"),
+    path("baux/<int:pk>/arreter-loyer/", views.arreter_loyer_bail, name="arreter_loyer_bail"),
     path("revisions/<int:pk>/lettre.pdf", views.lettre_revision, name="lettre_revision"),
     path("rappels/<int:pk>/agenda.ics", views.rappel_agenda, name="rappel_agenda"),
     path("agenda/", views.agenda_abonnement, name="agenda_abonnement"),
