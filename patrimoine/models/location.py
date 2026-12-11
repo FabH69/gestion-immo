@@ -73,6 +73,10 @@ class Bail(models.Model):
     )
     irl_trimestre = models.CharField("trimestre IRL de référence", max_length=2, blank=True, choices=[("T1", "T1"), ("T2", "T2"), ("T3", "T3"), ("T4", "T4")])
     irl_valeur = models.DecimalField("valeur de l'IRL de référence", max_digits=7, decimal_places=2, null=True, blank=True, help_text="IRL utilisé pour le loyer actuel")
+    irl_date_parution = models.DateField(
+        "date de parution de l'IRL", null=True, blank=True,
+        help_text="Date de publication de cet indice par l'INSEE ; écrite dans le bail : « publié le … »",
+    )
     revision_annuelle = models.BooleanField("révision annuelle du loyer", default=True)
     date_derniere_revision = models.DateField("dernière révision", null=True, blank=True)
     date_attestation_assurance = models.DateField("dernière attestation d'assurance reçue", null=True, blank=True)
@@ -163,6 +167,11 @@ class Bail(models.Model):
             self.loyer_initial = self.loyer_hc
         if not self.pdl_electricite and self.lot_id and self.lot.pdl:
             self.pdl_electricite = self.lot.pdl
+        if not self.irl_date_parution and self.irl_trimestre and self.irl_valeur:
+            # même indice déjà saisi sur un autre bail : on reprend sa date de parution
+            self.irl_date_parution = (Bail.objects.filter(irl_trimestre=self.irl_trimestre, irl_valeur=self.irl_valeur,
+                                                          irl_date_parution__isnull=False).exclude(pk=self.pk)
+                                      .order_by("-irl_date_parution").values_list("irl_date_parution", flat=True).first())
         nouveau = self.pk is None
         avant = None if nouveau else Bail.objects.filter(pk=self.pk).values("actif", "date_fin").first()
         reduction = lambda b: (b.get("reduction_montant"), b.get("reduction_debut"), b.get("reduction_fin"))
@@ -630,6 +639,7 @@ class RevisionLoyer(models.Model):
         bail.loyer_hc = self.nouveau_loyer
         bail.irl_valeur = self.nouvel_irl
         bail.indice_reference = f"IRL {self.trimestre} : {self.nouvel_irl}"
+        bail.irl_date_parution = None  # nouvel indice : sa date de parution reste à saisir
         bail.date_derniere_revision = self.date_effet
         bail.save()
         self.appliquee = True

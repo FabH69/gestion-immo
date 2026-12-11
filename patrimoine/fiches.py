@@ -251,6 +251,8 @@ def fiche_bail(bail):
     else:
         irl = f"IRL de référence {bail.irl_trimestre} : {bail.irl_valeur}".replace(".", ",") if bail.irl_trimestre and bail.irl_valeur \
             else "IRL de référence à compléter"
+        if bail.irl_trimestre and bail.irl_valeur and bail.irl_date_parution:
+            irl += f", publié le {bail.irl_date_parution:%d/%m/%Y}"
         if attente:
             f.info("Prochaine révision", f"En attente depuis le {attente:%d/%m/%Y}", irl, "orange",
                    ("Réviser", reverse("revision_loyer", args=[bail.pk])),
