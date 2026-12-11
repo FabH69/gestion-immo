@@ -195,6 +195,38 @@ def creer_bail_candidature(request, pk):
     return redirect(reverse("admin:patrimoine_bail_add") + "?" + urlencode(c.valeurs_bail(locataire, autres)))
 
 
+def texte_premier_loyer(p):
+    """« Premier loyer (du 26/12/2026 au 31/12/2026, 6 jours sur 31) : 135,48 € (loyer 116,13 € + charges 19,35 €) »."""
+    from ..mails import _montant
+
+    quand = (f"du {p['du']:%d/%m/%Y} au {p['au']:%d/%m/%Y}, {p['jours']} jour{'s' if p['jours'] > 1 else ''} sur {p['nb_jours']}"
+             if p["prorata"] else f"mois complet de {p['periode']:%m/%Y}")
+    detail = f"loyer {_montant(p['loyer_hc'])} + charges {_montant(p['charges'])}" if p["charges"] else "hors charges"
+    return f"Premier loyer ({quand}) : {_montant(p['total'])} ({detail})"
+
+
+@staff_member_required
+@require_POST
+def bail_signe_candidature(request, pk):
+    """Bouton « Bail signé » du suivi du dossier : la signature (électronique, faite hors de l'appli) est notée sur le bail
+    et le premier loyer, au prorata si l'entrée a lieu en cours de mois, est créé tout de suite."""
+    from datetime import datetime
+
+    c = get_object_or_404(Candidature, pk=pk)
+    bail = c.bail_cree()
+    if bail is None:
+        messages.warning(request, "Créez et enregistrez d'abord le bail.")
+        return redirect("admin:patrimoine_candidature_change", pk)
+    try:
+        quand = datetime.strptime(request.POST.get("date_signature", ""), "%Y-%m-%d").date()
+    except ValueError:
+        quand = timezone.localdate()
+    p, _ = bail.marquer_signe(quand)
+    messages.success(request, f"Bail signé le {quand:%d/%m/%Y}. {texte_premier_loyer(p)}, à demander au locataire. "
+                              "Le loyer est créé dans Loyers.")
+    return redirect("admin:patrimoine_candidature_change", pk)
+
+
 @staff_member_required
 def photos_zip(request, pk):
     """Toutes les photos du lot dans un fichier zip, numérotées dans l'ordre, prêtes à déposer sur l'annonce."""

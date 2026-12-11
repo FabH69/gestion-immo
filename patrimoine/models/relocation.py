@@ -408,6 +408,12 @@ class Candidature(models.Model):
         iban = iban.replace(" ", "").upper()
         return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
 
+    def bail_cree(self):
+        """Bail créé depuis ce dossier : celui du locataire créé, sur le logement de la candidature (le plus récent)."""
+        if not self.locataire_id:
+            return None
+        return Bail.objects.filter(locataires=self.locataire_id, lot_id=self.lot_id).order_by("-date_debut", "-pk").first()
+
     def creer_locataire(self):
         """Crée le locataire (et ses garants) à partir du dossier retenu. Une seule fois : ensuite, renvoie celui déjà créé."""
         if self.locataire_id:

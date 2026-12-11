@@ -606,7 +606,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             return redirect(f"{request.path}?{params.urlencode()}" if params else request.path)
         return super().changelist_view(request, extra_context)
     fieldsets = [
-        (None, {"fields": [("lot", "type"), "locataires", ("date_debut", "date_fin"), "confirmer_occupation", "destination", "actif"]}),
+        (None, {"fields": [("lot", "type"), "locataires", ("date_debut", "date_fin"), "confirmer_occupation", "destination", ("actif", "signe_le")]}),
         ("Conditions financières", {"fields": [("loyer_initial", "loyer_hc"), ("charges", "mode_charges"), ("depot_garantie", "etat_depot"), "jour_echeance", "paiement_a_echoir"]}),
         ("Réduction temporaire", {"classes": ["identite-lot"], "fields": [("reduction_montant", "reduction_debut", "reduction_fin")],
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
