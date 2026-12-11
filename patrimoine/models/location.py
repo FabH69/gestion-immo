@@ -83,6 +83,10 @@ class Bail(models.Model):
     actif = models.BooleanField(default=True)
     signe_le = models.DateField("bail signé le", null=True, blank=True,
                                 help_text="Rempli par le bouton « Bail signé » du suivi de la candidature : le premier loyer est alors créé.")
+    loyer_conserve_preavis = models.BooleanField(
+        "loyer conservé jusqu'à la fin du préavis", default=False, editable=False,
+        help_text="Bouton « Conserver » : le locataire suivant est entré avant la fin du préavis, mais le loyer reste dû "
+                  "jusqu'à la date de fin du bail (pas de trop-perçu). Option à retirer de la version commercialisable.")
     # location nue : durée du bail et congé pour vente (le congé doit être reçu 6 mois au moins avant l'échéance)
     duree_annees = models.PositiveSmallIntegerField(
         "durée du bail (location nue)", null=True, blank=True, choices=[(3, "3 ans"), (6, "6 ans")],

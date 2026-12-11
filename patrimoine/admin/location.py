@@ -486,6 +486,44 @@ def _signaler_depot_recu_avant(request, bail):
             ligne.date.strftime("%d/%m/%Y"), ligne.libelle, lien))
 
 
+def _signaler_chevauchement(request, bail):
+    """Bail dont le locataire suivant entre avant la fin du préavis (ou nouveau bail qui commence avant la sortie de
+    l'ancien) : le loyer de l'ancien s'arrête la veille (art. 15), avec un bouton pour l'appliquer et le trop-perçu."""
+    from django.middleware.csrf import get_token
+
+    from .. import chevauchement
+
+    anciens = [bail] + [b for b in Bail.objects.filter(lot_id=bail.lot_id, date_debut__lt=bail.date_debut, date_fin__gte=bail.date_debut)
+                        .exclude(pk=bail.pk) if chevauchement.bail_suivant(b) == bail]
+    jeton = get_token(request)
+    for ancien in anciens:
+        if ancien.loyer_conserve_preavis and chevauchement.conserver_permis() and chevauchement.bail_suivant(ancien):
+            messages.info(request, format_html(
+                'Loyer de {} conservé jusqu\'au {} malgré l\'entrée du locataire suivant (choix « Conserver »). '
+                '<form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+                '<button type="submit" name="annuler" value="1" class="button">Revenir sur ce choix</button></form>',
+                ", ".join(str(x) for x in ancien.locataires.all()) or ancien.lot, f"{ancien.date_fin:%d/%m/%Y}",
+                reverse("conserver_loyer_bail", args=[ancien.pk]), jeton))
+            continue
+        c = chevauchement.calcul(ancien)
+        if not c:
+            continue
+        conserver = format_html(
+            ' <form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+            '<button type="submit" class="button annuler" title="Le loyer reste dû et compté en loyer jusqu\'à la date de fin du bail">'
+            'Conserver jusqu\'au {}</button></form>', reverse("conserver_loyer_bail", args=[ancien.pk]), jeton,
+            f"{c['ancienne_fin']:%d/%m/%Y}") if chevauchement.conserver_permis() else ""
+        noms = ", ".join(str(x) for x in ancien.locataires.all()) or str(ancien.lot)
+        trop = (f" Il a déjà payé {fiches.eur(c['trop_percu'])} de trop : à lui rendre (proposé à la restitution du dépôt)."
+                if c["trop_percu"] else "")
+        messages.warning(request, format_html(
+            "Le locataire suivant entre le {} alors que {} sort le {} : son loyer s'arrête le {} (loi de 1989, art. 15).{} "
+            '<form method="post" action="{}" style="display:inline"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+            '<button type="submit" class="button">Arrêter son loyer le {}</button></form>{}',
+            f"{c['suivant'].date_debut:%d/%m/%Y}", noms, f"{c['ancienne_fin']:%d/%m/%Y}", f"{c['fin_loyer']:%d/%m/%Y}", trop,
+            reverse("arreter_loyer_bail", args=[ancien.pk]), jeton, f"{c['fin_loyer']:%d/%m/%Y}", conserver))
+
+
 def signaler_candidats_sans_fiche(request):
     """Nouveau bail : les candidats retenus dont la fiche locataire n'est pas encore créée ne peuvent pas être choisis
     dans « Locataires ». Un bouton par candidat crée sa fiche (garants, pièces, cotitulaires) depuis la candidature
@@ -563,10 +601,19 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     def refaire_historique(self, request, queryset):
         refaire_repartition_historique(self, request, Lot.objects.filter(baux__in=queryset).distinct())
 
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        if request.method == "GET":
+            bail = Bail.objects.filter(pk=object_id).first()
+            if bail:
+                _signaler_chevauchement(request, bail)
+        return super().change_view(request, object_id, form_url, extra_context)
+
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         _signaler_depot_recu_avant(request, form.instance)
         _rattacher_garants(request, form.instance)
+        if "_continue" not in request.POST:  # sinon la fiche rouverte le signale déjà
+            _signaler_chevauchement(request, form.instance)
     onglets = [
         ("general", "Général", [None, "Clauses particulières"], []),
         ("argent", "Argent", ["Conditions financières", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
