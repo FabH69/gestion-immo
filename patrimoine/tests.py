@@ -978,6 +978,7 @@ class CandidatureEtGarantTests(TestCase):
         self.assertNotIn('name="cotitulaires-1-nom"', page)
         self.assertIn('<details class="carte repli" id="second-garant">', page)  # replié
         self.assertIn('<details class="carte repli" id="deuxieme-titulaire">', page)
+        self.assertLess(page.index('id="deuxieme-titulaire"'), page.index("<h2>Garant</h2>"))  # 2e titulaire avant le garant
         self.assertNotIn('name="piece-rib"', page)
         etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "0612345678",
                   "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
@@ -1009,6 +1010,65 @@ class CandidatureEtGarantTests(TestCase):
             r = self.client.post(url, {**etape2, **garant})
             self.assertContains(r, "Merci Sonia")
             self.assertTrue(c.garants.get().piece_identite_fichier.name)
+
+    def test_coordonnees_differentes_et_alerte_dossier_recu(self):
+        """E-mail et portable du garant (et du 2e titulaire) différents de ceux du locataire ; dossier reçu → À faire."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+        from .rappels import a_faire
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", prenom="Sonia", nom="ILEKTI", email="sonia@example.com",
+                                       telephone="06 12 34 56 78", type_garantie="garant")
+        url = f"/candidature/{c.jeton}/bail/"
+        page = self.client.get(url).content.decode()
+        self.assertIn("Sert à la signature électronique du bail", page)
+        self.assertIn("copie de la pièce d&#x27;identité du garant (obligatoire)", page)
+        self.assertIn("Pièce d'identité du garant (obligatoire)", page)
+        self.assertIn('data-unique="email"', page)
+        self.assertIn("alerte-doublon", page)  # alerte pendant la saisie
+        etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "06 12 34 56 78",
+                  "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
+                  "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
+                  "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
+        garant = {"garants-0-civilite": "M.", "garants-0-prenom": "Karim", "garants-0-nom": "ILEKTI", "garants-0-date_naissance": "1960-01-01",
+                  "garants-0-lieu_naissance": "Alger", "garants-0-adresse_rue": "12 rue des Lilas", "garants-0-code_postal": "69290",
+                  "garants-0-ville": "Craponne", "garants-0-email": "Sonia@Example.com ", "garants-0-telephone": "+33612345678",
+                  "garants-0-lien": "père", "garants-0-profession": "Artisan", "garants-0-revenus_mensuels": "3200",
+                  "garants-0-piece_identite_numero": "AB123"}
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            erreurs = r.context["garants"].forms[0].errors
+            self.assertIn("déjà celui du locataire", erreurs["email"][0])
+            self.assertIn("signature électronique", erreurs["email"][0])
+            self.assertIn("telephone", erreurs)
+            c.refresh_from_db()
+            self.assertIsNone(c.complete_le)
+            # deuxième titulaire avec le même e-mail que la locataire : refusé aussi
+            garant.update({"garants-0-email": "karim@example.com", "garants-0-telephone": "0699999999"})
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF"),
+                                       "cotitulaires-0-prenom": "Tom", "cotitulaires-0-nom": "Martin",
+                                       "cotitulaires-0-date_naissance": "1990-01-01", "cotitulaires-0-lieu_naissance": "Lyon",
+                                       "cotitulaires-0-email": "sonia@example.com"})
+            self.assertIn("email", r.context["cotitulaires"].forms[0].errors)
+            self.assertEqual(a_faire(date.today(), avec_taches=True), [])
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            self.assertContains(r, "Merci Sonia")
+        items = [i for i in a_faire(date.today(), avec_taches=True) if i["titre"].startswith("Dossier de bail reçu")]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["titre"], "Dossier de bail reçu : Sonia ILEKTI – créer le bail")
+        self.assertTrue(items[0]["important"])
+        self.assertEqual(a_faire(date.today(), avec_taches=False), [])  # sans le droit Location : rien
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        accueil = self.client.get("/admin/").content.decode()
+        self.assertIn("Dossier de bail reçu : Sonia ILEKTI", accueil)
+        # rond rouge sur « Candidatures » dans le menu tant que le bail n'est pas créé
+        self.assertIn('<span>Candidatures</span><span class="menu-pastille" title="dossiers à étudier et dossiers de bail reçus">1</span>', accueil)
+        Candidature.objects.filter(pk=c.pk).update(statut="refusee")
+        self.assertNotIn('<span>Candidatures</span><span class="menu-pastille"', self.client.get("/admin/").content.decode())
 
     def test_relance_sans_rib(self):
         from . import mails

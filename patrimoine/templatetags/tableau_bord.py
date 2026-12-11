@@ -388,7 +388,10 @@ def menu_lateral(context):
     aujourdhui = timezone.localdate()
     pastilles = {
         "Loyers": Echeance.objects.exclude(statut=Echeance.Statut.PAYE).filter(date_exigibilite__lt=aujourdhui).count(),
-        "Candidatures": Candidature.objects.filter(statut=Candidature.Statut.RECUE).count(),
+        # dossiers à étudier (1re étape reçue) + dossiers de bail reçus qui attendent « Créer le bail »
+        "Candidatures": Candidature.objects.filter(statut=Candidature.Statut.RECUE).count()
+                        + Candidature.objects.filter(statut=Candidature.Statut.RETENUE, complete_le__isnull=False,
+                                                     locataire__isnull=True).count(),
     }
     from patrimoine import compta, droits
 
@@ -431,7 +434,8 @@ def menu_lateral(context):
                     pastille = controles.nombre_a_traiter(user)  # contrôles qui ont au moins une ligne
             lignes.append({"icone": icone(ico), "libelle": libelle, "url": url, "actif": actif and not actif_trouve,
                            "pastille": pastille, "pastille_douce": ico in ("a_traiter", "reglages"),
-                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "a_traiter" else "contrôles à regarder" if ico == "reglages" else "",
+                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "a_traiter" else "contrôles à regarder" if ico == "reglages"
+                           else "dossiers à étudier et dossiers de bail reçus" if ico == "candidatures" else "",
                            "sous": sous_liens})
             actif_trouve |= actif
         if lignes:

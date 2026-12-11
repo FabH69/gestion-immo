@@ -63,6 +63,10 @@ class CandidatureForm(forms.ModelForm):
         return donnees
 
 
+AIDE_EMAIL_SIGNATURE = "Sert à la signature électronique du bail : il doit être différent de celui des autres personnes du dossier."
+AIDE_PORTABLE = "Numéro de portable, différent de celui des autres personnes du dossier."
+
+
 class CandidatureBailForm(forms.ModelForm):
     """2e étape (candidat retenu) : ce qu'il faut pour rédiger le bail."""
 
@@ -78,6 +82,16 @@ class CandidatureBailForm(forms.ModelForm):
         for nom in self.fields:
             self.fields[nom].required = nom != "civilite"
         self.fields["adresse_rue"].label = "Adresse actuelle : n° et rue"
+        _aides_signature(self)
+
+
+def _aides_signature(form):
+    """E-mail et portable propres à chaque signataire ; repérés par le script d'alerte pendant la saisie."""
+    form.fields["email"].help_text = AIDE_EMAIL_SIGNATURE
+    form.fields["email"].widget.attrs["data-unique"] = "email"
+    form.fields["telephone"].label = "téléphone portable"
+    form.fields["telephone"].help_text = AIDE_PORTABLE
+    form.fields["telephone"].widget.attrs["data-unique"] = "telephone"
 
 
 class GarantCandidatureForm(forms.ModelForm):
@@ -94,6 +108,9 @@ class GarantCandidatureForm(forms.ModelForm):
         # la copie de la pièce d'identité déjà reçue n'a pas à être redéposée
         for nom, champ in self.fields.items():
             champ.required = nom != "piece_identite_fichier" or not fichier_deja_recu
+        _aides_signature(self)
+        self.fields["piece_identite_fichier"].label = "copie de la pièce d'identité du garant (obligatoire)"
+        self.fields["piece_identite_fichier"].help_text = "Carte d'identité recto-verso ou passeport, photo ou PDF, 10 Mo maximum"
 
     def clean_piece_identite_fichier(self):
         f = self.cleaned_data.get("piece_identite_fichier")
@@ -127,6 +144,10 @@ class CotitulaireForm(forms.ModelForm):
         model = CotitulaireCandidature
         fields = ["civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "email", "telephone"]
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _aides_signature(self)
 
 
 CotitulairesFormSet = forms.inlineformset_factory(
