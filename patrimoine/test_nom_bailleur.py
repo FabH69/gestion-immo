@@ -262,3 +262,29 @@ class ActeCautionWordTests(TestCase):
         ModeleDocument.objects.filter(type="caution").delete()
         r = self.acte()
         self.assertEqual(r["Content-Type"], "application/pdf")
+
+
+class RepresentantPremierAssocieTests(TestCase):
+    """« Représenté par » vide sur la fiche d'une société : 1er associé de la fiche."""
+
+    def setUp(self):
+        from .models import Associe, ParametresMail
+        self.proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        ParametresMail.objects.update_or_create(pk=1, defaults={"nom_expediteur": "Nom des mails"})
+        Associe.objects.create(proprietaire=self.proprio, nom="TEST Fabien", parts=Decimal("50"))
+        Associe.objects.create(proprietaire=self.proprio, nom="ZOLA Anne", parts=Decimal("50"))
+
+    def test_premier_associe(self):
+        self.assertEqual(self.proprio.representant_bailleur, "TEST Fabien")
+
+    def test_fonction_seule(self):
+        self.proprio.representant = "gérant"
+        self.assertEqual(self.proprio.representant_bailleur, "TEST Fabien, gérant")
+
+    def test_nom_saisi_garde(self):
+        self.proprio.representant = "M. Paul X, gérant"
+        self.assertEqual(self.proprio.representant_bailleur, "M. Paul X, gérant")
+
+    def test_sans_associe_nom_des_mails(self):
+        self.proprio.associes.all().delete()
+        self.assertEqual(self.proprio.representant_bailleur, "Nom des mails")
