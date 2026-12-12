@@ -61,6 +61,15 @@ class BibliothequeTests(Base):
         self.assertEqual(r["Content-Type"], "application/pdf")
         self.assertEqual(self.client.get(reverse("annexe_bail", args=[self.annexe["Diagnostics"].pk])).status_code, 404)
 
+    def test_notice_information_livree_avec_l_appli(self):
+        notice = self.annexe["Notice d’information"]
+        self.assertEqual(notice.fichier_fourni, "notice-information-bail.pdf")
+        self.assertIn("16 février 2023", notice.description)
+        r = self.client.get(reverse("annexe_bail", args=[notice.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/pdf")
+        self.assertTrue(b"".join(r.streaming_content if r.streaming else [r.content]).startswith(b"%PDF"))
+
     def test_menu_parametres_et_liste(self):
         r = self.client.get(reverse("admin:patrimoine_documentannexe_changelist"))
         self.assertContains(r, "Charges récupérables")
