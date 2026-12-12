@@ -95,6 +95,9 @@ def _trimestre_texte(bail):
     if not numero:
         m = re.search(r"T([1-4])", bail.indice_reference or "")
         numero = m.group(1) if m else ""
+    if not annee and numero and bail.irl_date_parution:
+        # l'IRL du trimestre paraît le mois qui suit ; celui du 4e trimestre paraît en janvier de l'année suivante
+        annee = str(bail.irl_date_parution.year - (1 if numero == "4" and bail.irl_date_parution.month <= 3 else 0))
     if not numero:
         return ""
     return f"{numero}{'er' if numero == '1' else 'e'} trimestre {annee}".strip()
@@ -203,7 +206,7 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     if garants is None:
         garants = list(bail.garants.all()) or [g for l in locataires for g in l.garants.filter(bail__isnull=True)]
     v = {
-        "Propriétaire": proprio.nom, "Représentant": proprio.representant, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
+        "Propriétaire": proprio.nom_bailleur, "Représentant": proprio.representant, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
         "Adresse_Prop": proprio.adresse.replace("\n", ", "), "CP_Prop": proprio.code_postal, "Ville_Prop": proprio.ville,
         "Ville_Propr": proprio.ville, "SIRET": proprio.siret, "Email_Prop": proprio.email, "Tel_Prop": proprio.telephone,
         "IBAN": proprio.iban,

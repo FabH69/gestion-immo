@@ -51,7 +51,7 @@ def edl_commencer(request, pk, type_edl):
     sortie_precedente = EtatDesLieux(bail=bail, type=type_edl).sortie_precedente()
     return _rendu(request, "patrimoine/edl_commencer.html", {
         "title": f"État des lieux {'d’entrée' if type_edl == 'entree' else 'de sortie'}", "bail": bail, "type_edl": type_edl,
-        "signataire_bailleur": getattr(proprietaire, "representant", "") or proprietaire.nom,
+        "signataire_bailleur": getattr(proprietaire, "representant", "") or proprietaire.nom_bailleur,
         "signataire_locataire": _locataires_texte(bail), "entree": entree,
         "entree_detaillee": bool(entree and entree.elements.exists()),
         "sortie_precedente": sortie_precedente if sortie_precedente and sortie_precedente.elements.exists() else None,

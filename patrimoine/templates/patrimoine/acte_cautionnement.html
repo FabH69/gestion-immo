@@ -10,14 +10,14 @@ p { text-align: justify; margin: 0 0 8pt; }
 <h2>La caution</h2>
 <table>
   <tr><td class="l">Nom et prénom</td><td><strong>{{ g }}</strong></td></tr>
-  <tr><td class="l">Né(e) le / à</td><td>{{ g.date_naissance|date:"d/m/Y"|default:'<span class="a-remplir">à compléter</span>' }}{% if g.lieu_naissance %} à {{ g.lieu_naissance }}{% endif %}</td></tr>
-  <tr><td class="l">Adresse</td><td>{{ g.adresse_complete|linebreaksbr|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
+  <tr><td class="l">Né(e) le / à</td><td>{{ g.date_naissance|date:"d/m/Y" }}{% if g.lieu_naissance %} à {{ g.lieu_naissance }}{% endif %}</td></tr>
+  <tr><td class="l">Adresse</td><td>{{ g.adresse_complete|linebreaksbr }}</td></tr>
   {% if g.lien %}<tr><td class="l">Lien avec le locataire</td><td>{{ g.lien }}</td></tr>{% endif %}
 </table>
 
 <h2>Le bail garanti</h2>
 <table>
-  <tr><td class="l">Bailleur</td><td>{{ proprietaire.nom }}{% if proprietaire.representant %}, représenté par {{ proprietaire.representant }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
+  <tr><td class="l">Bailleur</td><td>{{ proprietaire.nom_bailleur }}{% if proprietaire.representant %}, représenté par {{ proprietaire.representant }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
   <tr><td class="l">Locataire garanti</td><td><strong>{{ g.locataire }}</strong></td></tr>
   <tr><td class="l">Logement</td><td>{{ lot.designation }}, {{ bien.adresse }}, {{ bien.code_postal }} {{ bien.ville }}</td></tr>
   <tr><td class="l">Type et durée du bail</td><td>{{ bail.get_type_display }}, à compter du {{ bail.date_debut|date:"d/m/Y" }}, pour {{ duree_texte }}</td></tr>

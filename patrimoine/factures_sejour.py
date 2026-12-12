@@ -39,7 +39,7 @@ def valeurs_initiales(reservation=None, lot=None, aujourdhui=None):
         initial.update(lot=lot.pk, logement=libelle_logement(lot),
                        logement_adresse=f"{bien.adresse}, {bien.code_postal} {bien.ville}".strip(", "))
     if proprio:
-        initial.update(loueur_nom=proprio.nom, loueur_adresse=proprio.adresse_complete, loueur_siren=proprio.siret,
+        initial.update(loueur_nom=proprio.nom_bailleur, loueur_adresse=proprio.adresse_complete, loueur_siren=proprio.siret,
                        loueur_email=proprio.email)
         if proprio.iban:
             initial["reglement_virement"] = f"IBAN {proprio.iban} · à régler avant le …"
@@ -85,7 +85,7 @@ def completer_loueur(facture):
     if facture.loueur_nom or not facture.lot_id:
         return
     proprio = facture.lot.bien.proprietaire
-    facture.loueur_nom = proprio.nom
+    facture.loueur_nom = proprio.nom_bailleur
     facture.loueur_adresse = facture.loueur_adresse or proprio.adresse_complete
     facture.loueur_siren = facture.loueur_siren or proprio.siret
     facture.loueur_email = facture.loueur_email or proprio.email

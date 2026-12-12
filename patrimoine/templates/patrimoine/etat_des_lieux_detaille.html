@@ -24,7 +24,7 @@
 
 <h2>Parties et logement</h2>
 <table>
-  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom }}</strong>{% if edl.signataire_bailleur and edl.signataire_bailleur != proprietaire.nom %}, représenté par {{ edl.signataire_bailleur }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
+  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom_bailleur }}</strong>{% if edl.signataire_bailleur and edl.signataire_bailleur != proprietaire.nom_bailleur %}, représenté par {{ edl.signataire_bailleur }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
   <tr><td class="l">Locataire{{ locataires|length|pluralize }}</td><td>{% for l in locataires %}<strong>{{ l }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}{% if edl.signataire_locataire %}<br><span class="petit">Présent(s) : {{ edl.signataire_locataire }}</span>{% endif %}</td></tr>
   {% if sortie %}<tr><td class="l">Nouvelle adresse du locataire</td><td>{{ edl.nouvelle_adresse|linebreaksbr|default:"–" }}</td></tr>{% endif %}
   <tr><td class="l">Logement</td><td>{{ lot.get_type_display }} – {{ lot.designation }}{% if lot.etage %}, {{ lot.etage }}{% endif %}<br>{{ bien.adresse }}, {{ bien.code_postal }} {{ bien.ville }}</td></tr>

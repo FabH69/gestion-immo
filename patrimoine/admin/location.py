@@ -278,7 +278,7 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
                     liens += [(url + "?edl=entree", f"{m.nom} – entrée", "W"), (url + "?edl=sortie", f"{m.nom} – sortie", "W")]
                 else:
                     liens.append((url, m.nom, "W"))
-            liens.append((reverse("document_bail", args=[bail.pk]), "Bail PDF (modèle de l'appli)", "PDF"))
+            liens.append((reverse("document_bail", args=[bail.pk]), "Résumé du bail (PDF de l'appli)", "PDF"))
             derniere = bail.echeances.order_by("-periode").first()
             if derniere:
                 libelle = derniere.document[1]
@@ -918,7 +918,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             reverse("edl_commencer", args=[obj.pk, "entree"]), reverse("edl_commencer", args=[obj.pk, "sortie"]))
         liens = [
             (reverse("revision_loyer", args=[obj.pk]), "Réviser le loyer"),
-            (reverse("document_bail", args=[obj.pk]), "Bail PDF"),
+            (reverse("document_bail", args=[obj.pk]), "Résumé du bail (PDF de l'appli)"),
             (reverse("document_edl_vierge", args=[obj.pk, "entree"]), "Fiche d'état des lieux d'entrée"),
             (reverse("document_edl_vierge", args=[obj.pk, "sortie"]), "Fiche d'état des lieux de sortie"),
         ]
@@ -953,7 +953,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                 "<p style='margin-top:10px'><strong>Mes modèles Word :</strong> {}</p>",
                 format_html(" · ".join('<a href="{}">{}</a>' for _ in mes_modeles), *[x for l in mes_modeles for x in l]))
         return format_html(
-            "{}{}{}{}<p class='help'>Les champs manquants apparaissent « à compléter » : complétez la fiche du lot, du locataire ou du propriétaire. "
+            "{}{}{}{}<p class='help'>Les champs manquants restent vides : complétez la fiche du lot, du locataire ou du propriétaire. "
             "Vérifiez le bail avec le modèle officiel (décret n° 2015-587) avant signature. Vos modèles Word se gèrent dans le menu Modèles.</p>",
             edl_tel, format_html(" · ".join('<a href="{}" target="_blank">{}</a>' for _ in liens), *[x for l in liens for x in l]), bloc_word,
             bloc_annexes,

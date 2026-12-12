@@ -119,7 +119,7 @@ def _qualite_signataire(proprietaire):
     """« représentant de la SCI ALFAB » quand le bien appartient à une société ; rien pour une personne physique."""
     if not proprietaire or proprietaire.type == proprietaire.Type.NOM_PROPRE:
         return ""
-    nom = proprietaire.nom.strip()
+    nom = proprietaire.nom_bailleur.strip()
     forme = {"sci_ir": "SCI", "sci_is": "SCI", "sarl_famille": "SARL"}.get(proprietaire.type)
     if forme and not nom.upper().startswith(forme):
         nom = f"{forme} {nom}"
