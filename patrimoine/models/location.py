@@ -694,7 +694,9 @@ class Garant(models.Model):
     prenom = models.CharField("prénom", max_length=100, blank=True)
     date_naissance = models.DateField("date de naissance", null=True, blank=True)
     lieu_naissance = models.CharField("lieu de naissance", max_length=100, blank=True)
-    adresse = models.TextField(blank=True)
+    adresse_rue = models.CharField("n° et rue", max_length=255, blank=True)
+    code_postal = models.CharField("code postal", max_length=10, blank=True)
+    ville = models.CharField(max_length=100, blank=True)
     email = models.EmailField("e-mail", blank=True)
     telephone = models.CharField("téléphone", max_length=20, blank=True)
     lien = models.CharField("lien avec le locataire", max_length=100, blank=True, help_text="ex. « père », « employeur »")
@@ -717,6 +719,12 @@ class Garant(models.Model):
 
     def __str__(self):
         return f"{self.civilite} {self.prenom} {self.nom}".strip()
+
+    @property
+    def adresse_complete(self):
+        """« n° et rue », puis « code postal ville » à la ligne."""
+        from ..adresses import joindre_adresse
+        return joindre_adresse(self.adresse_rue, self.code_postal, self.ville)
 
     def montant_garanti(self):
         if self.montant_max:

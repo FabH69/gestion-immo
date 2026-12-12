@@ -965,7 +965,8 @@ class CandidatureEtGarantTests(TestCase):
                                        email="sonia@example.com", telephone="0612345678", type_garantie="garant",
                                        garant_nom="ILEKTI Karim", garant_lien="père", garant_profession="Artisan",
                                        garant_revenus=Decimal("3200"), garant_email="k@example.com",
-                                       garant_adresse="12 rue des Lilas 69290 Craponne")
+                                       garant_adresse_rue="12 rue des Lilas", garant_code_postal="69290",
+                                       garant_ville="Craponne")
         url = f"/candidature/{c.jeton}/bail/"
         page = self.client.get(url).content.decode()
         for attendu in ('name="prenom" value="Sonia"', 'name="nom" value="ILEKTI"', 'value="sonia@example.com"',
@@ -1228,7 +1229,7 @@ class CandidatureEtGarantTests(TestCase):
             self.assertIn("date_attestation_assurance=", r["Location"])
             locataire = Locataire.objects.get(prenom="Léa")
             lg = locataire.garants.get()
-            self.assertEqual((lg.prenom, lg.lien, lg.adresse), ("Paul", "père", "5 rue Haute\n69005 Lyon"))
+            self.assertEqual((lg.prenom, lg.lien, lg.adresse_complete), ("Paul", "père", "5 rue Haute\n69005 Lyon"))
             self.assertIn("assurance", locataire.documents.values_list("type", flat=True))
             fichier = lg.piece_identite_fichier.url
             self.assertEqual(b"".join(self.client.get(fichier).streaming_content), b"%PDF-1.4 test")
@@ -2405,8 +2406,8 @@ class ModelesWordTests(TestCase):
                                    irl_trimestre="T1", irl_valeur=Decimal("146.60"), indice_reference="IRL T1 2026 : 146,60", index_elec_entree="HP 1200 / HC 800")
         loc = Locataire.objects.create(civilite="Mme", nom="BOUVET", prenom="Lucie", date_naissance=date(1993, 3, 21), lieu_naissance="Mayenne")
         bail.locataires.add(loc)
-        Garant.objects.create(bail=bail, locataire=loc, civilite="M.", nom="Bouvet", prenom="Rodolphe", adresse="2 La Petite Marcillerie")
-        Garant.objects.create(bail=bail, locataire=loc, civilite="Mme", nom="Meziere", prenom="Isabelle", adresse="2 La Petite Marcillerie")
+        Garant.objects.create(bail=bail, locataire=loc, civilite="M.", nom="Bouvet", prenom="Rodolphe", adresse_rue="2 La Petite Marcillerie")
+        Garant.objects.create(bail=bail, locataire=loc, civilite="Mme", nom="Meziere", prenom="Isabelle", adresse_rue="2 La Petite Marcillerie")
         self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
 
         def texte(reponse):
