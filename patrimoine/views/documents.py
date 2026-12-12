@@ -17,9 +17,9 @@ def document_bail(request, pk):
     contexte = _contexte_bail(bail)
     from ..annexes_bail import annexes_cochees
 
-    from ..champs import _trimestre_texte
+    from ..champs import _trimestre_texte, nombre_exemplaires
 
-    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=1 + len(contexte["locataires"]), annexes=annexes_cochees(bail),
+    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=nombre_exemplaires(contexte["locataires"], contexte["garants"]), annexes=annexes_cochees(bail),
                     irl_periode=_trimestre_texte(bail))
     return _pdf(render_to_string("patrimoine/bail.html", contexte), f"bail {bail.lot} {bail.date_debut:%Y-%m-%d}")
 
@@ -143,11 +143,30 @@ def remplir_modele(request, pk, bail_pk):
         from ..annexes_bail import adaptateur  # annexes cochées sur le bail, colonne « LA CAUTION » seulement avec un garant
 
         adapter = adaptateur(bail)
+    valeurs = champs.valeurs(bail, type_edl=type_edl)
+    if modele.type == ModeleDocument.Type.CAUTION:
+        from ..caution import adaptateur_caution  # « Je soussigné… » quand il n'y a qu'un garant
+
+        adapter = adaptateur_caution(list(bail.garants.all()))
     with modele.fichier.open("rb") as f:
-        contenu = remplir_docx(f, champs.valeurs(bail, type_edl=type_edl), adapter=adapter)
+        contenu = remplir_docx(f, valeurs, adapter=adapter)
     noms = " ".join(l.nom for l in bail.locataires.all())
     suffixe = {"entree": " entrée", "sortie": " sortie"}.get(type_edl, "")
-    return _reponse_docx(contenu, f"{modele.nom}{suffixe} {bail.lot} {noms}".strip())
+    return _reponse_word_ou_pdf(request, contenu, f"{modele.nom}{suffixe} {bail.lot} {noms}".strip())
+
+
+def _reponse_word_ou_pdf(request, contenu, nom):
+    """Le Word rempli, ou sa version PDF (même mise en page) avec ?format=pdf."""
+    if request.GET.get("format") == "pdf":
+        from django.http import HttpResponse
+        from django.utils.text import slugify
+
+        from ..pdf_word import docx_en_pdf
+
+        reponse = HttpResponse(docx_en_pdf(contenu), content_type="application/pdf")
+        reponse["Content-Disposition"] = f'inline; filename="{slugify(nom)}.pdf"'
+        return reponse
+    return _reponse_docx(contenu, nom)
 
 
 @staff_member_required
@@ -182,6 +201,12 @@ def acte_cautionnement(request, pk):
     if not garant.bail:
         messages.error(request, "Rattachez d'abord le garant à un bail pour générer l'acte de cautionnement.")
         return redirect("admin:patrimoine_garant_change", garant.pk)
+    from ..models import ModeleDocument
+
+    # l'acte se fait avec le modèle Word de l'utilisateur (Paramètres › Modèles location) ; en Word ou, avec ?format=pdf, en PDF
+    modele = ModeleDocument.objects.filter(type=ModeleDocument.Type.CAUTION, actif=True).order_by("-modifie_le").first()
+    if modele and request.GET.get("resume") != "1":
+        return remplir_modele(request, modele.pk, garant.bail_id)
     contexte = _contexte_bail(garant.bail)
     contexte.update(g=garant, montant=garant.montant_garanti(), duree_texte=duree_texte(garant.bail))
     return _pdf(render_to_string("patrimoine/acte_cautionnement.html", contexte), f"acte cautionnement {garant}")

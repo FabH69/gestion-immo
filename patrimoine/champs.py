@@ -164,7 +164,7 @@ CHAMPS = [
         ("IRL_Ref_Période", "Trimestre de l'IRL de référence (ex. 3e trimestre 2025)"), ("IRL_Trimestre", "Trimestre seul (ex. 3e trimestre)"),
         ("IRL_Date_parution", "Date de parution de l'IRL de référence (ex. 15/10/2025)"),
         ("IRL_Publication", "« , publié le 15/10/2025 » à coller après l'indice ; vide si la date de parution n'est pas saisie"),
-        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux"),
+        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux : bailleur + locataires + garants"),
     ]),
     ("Locataires", [
         ("Locataires", "Tous les locataires : « Monsieur Paul DURAND et Madame Léa MARTIN »"),
@@ -181,6 +181,8 @@ CHAMPS = [
         ("Civilité_Garant", "Monsieur / Madame (1er garant)"), ("Nom_Garant", "Nom du 1er garant"), ("Prénom_Garant", "Prénom"),
         ("Date_naissance_Garant", "Date de naissance"), ("Lieu_naissance_Garant", "Lieu de naissance"), ("Adresse_Garant", "Adresse complète"),
         ("Rue_Garant", "N° et rue"), ("CP_Garant", "Code postal"), ("Ville_Garant", "Ville"),
+        ("Montant_engagement", "Montant maximum de l'engagement de la caution (saisi sur le garant, sinon loyer CC × durée)"),
+        ("Montant_engagement_lettres", "Le même montant en lettres"), ("Durée_engagement", "« indéterminée » ou « de 36 mois »"),
         ("Lien_Garant", "Lien avec le locataire"), ("Nom_Garant2", "Nom du 2e garant ; idem Prénom_Garant2, Adresse_Garant2, Rue_Garant2, CP_Garant2, Ville_Garant2…"),
     ]),
     ("État des lieux et compteurs", [
@@ -197,16 +199,22 @@ CHAMPS = [
 ]
 
 
+def nombre_exemplaires(locataires, garants):
+    """Un original par partie qui signe : le bailleur, chaque locataire et chaque garant (caution)."""
+    return 1 + max(len(locataires), 1) + len(garants)
+
+
 def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     """Toutes les valeurs des champs pour ce bail (garants : liste à utiliser, sinon ceux du bail)."""
     aujourdhui = aujourdhui or date.today()
     lot, bien = bail.lot, bail.lot.bien
     proprio = bien.proprietaire
     locataires = list(bail.locataires.all())
+    garants_du_bail = list(bail.garants.all()) or [g for l in locataires for g in l.garants.filter(bail__isnull=True)]
     if garants is None:
-        garants = list(bail.garants.all()) or [g for l in locataires for g in l.garants.filter(bail__isnull=True)]
+        garants = garants_du_bail
     v = {
-        "Propriétaire": proprio.nom_bailleur, "Représentant": proprio.representant, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
+        "Propriétaire": proprio.nom_bailleur, "Représentant": proprio.representant_bailleur, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
         "Adresse_Prop": proprio.adresse.replace("\n", ", "), "CP_Prop": proprio.code_postal, "Ville_Prop": proprio.ville,
         "Ville_Propr": proprio.ville, "SIRET": proprio.siret, "Email_Prop": proprio.email, "Tel_Prop": proprio.telephone,
         "IBAN": proprio.iban,
@@ -223,7 +231,7 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "IRL_Ref_Période": _trimestre_texte(bail), "IRL_Trimestre": re.sub(r"\s*\d{4}$", "", _trimestre_texte(bail)),
         "IRL_Date_parution": date_fr(bail.irl_date_parution) if bail.irl_date_parution else "",
         "IRL_Publication": f", publié le {date_fr(bail.irl_date_parution)}" if bail.irl_date_parution else "",
-        "Date_revision": f"{bail.date_debut.day} {MOIS[bail.date_debut.month - 1]}", "Nb_exemplaire_bail": 2,
+        "Date_revision": f"{bail.date_debut.day} {MOIS[bail.date_debut.month - 1]}", "Nb_exemplaire_bail": nombre_exemplaires(locataires, garants_du_bail),
         "Date_jour": date_longue(aujourdhui), "Date_jour_courte": date_fr(aujourdhui),
     }
     v["IRL de référence"], v["IRL référence Période"] = v["IRL_Ref"], v["IRL_Ref_Période"]
@@ -295,6 +303,14 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
                   f"Nationalité_Loc{s}": l.nationalite, f"Email_Loc{s}": l.email, f"Tel_Loc{s}": l.telephone,
                   f"Adresse_actuelle_Loc{s}": l.adresse_actuelle.replace("\n", " ")})
 
+    g1 = garants[0] if garants else None
+    engagement = g1.montant_garanti() if g1 and g1.bail_id else None
+    if g1 and not engagement and bail.loyer_cc:
+        engagement = bail.loyer_cc * (g1.duree_mois or bail.duree_mois)
+    v["Montant_engagement"] = montant(engagement) if engagement else ""
+    v["Montant_engagement_lettres"] = euros_en_lettres(engagement) if engagement else ""
+    v["Durée_engagement"] = (f"de {g1.duree_mois} mois" if g1.duree_mois else "indéterminée") if g1 else ""
+    v["Nb_garants"] = len(garants)
     v["Garants"] = " et ".join(" ".join(x for x in (CIVILITES.get(g.civilite, ""), g.prenom, g.nom.upper()) if x) for g in garants)
     v["Garants_identite"] = " ET ".join(_personne(g, g.adresse_complete) for g in garants)
     v["Garants_signatures"] = "          ".join(f"{g.prenom} {g.nom.upper()}".strip() for g in garants)

@@ -222,12 +222,19 @@ def fiche_bail(bail):
     from .models import ModeleDocument
 
     # le bail se fait d'abord avec le modèle Word de l'utilisateur (bail complet) ; le PDF de l'appli n'est qu'un résumé
-    baux_word = [(m.nom, reverse("remplir_modele", args=[m.pk, bail.pk]), False)
-                 for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble"]) if m.convient(bail)]
-    if len(baux_word) == 1:
-        f.action("word", "Bail (Word)", baux_word[0][1], titre=f"Bail rempli avec votre modèle « {baux_word[0][0]} »")
-    elif baux_word:
-        f.action("word", "Bail (Word)", sous=baux_word)
+    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble"]) if m.convient(bail)]
+    baux_word = []
+    for m in modeles_bail:
+        url = reverse("remplir_modele", args=[m.pk, bail.pk])
+        nom = "" if len(modeles_bail) == 1 else f" – {m.nom}"
+        baux_word += [(f"Bail en Word{nom}", url, False), (f"Bail en PDF{nom}", url + "?format=pdf", True)]
+    if baux_word:
+        f.action("word", "Bail", sous=baux_word, titre="Bail rempli avec votre modèle Word, en Word ou en PDF")
+    garant = bail.garants.first()
+    if garant:
+        url = reverse("acte_cautionnement", args=[garant.pk])
+        f.action("word", "Acte de caution", sous=[("Acte de caution en Word", url, False),
+                                                  ("Acte de caution en PDF", url + "?format=pdf", True)])
     if baux_word:
         f.dans_menu("Résumé du bail (PDF de l'appli)", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True)
     else:

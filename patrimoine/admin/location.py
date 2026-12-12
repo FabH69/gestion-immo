@@ -46,7 +46,8 @@ class GarantInline(admin.StackedInline):
     @admin.display(description="acte de cautionnement")
     def acte(self, obj):
         if obj.pk and obj.bail_id:
-            return format_html('<a href="{}" target="_blank">Acte de cautionnement PDF</a>', reverse("acte_cautionnement", args=[obj.pk]))
+            url = reverse("acte_cautionnement", args=[obj.pk])
+            return format_html('Acte de cautionnement : <a href="{}">Word</a> · <a href="{}?format=pdf" target="_blank">PDF</a>', url, url)
         return "Disponible une fois le garant enregistré et rattaché à un bail."
 
 
@@ -1092,5 +1093,6 @@ class GarantAdmin(admin.ModelAdmin):
     @admin.display(description="acte")
     def acte(self, obj):
         if obj.bail_id:
-            return format_html('<a href="{}" target="_blank">PDF</a>', reverse("acte_cautionnement", args=[obj.pk]))
+            url = reverse("acte_cautionnement", args=[obj.pk])
+            return format_html('<a href="{}">Word</a> · <a href="{}?format=pdf" target="_blank">PDF</a>', url, url)
         return "–"

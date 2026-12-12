@@ -11,6 +11,9 @@ _ENTRE_PARENTHESES = re.compile(r"\s*[(\[]\s*(?:" + _REGIME + r")(?:\s*[,/–-]\
 _EN_FIN = re.compile(r"(?:\s*[-–—:,/]\s*|\s+)(?:" + _REGIME + r")\s*$", re.I)
 
 
+_FONCTION_SEULE = re.compile(r"^(?:son\s+|sa\s+|le\s+|la\s+)?(?:co-?)?(?:g[ée]rante?|pr[ée]sidente?|directeur|directrice|associ[ée]e?|repr[ée]sentant(?:e)?\s+l[ée]gale?)s?\.?$", re.I)
+
+
 def nom_sans_regime(nom):
     """Retire du nom d'un propriétaire les mentions de régime fiscal (IR, IS, LMNP, nom propre…)."""
     nom = (nom or "").strip()
@@ -70,6 +73,23 @@ class Proprietaire(models.Model):
     @property
     def adresse_complete(self):
         return "\n".join(filter(None, [self.adresse, f"{self.code_postal} {self.ville}".strip()]))
+
+    @property
+    def representant_bailleur(self):
+        """« Représenté par » des documents du bail : le champ « représenté par » de la fiche ; vide ou réduit à une
+        fonction (« gérant ») pour une société, on prend le nom d'expéditeur des réglages mail (le gérant qui signe)."""
+        rep = (self.representant or "").strip()
+        if self.type == self.Type.NOM_PROPRE:
+            return rep
+        if rep and not _FONCTION_SEULE.match(rep):
+            return rep
+        from .outils import ParametresMail  # noqa: PLC0415
+
+        r = ParametresMail.objects.filter(pk=1).first()
+        nom = (r.nom_expediteur or "").strip() if r else ""
+        if not nom:
+            return rep
+        return f"{nom}, {rep}" if rep else nom
 
     @property
     def nom_bailleur(self):
