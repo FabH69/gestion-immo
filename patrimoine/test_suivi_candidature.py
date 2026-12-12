@@ -59,9 +59,9 @@ class SuiviCandidatureTests(TestCase):
         ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien")
         c = Candidature.objects.create(lot=self.lot, statut="retenue", prenom="Linda", email="l@x.fr",
                                        retenue_le=timezone.now(), confirmation_envoyee_le=timezone.now())
-        self.assertIn(f'formaction="/candidatures/{c.pk}/envoyer-lien/"', self.fiche(c))
+        self.assertIn(f'href="/admin/patrimoine/candidature/{c.pk}/relance/">Relancer le candidat</a>', self.fiche(c))
         with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
-            self.client.post(f"/candidatures/{c.pk}/envoyer-lien/")
+            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/relance/")
         self.assertIn(f"/candidature/{c.jeton}/bail/", mail.outbox[-1].body)
         self.assertEqual(mail.outbox[-1].subject, "Rappel – votre dossier de bail pour Vaugneray")
         self.assertIn("Je reviens vers vous", mail.outbox[-1].body)
@@ -152,7 +152,7 @@ class RelanceCandidatTests(TestCase):
     def test_relance_mise_en_forme_et_message(self):
         c = self.candidat(confirmation_envoyee_le=timezone.now())
         with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
-            r = self.client.post(f"/candidatures/{c.pk}/envoyer-lien/", follow=True)
+            r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/relance/", follow=True)
         self.assertContains(r, "Relance envoyée à l@x.fr.")
         html = mail.outbox[-1].alternatives[0][0]
         self.assertIn(f'<a href="http://testserver/candidature/{c.jeton}/bail/">', html)
@@ -160,5 +160,29 @@ class RelanceCandidatTests(TestCase):
     def test_sans_parametres_mail_la_messagerie_reprend_le_rappel(self):
         ParametresMail.objects.all().delete()
         c = self.candidat(confirmation_envoyee_le=timezone.now())
-        page = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
-        self.assertIn("mailto:l@x.fr?subject=Rappel%20%E2%80%93%20votre%20dossier%20de%20bail", page)
+        page = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/relance/").content.decode()
+        self.assertIn("Ouvrir dans ma messagerie", page)
+        self.assertNotIn("Envoyer la relance", page)
+        self.assertIn("Rappel – votre dossier de bail pour Vaugneray T3", page)
+
+    def test_relance_affichee_avant_envoi_et_modifiable(self):
+        c = self.candidat(confirmation_envoyee_le=timezone.now())
+        page = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/relance/").content.decode()
+        self.assertEqual(len(mail.outbox), 0)  # rien ne part à l'ouverture
+        self.assertIn('value="Rappel – votre dossier de bail pour Vaugneray T3"', page)
+        self.assertIn("Je reviens vers vous au sujet du logement", page)
+        self.assertIn("Envoyer la relance", page)
+        self.assertIn("› Relance</div>", page)
+        with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/relance/",
+                             {"email": "autre@x.fr", "objet": "Petit rappel", "texte": "Bonjour Linda, texte modifié."})
+        envoye = mail.outbox[-1]
+        self.assertEqual((envoye.to, envoye.subject, envoye.body), (["autre@x.fr"], "Petit rappel", "Bonjour Linda, texte modifié."))
+        c.refresh_from_db()
+        self.assertTrue(c.relance_le)
+        self.assertEqual(c.email, "autre@x.fr")
+
+    def test_relance_impossible_si_non_retenu(self):
+        c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Linda", email="l@x.fr")
+        r = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/relance/")
+        self.assertRedirects(r, f"/admin/patrimoine/candidature/{c.pk}/change/", fetch_redirect_response=False)
