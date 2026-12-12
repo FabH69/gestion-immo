@@ -9,7 +9,7 @@
 
 <h2>I. Désignation des parties</h2>
 <table>
-  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom_bailleur }}</strong>{% if proprietaire.siret %}, SIRET {{ proprietaire.siret }}{% endif %}{% if proprietaire.rcs %}, {{ proprietaire.rcs }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}{% if proprietaire.representant %}<br>Représenté par {{ proprietaire.representant }}{% endif %}</td></tr>
+  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom_bailleur }}</strong>{% if proprietaire.siret %}, SIRET {{ proprietaire.siret }}{% endif %}{% if proprietaire.rcs %}, {{ proprietaire.rcs }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}{% if proprietaire.representant_bailleur %}<br>Représenté par {{ proprietaire.representant_bailleur }}{% endif %}</td></tr>
   {% for l in locataires %}
   <tr><td class="l">Locataire{% if locataires|length > 1 %} {{ forloop.counter }}{% endif %}</td><td><strong>{{ l }}</strong>{% if l.date_naissance %}, né(e) le {{ l.date_naissance|date:"d/m/Y" }}{% if l.lieu_naissance %} à {{ l.lieu_naissance }}{% endif %}{% endif %}{% if l.adresse_actuelle %}<br>Demeurant {{ l.adresse_actuelle|linebreaksbr }}{% endif %}{% if l.email %}<br>{{ l.email }}{% endif %}{% if l.telephone %} · {{ l.telephone }}{% endif %}</td></tr>
   {% endfor %}
@@ -68,7 +68,7 @@
 
 <p>Fait en {{ nb_exemplaires }} exemplaires originaux, à ________________________, le ________________.</p>
 <div class="signatures">
-  <div>Le bailleur{% if proprietaire.representant %} ({{ proprietaire.representant }}){% endif %}<br><span class="petit">Signature précédée de « lu et approuvé »</span></div>
+  <div>Le bailleur{% if proprietaire.representant_bailleur %} ({{ proprietaire.representant_bailleur }}){% endif %}<br><span class="petit">Signature précédée de « lu et approuvé »</span></div>
   <div>{% if locataires|length > 1 %}Les locataires{% else %}Le locataire{% endif %}<br><span class="petit">Signature précédée de « lu et approuvé »</span></div>
 </div>
 </body></html>

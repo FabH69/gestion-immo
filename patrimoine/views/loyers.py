@@ -125,7 +125,7 @@ def _mail_revision(revision):
         f"(IRL {revision.trimestre} : {revision.nouvel_irl} / IRL précédent : {revision.ancien_irl}).\n"
         f"Avec les charges de {bail.charges:.2f} €, votre nouveau loyer mensuel est de {revision.nouveau_loyer + bail.charges:.2f} €.\n\n"
         f"Merci d'ajuster votre virement à partir de cette échéance.\n\n"
-        f"Cordialement,\n{proprietaire.representant or proprietaire.nom_bailleur}"
+        f"Cordialement,\n{proprietaire.representant_bailleur or proprietaire.nom_bailleur}"
     )
     return f"mailto:{destinataires}?subject={quote(objet)}&body={quote(corps)}"
 

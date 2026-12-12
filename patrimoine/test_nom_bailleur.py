@@ -130,13 +130,135 @@ class BoutonBailWordTests(TestCase):
         with (MODELES / "bail_nu.docx").open("rb") as f:
             m = ModeleDocument.objects.create(nom="Mon bail nu", type="bail_nu", fichier=SimpleUploadedFile("bail_nu.docx", f.read()))
         page = self.page()
-        self.assertIn("Bail (Word)", page)
+        self.assertIn("Bail en Word", page)
+        self.assertIn(reverse("remplir_modele", args=[m.pk, self.bail.pk]) + "?format=pdf", page)
         self.assertIn(reverse("remplir_modele", args=[m.pk, self.bail.pk]), page)
         self.assertIn("Résumé du bail (PDF de l&#x27;appli)", page.replace("'", "&#x27;"))
 
     def test_sans_modele_word(self):
         ModeleDocument.objects.filter(type__in=["bail_nu", "bail_meuble"]).delete()
         page = self.page()
-        self.assertNotIn("Bail (Word)", page)
+        self.assertNotIn("Bail en Word", page)
         self.assertIn("Bail PDF", page)
 
+
+
+class ExemplairesEtRepresentantTests(TestCase):
+    """Bail : un original par partie (bailleur, locataires, garants) ; « Représenté par » jamais vide pour une société."""
+
+    def setUp(self):
+        self.proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=self.proprio, nom="Rue des Tilleuls", adresse="2 rue", code_postal="69000", ville="Lyon")
+        lot = Lot.objects.create(bien=bien, designation="Apt 2e")
+        self.loc = Locataire.objects.create(nom="MARTIN", prenom="Léa")
+        self.bail = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2026, 1, 1), loyer_hc=Decimal("600"))
+        self.bail.locataires.add(self.loc)
+
+    def test_exemplaires_sans_garant(self):
+        self.assertEqual(champs.valeurs(self.bail)["Nb_exemplaire_bail"], 2)
+
+    def test_exemplaires_avec_garants(self):
+        Garant.objects.create(bail=self.bail, locataire=self.loc, nom="DURAND", prenom="Paul")
+        Garant.objects.create(bail=self.bail, locataire=self.loc, nom="DURAND", prenom="Anne")
+        self.bail.locataires.add(Locataire.objects.create(nom="MARTIN", prenom="Hugo"))
+        self.assertEqual(champs.valeurs(self.bail)["Nb_exemplaire_bail"], 5)
+        contexte = _contexte_bail(self.bail)
+        contexte.update(duree_texte=duree_texte(self.bail), nb_exemplaires=champs.nombre_exemplaires(contexte["locataires"], contexte["garants"]), annexes=[])
+        self.assertIn("Fait en 5 exemplaires", render_to_string("patrimoine/bail.html", contexte))
+
+    def test_exemplaires_pour_un_acte_de_caution_restent_ceux_du_bail(self):
+        g1 = Garant.objects.create(bail=self.bail, locataire=self.loc, nom="DURAND", prenom="Paul")
+        Garant.objects.create(bail=self.bail, locataire=self.loc, nom="DURAND", prenom="Anne")
+        self.assertEqual(champs.valeurs(self.bail, garants=[g1])["Nb_exemplaire_bail"], 4)
+
+    def test_representant_rempli(self):
+        self.proprio.representant = "M. Fabien TEST, gérant"
+        self.proprio.save()
+        self.assertEqual(champs.valeurs(self.bail)["Représentant"], "M. Fabien TEST, gérant")
+
+    def test_representant_vide_pris_des_reglages_mail(self):
+        from .models import ParametresMail
+        ParametresMail.objects.update_or_create(pk=1, defaults={"nom_expediteur": "Fabien TEST"})
+        self.assertEqual(champs.valeurs(self.bail)["Représentant"], "Fabien TEST")
+        self.proprio.representant = "gérant"
+        self.proprio.save()
+        self.assertEqual(champs.valeurs(self.bail)["Représentant"], "Fabien TEST, gérant")
+
+    def test_nom_propre_pas_de_representant_ajoute(self):
+        from .models import ParametresMail
+        ParametresMail.objects.update_or_create(pk=1, defaults={"nom_expediteur": "Fabien TEST"})
+        self.proprio.type = Proprietaire.Type.NOM_PROPRE
+        self.proprio.save()
+        self.assertEqual(champs.valeurs(self.bail)["Représentant"], "")
+
+
+class ActeCautionWordTests(TestCase):
+    """Acte de cautionnement depuis le modèle Word : montant maximum, singulier avec un garant, Word ou PDF."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
+        proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Rue des Tilleuls", adresse="2 rue", code_postal="69000", ville="Lyon")
+        lot = Lot.objects.create(bien=bien, designation="Apt 2e")
+        self.loc = Locataire.objects.create(nom="MARTIN", prenom="Léa")
+        self.bail = Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date(2026, 1, 1), loyer_hc=Decimal("600"),
+                                        charges=Decimal("50"))
+        self.bail.locataires.add(self.loc)
+        self.g1 = Garant.objects.create(bail=self.bail, locataire=self.loc, civilite="M.", nom="DURAND", prenom="Paul")
+        ModeleDocument.objects.filter(type="caution").delete()
+        with (MODELES / "acte_cautionnement.docx").open("rb") as f:
+            ModeleDocument.objects.create(nom="Acte de caution", type="caution", fichier=SimpleUploadedFile("acte.docx", f.read()))
+
+    def acte(self, suffixe=""):
+        r = self.client.get(reverse("acte_cautionnement", args=[self.g1.pk]) + suffixe)
+        self.assertEqual(r.status_code, 200)
+        return r
+
+    def test_montant_par_defaut_loyer_cc_sur_duree_du_bail(self):
+        self.assertEqual(self.g1.montant_garanti(), Decimal("23400"))  # 650 € × 36 mois (bail nu)
+        texte = texte_docx(io.BytesIO(self.acte().content))
+        self.assertIn("dans la limite de 23 400 euros (vingt-trois-mille-quatre-cents euros)", texte.replace(" ", " ").replace("\xa0", " "))
+
+    def test_montant_saisi(self):
+        self.g1.montant_max = Decimal("15000")
+        self.g1.save()
+        self.assertIn("15 000", texte_docx(io.BytesIO(self.acte().content)).replace(" ", " ").replace("\xa0", " "))
+
+    def test_un_garant_au_singulier(self):
+        texte = texte_docx(io.BytesIO(self.acte().content))
+        for attendu in ("LA CAUTION", "Je soussigné, ", "déclare me porter", "je renonce", "J’ai pris connaissance",
+                        "Je m’engage à rembourser sur mes revenus", "Je confirme avoir", "de mon engagement", "Je reconnais avoir"):
+            self.assertIn(attendu, texte)
+        for absent in ("Nous ", "nous renonçons", "LA OU LES"):
+            self.assertNotIn(absent, texte)
+
+    def test_garante_au_feminin(self):
+        self.g1.civilite = "Mme"
+        self.g1.save()
+        self.assertIn("Je soussignée", texte_docx(io.BytesIO(self.acte().content)))
+
+    def test_deux_garants_au_pluriel(self):
+        Garant.objects.create(bail=self.bail, locataire=self.loc, nom="DURAND", prenom="Anne")
+        texte = texte_docx(io.BytesIO(self.acte().content))
+        self.assertIn("Nous soussignés", texte)
+        self.assertIn("LA OU LES CAUTION(S)", texte)
+
+    def test_pdf_du_modele_word(self):
+        from unittest import mock
+
+        r = self.acte("?format=pdf")
+        self.assertEqual(r["Content-Type"], "application/pdf")
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        # serveur sans LibreOffice : repli par HTML
+        with mock.patch("patrimoine.pdf_word._soffice", return_value=None):
+            r = self.acte("?format=pdf")
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        from pypdf import PdfReader
+        texte = "".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
+        self.assertIn("ACTE DE CAUTIONNEMENT", texte)
+        self.assertIn("Je soussigné", texte)
+
+    def test_sans_modele_word_resume_pdf(self):
+        ModeleDocument.objects.filter(type="caution").delete()
+        r = self.acte()
+        self.assertEqual(r["Content-Type"], "application/pdf")

@@ -707,7 +707,7 @@ class Garant(models.Model):
     type_caution = models.CharField("type de caution", max_length=10, choices=TypeCaution.choices, default=TypeCaution.SOLIDAIRE)
     montant_max = models.DecimalField(
         "montant maximum garanti (€)", max_digits=10, decimal_places=2, null=True, blank=True,
-        help_text="Si vide : loyer et charges sur la durée de l'engagement",
+        help_text="Si vide : loyer et charges sur la durée de l'engagement (durée indéterminée : sur la durée initiale du bail)",
     )
     duree_mois = models.PositiveSmallIntegerField(
         "durée de l'engagement (mois)", null=True, blank=True,
@@ -727,10 +727,12 @@ class Garant(models.Model):
         return joindre_adresse(self.adresse_rue, self.code_postal, self.ville)
 
     def montant_garanti(self):
+        """Montant maximum de l'engagement : celui saisi ; sinon loyer charges comprises × durée de l'engagement,
+        ou, pour un engagement à durée indéterminée, × durée initiale du bail (36 mois pour un bail nu…)."""
         if self.montant_max:
             return self.montant_max
-        if self.bail and self.duree_mois:
-            return self.bail.loyer_cc * self.duree_mois
+        if self.bail:
+            return self.bail.loyer_cc * (self.duree_mois or self.bail.duree_mois)
         return None
 
 
