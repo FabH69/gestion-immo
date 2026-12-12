@@ -77,16 +77,20 @@ class Proprietaire(models.Model):
     @property
     def representant_bailleur(self):
         """« Représenté par » des documents du bail : le champ « représenté par » de la fiche ; vide ou réduit à une
-        fonction (« gérant ») pour une société, on prend le nom d'expéditeur des réglages mail (le gérant qui signe)."""
+        fonction (« gérant ») pour une société, on prend le 1er associé de la fiche (ordre affiché), à défaut le nom
+        d'expéditeur des réglages mail."""
         rep = (self.representant or "").strip()
         if self.type == self.Type.NOM_PROPRE:
             return rep
         if rep and not _FONCTION_SEULE.match(rep):
             return rep
-        from .outils import ParametresMail  # noqa: PLC0415
+        associe = self.associes.order_by("nom", "pk").first() if self.pk else None
+        nom = associe.nom.strip() if associe else ""
+        if not nom:
+            from .outils import ParametresMail  # noqa: PLC0415
 
-        r = ParametresMail.objects.filter(pk=1).first()
-        nom = (r.nom_expediteur or "").strip() if r else ""
+            r = ParametresMail.objects.filter(pk=1).first()
+            nom = (r.nom_expediteur or "").strip() if r else ""
         if not nom:
             return rep
         return f"{nom}, {rep}" if rep else nom
