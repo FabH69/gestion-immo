@@ -68,12 +68,12 @@ class AdresseGarantBailTests(TestCase):
 
 
 class MigrationAdresseGarantTests(TestCase):
-    """La migration 0149 découpe les adresses déjà saisies comme le fait l'appli."""
+    """La migration 0150 découpe les adresses déjà saisies comme le fait l'appli."""
 
     def test_decoupage_identique(self):
         import importlib
 
-        migration = importlib.import_module("patrimoine.migrations.0149_adresse_garant_3_champs")
+        migration = importlib.import_module("patrimoine.migrations.0150_adresse_garant_3_champs")
         for texte in ("5 rue Neuve\n49000 Angers", "2 La Petite Marcillerie", "12 rue des Lilas 69290 Craponne",
                       "12 rue des Lilas, 69290 CRAPONNE", "69290 Craponne", ""):
             self.assertEqual(migration.decouper(texte), decouper_adresse(texte), texte)

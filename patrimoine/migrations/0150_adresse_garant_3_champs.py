@@ -42,7 +42,7 @@ def recoller_adresses(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0148_bail_irl_date_parution"),
+        ("patrimoine", "0149_notice_information_fournie"),
     ]
 
     operations = [
