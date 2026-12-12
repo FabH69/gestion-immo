@@ -219,7 +219,20 @@ def fiche_bail(bail):
 
     edl, word = _documents_bail(bail)
     attente = revision_en_attente(bail)
-    f.action("pdf", "Bail PDF", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True)
+    from .models import ModeleDocument
+
+    # le bail se fait d'abord avec le modèle Word de l'utilisateur (bail complet) ; le PDF de l'appli n'est qu'un résumé
+    baux_word = [(m.nom, reverse("remplir_modele", args=[m.pk, bail.pk]), False)
+                 for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble"]) if m.convient(bail)]
+    if len(baux_word) == 1:
+        f.action("word", "Bail (Word)", baux_word[0][1], titre=f"Bail rempli avec votre modèle « {baux_word[0][0]} »")
+    elif baux_word:
+        f.action("word", "Bail (Word)", sous=baux_word)
+    if baux_word:
+        f.dans_menu("Résumé du bail (PDF de l'appli)", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True)
+    else:
+        f.action("pdf", "Bail PDF", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True,
+                 titre="Résumé du bail fait par l'appli : ajoutez votre modèle Word de bail dans Modèles location pour le bail complet")
     f.action("edl", "État des lieux", sous=edl)
     f.action("quittance", "Quittance", reverse("envoyer_quittance") + f"?bail={bail.pk}")
     f.action("reviser", "Réviser le loyer", reverse("revision_loyer", args=[bail.pk]), point=bool(attente),

@@ -17,7 +17,10 @@ def document_bail(request, pk):
     contexte = _contexte_bail(bail)
     from ..annexes_bail import annexes_cochees
 
-    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=1 + len(contexte["locataires"]), annexes=annexes_cochees(bail))
+    from ..champs import _trimestre_texte
+
+    contexte.update(duree_texte=duree_texte(bail), nb_exemplaires=1 + len(contexte["locataires"]), annexes=annexes_cochees(bail),
+                    irl_periode=_trimestre_texte(bail))
     return _pdf(render_to_string("patrimoine/bail.html", contexte), f"bail {bail.lot} {bail.date_debut:%Y-%m-%d}")
 
 
