@@ -277,7 +277,7 @@ class Command(BaseCommand):
                 cp = _texte(ligne.get(f"CP_Garant{suffixe_adresse}")) or _texte(ligne.get("CP_Garant"))
                 garant, _ = Garant.objects.get_or_create(locataire=locataire, nom=nom, prenom=prenom)
                 garant.bail = bail
-                garant.adresse = "\n".join(filter(None, [adresse, f"{cp} {_texte(ligne.get('Ville_Garant')).title()}".strip()]))
+                garant.adresse_rue, garant.code_postal, garant.ville = adresse, cp, _texte(ligne.get("Ville_Garant")).title()
                 garant.date_naissance = _date(ligne.get(f"Date naissance_Garant{suffixe}"))
                 garant.lieu_naissance = _texte(ligne.get(f"Lieu_Naisance_Garant{suffixe}"))
                 garant.save()

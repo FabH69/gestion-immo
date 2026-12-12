@@ -77,7 +77,7 @@ class Command(BaseCommand):
         Rappel.objects.create(titre="Payer la taxe foncière", date=date(2026, 10, 15), categorie=Rappel.Categorie.FISCAL, periodicite=Rappel.Periodicite.ANNUEL)
 
         Garant.objects.create(locataire=martin, bail=Bail.objects.get(lot=lots[0]), civilite="M.", prenom="Pierre", nom="Martin",
-                              date_naissance=date(1960, 2, 3), lieu_naissance="Angers", adresse="5 rue Neuve\n49000 Angers", lien="père", duree_mois=36)
+                              date_naissance=date(1960, 2, 3), lieu_naissance="Angers", adresse_rue="5 rue Neuve", code_postal="49000", ville="Angers", lien="père", duree_mois=36)
         Candidature.objects.create(
             lot=lots[5], statut=Candidature.Statut.RECUE, civilite="M.", prenom="Lucas", nom="Moreau", email="lucas.moreau@example.com",
             telephone="06 00 00 00 00", situation="cdi", employeur="Société Exemple", revenus_mensuels=Decimal("1850"), nb_occupants=1,

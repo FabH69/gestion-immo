@@ -286,7 +286,7 @@ def _pdf_relance(bail, niveau, lignes):
     html = render_to_string("patrimoine/relance_pdf.html", {
         "c": relances.courrier(bail, niveau, lignes), "lignes": lignes, "personnes": personnes, "bien": bail.lot.bien,
         "proprietaire": bail.lot.bien.proprietaire, "aujourdhui": timezone.localdate(), "garant": garant,
-        "adresse_garant": personnes[0].adresse if garant and personnes else "",
+        "adresse_garant": personnes[0].adresse_complete if garant and personnes else "",
         "appel": relances._bonjour(personnes), "recommande": niveau == Relance.Niveau.MISE_EN_DEMEURE})
     nom = f"{Relance.Niveau(niveau).label.split('. ', 1)[-1]} {bail.lot.bien.ville} {timezone.localdate():%Y-%m-%d}"
     return HTML(string=html).write_pdf(), slugify(nom) + ".pdf"

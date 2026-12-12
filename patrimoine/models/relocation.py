@@ -292,7 +292,9 @@ class Candidature(models.Model):
     garant_lien = models.CharField("garant : lien", max_length=100, blank=True)
     garant_email = models.EmailField("garant : e-mail", blank=True)
     garant_telephone = models.CharField("garant : téléphone", max_length=20, blank=True)
-    garant_adresse = models.TextField("garant : adresse", blank=True)
+    garant_adresse_rue = models.CharField("garant : n° et rue", max_length=255, blank=True)
+    garant_code_postal = models.CharField("garant : code postal", max_length=10, blank=True)
+    garant_ville = models.CharField("garant : ville", max_length=100, blank=True)
     garant_profession = models.CharField("garant : profession", max_length=100, blank=True)
     garant_revenus = models.DecimalField("garant : revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     message = models.TextField(blank=True)
@@ -425,7 +427,7 @@ class Candidature(models.Model):
         for g in self.garants.all():
             Garant.objects.create(
                 locataire=locataire, civilite=g.civilite, nom=g.nom, prenom=g.prenom, date_naissance=g.date_naissance,
-                lieu_naissance=g.lieu_naissance, adresse=g.adresse_complete, email=g.email, telephone=g.telephone, lien=g.lien,
+                lieu_naissance=g.lieu_naissance, adresse_rue=g.adresse_rue, code_postal=g.code_postal, ville=g.ville, email=g.email, telephone=g.telephone, lien=g.lien,
                 profession=g.profession, revenus_mensuels=g.revenus_mensuels, piece_identite_numero=g.piece_identite_numero,
                 piece_identite_fichier=g.piece_identite_fichier.name,
             )
@@ -433,7 +435,8 @@ class Candidature(models.Model):
             prenom, _, nom = self.garant_nom.strip().partition(" ")
             Garant.objects.create(
                 locataire=locataire, prenom=prenom if nom else "", nom=nom or prenom, lien=self.garant_lien,
-                email=self.garant_email, telephone=self.garant_telephone, adresse=self.garant_adresse,
+                email=self.garant_email, telephone=self.garant_telephone,
+                adresse_rue=self.garant_adresse_rue, code_postal=self.garant_code_postal, ville=self.garant_ville,
                 profession=self.garant_profession, revenus_mensuels=self.garant_revenus,
             )
         # pièces du dossier rangées dans les documents du locataire (même fichier, pas de copie)

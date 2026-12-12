@@ -67,8 +67,6 @@ def _remplacer(formset, anciens, garder_fichier=None):
 
 def _garant_etape_1(candidature):
     """Ce que le candidat a déjà dit de son garant (1re étape ou fiche), pour ne pas le lui faire ressaisir."""
-    import re
-
     c = candidature
     v = {"lien": c.garant_lien, "profession": c.garant_profession, "revenus_mensuels": c.garant_revenus,
          "email": c.garant_email, "telephone": c.garant_telephone}
@@ -78,12 +76,7 @@ def _garant_etape_1(candidature):
         nom = [m for m in mots if m.isupper() and len(m) > 1] or mots[-1:]
         v["nom"] = " ".join(nom)
         v["prenom"] = " ".join(m for m in mots if m not in nom)
-    adresse = " ".join(c.garant_adresse.split())
-    trouve = re.match(r"^(.*?)[,\s]+(\d{5})\s+(.+)$", adresse)
-    if trouve:
-        v["adresse_rue"], v["code_postal"], v["ville"] = trouve.groups()
-    elif adresse:
-        v["adresse_rue"] = adresse
+    v.update(adresse_rue=c.garant_adresse_rue, code_postal=c.garant_code_postal, ville=c.garant_ville)
     return {k: x for k, x in v.items() if x not in ("", None)}
 
 

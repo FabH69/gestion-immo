@@ -176,8 +176,9 @@ CHAMPS = [
         ("Garants_identite", "Identité complète de chaque garant (né le… à…, demeurant…)"),
         ("Garants_signatures", "Noms des garants pour les signatures"),
         ("Civilité_Garant", "Monsieur / Madame (1er garant)"), ("Nom_Garant", "Nom du 1er garant"), ("Prénom_Garant", "Prénom"),
-        ("Date_naissance_Garant", "Date de naissance"), ("Lieu_naissance_Garant", "Lieu de naissance"), ("Adresse_Garant", "Adresse"),
-        ("Lien_Garant", "Lien avec le locataire"), ("Nom_Garant2", "Nom du 2e garant ; idem Prénom_Garant2, Adresse_Garant2…"),
+        ("Date_naissance_Garant", "Date de naissance"), ("Lieu_naissance_Garant", "Lieu de naissance"), ("Adresse_Garant", "Adresse complète"),
+        ("Rue_Garant", "N° et rue"), ("CP_Garant", "Code postal"), ("Ville_Garant", "Ville"),
+        ("Lien_Garant", "Lien avec le locataire"), ("Nom_Garant2", "Nom du 2e garant ; idem Prénom_Garant2, Adresse_Garant2, Rue_Garant2, CP_Garant2, Ville_Garant2…"),
     ]),
     ("État des lieux et compteurs", [
         ("Type_EDL", "Entrée ou Sortie"), ("Case_Entrée", "☒ si état des lieux d'entrée, ☐ sinon"), ("Case_Sortie", "☒ si sortie, ☐ sinon"),
@@ -292,14 +293,16 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
                   f"Adresse_actuelle_Loc{s}": l.adresse_actuelle.replace("\n", " ")})
 
     v["Garants"] = " et ".join(" ".join(x for x in (CIVILITES.get(g.civilite, ""), g.prenom, g.nom.upper()) if x) for g in garants)
-    v["Garants_identite"] = " ET ".join(_personne(g, g.adresse) for g in garants)
+    v["Garants_identite"] = " ET ".join(_personne(g, g.adresse_complete) for g in garants)
     v["Garants_signatures"] = "          ".join(f"{g.prenom} {g.nom.upper()}".strip() for g in garants)
     for i in (1, 2):
         s = "" if i == 1 else "2"
         g = garants[i - 1] if len(garants) >= i else None
         v.update({f"Civilité_Garant{s}": CIVILITES.get(g.civilite, "") if g else "", f"Nom_Garant{s}": g.nom if g else "",
                   f"Prénom_Garant{s}": g.prenom if g else "", f"Date_naissance_Garant{s}": date_fr(g.date_naissance) if g else "",
-                  f"Lieu_naissance_Garant{s}": g.lieu_naissance if g else "", f"Adresse_Garant{s}": g.adresse.replace("\n", " ") if g else "",
+                  f"Lieu_naissance_Garant{s}": g.lieu_naissance if g else "", f"Adresse_Garant{s}": g.adresse_complete.replace("\n", " ") if g else "",
+                  f"Rue_Garant{s}": g.adresse_rue if g else "", f"CP_Garant{s}": g.code_postal if g else "",
+                  f"Ville_Garant{s}": g.ville if g else "",
                   f"Lien_Garant{s}": g.lien if g else ""})
 
     # état des lieux et compteurs

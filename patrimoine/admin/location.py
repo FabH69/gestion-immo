@@ -35,13 +35,11 @@ class GarantInline(admin.StackedInline):
     def get_formset(self, request, obj=None, **kwargs):
         formset = super().get_formset(request, obj, **kwargs)
         champs = formset.form.base_fields
-        if "adresse" in champs:
-            champs["adresse"].widget.attrs.update(rows=2)
         if "date_naissance" in champs:
             champs["date_naissance"].widget = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
         return formset
-    fields = [("civilite", "prenom", "nom"), ("date_naissance", "lieu_naissance"), "adresse", ("email", "telephone"),
-              ("lien", "profession", "revenus_mensuels"), ("piece_identite_numero", "piece_identite_fichier"),
+    fields = [("civilite", "prenom", "nom"), ("date_naissance", "lieu_naissance"), "adresse_rue", ("code_postal", "ville"),
+              ("email", "telephone"), ("lien", "profession", "revenus_mensuels"), ("piece_identite_numero", "piece_identite_fichier"),
               ("type_caution", "montant_max", "duree_mois"), "acte"]
     readonly_fields = ["acte"]
 
@@ -52,8 +50,8 @@ class GarantInline(admin.StackedInline):
         return "Disponible une fois le garant enregistré et rattaché à un bail."
 
 
-CHAMPS_GARANT_REPRIS = ["locataire", "civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "adresse", "email", "telephone",
-                        "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
+CHAMPS_GARANT_REPRIS = ["locataire", "civilite", "prenom", "nom", "date_naissance", "lieu_naissance", "adresse_rue", "code_postal", "ville", "email",
+                        "telephone", "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
 
 
 def garants_a_reprendre(request):
@@ -639,7 +637,7 @@ def importer_garants_candidature(bail, candidature, locataires=None):
         else:
             Garant.objects.create(
                 bail=bail, locataire=garanti, civilite=g.civilite, nom=g.nom, prenom=g.prenom, date_naissance=g.date_naissance,
-                lieu_naissance=g.lieu_naissance, adresse=g.adresse_complete, email=g.email, telephone=g.telephone, lien=g.lien,
+                lieu_naissance=g.lieu_naissance, adresse_rue=g.adresse_rue, code_postal=g.code_postal, ville=g.ville, email=g.email, telephone=g.telephone, lien=g.lien,
                 profession=g.profession, revenus_mensuels=g.revenus_mensuels, piece_identite_numero=g.piece_identite_numero,
                 piece_identite_fichier=g.piece_identite_fichier.name)
         ajoutes.append(str(g))
@@ -656,8 +654,8 @@ def _rattacher_garants(request, bail):
         if meme:
             # déjà saisi dans le bloc « Garants (cautions) » (pré-rempli) : on y reporte la copie de la pièce d'identité
             # et ce qui manque, puis la fiche en double du dossier de candidature est retirée
-            for champ in ("piece_identite_fichier", "piece_identite_numero", "date_naissance", "lieu_naissance", "adresse",
-                          "email", "telephone", "lien", "profession", "revenus_mensuels", "civilite"):
+            for champ in ("piece_identite_fichier", "piece_identite_numero", "date_naissance", "lieu_naissance", "adresse_rue",
+                          "code_postal", "ville", "email", "telephone", "lien", "profession", "revenus_mensuels", "civilite"):
                 if not getattr(meme, champ) and getattr(o, champ):
                     setattr(meme, champ, getattr(o, champ))
             meme.save()

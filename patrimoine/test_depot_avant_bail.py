@@ -128,7 +128,7 @@ class ImporterGarantCandidatureTests(Base):
         self.assertIn(">ce bail</span>", page)
         r = self.client.post(url, {"candidature": c.pk}, follow=True)
         g = b.garants.get()
-        self.assertEqual((g.prenom, g.lien, g.locataire, g.adresse, g.piece_identite_numero),
+        self.assertEqual((g.prenom, g.lien, g.locataire, g.adresse_complete, g.piece_identite_numero),
                          ("Karim", "père", loc, "12 rue des Lilas\n69290 Craponne", "AB123"))
         self.assertTrue(any("Garant(s) importé(s)" in str(m) for m in r.context["messages"]))
         # une seconde fois : pas de doublon

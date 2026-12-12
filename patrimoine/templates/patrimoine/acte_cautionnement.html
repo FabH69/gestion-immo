@@ -11,7 +11,7 @@ p { text-align: justify; margin: 0 0 8pt; }
 <table>
   <tr><td class="l">Nom et prénom</td><td><strong>{{ g }}</strong></td></tr>
   <tr><td class="l">Né(e) le / à</td><td>{{ g.date_naissance|date:"d/m/Y"|default:'<span class="a-remplir">à compléter</span>' }}{% if g.lieu_naissance %} à {{ g.lieu_naissance }}{% endif %}</td></tr>
-  <tr><td class="l">Adresse</td><td>{{ g.adresse|linebreaksbr|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
+  <tr><td class="l">Adresse</td><td>{{ g.adresse_complete|linebreaksbr|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
   {% if g.lien %}<tr><td class="l">Lien avec le locataire</td><td>{{ g.lien }}</td></tr>{% endif %}
 </table>
 
