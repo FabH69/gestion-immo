@@ -15,7 +15,7 @@ td.m { text-align: right; white-space: nowrap; }
 tr.total td { font-weight: bold; border-top: 2px solid #222; border-bottom: none; }
 .signature { margin-top: 30pt; margin-left: 52%; }
 </style></head><body>
-<div class="expediteur"><strong>{{ proprietaire.nom }}</strong>{% if proprietaire.representant %}<br>{{ proprietaire.representant }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}{% if proprietaire.telephone %}<br>{{ proprietaire.telephone }}{% endif %}{% if proprietaire.email %}<br>{{ proprietaire.email }}{% endif %}</div>
+<div class="expediteur"><strong>{{ proprietaire.nom_bailleur }}</strong>{% if proprietaire.representant %}<br>{{ proprietaire.representant }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}{% if proprietaire.telephone %}<br>{{ proprietaire.telephone }}{% endif %}{% if proprietaire.email %}<br>{{ proprietaire.email }}{% endif %}</div>
 <div class="destinataire">{% for p in personnes %}<strong>{{ p }}</strong><br>{% endfor %}{% if garant %}{{ adresse_garant|linebreaksbr }}{% else %}{{ bien.adresse }}<br>{{ bien.code_postal }} {{ bien.ville }}{% endif %}</div>
 <div class="lieu-date">{% if proprietaire.ville %}À {{ proprietaire.ville }}, le{% else %}Le{% endif %} {{ aujourdhui|date:"j F Y" }}</div>
 {% if recommande %}<div class="recommande">Lettre recommandée avec accusé de réception</div>{% endif %}
@@ -27,5 +27,5 @@ tr.total td { font-weight: bold; border-top: 2px solid #222; border-bottom: none
   <tr class="total"><td>Total dû</td><td class="m">{{ c.total }}</td></tr>
 </table>
 <p>{{ c.politesse }}</p>
-<div class="signature">{% firstof proprietaire.representant proprietaire.nom %}</div>
+<div class="signature">{% firstof proprietaire.representant proprietaire.nom_bailleur %}</div>
 </body></html>

@@ -10,7 +10,7 @@
 <h1>INVENTAIRE ET ÉTAT DÉTAILLÉ DU MOBILIER</h1>
 <div class="sous-titre">Annexe au bail meublé · établi le ________________ à l'{% if type_edl == "sortie" %}sortie{% else %}entrée{% endif %} dans les lieux</div>
 <table>
-  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom }}</strong>{% if proprietaire.representant %}, représenté par {{ proprietaire.representant }}{% endif %}</td></tr>
+  <tr><td class="l">Bailleur</td><td><strong>{{ proprietaire.nom_bailleur }}</strong>{% if proprietaire.representant %}, représenté par {{ proprietaire.representant }}{% endif %}</td></tr>
   <tr><td class="l">Locataire{{ locataires|length|pluralize }}</td><td>{% for l in locataires %}<strong>{{ l }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
   <tr><td class="l">Logement</td><td>{{ lot.designation }}, {{ bien.adresse }}, {{ bien.code_postal }} {{ bien.ville }}</td></tr>
 </table>

@@ -1,5 +1,26 @@
 """Propriétaires, syndics, biens, lots et photos des lots."""
+import re
 from django.db import models
+
+
+# mentions de régime fiscal qu'on retire du nom du bailleur dans les documents du locataire
+_REGIME = (r"(?:(?:SCI|SARL|soci[ée]t[ée])(?:\s+de\s+famille)?\s+)?(?:[àa]\s+l\s*['’]\s*|soumise?\s+[àa]\s+l\s*['’]\s*)?"
+           r"(?:I\.?R\.?|I\.?S\.?|imp[ôo]t\s+sur\s+le\s+revenu|imp[ôo]t\s+sur\s+les\s+soci[ée]t[ée]s)"
+           r"|L\.?M\.?N\.?P\.?|L\.?M\.?P\.?|nom\s+propre|SARL\s+de\s+famille|location\s+meubl[ée]e|micro[\s-]?(?:foncier|BIC)|r[ée]gime\s+r[ée]el")
+_ENTRE_PARENTHESES = re.compile(r"\s*[(\[]\s*(?:" + _REGIME + r")(?:\s*[,/–-]\s*(?:" + _REGIME + r"))*\s*[)\]]", re.I)
+_EN_FIN = re.compile(r"(?:\s*[-–—:,/]\s*|\s+)(?:" + _REGIME + r")\s*$", re.I)
+
+
+def nom_sans_regime(nom):
+    """Retire du nom d'un propriétaire les mentions de régime fiscal (IR, IS, LMNP, nom propre…)."""
+    nom = (nom or "").strip()
+    propre = _ENTRE_PARENTHESES.sub("", nom)
+    for _ in range(3):
+        avant = propre
+        propre = _EN_FIN.sub("", propre).strip()
+        if propre == avant:
+            break
+    return propre.strip(" -–—,:/") or nom
 
 
 class Proprietaire(models.Model):
@@ -49,6 +70,12 @@ class Proprietaire(models.Model):
     @property
     def adresse_complete(self):
         return "\n".join(filter(None, [self.adresse, f"{self.code_postal} {self.ville}".strip()]))
+
+    @property
+    def nom_bailleur(self):
+        """Nom à mettre dans les documents remis au locataire : sans la mention du régime fiscal
+        (« SCI ALFAB (SCI à l'IR) », « SCI ALFAB – IR », « Fabien X LMNP » → « SCI ALFAB », « Fabien X »)."""
+        return nom_sans_regime(self.nom)
 
 
 class Associe(models.Model):

@@ -26,7 +26,7 @@
   <div class="parties">
     <div class="partie">
       <div class="label">Bailleur</div>
-      <strong>{{ proprietaire.nom }}</strong><br>
+      <strong>{{ proprietaire.nom_bailleur }}</strong><br>
       {{ proprietaire.adresse_complete|linebreaksbr }}
     </div>
     <div class="partie">
@@ -47,7 +47,7 @@
 
   {% if est_quittance %}
   <p class="texte">
-    Je soussigné(e), {{ proprietaire.nom }}, bailleur du logement désigné ci-dessus, déclare avoir reçu
+    Je soussigné(e), {{ proprietaire.nom_bailleur }}, bailleur du logement désigné ci-dessus, déclare avoir reçu
     de {% for l in locataires %}{{ l }}{% if not forloop.last %} et {% endif %}{% endfor %}
     la somme de <strong>{{ e.total|floatformat:2 }} €</strong> au titre du loyer et des charges
     pour la période du {{ e.periode|date:"d/m/Y" }} au {{ e.fin_periode|date:"d/m/Y" }},
@@ -56,7 +56,7 @@
   </p>
   {% elif est_recu %}
   <p class="texte">
-    Je soussigné(e), {{ proprietaire.nom }}, bailleur du logement désigné ci-dessus, déclare avoir reçu
+    Je soussigné(e), {{ proprietaire.nom_bailleur }}, bailleur du logement désigné ci-dessus, déclare avoir reçu
     de {% for l in locataires %}{{ l }}{% if not forloop.last %} et {% endif %}{% endfor %}
     la somme de <strong>{{ e.montant_paye|floatformat:2 }} €</strong> en paiement partiel du loyer et des charges
     pour la période du {{ e.periode|date:"d/m/Y" }} au {{ e.fin_periode|date:"d/m/Y" }} :
@@ -79,7 +79,7 @@
 
   <div class="signature">
     Fait le {{ aujourdhui|date:"d/m/Y" }}<br><br>
-    {{ proprietaire.nom }}
+    {{ proprietaire.nom_bailleur }}
   </div>
 
   {% if est_quittance %}
