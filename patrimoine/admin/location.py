@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.forms.models import BaseInlineFormSet
 from django.contrib import admin, messages
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -63,7 +64,29 @@ def garants_a_reprendre(request):
     return list(Garant.objects.filter(locataire_id__in=ids, bail__isnull=True)) if ids else []
 
 
+class GarantsDuBailFormSet(BaseInlineFormSet):
+    """« Locataire garanti » laissé vide (champ masqué quand le bail n'a qu'un locataire) : c'est le locataire du bail.
+    En colocation, il faut le choisir."""
+
+    def clean(self):
+        super().clean()
+        ids = [int(i) for i in self.data.getlist("locataires") if str(i).isdigit()] if hasattr(self.data, "getlist") else []
+        if not ids and self.instance.pk:
+            ids = list(self.instance.locataires.values_list("pk", flat=True))
+        for form in self.forms:
+            if not hasattr(form, "cleaned_data") or form.cleaned_data.get("DELETE") or not form.has_changed():
+                continue
+            if form.cleaned_data.get("locataire") or form.instance.locataire_id:
+                continue
+            if len(ids) == 1:
+                form.instance.locataire_id = ids[0]
+            else:
+                form.add_error("locataire", "Choisissez le locataire dont ce garant se porte caution." if ids
+                               else "Choisissez d'abord le locataire du bail.")
+
+
 class GarantBailInline(GarantInline):
+    formset = GarantsDuBailFormSet
     fields = ["locataire"] + GarantInline.fields
     verbose_name_plural = "Garants (cautions)"
 
@@ -83,9 +106,12 @@ class GarantBailInline(GarantInline):
             ids |= set(obj.garants.values_list("locataire_id", flat=True))  # garant déjà saisi pour un ancien locataire : gardé
         ids |= {int(i) for i in request.GET.get("locataires", "").split(",") if i.isdigit()}
         ids |= {int(i) for i in request.POST.getlist("locataires") if str(i).isdigit()}
+        # un seul locataire sur le bail : le champ est masqué (garant_locataire.js) et rempli à l'enregistrement
+        champ.required = False
+        champ.widget.attrs["data-locataire-garanti"] = "1"
         if ids:
             champ.queryset = Locataire.objects.filter(pk__in=ids)
-            champ.help_text = "Locataire du bail dont ce garant se porte caution."
+            champ.help_text = "Locataire du bail dont ce garant se porte caution (colocation)."
             if len(ids) == 1:
                 champ.initial = next(iter(ids))
         else:
@@ -580,6 +606,20 @@ def signaler_candidats_sans_fiche(request):
             c.lot.designation, nom, reverse("creer_bail_candidature", args=[c.pk]), jeton))
 
 
+def candidatures_retenues_par_lot():
+    """Nouveau bail : par logement, les candidatures retenues dont le bail n'est pas encore créé, avec l'adresse du bouton
+    « Créer le bail » de la candidature (locataire, garants, loyer, dates repris)."""
+    from ..models import Candidature
+
+    par_lot = {}
+    for c in Candidature.objects.filter(statut=Candidature.Statut.RETENUE).select_related("lot").order_by("-pk"):
+        if c.bail_cree() is not None:
+            continue
+        nom = " ".join(x for x in (c.civilite, c.prenom, c.nom) if x) or "candidat sans nom"
+        par_lot.setdefault(str(c.lot_id), []).append([nom, reverse("creer_bail_candidature", args=[c.pk])])
+    return par_lot
+
+
 def importer_garants_candidature(bail, candidature, locataires=None):
     """Copie sur le bail les garants saisis par le candidat (sans doublon nom + prénom). Renvoie les noms ajoutés."""
     locataires = locataires if locataires is not None else list(bail.locataires.all())
@@ -709,6 +749,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if lot is not None:  # alerte « logement déjà loué » dès le choix du lot (occupation_lot.js)
             import json
             getattr(lot.widget, "widget", lot.widget).attrs["data-occupation"] = json.dumps(occupation_des_lots(obj.pk if obj else None))
+            if obj is None and not request.GET.get("locataires"):  # bandeau « Reprendre ses informations » (candidature_lot.js)
+                getattr(lot.widget, "widget", lot.widget).attrs["data-candidatures"] = json.dumps(candidatures_retenues_par_lot())
         return form
 
     def get_fieldsets(self, request, obj=None):
@@ -724,7 +766,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                              "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis"}
 
     class Media:
-        js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js"]
+        js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js",
+              "patrimoine/candidature_lot.js", "patrimoine/garant_locataire.js"]
     list_display = ["liste_locataires", "lot", "colonne_type", "date_debut", "colonne_date_sortie", "colonne_loyer_initial", "colonne_loyer_actuel", "colonne_charges", "loyer_cc", "actif"]
     list_display_links = ["liste_locataires", "lot"]
     list_filter = [BailEnCoursFilter, "lot__bien__proprietaire", "mode_charges"]

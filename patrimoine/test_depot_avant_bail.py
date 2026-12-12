@@ -240,3 +240,89 @@ class GarantPreRempliTests(Base):
         self.assertEqual(Garant.objects.filter(locataire=loc).count(), 1)  # pas de doublon
         g = b.garants.get()
         self.assertEqual((g.prenom, g.telephone, g.piece_identite_fichier.name), ("Karim", "0611111111", "pieces-identite/cni.pdf"))
+
+
+class ReprendreCandidatureDuLotTests(Base):
+    """« Ajouter un bail » : le choix d'un logement qui a une candidature retenue sans bail propose de reprendre ses
+    informations (bouton qui fait comme « Créer le bail » de la candidature)."""
+
+    def test_candidatures_du_lot_proposees(self):
+        import json
+
+        from .models import Candidature
+
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 9f")
+        autre = Lot.objects.create(bien=self.bien, designation="Apt 9g")
+        c = Candidature.objects.create(lot=lot, civilite="Mme", prenom="Sonia", nom="ILEKTI", statut=Candidature.Statut.RETENUE)
+        Candidature.objects.create(lot=autre, prenom="Paul", nom="REFUSÉ", statut=Candidature.Statut.REFUSEE)
+        r = self.client.get("/admin/patrimoine/bail/add/")
+        donnees = json.loads(r.context["adminform"].form.fields["lot"].widget.widget.attrs["data-candidatures"])
+        self.assertEqual(donnees, {str(lot.pk): [["Mme Sonia ILEKTI", reverse_creer(c)]]})
+        self.assertContains(r, "candidature_lot.js")
+        # le bouton crée le locataire et rouvre le bail pré-rempli
+        r = self.client.post(reverse_creer(c))
+        c.refresh_from_db()
+        self.assertIsNotNone(c.locataire_id)
+        self.assertIn(f"locataires={c.locataire_id}", r["Location"])
+        # bail créé : plus proposé ; formulaire ouvert depuis la candidature : pas de bandeau
+        r = self.client.get(r["Location"])
+        self.assertNotIn("data-candidatures", r.content.decode())
+        b = Bail.objects.create(lot=lot, type="nu", date_debut=date(2027, 1, 1), loyer_hc=800, actif=True)
+        b.locataires.add(c.locataire)
+        r = self.client.get("/admin/patrimoine/bail/add/")
+        self.assertEqual(json.loads(r.context["adminform"].form.fields["lot"].widget.widget.attrs["data-candidatures"]), {})
+
+
+def reverse_creer(c):
+    from django.urls import reverse
+
+    return reverse("creer_bail_candidature", args=[c.pk])
+
+
+def donnees_formulaire(r):
+    """Données POST reprises du formulaire affiché (champs principaux + blocs)."""
+    form = r.context["adminform"].form
+    data = {}
+    for nom, champ in form.fields.items():
+        v = form.initial.get(nom, champ.initial)
+        if v is None:
+            continue
+        data[nom] = [x.pk if hasattr(x, "pk") else x for x in v] if isinstance(v, (list, tuple)) else (v() if callable(v) else v)
+    for fs in r.context["inline_admin_formsets"]:
+        mf = fs.formset.management_form
+        for k in mf.fields:
+            data[f"{mf.prefix}-{k}"] = mf.initial.get(k, 0)
+        for f in fs.formset.forms:
+            for nom in f.fields:
+                v = f.initial.get(nom)
+                if v not in (None, ""):
+                    data[f"{f.prefix}-{nom}"] = v
+    return data
+
+
+class LocataireGarantiMasqueTests(Base):
+    """« Locataire garanti » masqué avec un seul locataire : laissé vide, le garant est celui de ce locataire.
+    En colocation, il faut le choisir."""
+
+    def test_vide_avec_un_seul_locataire_puis_colocation(self):
+        from .models import Garant
+
+        lot = Lot.objects.create(bien=self.bien, designation="Apt 9h")
+        loc = Locataire.objects.create(nom="ILEKTI", prenom="Linda")
+        coloc = Locataire.objects.create(nom="ILEKTI", prenom="Nora")
+        Garant.objects.create(locataire=loc, nom="ILEKTI", prenom="Karim", lien="père", email="k@example.com", telephone="0699999999")
+        r = self.client.get(f"/admin/patrimoine/bail/add/?lot={lot.pk}&locataires={loc.pk}")
+        self.assertContains(r, "garant_locataire.js")
+        self.assertContains(r, 'data-locataire-garanti="1"')
+        data = donnees_formulaire(r)
+        data.pop("garants-0-locataire", None)
+        data.update({"lot": lot.pk, "type": "nu", "date_debut": "2027-01-01", "loyer_hc": "800", "charges": "0",
+                     "jour_echeance": "5", "depot_garantie": "800", "actif": "on", "garants-0-type_caution": "solidaire"})
+        # colocation sans choisir le locataire garanti : refusé
+        r2 = self.client.post("/admin/patrimoine/bail/add/", {**data, "locataires": [loc.pk, coloc.pk]})
+        self.assertFalse(Bail.objects.filter(lot=lot).exists())
+        self.assertContains(r2, "Choisissez le locataire dont ce garant se porte caution.")
+        # un seul locataire : le garant est le sien
+        self.client.post("/admin/patrimoine/bail/add/", {**data, "locataires": [loc.pk]})
+        b = Bail.objects.get(lot=lot)
+        self.assertEqual([(g.prenom, g.locataire_id) for g in b.garants.all()], [("Karim", loc.pk)])
