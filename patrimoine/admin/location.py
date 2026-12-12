@@ -26,6 +26,9 @@ from .. import fiches
 from .communs import LotsALouerMixin
 from .fiche import FicheMixin
 
+# Série officielle de l'indice de référence des loyers (IRL), lien raccourci de la rubrique « Révision annuelle et rappels »
+IRL_INSEE_URL = "https://www.insee.fr/fr/statistiques/serie/001515333"
+
 
 class GarantInline(admin.StackedInline):
     model = Garant
@@ -882,7 +885,10 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                          "description": "À remplir si le bien est en zone tendue ou soumis à l'encadrement des loyers (cases sur la fiche du bien). "
                                         "Loyer de référence : sur le site de la préfecture ou de la métropole (ex. Lyon : loyers.grandlyon.com)."}),
         ("Révision annuelle et rappels", {"fields": [("revision_annuelle", "rappel_revision"), ("irl_trimestre", "irl_valeur", "irl_date_parution"), "indice_reference", "date_derniere_revision", ("date_attestation_assurance", "rappel_assurance"),
-                                                     ("duree_annees", "rappel_conge_vente"), "echeance_conge"]}),
+                                                     ("duree_annees", "rappel_conge_vente"), "echeance_conge"],
+                                          "description": format_html(
+                                              '🔗 <a href="{}" target="_blank" rel="noopener">Voir l\'indice IRL sur insee.fr</a> '
+                                              "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
         ("Garants", {"fields": ["importer_garant"]}),
