@@ -64,7 +64,7 @@ class BibliothequeTests(Base):
     def test_notice_information_livree_avec_l_appli(self):
         notice = self.annexe["Notice d’information"]
         self.assertEqual(notice.fichier_fourni, "notice-information-bail.pdf")
-        self.assertIn("16 février 2023", notice.description)
+        self.assertIn("18 octobre 2026", notice.description)
         r = self.client.get(reverse("annexe_bail", args=[notice.pk]))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "application/pdf")

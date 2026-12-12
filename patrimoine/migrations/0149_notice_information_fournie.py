@@ -1,10 +1,10 @@
-"""Notice d'information (arrêté du 29 mai 2015 modifié par l'arrêté du 16 février 2023) livrée avec l'appli,
+"""Notice d'information (arrêté du 29 mai 2015 dans sa version modifiée par l'arrêté du 9 octobre 2026, en vigueur le 18 octobre 2026) livrée avec l'appli,
 comme les décrets 87-712 et 87-713 : le document annexe « Notice d'information » pointe vers ce fichier
 tant qu'aucun fichier n'a été choisi dans Paramètres › Documents annexes."""
 from django.db import migrations
 
 FICHIER = "notice-information-bail.pdf"
-DESCRIPTION = "Droits et obligations des locataires et des bailleurs (arrêté du 29 mai 2015 modifié le 16 février 2023)"
+DESCRIPTION = "Droits et obligations des locataires et des bailleurs (arrêté du 29 mai 2015, version en vigueur depuis le 18 octobre 2026)"
 
 
 def _notice(apps):
