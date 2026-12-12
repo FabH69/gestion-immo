@@ -85,9 +85,30 @@ class BailInline(admin.TabularInline):
         return euros_liste(obj.loyer_cc)
 
 
+class AssociesFormSet(forms.BaseInlineFormSet):
+    """Deux associés qui échangent leurs noms (ou un nom repris d'une ligne supprimée) : la contrainte « un nom par
+    propriétaire » bloquait l'enregistrement (erreur serveur). Les noms modifiés passent d'abord par un nom provisoire."""
+
+    def save(self, commit=True):
+        if commit:
+            renommes = [f.instance.pk for f in self.initial_forms
+                        if f.instance.pk and ("nom" in f.changed_data or self._should_delete_form(f))]
+            for pk in renommes:
+                Associe.objects.filter(pk=pk).update(nom=f"__provisoire_{pk}")
+        return super().save(commit)
+
+    def clean(self):
+        super().clean()
+        noms = [f.cleaned_data.get("nom", "").strip().lower() for f in self.forms
+                if f.cleaned_data and not self._should_delete_form(f) and f.cleaned_data.get("nom")]
+        if len(noms) != len(set(noms)):
+            raise forms.ValidationError("Deux associés portent le même nom : changez l'un des deux.")
+
+
 class AssocieInline(admin.TabularInline):
     """Associés de la SCI ou de la société : repris en liste dans la partie Banque (comptes, apports en compte courant)."""
     model = Associe
+    formset = AssociesFormSet
     extra = 1
     fields = ["nom", "parts"]
     verbose_name_plural = "associés (SCI, société) : proposés ensuite en liste dans la partie Banque"
