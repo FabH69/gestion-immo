@@ -135,3 +135,17 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
 .bq-table.recap-detail td { padding: 2px 6px; }
 .bq-table.recap-detail tr:not(.recap-ligne) td { padding-top: 8px; }
 .bq-table.recap-detail input[type="text"] { padding: 2px 6px; height: 26px; min-height: 0; line-height: 1.2; font-size: 13px; }
+/* En-tête du relevé : date de mise à jour près du solde, bouton Aide, menu « Réglages du compte » */
+.bq-maj { white-space: nowrap; }
+.bq-menu { position: relative; }
+.bq-menu > summary { list-style: none; cursor: pointer; }
+.bq-menu > summary::-webkit-details-marker { display: none; }
+.bq-menu-liste { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 260px; background: var(--body-bg); border: 1px solid var(--hairline-color);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 6px; display: flex; flex-direction: column; }
+.bq-menu-liste a, .bq-menu-liste button { display: block; text-align: left; padding: 8px 10px; border-radius: 7px; border: 0; background: none; font: inherit; font-size: 14px;
+  color: var(--body-fg); cursor: pointer; text-decoration: none; }
+.bq-menu-liste a:hover, .bq-menu-liste button:hover { background: var(--darkened-bg); }
+.bq-aide-texte p { margin: 0 0 10px; line-height: 1.5; }
+.bq-synchro-corps { padding-bottom: 14px; }
+.bq-synchro-corps > .bq-regle, .bq-synchro-corps form + .bq-regle { display: block; margin: 10px 0; }
+.bq-synchro-corps form { margin: 6px 0; }

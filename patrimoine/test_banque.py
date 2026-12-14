@@ -360,7 +360,7 @@ class RapprochementLoyersTests(Base):
         self.ligne("VIR JOHANNEL", "130")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier")
         self.assertContains(r, "Loyers 10/2026 + 11/2026")
-        self.assertContains(r, "Trésorerie (2072)")
+        self.assertNotContains(r, "Trésorerie (2072)")  # pastille de la règle fiscale retirée du relevé (demande du 2026-12-14)
 
     def _gafsaoui_termine(self):
         b = self._bail("T1 bis", "Gafsaoui", D("700"), D("70"), 1)
@@ -538,7 +538,7 @@ class JustificatifTests(Base):
         rapprochement.appliquer(l, self.proposer(l))
         r = self.client.get(f"{self.URL}?compte={self.compte.pk}&onglet=faites")
         self.assertContains(r, "Sans justificatif")
-        self.assertContains(r, "1 sortie sans justificatif")
+        self.assertNotContains(r, "1 sortie sans justificatif")  # plus de phrase en haut du relevé : la pastille de la ligne suffit
         self.assertContains(r, "📎 Joindre la pièce")
         self.joindre(l, self.pdf())
         f.refresh_from_db()
@@ -754,7 +754,7 @@ class RegleFiscaleTests(Base):
         self.assertEqual(fin["total_dettes"], D("300"))
         with mock.patch("django.utils.timezone.localdate", return_value=date(2027, 2, 1)):
             r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&annee=2026")
-        self.assertContains(r, "Au 31/12/2026")
+        self.assertNotContains(r, "Au 31/12/2026")  # bloc « à recevoir et à payer » retiré du relevé (demande du 2026-12-14)
 
 
 class PlusieursComptesTests(Base):

@@ -335,3 +335,39 @@ class HistoriqueDepuisJanvierTests(SynchroBase):
             r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
         self.assertContains(r, "Redonner l'accord")
         self.assertContains(r, "repris depuis le 1er janvier")
+
+
+class ReleveAllegeTests(SynchroBase):
+    """Relevé de banque allégé (2026-12-14) : synchro dans une fenêtre du menu « Réglages du compte », date de
+    dernière synchronisation près du solde, aide des formats en « ? », bouton Aide, textes et blocs retirés."""
+
+    def page(self):
+        return self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
+
+    def test_synchro_dans_une_fenetre_du_menu_reglages(self):
+        self.connecter()
+        r = self.page()
+        self.assertContains(r, '<dialog class="bq-fenetre bq-synchro" id="synchro"')
+        self.assertContains(r, 'data-fenetre="synchro"')
+        self.assertContains(r, "Réglages du compte ▾")
+        self.assertContains(r, 'value="synchroniser"')  # le bouton est toujours là, dans la fenêtre
+
+    def test_date_de_derniere_synchro_pres_du_solde(self):
+        s = self.connecter()
+        s.derniere_synchro = timezone.make_aware(timezone.datetime(2026, 12, 14, 9, 30))
+        s.save()
+        self.assertContains(self.page(), "🔄 Synchronisé le 14/12/2026 à 09:30")
+
+    def test_sans_synchro_date_du_dernier_import(self):
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", {"action": "importer", "fichier": SimpleUploadedFile(
+            "releve.csv", "Date;Libellé;Montant\n02/11/2026;VIR TEST;10,00\n".encode())})
+        r = self.page()
+        self.assertContains(r, f"Dernier import le {timezone.localdate():%d/%m/%Y}")
+        self.assertNotContains(r, "Derniers imports")
+
+    def test_textes_retires_et_aide(self):
+        r = self.page()
+        self.assertContains(r, 'id="aide-releve"')  # les consignes sont dans la fenêtre Aide
+        self.assertContains(r, '<span class="help">OFX (le plus fiable)')  # devient un « ? » à côté d'Importer
+        self.assertNotContains(r, '<p class="bq-intro">Importez')
+        self.assertNotContains(r, "à recevoir et à payer")
