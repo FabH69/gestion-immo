@@ -36,13 +36,13 @@
 {% if groupes %}<table class="bq-table recap-detail">
 <thead><tr><th>Mois</th><th class="m">Loyer HC dû</th><th class="m">Loyer HC</th><th class="m">Charges</th><th class="m">Rappel de loyer</th><th class="m">TOM</th><th class="m">Régul. charges</th><th class="m">Total encaissé</th><th>État</th></tr></thead>
 <tbody>{% for g in groupes %}<tr><td colspan="9"><b>{{ g.bail.lot }}</b> <small>{{ g.noms }}</small></td></tr>
-{% for l in g.lignes %}<tr class="recap-ligne">
+{% for l in g.lignes %}<tr class="recap-ligne" data-groupe="{{ forloop.parentloop.counter }}">
   <td>{{ l.e.periode|date:"F Y"|capfirst }}{% if l.e.est_regularisation %} · régularisation des charges{% endif %}</td>
   <td class="m">{{ l.du_hc|euros:2 }}</td>
   {% for suffixe, v in l.colonnes %}<td class="m"><input type="text" inputmode="decimal" name="{{ l.nom }}-{{ suffixe }}" value="{% if v %}{{ v|stringformat:'.2f' }}{% elif suffixe == 'hc' or suffixe == 'ch' %}0.00{% endif %}" size="7" style="text-align:right" data-col="{{ suffixe }}" aria-label="{{ suffixe }} {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>{% endfor %}
   <td class="m recap-total">{{ l.d.total|euros:2 }}</td>
   <td>{% for v, part in l.autres %}<small>Déjà réglé : {{ v.get_mode_display|lower }} du {{ v.date|date:"d/m/Y" }} ({{ part|euros:2 }})</small>{% endfor %}{% if l.autres and peut_modifier %}<label><input type="checkbox" name="remplacer-{{ l.e.pk }}" value="1"{% if l.acompte_probable %} checked{% endif %}> c'était l'acompte de l'agence</label>{% elif l.nouveau %}<span class="bq-etat gris">Créé à l'enregistrement</span>{% if l.historique is not None %} <small>suivi repris : {{ l.historique|euros:2 }}</small>{% endif %}{% elif l.impaye %}<span class="bq-etat rouge">Impayé</span>{% elif l.manque %}<span class="bq-etat orange">Partiel</span>{% else %}<span class="bq-etat bleu">Encaissé par l'agence</span>{% endif %}</td>
-</tr>{% endfor %}{% endfor %}</tbody>
+</tr>{% endfor %}{% if groupes|length > 1 %}<tr class="recap-sous-total" data-groupe="{{ forloop.counter }}"><td><b>Sous-total</b> <small>{{ g.noms }}</small></td><td class="m"></td>{% for suffixe in colonnes %}<td class="m" data-sous="{{ suffixe }}"></td>{% endfor %}<td class="m" data-sous="tout"></td><td></td></tr>{% endif %}{% endfor %}</tbody>
 <tfoot><tr><th>Total {{ annee }}</th><th></th>{% for suffixe in colonnes %}<th class="m" data-total="{{ suffixe }}"></th>{% endfor %}<th class="m" data-total="tout"></th><th></th></tr></tfoot></table>
 <script>
 (function () {
@@ -51,12 +51,17 @@
   function lire(i) { var v = parseFloat((i.value || "").replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? 0 : v; }
   function euros(v) { return v.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €"; }
   function calculer() {
-    var totaux = {tout: 0};
+    var totaux = {tout: 0}, sous = {};
     table.querySelectorAll("tr.recap-ligne").forEach(function (tr) {
-      var t = 0;
-      tr.querySelectorAll("input[data-col]").forEach(function (i) { var v = lire(i); t += v; totaux[i.dataset.col] = (totaux[i.dataset.col] || 0) + v; });
+      var t = 0, g = sous[tr.dataset.groupe] = sous[tr.dataset.groupe] || {tout: 0};
+      tr.querySelectorAll("input[data-col]").forEach(function (i) { var v = lire(i); t += v; totaux[i.dataset.col] = (totaux[i.dataset.col] || 0) + v; g[i.dataset.col] = (g[i.dataset.col] || 0) + v; });
       tr.querySelector(".recap-total").textContent = euros(t);
       totaux.tout += t;
+      g.tout += t;
+    });
+    table.querySelectorAll("tr.recap-sous-total").forEach(function (tr) {
+      var g = sous[tr.dataset.groupe] || {};
+      tr.querySelectorAll("[data-sous]").forEach(function (td) { td.textContent = euros(g[td.dataset.sous] || 0); });
     });
     table.querySelectorAll("[data-total]").forEach(function (th) { th.textContent = euros(totaux[th.dataset.total] || 0); });
   }

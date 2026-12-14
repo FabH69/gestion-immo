@@ -302,6 +302,16 @@ class RecapAgenceTests(Base):
         self.assertContains(r, "08/01/2026 (600,00 €) n&#x27;est pas compté en 2025")
         self.assertContains(r, "aucune facture de gestion")
 
+    def test_sous_totaux_si_plusieurs_locataires(self):
+        r = self.client.get(self.url)
+        self.assertNotContains(r, 'class="recap-sous-total"')  # un seul locataire : pas de sous-total
+        self._bail(self.bien, "Apt 3", "Petit", D("500"), D("20"))
+        for m in range(1, 13):
+            Echeance.generer_pour_mois(date(2025, m, 1))
+        r = self.client.get(self.url)
+        self.assertContains(r, 'class="recap-sous-total"', count=2)
+        self.assertContains(r, 'data-sous="tout"', count=2)
+
     def test_ecart_avec_les_acomptes_du_releve(self):
         for m in range(1, 13):
             l = self.ligne("VIR AG DU PARC", "600", date(2025, m, 20))

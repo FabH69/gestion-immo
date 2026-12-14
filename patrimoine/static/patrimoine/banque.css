@@ -134,6 +134,7 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
 /* Récap agence : saisie mois par mois, lignes serrées (12 mois × plusieurs locataires) */
 .bq-table.recap-detail td { padding: 2px 6px; }
 .bq-table.recap-detail tr:not(.recap-ligne) td { padding-top: 8px; }
+.bq-table.recap-detail tr.recap-sous-total td { padding: 4px 6px 6px; border-top: 1px solid var(--hairline-color); background: var(--darkened-bg); font-weight: 600; }
 .bq-table.recap-detail input[type="text"] { padding: 2px 6px; height: 26px; min-height: 0; line-height: 1.2; font-size: 13px; }
 /* En-tête du relevé : date de mise à jour près du solde, bouton Aide, menu « Réglages du compte » */
 .bq-maj { white-space: nowrap; }
