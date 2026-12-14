@@ -451,7 +451,8 @@ class BailForm(forms.ModelForm):
                 self.initial["annexes"] = [a.pk for a in DocumentAnnexe.objects.filter(actif=True, coche_par_defaut=True)]
         if "depot_garantie" in self.fields:
             self.fields["depot_garantie"].help_text = ("Maximum légal : 1 mois de loyer hors charges en location nue, 2 mois en meublé, "
-                                                       "aucun en bail mobilité. Calculé automatiquement à la saisie du loyer.")
+                                                       "aucun en bail mobilité, pas de plafond pour un garage loué seul. "
+                                                       "Calculé automatiquement à la saisie du loyer (ou du nombre de mois).")
 
     def clean(self):
         donnees = super().clean()
@@ -464,6 +465,8 @@ class BailForm(forms.ModelForm):
             self.add_error("reduction_fin", "La fin doit être après le début.")
         mois = mois_depot_maximum(donnees.get("type"))
         loyer, depot = donnees.get("loyer_initial") or donnees.get("loyer_hc"), donnees.get("depot_garantie")
+        if donnees.get("depot_mois") and loyer is not None:  # dépôt en nombre de mois : le montant suit le loyer à la signature
+            depot = donnees["depot_garantie"] = (loyer * donnees["depot_mois"]).quantize(Decimal("0.01"))
         if mois is not None and loyer is not None and depot is not None and depot > loyer * mois:
             maximum = loyer * mois
             self.add_error("depot_garantie", f"Le dépôt ne peut pas dépasser {maximum:.2f} € pour ce type de bail "
@@ -733,7 +736,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             _signaler_chevauchement(request, form.instance)
     onglets = [
         ("general", "Général", [None, "Clauses particulières"], []),
-        ("argent", "Argent", ["Conditions financières", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
+        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
         ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
@@ -866,7 +869,10 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         return super().changelist_view(request, extra_context)
     fieldsets = [
         (None, {"fields": [("lot", "type"), "locataires", ("date_debut", "date_fin"), "confirmer_occupation", "destination", ("actif", "signe_le")]}),
-        ("Conditions financières", {"fields": [("loyer_initial", "loyer_hc"), ("charges", "mode_charges"), ("depot_garantie", "etat_depot"), "jour_echeance", "paiement_a_echoir"]}),
+        ("Conditions financières", {"fields": [("loyer_initial", "loyer_hc"), ("charges", "mode_charges"), ("depot_mois", "depot_garantie", "etat_depot"), "jour_echeance", "paiement_a_echoir"]}),
+        ("Préavis (garage / parking)", {"classes": ["bail-garage"], "fields": [("preavis_bailleur_mois", "preavis_locataire_mois")],
+                                        "description": "Garage ou parking loué seul (Code civil, durée indéterminée) : délais de congé écrits "
+                                                       "dans le bail de garage. Les baux d'habitation suivent la loi de 1989."}),
         ("Réduction temporaire", {"classes": ["identite-lot"], "fields": [("reduction_montant", "reduction_debut", "reduction_fin")],
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
                                                  "commence ou finit en cours de mois). Les loyers non encore réglés sont recalculés à l'enregistrement."}),

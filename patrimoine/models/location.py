@@ -45,7 +45,7 @@ class Bail(models.Model):
         MOBILITE = "mobilite", "Bail mobilité"
         COMMERCIAL = "commercial", "Bail commercial (3-6-9)"
         PROFESSIONNEL = "professionnel", "Bail professionnel"
-        PARKING = "parking", "Location de parking"
+        PARKING = "parking", "Location de garage / parking (Code civil)"
 
     lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name="baux")
     locataires = models.ManyToManyField(Locataire, related_name="baux")
@@ -56,6 +56,16 @@ class Bail(models.Model):
     loyer_hc = models.DecimalField("loyer actuel hors charges (€)", max_digits=10, decimal_places=2, help_text="Mis à jour à chaque révision appliquée")
     charges = models.DecimalField("provision sur charges (€)", max_digits=10, decimal_places=2, default=0)
     depot_garantie = models.DecimalField("dépôt de garantie (€)", max_digits=10, decimal_places=2, default=0)
+    depot_mois = models.PositiveSmallIntegerField(
+        "dépôt de garantie en mois de loyer", null=True, blank=True,
+        help_text="Rempli : le dépôt est calculé tout seul (nombre de mois × loyer hors charges à la signature).")
+    # garage ou parking loué seul (Code civil, durée indéterminée) : délais de congé de chaque partie
+    preavis_bailleur_mois = models.PositiveSmallIntegerField(
+        "préavis du bailleur (mois)", default=1, null=True, blank=True,
+        help_text="Délai à respecter quand le bailleur donne congé. Écrit dans le bail de garage.")
+    preavis_locataire_mois = models.PositiveSmallIntegerField(
+        "préavis du locataire (mois)", default=2, null=True, blank=True,
+        help_text="Délai à respecter quand le locataire donne congé. Écrit dans le bail de garage.")
     type_garantie = models.CharField("type de garantie", max_length=10, blank=True, choices=TYPES_GARANTIE)
     detail_garantie = models.CharField(
         "précisions sur la garantie", max_length=200, blank=True,
