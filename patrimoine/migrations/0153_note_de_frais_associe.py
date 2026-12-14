@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0151_acte_caution_montant_engagement"),
+        ("patrimoine", "0152_attestation_pret_non_disponible"),
     ]
 
     operations = [
