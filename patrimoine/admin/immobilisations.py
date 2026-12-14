@@ -1,4 +1,6 @@
 """Fiche d'une immobilisation (une fiche par immobilisation) avec son plan d'amortissement."""
+from decimal import Decimal
+
 from django import forms
 from django.contrib import admin, messages
 from django.urls import reverse
@@ -9,10 +11,38 @@ from .. import amortissements
 from ..models import Bien, DeclarationFaite, Immobilisation, Lot, ReportAmortissements
 from .communs import euros_liste
 
-CHAMPS_DU_PLAN = ("valeur", "duree", "mise_en_service", "premiere_dotation", "annee_reprise", "amortissements_anterieurs", "date_sortie")
+CHAMPS_DU_PLAN = ("valeur", "duree", "mise_en_service", "premiere_dotation", "annee_reprise", "amortissements_anterieurs", "date_sortie",
+                  "dotations_texte")
+
+
+def texte_dotations(dotations):
+    """{"2026": "3568.68"} → « 2026 : 3568,68 » (une année par ligne)."""
+    return "\n".join(f"{a} : {str(m).replace('.', ',')}" for a, m in sorted((dotations or {}).items()))
+
+
+def lire_dotations(texte):
+    """« 2026 : 3 568,68 » (une année par ligne) → {"2026": "3568.68"} ; ValueError si une ligne est illisible."""
+    resultat = {}
+    for ligne in (texte or "").splitlines():
+        if not ligne.strip():
+            continue
+        annee, sep, montant = ligne.replace("=", ":").partition(":")
+        montant = montant.replace("\u202f", "").replace("\xa0", "").replace(" ", "").replace("€", "").replace(",", ".")
+        try:
+            if not sep or len(annee.strip()) != 4:
+                raise ValueError
+            resultat[str(int(annee))] = str(Decimal(montant).quantize(Decimal("0.01")))
+        except (ValueError, ArithmeticError):
+            raise ValueError(f"Ligne illisible : « {ligne.strip()} » (attendu par exemple « 2026 : 3568,68 »)")
+    return resultat
 
 
 class ImmobilisationForm(forms.ModelForm):
+    dotations_texte = forms.CharField(
+        label="dotations du comptable", required=False, widget=forms.Textarea(attrs={"rows": 2, "placeholder": "2026 : 3568,68"}),
+        help_text="Seulement pour coller au tableau du comptable quand son logiciel calcule autrement (une année par ligne, "
+                  "ex. « 2026 : 3568,68 »). Le dernier exercice du plan absorbe la différence. Vide : l'appli calcule.")
+
     class Meta:
         model = Immobilisation
         fields = "__all__"
@@ -29,6 +59,18 @@ class ImmobilisationForm(forms.ModelForm):
             self.fields["lot"].label_from_instance = lambda l: f"{l.bien.nom} – {l.designation}"
         if "piece" in self.fields:
             self.fields["piece"].widget = forms.HiddenInput()
+        if self.instance and self.instance.pk:
+            self.initial.setdefault("dotations_texte", texte_dotations(self.instance.dotations_comptable))
+
+    def clean_dotations_texte(self):
+        try:
+            return lire_dotations(self.cleaned_data.get("dotations_texte"))
+        except ValueError as e:
+            raise forms.ValidationError(str(e))
+
+    def save(self, commit=True):
+        self.instance.dotations_comptable = self.cleaned_data.get("dotations_texte") or {}
+        return super().save(commit)
 
     def clean(self):
         d = super().clean()
@@ -59,7 +101,7 @@ class ImmobilisationAdmin(admin.ModelAdmin):
     fieldsets = [
         ("Identification", {"fields": ["designation", ("bien", "lot"), ("categorie", "numero"), "origine", "piece"]}),
         ("Acquisition", {"fields": [("fournisseur", "date_achat"), ("valeur", "mise_en_service"), "garantie_jusqua"]}),
-        ("Amortissement", {"fields": ["duree", "premiere_dotation", ("annee_reprise", "amortissements_anterieurs")],
+        ("Amortissement", {"fields": ["duree", "premiere_dotation", ("annee_reprise", "amortissements_anterieurs"), "dotations_texte"],
                            "description": "Linéaire, au prorata la première année (année de 360 jours). Reprise : laissez vide si l'appli "
                                           "doit tout calculer depuis la mise en service ; sinon indiquez la première année calculée "
                                           "par l'appli et le cumul du comptable au 31/12 de l'année d'avant."}),

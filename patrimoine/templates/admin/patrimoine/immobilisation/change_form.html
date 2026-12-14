@@ -44,19 +44,26 @@
   // Plan recalculé dès qu'on change la valeur, la durée, les dates ou la reprise (même calcul que patrimoine/amortissements.py :
   // linéaire, prorata sur 360 jours la 1re année et l'année de sortie, 1re dotation du comptable si elle est remplie).
   var corps = document.getElementById("plan-lignes"), courante = {{ annee_courante|default:"null" }};
-  var champs = ["valeur", "duree", "mise_en_service", "premiere_dotation", "annee_reprise", "amortissements_anterieurs", "date_sortie"];
+  var champs = ["valeur", "duree", "mise_en_service", "premiere_dotation", "annee_reprise", "amortissements_anterieurs", "date_sortie", "dotations_texte"];
   function el(n) { return document.getElementById("id_" + n); }
   function cents(v) { v = (v || "").replace(/\s/g, "").replace(",", "."); return v === "" || isNaN(v) ? null : Math.round(parseFloat(v) * 100); }
   function jour(v) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v || ""); return m ? {a: +m[1], m: +m[2], j: +m[3]} : null; }
   function j360(d) { return (d.m - 1) * 30 + Math.min(d.j, 30) - 1; }
   function arrondi(x) { return Math.floor(x + 0.5 + 1e-9); }
   function eur(c) { return (c / 100).toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €"; }
+  function imposees() {  // « 2026 : 3568,68 » → {2026: 356868} (dotations recopiées du tableau du comptable)
+    var r = {}, t = el("dotations_texte");
+    (t ? t.value : "").split("\n").forEach(function (l) {
+      var m = /^\s*(\d{4})\s*[:=]\s*(.+)$/.exec(l); if (m) { var c = cents(m[2].replace(/[€\u202f\u00a0]/g, "")); if (c !== null) r[+m[1]] = c; }
+    });
+    return r;
+  }
   function plan() {
     var valeur = cents(el("valeur") && el("valeur").value), d = parseInt(duree.value, 10), debut = jour(el("mise_en_service").value);
     if (!valeur || !d || !debut) return [];
     var annuel = arrondi(valeur / d), premiere = cents(el("premiere_dotation") && el("premiere_dotation").value);
     var reprise = parseInt(el("annee_reprise") && el("annee_reprise").value, 10), fin = jour(el("date_sortie") && el("date_sortie").value);
-    var lignes = [], cumul = 0, annee = debut.a;
+    var lignes = [], cumul = 0, annee = debut.a, imp = imposees();
     if (reprise && reprise > debut.a) {
       cumul = Math.min(cents(el("amortissements_anterieurs").value) || 0, valeur);
       lignes.push({annee: reprise - 1, cumul: cumul, reprise: true}); annee = reprise;
@@ -64,6 +71,7 @@
     while (cumul < valeur && (!fin || annee <= fin.a) && annee < debut.a + d + 2) {
       var dot = annuel;
       if (annee === debut.a) { dot = annuel * (360 - j360(debut)) / 360; if (premiere !== null && !(fin && annee === fin.a)) dot = premiere; }
+      if (imp[annee] !== undefined && !(fin && annee === fin.a)) dot = imp[annee];
       if (fin && annee === fin.a) dot = annuel * Math.max(j360(fin) + 1 - (annee === debut.a ? j360(debut) : 0), 0) / 360;
       dot = Math.min(arrondi(dot), valeur - cumul); cumul += dot;
       lignes.push({annee: annee, dotation: dot, cumul: cumul}); annee += 1;
