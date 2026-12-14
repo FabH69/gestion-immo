@@ -878,6 +878,11 @@ def comptes_courants(request, proprietaire):
     else:
         an = next((a for a in annees if a == annee_fiscale(request)), None)
     associe = request.GET.get("associe") or None
+    if request.method == "POST" and request.POST.get("action") == "changer_associe":
+        if droits.niveau(request.user, "loyers") != droits.MODIFICATION:
+            raise Http404
+        _changer_associe(request, titulaire)
+        return redirect(request.get_full_path())
     comptes = rapprochement.detail_comptes_courants(titulaire, associe, an)
     if request.GET.get("format") == "csv":
         reponse = HttpResponse(content_type="text/csv; charset=utf-8")
@@ -891,15 +896,56 @@ def comptes_courants(request, proprietaire):
             if an:
                 w.writerow([c["associe"], f"01/01/{an}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
             for m in c["mouvements"]:
-                l = m["ligne"]
-                w.writerow([c["associe"], f"{l.date:%d/%m/%Y}", l.libelle, l.compte.nom, fr(m["apport"]), fr(m["remboursement"]), fr(m["solde"])])
+                w.writerow([c["associe"], f"{m['date']:%d/%m/%Y}", m["libelle"], m["compte"], fr(m["apport"]), fr(m["remboursement"]), fr(m["solde"])])
         return reponse
     compte = CompteBancaire.objects.filter(proprietaire=titulaire, actif=True).first()
+    noms = list(titulaire.associes.values_list("nom", flat=True))
     return render(request, "patrimoine/comptes_courants.html", {
+        "noms_associes": noms, "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION,
         **admin.site.each_context(request), "title": f"Comptes courants d'associés – {titulaire}", "titulaire": titulaire,
         "comptes": comptes, "annees": annees, "an": an, "associe": associe, "compte": compte,
         "associes": [c["associe"] for c in rapprochement.detail_comptes_courants(titulaire)],
     })
+
+
+def _changer_associe(request, titulaire):
+    """Lignes cochées du détail des comptes courants : passées au compte courant d'un autre associé (erreur d'associé).
+    Lignes du relevé (« ligne:pk ») et notes de frais (« note:pk ») ; rien dans une année verrouillée."""
+    nouveau = (request.POST.get("nouvel_associe") or "").strip()
+    if not titulaire.associes.filter(nom=nouveau).exists():
+        messages.error(request, "Choisissez l'associé à mettre sur les lignes cochées.")
+        return
+    lignes, notes = [], []
+    for v in request.POST.getlist("mouvement"):
+        genre, _, pk = v.partition(":")
+        if pk.isdigit():
+            (lignes if genre == "ligne" else notes if genre == "note" else []).append(int(pk))
+    if not lignes and not notes:
+        messages.error(request, "Cochez au moins une ligne.")
+        return
+    faits, refus = 0, []
+    for l in LigneReleve.objects.filter(pk__in=lignes, compte__proprietaire=titulaire, nature="tresorerie").select_related("compte"):
+        if l.date.year in ExerciceBancaire.annees_verrouillees(l.compte_id):
+            refus.append(f"{l.date:%d/%m/%Y} {l.libelle[:40]} (saisie {l.date.year} du compte {l.compte.nom} verrouillée)")
+            continue
+        if l.associe != nouveau:
+            l.associe = nouveau
+            l.save(update_fields=["associe"])
+            faits += 1
+    for p in PieceComptable.objects.filter(pk__in=notes, bien__proprietaire=titulaire).exclude(payee_par_associe=""):
+        if p.est_verrouillee():
+            refus.append(f"note de frais {p.fournisseur or p.libelle} ({p.motif_verrou()})")
+            continue
+        if p.payee_par_associe != nouveau:
+            p.payee_par_associe = nouveau
+            p.save(update_fields=["payee_par_associe"])
+            faits += 1
+    if faits:
+        messages.success(request, f"{faits} ligne{'s' if faits > 1 else ''} passée{'s' if faits > 1 else ''} au compte courant de {nouveau}.")
+    elif not refus:
+        messages.info(request, f"Les lignes cochées étaient déjà au nom de {nouveau}.")
+    if refus:
+        messages.error(request, "Non modifiée(s) : " + " ; ".join(refus) + ".")
 
 
 @staff_member_required

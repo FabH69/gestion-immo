@@ -4,11 +4,21 @@
 <style>
   .cc-report td { color: var(--body-quiet-color); font-style: italic; }
   .cc-total td { font-weight: 700; border-top: 2px solid var(--hairline-color); }
-  @media print { #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
+  .cc-coche { width: 28px; text-align: center; }
+  .cc-note { font-size: 12px; padding: 1px 7px; border-radius: 9px; background: var(--darkened-bg); color: var(--body-quiet-color); white-space: nowrap; }
+  #cc-fenetre { position: fixed; z-index: 999; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--body-bg, #fff); color: var(--body-fg); border: 1px solid var(--border-color, #ccc);
+    border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 12px 16px; }
+  #cc-fenetre[hidden] { display: none; }
+  #cc-fenetre b { margin-right: 4px; }
+  #cc-fenetre .button { cursor: pointer; height: auto; padding: 8px 14px; border-radius: 10px; font-weight: 600; }
+  #cc-fenetre .principal { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
+  @media (max-width: 767px) { #cc-fenetre { bottom: 10px; width: calc(100vw - 20px); } }
+  @media print { #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
 {% block content %}
-<p class="bq-intro">Apports et remboursements validés sur les relevés de banque de {{ titulaire }}, avec le solde cumulé : ce que la société doit à chaque associé. Jamais une recette ni une charge.</p>
+<p class="bq-intro">Apports et remboursements validés sur les relevés de banque de {{ titulaire }}, et notes de frais (dépenses payées par un associé avec sa carte ou son compte personnel), avec le solde cumulé : ce que la société doit à chaque associé.{% if peut_modifier and noms_associes %} Cochez des lignes pour les passer au nom d'un autre associé.{% endif %}</p>
 <form method="get" class="bq-barre">
   <label>Associé <select name="associe" onchange="this.form.submit()"><option value="">tous</option>{% for a in associes %}<option value="{{ a }}"{% if a == associe %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
   <label>Année <select name="an" onchange="this.form.submit()"><option value="">toutes</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
@@ -16,13 +26,45 @@
   <a class="button" href="?{% if associe %}associe={{ associe|urlencode }}&{% endif %}{% if an %}an={{ an }}&{% endif %}format=csv">Exporter (CSV Excel)</a>
   <button type="button" class="button" onclick="window.print()">Imprimer / PDF</button>
 </form>
+
+<form method="post" id="cc-form">{% csrf_token %}<input type="hidden" name="action" value="changer_associe">
 {% for c in comptes %}
 <div class="bq-carte"><h2>{{ c.associe }}{% if an %} – {{ an }}{% endif %}</h2>
-<table class="bq-table"><thead><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
-{% if an %}<tr class="cc-report"><td>01/01/{{ an }}</td><td colspan="4">Solde au 1er janvier</td><td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
-{% for m in c.mouvements %}<tr><td>{{ m.ligne.date|date:"d/m/Y" }}</td><td><a href="{% url 'releve_banque' %}?compte={{ m.ligne.compte_id }}&onglet=faites&an={{ m.ligne.date.year }}#ligne-{{ m.ligne.pk }}">{{ m.ligne.libelle }}</a></td><td>{{ m.ligne.compte.nom }}</td>
+<table class="bq-table"><thead><tr>{% if peut_modifier and noms_associes %}<th class="cc-coche"><input type="checkbox" class="cc-tout" title="Tout cocher" aria-label="Tout cocher"></th>{% endif %}<th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
+{% if an %}<tr class="cc-report">{% if peut_modifier and noms_associes %}<td class="cc-coche"></td>{% endif %}<td>01/01/{{ an }}</td><td colspan="4">Solde au 1er janvier</td><td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
+{% for m in c.mouvements %}<tr>{% if peut_modifier and noms_associes %}<td class="cc-coche"><input type="checkbox" name="mouvement" value="{{ m.type }}:{{ m.pk }}" aria-label="Cocher"></td>{% endif %}<td>{{ m.date|date:"d/m/Y" }}</td><td><a href="{{ m.url }}{% if m.type == 'note' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{{ m.libelle }}</a></td><td>{% if m.type == 'note' %}<span class="cc-note">{{ m.compte }}</span>{% else %}{{ m.compte }}{% endif %}</td>
   <td class="m">{% if m.apport %}{{ m.apport|euros:2 }}{% endif %}</td><td class="m">{% if m.remboursement %}{{ m.remboursement|euros:2 }}{% endif %}</td><td class="m">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
-<tr class="cc-total"><td colspan="3">{% if an %}Total {{ an }} et solde au 31/12/{{ an }}{% else %}Total et solde à ce jour{% endif %}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m">{{ c.solde|euros:2 }}</td></tr>
+<tr class="cc-total"><td colspan="{% if peut_modifier and noms_associes %}4{% else %}3{% endif %}">{% if an %}Total {{ an }} et solde au 31/12/{{ an }}{% else %}Total et solde à ce jour{% endif %}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m">{{ c.solde|euros:2 }}</td></tr>
 </tbody></table></div>
 {% empty %}<div class="bq-carte"><p>Aucun apport ni remboursement d'associé{% if an %} en {{ an }}{% endif %}.</p></div>{% endfor %}
+{% if peut_modifier and noms_associes %}
+<div id="cc-fenetre" role="dialog" aria-label="Lignes cochées" hidden>
+  <b class="cc-compte"></b>
+  <label>Passer au compte courant de <select name="nouvel_associe" required><option value="">choisir…</option>{% for n in noms_associes %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select></label>
+  <button type="submit" class="button principal">Changer l'associé</button>
+  <button type="button" class="button cc-annuler">Annuler</button>
+</div>
+<script>
+(function () {
+  var form = document.getElementById("cc-form"), fenetre = document.getElementById("cc-fenetre");
+  function maj() {
+    var n = form.querySelectorAll("input[name=mouvement]:checked").length;
+    fenetre.hidden = !n;
+    fenetre.querySelector(".cc-compte").textContent = n + " ligne" + (n > 1 ? "s" : "") + " cochée" + (n > 1 ? "s" : "");
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.classList.contains("cc-tout")) {
+      e.target.closest("table").querySelectorAll("input[name=mouvement]").forEach(function (c) { c.checked = e.target.checked; });
+    }
+    maj();
+  });
+  fenetre.querySelector(".cc-annuler").addEventListener("click", function () {
+    form.querySelectorAll("input[type=checkbox]").forEach(function (c) { c.checked = false; });
+    maj();
+  });
+})();
+</script>
+{% endif %}
+</form>
+
 {% endblock %}

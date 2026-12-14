@@ -692,6 +692,12 @@ class PieceComptable(models.Model):
     fichier = models.FileField("facture (PDF, photo ou XML)", upload_to=_chemin_facture, storage=stockage_prive, blank=True,
                                validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "heic", "xml"])])
     notes = models.TextField(blank=True)
+    # note de frais : dépense payée par un associé (carte bancaire perso…) ; la société lui doit le montant, porté à son
+    # compte courant (455) ; la facture est payée à sa date, sans ligne au relevé de la société
+    payee_par_associe = models.CharField(
+        "payée par l'associé (note de frais)", max_length=120, blank=True,
+        help_text="Dépense payée avec la carte ou le compte personnel d'un associé : elle compte en charge à sa date de "
+                  "paiement et le montant passe au crédit de son compte courant d'associé (la société le lui doit)")
     charge_confirmee = models.BooleanField("c'est bien une charge (pas une immobilisation)", default=False,
                                            help_text="Plus de 500 € mais réparation ou entretien : plus d'alerte « à amortir ? »")
     recurrence = models.ForeignKey("DepenseRecurrente", null=True, blank=True, on_delete=models.SET_NULL, related_name="pieces",
