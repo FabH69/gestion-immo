@@ -196,6 +196,7 @@ class ModeleDocument(models.Model):
     class Type(models.TextChoices):
         BAIL_NU = "bail_nu", "Bail de location nue"
         BAIL_MEUBLE = "bail_meuble", "Bail de location meublée"
+        BAIL_GARAGE = "bail_garage", "Bail de garage / parking"
         CAUTION = "caution", "Acte de cautionnement"
         EDL = "edl", "État des lieux (entrée / sortie)"
         INVENTAIRE = "inventaire", "Inventaire du mobilier"
@@ -212,7 +213,7 @@ class ModeleDocument(models.Model):
     notes = models.TextField(blank=True)
     modifie_le = models.DateTimeField("modifié le", auto_now=True)
 
-    TYPES_BAIL = {"bail_nu": ["nu"], "bail_meuble": ["meuble", "etudiant", "mobilite"], "inventaire": ["meuble", "etudiant", "mobilite"]}
+    TYPES_BAIL = {"bail_nu": ["nu"], "bail_meuble": ["meuble", "etudiant", "mobilite"], "bail_garage": ["parking"], "inventaire": ["meuble", "etudiant", "mobilite"]}
 
     class Meta:
         verbose_name = "modèle de location"
@@ -261,6 +262,8 @@ class DocumentAnnexe(models.Model):
         return self.nom
 
     def convient(self, bail):
+        if bail.type in ("parking", "commercial", "professionnel"):  # pas un bail d'habitation
+            return False
         if self.types_bail == self.Types.NU:
             return bail.type == "nu"
         if self.types_bail == self.Types.MEUBLE:
