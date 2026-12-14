@@ -296,3 +296,15 @@ class DupliquerRegleTests(_Base):
         self.assertEqual(r.status_code, 302)
         self.assertEqual(RegleRapprochement.objects.get(pk=self.regle.pk).montant, D("-32.10"))
         self.assertTrue(RegleRapprochement.objects.filter(motif="ACM", montant=D("-28.00"), action=A.IGNORER).exists())
+
+    def test_dupliquer_reste_sur_la_fiche_et_vise_la_copie(self):
+        d = self.donnees(**{"regles-1-dupliquer": "on"})
+        d["_continue"] = "1"
+        r = self.client.post(self.url, d)
+        copie = RegleRapprochement.objects.filter(motif="ACM").order_by("-pk").first()
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r["Location"].endswith(f"#regle-{copie.pk}"))
+
+    def test_bloc_notes_retire_de_la_fiche(self):
+        r = self.client.get(self.url)
+        self.assertNotContains(r, 'name="notes"')
