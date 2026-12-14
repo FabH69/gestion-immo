@@ -279,6 +279,29 @@ class RecapAgenceTests(Base):
         r = self.poster(charges=[("honoraires", "Gestion", "6", "720")], acomptes="7200", solde_annonce="1100")  # calculé : 9 000 − 720 − 7 200 = 1 080
         self.assertContains(r, "Écart de 20,00 €")
 
+    def test_ecart_explique_par_l_acompte_de_janvier(self):
+        # janvier 2025 : solde 2024 de 359,14 € compté comme acompte, puis 11 acomptes de 600 €
+        def acompte(montant, jour):
+            l = self.ligne("VIR AG DU PARC", montant, jour)
+            LigneReleve.objects.filter(pk=l.pk).update(nature="agence", agence=self.agence, statut=LigneReleve.Statut.RAPPROCHEE)
+        acompte("359.14", date(2025, 1, 12))
+        for m in range(2, 13):
+            acompte("600", date(2025, m, 20))
+        # agence : 9 000 − 720 − 6 600 = 1 680 ; appli : 9 000 − 720 − 6 959,14 = 1 320,86
+        r = self.poster(charges=[("honoraires", "Gestion", "6", "720")], solde_annonce="1680")
+        self.assertContains(r, "Écart de 359,14 €")
+        self.assertContains(r, "Origine trouvée")
+        self.assertContains(r, "virement de l&#x27;agence du 12/01/2025 (359,14 €)")
+        self.assertContains(r, "(repris du relevé de banque) =")
+
+    def test_ecart_pistes_sans_correspondance_exacte(self):
+        acompte = self.ligne("VIR AG DU PARC", "600", date(2026, 1, 8))
+        LigneReleve.objects.filter(pk=acompte.pk).update(nature="agence", agence=self.agence, statut=LigneReleve.Statut.RAPPROCHEE)
+        r = self.poster(solde_annonce="1000")
+        self.assertContains(r, "Pistes à vérifier")
+        self.assertContains(r, "08/01/2026 (600,00 €) n&#x27;est pas compté en 2025")
+        self.assertContains(r, "aucune facture de gestion")
+
     def test_ecart_avec_les_acomptes_du_releve(self):
         for m in range(1, 13):
             l = self.ligne("VIR AG DU PARC", "600", date(2025, m, 20))
