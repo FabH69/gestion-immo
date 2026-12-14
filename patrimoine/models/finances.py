@@ -312,7 +312,7 @@ class Pret(models.Model):
     def montants_declares(self, annee):
         """Intérêts et assurance à déclarer pour l'année : l'attestation de la banque si elle est saisie, sinon l'échéancier.
         Renvoie aussi la source : "attestation", "banque" (tableau importé) ou "estimation" (échéancier calculé)."""
-        attestation = self.attestations.filter(annee=annee).first() if self.pk else None
+        attestation = self.attestations.filter(annee=annee, non_disponible=False).first() if self.pk else None
         if attestation:
             return {"interets": attestation.interets, "assurance": attestation.assurance, "source": "attestation"}
         cumul = self.cumul_annee(annee)
@@ -374,12 +374,16 @@ class LigneEcheancier(models.Model):
 
 class AttestationPret(models.Model):
     """Montants de l'attestation fiscale annuelle de la banque : ils remplacent l'échéancier pour la déclaration de l'année
-    (2044, annexe 2072), quand l'assurance réellement prélevée diffère du tableau d'amortissement."""
+    (2044, annexe 2072), quand l'assurance réellement prélevée diffère du tableau d'amortissement.
+    « Non disponible » : la banque n'a pas fourni d'attestation ; l'année est validée et l'échéancier sert à la déclaration."""
 
     pret = models.ForeignKey(Pret, on_delete=models.CASCADE, related_name="attestations", verbose_name="prêt")
     annee = models.PositiveSmallIntegerField("année")
-    interets = models.DecimalField("intérêts (€)", max_digits=10, decimal_places=2)
+    interets = models.DecimalField("intérêts (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     assurance = models.DecimalField("assurance et frais (€)", max_digits=10, decimal_places=2, default=0)
+    non_disponible = models.BooleanField("non disponible", default=False,
+                                         help_text="Pas d'attestation de la banque : l'année est validée et les montants "
+                                                   "de l'échéancier sont repris.")
 
     class Meta:
         verbose_name = "attestation annuelle de la banque"
@@ -399,8 +403,13 @@ class AttestationPret(models.Model):
         from django.core.exceptions import ValidationError
 
         super().clean()
+        if self.non_disponible:
+            self.interets, self.assurance = None, 0
+        elif self.interets is None:
+            raise ValidationError({"interets": "Saisissez les intérêts de l'attestation, ou cochez « Non disponible »."})
         avant = AttestationPret.objects.filter(pk=self.pk).first() if self.pk else None
-        if avant and (avant.annee, avant.interets, avant.assurance) == (self.annee, self.interets, self.assurance):
+        if avant and (avant.annee, avant.interets, avant.assurance, avant.non_disponible) == \
+                (self.annee, self.interets, self.assurance, self.non_disponible):
             return  # rien ne change
         for a in (avant, self):
             d = a.declaration_qui_verrouille() if a else None
