@@ -870,9 +870,16 @@ def _recoder_regle(request, regle):
 
 
 class RegleInlineForm(RegleRapprochementForm):
-    """Sur la fiche du compte : case « Dupliquer » à côté de « Supprimer » (copie créée à l'enregistrement)."""
+    """Sur la fiche du compte : case « Dupliquer » à côté de « Supprimer ». Cochée, regles.js demande confirmation puis
+    enregistre la fiche : la copie est créée juste sous l'originale."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["montant"].widget.attrs["placeholder"] = "ex. -18,40"
+        self.fields["annee"].widget.attrs["placeholder"] = "ex. 2025"
+
     dupliquer = forms.BooleanField(
-        label="dupliquer", required=False,
+        label="dupliquer", required=False, widget=forms.CheckboxInput(attrs={"class": "regle-dupliquer"}),
         help_text="À l'enregistrement, une copie de la règle (mêmes champs, catégorie et bien compris) est ajoutée juste "
                   "en dessous, pour la modifier.")
 
@@ -886,7 +893,8 @@ def _dupliquer_regles(request, formset):
         copie = RegleRapprochement.objects.get(pk=f.instance.pk)
         copie.pk = None
         copie.save()
-        messages.success(request, f"Règle « {copie.motif} » dupliquée : la copie est juste en dessous, modifiez-la.")
+        request.regle_dupliquee = copie.pk
+        messages.success(request, f"Règle « {copie.motif} » dupliquée : la copie (surlignée) est juste en dessous, modifiez-la.")
 
 
 class RegleRapprochementInline(admin.TabularInline):
@@ -897,8 +905,8 @@ class RegleRapprochementInline(admin.TabularInline):
     fields = ["motif", "montant", "annee", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur",
               "dupliquer"]
 
-    def get_queryset(self, request):  # une copie (même libellé) juste sous l'originale
-        return super().get_queryset(request).order_by("motif", "pk")
+    def get_queryset(self, request):  # une copie (mêmes libellé, montant, année) juste sous l'originale
+        return super().get_queryset(request).order_by("motif", "montant", "annee", "pk")
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
     class Media:
@@ -1026,7 +1034,7 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
     list_filter = ["mode", "proprietaire"]
     fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "validation_auto", "associes", "solde_initial", "date_solde_initial",
-              "regle_fiscale_detail", "actif", "notes"]
+              "regle_fiscale_detail", "actif"]
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
 
@@ -1037,6 +1045,14 @@ class CompteBancaireAdmin(admin.ModelAdmin):
                 if f.instance.pk and f.has_changed() and {"rubrique", "bien"} & set(f.changed_data):
                     _recoder_regle(request, f.instance)
             _dupliquer_regles(request, formset)
+
+    def response_change(self, request, obj):
+        """Après « Dupliquer » : on reste sur la fiche, positionné sur la copie (regles.js la met en évidence)."""
+        reponse = super().response_change(request, obj)
+        copie = getattr(request, "regle_dupliquee", None)
+        if copie and "_continue" in request.POST and reponse.status_code == 302:
+            reponse["Location"] = reponse["Location"].split("#")[0] + f"#regle-{copie}"
+        return reponse
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("proprietaire").prefetch_related("biens")
