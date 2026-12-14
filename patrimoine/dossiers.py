@@ -238,7 +238,7 @@ def reste_a_faire(carte, annee, comptes=None, sans_justificatif=None, aujourdhui
     if annee < aujourdhui.year and not carte.get("declaree"):
         emprunts = next((e for e in carte["etapes"] if e["libelle"] == "Emprunts"), None)
         if emprunts and emprunts["etat"] == "ko":
-            items.append({"texte": emprunts["texte"], "url": emprunts["url"] + "?next=" + reverse("compta_accueil"), "bloquant": True})
+            items.append({"texte": emprunts["texte"], "url": emprunts["url"] + ("&" if "?" in emprunts["url"] else "?") + "next=" + reverse("compta_accueil"), "bloquant": True})
         for c in comptes or []:
             s = getattr(c, "controle", None)
             if s is not None and not s.verrouille and s.etat[0] != "ok":

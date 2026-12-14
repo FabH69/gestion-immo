@@ -93,7 +93,7 @@ def carte(formulaire, proprietaire, titre, sous_titre, cerfa, annee, acces=None)
         {"libelle": "Emprunts", "etat": "ko" if manquantes else "ok",
          "texte": (f"{len(manquantes)} attestation{'s' if len(manquantes) > 1 else ''} manquante{'s' if len(manquantes) > 1 else ''}"
                    if manquantes else "Attestations reçues" if prets else "Aucun prêt"),
-         "url": reverse("admin:patrimoine_pret_change", args=[manquantes[0].pk]) if manquantes else ""},
+         "url": reverse("admin:patrimoine_pret_change", args=[manquantes[0].pk]) + f"?attestation={annee}" if manquantes else ""},
     ]
     if formulaire in ("2031", "societe") and (acces is None or acces.get("etats")):
         from . import amortissements

@@ -232,7 +232,8 @@ def archive(dossier, annee, comptes=None):
         att = AttestationPret.objects.filter(pret__bien__in=dossiers.biens(dossier), annee=annee).select_related("pret", "pret__bien")
         z.writestr("attestations_emprunt.csv", _csv([["Prêt", "Bien", "Année", "Intérêts", "Assurance et frais"]]
                                                     + [[str(a.pret), a.pret.bien.nom if a.pret.bien_id else "", a.annee,
-                                                        _montant(a.interets), _montant(a.assurance)] for a in att]))
+                                                        "Non disponible" if a.non_disponible else _montant(a.interets),
+                                                        "" if a.non_disponible else _montant(a.assurance)] for a in att]))
         nb_lignes = 0
         if comptes:
             rel = [["Compte", "Date", "Libellé", "Montant", "Statut", "Rapprochée avec"]]
