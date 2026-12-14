@@ -190,7 +190,8 @@ def _depenses(biens, du, au):
             if jour > du and jour not in payees:
                 res.append((jour, f"{d.libelle or d.fournisseur} · {d.bien}", d.fournisseur, "depense", -d.montant))
                 vues.add((d.pk, jour))
-    factures = (PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__gt=0, lignes_releve__isnull=True)
+    factures = (PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__gt=0, lignes_releve__isnull=True,
+                                              payee_par_associe="")  # note de frais : déjà payée par l'associé
                 .filter(Q(date_paiement__gt=du, date_paiement__lte=au) | Q(date_paiement__isnull=True, date__gt=du, date__lte=au))
                 .select_related("bien").distinct())
     for p in factures:

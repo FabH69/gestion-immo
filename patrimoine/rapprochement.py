@@ -112,8 +112,8 @@ class Contexte:
         for v in self.versements + self.versements_relies:
             v.bail = par_pk[v.bail_id]  # le même objet que dans self.baux : noms et loyers non soldés déjà chargés
         pieces_reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
-        self.pieces = list(PieceComptable.objects.filter(bien__in=biens, montant__isnull=False, piece_mere=None)
-                           .exclude(pk__in=pieces_reliees).select_related("bien"))
+        self.pieces = list(PieceComptable.objects.filter(bien__in=biens, montant__isnull=False, piece_mere=None, payee_par_associe="")
+                           .exclude(pk__in=pieces_reliees).select_related("bien"))  # note de frais : payée par l'associé, pas par la banque
         # facture répartie (Scinder, conciergerie) : payée en un seul virement, on la cherche à son total
         soeurs = {}
         for x in self.pieces:
@@ -1215,7 +1215,7 @@ def depense_deja_saisie(bien, montant, jour, pieces=None):
         return None
     if pieces is None:
         reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
-        pieces = list(PieceComptable.objects.filter(bien=bien, piece_mere=None, montant__isnull=False,
+        pieces = list(PieceComptable.objects.filter(bien=bien, piece_mere=None, montant__isnull=False, payee_par_associe="",
                                                     date__range=(jour - timedelta(days=DOUBLON_AVANT), jour + timedelta(days=DOUBLON_APRES)))
                       .exclude(pk__in=reliees).select_related("bien"))
         for x in pieces:
@@ -1851,37 +1851,55 @@ def allers_retours(lignes):
 
 
 def comptes_courants(proprietaire):
-    """Apports, remboursements et solde par associé (mouvements de trésorerie validés, virements internes exclus)."""
-    soldes = {}
-    for l in LigneReleve.objects.filter(compte__proprietaire=proprietaire, nature="tresorerie").exclude(associe__startswith="Virement interne"):
-        s = soldes.setdefault(l.associe or "Associé", {"apports": Decimal(0), "remboursements": Decimal(0)})
-        if l.montant > 0:
-            s["apports"] += l.montant
-        else:
-            s["remboursements"] -= l.montant
-    return [{"associe": a, **s, "solde": s["apports"] - s["remboursements"]} for a, s in sorted(soldes.items())]
+    """Apports, remboursements et solde par associé (mouvements de trésorerie validés, virements internes exclus, et notes
+    de frais : dépenses payées par l'associé)."""
+    return [{"associe": c["associe"], "apports": c["apports"], "remboursements": c["remboursements"], "solde": c["solde"]}
+            for c in detail_comptes_courants(proprietaire)]
+
+
+def mouvements_comptes_courants(proprietaire):
+    """Tous les mouvements en compte courant d'associé d'un titulaire, par date : lignes du relevé « mouvement de
+    trésorerie » (apport +, remboursement −) et notes de frais (facture payée par l'associé : apport)."""
+    from django.urls import reverse
+
+    res = []
+    for l in (LigneReleve.objects.filter(compte__proprietaire=proprietaire, nature="tresorerie")
+              .exclude(associe__startswith="Virement interne").select_related("compte")):
+        res.append({"type": "ligne", "pk": l.pk, "date": l.date, "libelle": l.libelle, "compte": l.compte.nom, "montant": l.montant,
+                    "associe": l.associe or "Associé", "ligne": l,
+                    "url": f"{reverse('releve_banque')}?compte={l.compte_id}&onglet=faites&an={l.date.year}#ligne-{l.pk}"})
+    for p in (PieceComptable.objects.filter(bien__proprietaire=proprietaire, piece_mere=None, montant__isnull=False)
+              .exclude(payee_par_associe="").select_related("bien")):
+        jour = p.date_paiement or p.date
+        if jour is None:
+            continue
+        total = total_de_la_facture(p)
+        quoi = " – ".join(x for x in (p.fournisseur, p.libelle) if x) or "dépense"
+        res.append({"type": "note", "pk": p.pk, "date": jour, "libelle": f"Note de frais : {quoi} ({p.bien.nom})",
+                    "compte": "Payée par l'associé", "montant": total, "associe": p.payee_par_associe, "piece": p,
+                    "url": reverse("admin:patrimoine_piececomptable_change", args=[p.pk])})
+    res.sort(key=lambda m: (m["date"], m["type"] != "ligne", m["pk"]))
+    return res
 
 
 def detail_comptes_courants(proprietaire, associe=None, annee=None):
-    """Détail par associé : chaque apport ou remboursement (ligne du relevé validée) avec le solde cumulé. Une année
-    choisie : solde au 1er janvier (report), mouvements de l'année, solde au 31/12."""
-    lignes = (LigneReleve.objects.filter(compte__proprietaire=proprietaire, nature="tresorerie")
-              .exclude(associe__startswith="Virement interne").select_related("compte").order_by("date", "pk"))
+    """Détail par associé : chaque apport ou remboursement (ligne du relevé validée, ou note de frais) avec le solde
+    cumulé. Une année choisie : solde au 1er janvier (report), mouvements de l'année, solde au 31/12."""
     par_associe = {}
-    for l in lignes:
-        par_associe.setdefault(l.associe or "Associé", []).append(l)
+    for m in mouvements_comptes_courants(proprietaire):
+        par_associe.setdefault(m["associe"], []).append(m)
     resultat = []
     for nom, mouvements in sorted(par_associe.items()):
         if associe and nom != associe:
             continue
-        report = sum((l.montant for l in mouvements if annee and l.date.year < annee), Decimal(0))
+        report = sum((m["montant"] for m in mouvements if annee and m["date"].year < annee), Decimal(0))
         solde, detail = report, []
-        for l in mouvements:
-            if annee and l.date.year != annee:
+        for m in mouvements:
+            if annee and m["date"].year != annee:
                 continue
-            solde += l.montant
-            detail.append({"ligne": l, "apport": l.montant if l.montant > 0 else None,
-                           "remboursement": -l.montant if l.montant < 0 else None, "solde": solde})
+            solde += m["montant"]
+            detail.append({**m, "apport": m["montant"] if m["montant"] > 0 else None,
+                           "remboursement": -m["montant"] if m["montant"] < 0 else None, "solde": solde})
         if detail or report:
             resultat.append({"associe": nom, "report": report, "mouvements": detail, "solde": solde,
                              "apports": sum((d["apport"] or 0 for d in detail), Decimal(0)),
