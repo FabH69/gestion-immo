@@ -129,6 +129,9 @@ def loyers_encaisses(annee, proprietaire=None, vue="encaissements"):
         ligne["charges"] += p.montant - part_hc
 
     deja = {(p.echeance.bail.lot_id, _mois(p, regles)) for p in paiements}
+    if not regles:
+        # un mois dont le loyer est réglé dans l'appli (même payé plus tard dans l'année) ne reprend pas l'ancien suivi
+        deja |= {(p.echeance.bail.lot_id, p.echeance.periode.month) for p in paiements if p.echeance.periode.year == annee}
 
     # courte durée : virements de la plateforme (Airbnb, Booking) ou reversements de la conciergerie validés sur le relevé
     for lot, mois, montant in versements_courte_duree(annee, proprietaire, regles):

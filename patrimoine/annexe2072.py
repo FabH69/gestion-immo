@@ -70,7 +70,7 @@ def loyers_par_mois(bien, annee):
 
 def loyers_detailles(bien, annee):
     """Comme loyers_par_mois, avec le lot de chaque loyer : [{"date", "libelle", "montant", "lot"}], par date."""
-    from .models import EncaissementHistorique, Paiement
+    from .models import EncaissementHistorique, Paiement, Versement
 
     lignes = []
     paiements = Paiement.objects.filter(date__year=annee, echeance__bail__lot__bien=bien) \
@@ -79,8 +79,12 @@ def loyers_detailles(bien, annee):
     groupes = {}
     for p in paiements:
         groupes.setdefault((p.versement_id, p.date, p.echeance.bail_id), []).append(p)
+    # trop-perçu gardé en avance (affecté à aucun loyer) : c'est de l'argent encaissé dans l'année, il compte aussi
+    versements = {v.pk: v for v in Versement.objects.filter(date__year=annee, annule=False, bail__lot__bien=bien)
+                  .select_related("bail__lot").prefetch_related("paiements", "bail__locataires")}
+    avances = {pk: v.avance for pk, v in versements.items() if v.avance > 0}
     deja = set()
-    for parts in groupes.values():
+    for (versement_id, _, _), parts in groupes.items():
         p, e = parts[0], parts[0].echeance
         montant, charges, mois = ZERO, ZERO, []
         for q in parts:
@@ -89,11 +93,22 @@ def loyers_detailles(bien, annee):
             montant += _retenu(q.montant, c, eq.bail)
             charges += c
             mois.append((eq.periode, _retenu(q.montant, c, eq.bail)))
+            # le mois du loyer réglé est couvert : le suivi repris de ce mois ne doit pas compter une 2e fois
+            # (loyers de janvier à avril payés en mai : le suivi repris de janvier à avril n'est plus compté)
+            if eq.periode.year == annee:
+                deja.add((eq.bail.lot_id, eq.periode.month))
+        avance = avances.pop(versement_id, ZERO) if versement_id else ZERO
+        montant += avance
         noms = ", ".join(str(l) for l in e.bail.locataires.all()) or "locataire"
         lignes.append({"date": p.date, "lot": e.bail.lot, "montant": montant,
-                       "libelle": f"{p.date:%d/%m/%Y} · {_mois_couverts(mois)} · {noms} "
+                       "libelle": f"{p.date:%d/%m/%Y} · {_mois_couverts(mois)}{_texte_avance(avance, True)} · {noms} "
                                   f"({e.bail.lot.designation}){_precision(e.bail, charges)}"})
         deja.add((e.bail.lot_id, p.date.month))
+    for pk, avance in avances.items():
+        v = versements[pk]
+        noms = ", ".join(str(l) for l in v.bail.locataires.all()) or "locataire"
+        lignes.append({"date": v.date, "lot": v.bail.lot, "montant": avance,
+                       "libelle": f"{v.date:%d/%m/%Y} · {_texte_avance(avance, False)} · {noms} ({v.bail.lot.designation})"})
     for h in EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot"):
         if (h.lot_id, h.mois.month) in deja:
             continue
@@ -137,6 +152,16 @@ def _mois_couverts(mois):
         return f"loyer de {noms[0]}"
     detail = [f"{n} ({_euros(montant)})" for n, (_, montant) in zip(noms, mois)]
     return "loyer de " + ", ".join(detail[:-1]) + " et " + detail[-1]
+
+
+def _texte_avance(avance, avec_loyers):
+    """« + 5,00 € gardés en avance » après les loyers réglés, ou « trop-perçu gardé en avance » pour un paiement reçu
+    qui ne règle encore aucun loyer."""
+    if not avance:
+        return ""
+    if avec_loyers:
+        return f" + {_euros(avance)} gardés en avance (trop-perçu)"
+    return "paiement reçu gardé en avance (trop-perçu, aucun loyer réglé)"
 
 
 def _precision(bail, charges):
