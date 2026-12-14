@@ -262,6 +262,47 @@ def bilan(recap, encaisses=None, charges=None, nouveaux=None):
     return b
 
 
+def _e(m):
+    return f"{m:,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def pistes_ecart(recap, b):
+    """Explications possibles de l'écart entre le solde annoncé par l'agence et le solde calculé : [(texte, exact)].
+    exact : le montant de la piste (ou de deux pistes ensemble) est exactement l'écart. Écart positif : l'agence annonce
+    plus que l'appli ne calcule (l'appli compte trop d'acomptes ou de frais, ou pas assez de loyers) ; négatif : l'inverse."""
+    ecart = b.ecart_solde
+    if not ecart:
+        return []
+    candidats = []  # (texte, montant qui, retiré ou ajouté, expliquerait l'écart)
+    if recap.acomptes is None:
+        for l in lignes_acomptes(recap.agence, recap.proprietaire, recap.annee):
+            if l.solde_probable or l.date.month == 1:
+                candidats.append((f"le virement de l'agence du {l.date:%d/%m/%Y} ({_e(l.montant)}) est compté comme acompte "
+                                  f"{recap.annee} : si c'est le solde du récap {recap.annee - 1} ou l'acompte de décembre "
+                                  f"{recap.annee - 1}, il ne fait pas partie des acomptes de l'agence pour {recap.annee}", l.montant))
+        suivants = _lignes_acomptes(recap.agence, recap.proprietaire, recap.annee + 1).filter(date__month=1).order_by("date", "pk")
+        for l in suivants:
+            candidats.append((f"le virement de l'agence du {l.date:%d/%m/%Y} ({_e(l.montant)}) n'est pas compté en {recap.annee} : "
+                              f"si c'est l'acompte de décembre {recap.annee}, l'agence le compte dans {recap.annee}", l.montant))
+    elif b.ecart_acomptes:
+        candidats.append((f"les acomptes saisis ({_e(b.acomptes)}) ne sont pas ceux reçus sur le relevé ({_e(b.acomptes_releve)})",
+                          b.ecart_acomptes))
+    for e, manque in b.non_encaisses:
+        candidats.append((f"{e.bail.lot} {e.periode:%m/%Y} : {_e(manque)} non encaissé(s) d'après votre saisie", manque))
+    if not b.honoraires:
+        candidats.append(("aucune facture de gestion (honoraires) n'est saisie dans la partie 2", None))
+    exacts = [(t, m) for t, m in candidats if m is not None and abs(m) == abs(ecart)]
+    if not exacts:
+        avec = [(t, m) for t, m in candidats if m is not None]
+        for i, (t1, m1) in enumerate(avec):
+            for t2, m2 in avec[i + 1:]:
+                if abs(m1 + m2) == abs(ecart) or abs(m1 - m2) == abs(ecart):
+                    exacts.append((f"{t1} ; et {t2}", None))
+    if exacts:
+        return [(t, True) for t, _ in exacts[:3]]
+    return [(t, False) for t, _ in candidats[:8]]
+
+
 def valeur_initiale(echeance):
     """Montant proposé dans la grille : celui du récap déjà saisi, sinon ce que l'agence a encaissé selon l'appli."""
     ligne = getattr(echeance, "ligne_recap_agence", None)
