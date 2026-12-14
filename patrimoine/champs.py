@@ -151,7 +151,7 @@ CHAMPS = [
     ]),
     ("Paragraphes conditionnels", [
         ("SI Zone_tendue", "Écrire {SI Zone_tendue} seul sur une ligne, le paragraphe, puis {FIN SI} : gardé seulement si le bien est en zone tendue ou encadré"),
-        ("SI Complément_loyer", "Idem, gardé seulement s'il y a un complément de loyer ; aussi {SI Loyer_précédent}, {SI Garants}, {SI Clause_particulière}, {SI Meublé}, {SI Colocation}"),
+        ("SI Complément_loyer", "Idem, gardé seulement s'il y a un complément de loyer ; aussi {SI Loyer_précédent}, {SI Garants}, {SI Clause_particulière}, {SI Meublé}, {SI Colocation}, {SI Révision} (révision annuelle prévue), {SI Dépôt} (dépôt de garantie demandé), {SI Avec_charges} (charges mensuelles)"),
     ]),
     ("Bail", [
         ("Type_Bail", "Location nue, meublée…"), ("Date_début_Bail", "Date de prise d'effet"), ("Date_fin_Bail", "Date de fin (si connue)"),
@@ -164,7 +164,10 @@ CHAMPS = [
         ("IRL_Ref_Période", "Trimestre de l'IRL de référence (ex. 3e trimestre 2025)"), ("IRL_Trimestre", "Trimestre seul (ex. 3e trimestre)"),
         ("IRL_Date_parution", "Date de parution de l'IRL de référence (ex. 15/10/2025)"),
         ("IRL_Publication", "« , publié le 15/10/2025 » à coller après l'indice ; vide si la date de parution n'est pas saisie"),
-        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux : bailleur + locataires + garants"),
+        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"),
+        ("Dépôt_mois", "Dépôt de garantie en mois de loyer, en lettres (ex. deux mois)"),
+        ("Dépôt_mois_texte", "« , soit deux mois de loyer hors charges » à coller après le montant du dépôt ; vide si ce n'est pas un nombre entier de mois"),
+        ("Préavis_bailleur", "Bail de garage : préavis du bailleur (ex. un mois)"), ("Préavis_locataire", "Bail de garage : préavis du locataire (ex. deux mois)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux : bailleur + locataires + garants"),
     ]),
     ("Locataires", [
         ("Locataires", "Tous les locataires : « Monsieur Paul DURAND et Madame Léa MARTIN »"),
@@ -197,6 +200,21 @@ CHAMPS = [
     ]),
     ("Divers", [("Date_jour", "Date du jour en toutes lettres (ex. 3 novembre 2026)"), ("Date_jour_courte", "Date du jour (03/11/2026)")]),
 ]
+
+
+def mois_en_lettres(n):
+    """2 → « deux mois » ; 0 ou vide → «  »."""
+    return f"{nombre_en_lettres(n)} mois" if n else ""
+
+
+def depot_en_mois(bail):
+    """Nombre de mois du dépôt : celui saisi sur le bail, sinon déduit du montant s'il fait un nombre entier de mois de loyer."""
+    if bail.depot_mois:
+        return bail.depot_mois
+    loyer = bail.loyer_initial or bail.loyer_hc
+    if loyer and bail.depot_garantie and (bail.depot_garantie / loyer) == int(bail.depot_garantie / loyer):
+        return int(bail.depot_garantie / loyer)
+    return None
 
 
 def nombre_exemplaires(locataires, garants):
@@ -279,6 +297,11 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "Zone_tendue": "Oui" if bien.zone_tendue or bien.encadrement_loyers else "",
         "Meublé": "Oui" if bail.type in ("meuble", "etudiant", "mobilite") else "",
         "Colocation": "Oui" if len(locataires) > 1 else "",
+        "Révision": "Oui" if bail.revision_annuelle else "",
+        "Dépôt": "Oui" if bail.depot_garantie else "", "Avec_charges": "Oui" if bail.charges else "",
+        "Dépôt_mois": mois_en_lettres(depot_en_mois(bail)),
+        "Dépôt_mois_texte": f", soit {mois_en_lettres(depot_en_mois(bail))} de loyer hors charges" if depot_en_mois(bail) else "",
+        "Préavis_bailleur": mois_en_lettres(bail.preavis_bailleur_mois or 1), "Préavis_locataire": mois_en_lettres(bail.preavis_locataire_mois or 2),
     })
     try:
         from .documents import duree_texte
