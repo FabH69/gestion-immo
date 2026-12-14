@@ -502,7 +502,6 @@ def _mois_manquant(ligne, bail):
     prorata des jours occupés : elle est créée en validant."""
     if not bail.pk or not bail.date_debut:
         return None
-    import calendar
 
     mois = ligne.date.replace(day=1)
     suivant = (mois.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -515,9 +514,8 @@ def _mois_manquant(ligne, bail):
         if Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).exists():
             continue
         loyer, charges = bail.montants_du_mois(periode)
-        dernier = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
         return Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
-                        date_exigibilite=periode.replace(day=min(bail.jour_echeance, dernier.day)))
+                        date_exigibilite=bail.date_exigibilite_du_mois(periode))
     return None
 
 
@@ -556,7 +554,6 @@ def loyers_des_mois(ligne, bail, du, au, depot=None):
     """« Changer » › un loyer, mois réglés indiqués à la main (« du » / « au », AAAA-MM) : virement qui paie plusieurs mois
     d'un coup, dont certains jamais créés dans l'appli (330 € le 06/05/2025 = janvier à mai 2025). Les loyers manquants
     sont créés en validant ; ce qui dépasse reste en avance. (proposition, None) ou (None, erreur)."""
-    import calendar
     from datetime import date
 
     def mois(texte):
@@ -577,9 +574,8 @@ def loyers_des_mois(ligne, bail, du, au, depot=None):
         e = Echeance.objects.filter(bail=bail, periode=periode, nature=Echeance.Nature.LOYER).first()
         if e is None:
             loyer, charges = bail.montants_du_mois(periode)
-            dernier = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
             e = Echeance(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
-                         date_exigibilite=periode.replace(day=min(bail.jour_echeance, dernier.day)))
+                         date_exigibilite=bail.date_exigibilite_du_mois(periode))
             du_mois = e.total
         else:
             du_mois = e.reste_du

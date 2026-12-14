@@ -165,10 +165,9 @@ class Echeance(models.Model):
                 continue
             mois = max(premier, plancher, bail.date_debut.replace(day=1))
             while mois < courant and not (bail.date_fin and mois > bail.date_fin):
-                fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
                 loyer, charges = bail.montants_du_mois(mois)
                 e, cree = cls.objects.get_or_create(bail=bail, periode=mois, nature=cls.Nature.LOYER, defaults={
-                    "loyer_hc": loyer, "charges": charges, "date_exigibilite": mois.replace(day=min(bail.jour_echeance, fin.day))})
+                    "loyer_hc": loyer, "charges": charges, "date_exigibilite": bail.date_exigibilite_du_mois(mois)})
                 if cree:
                     Versement.imputer_avances(e)
                     crees += 1
@@ -183,7 +182,6 @@ class Echeance(models.Model):
         crees = 0
         baux = Bail.objects.filter(actif=True, date_debut__lte=fin).exclude(date_fin__lt=periode)
         for bail in baux:
-            jour = min(bail.jour_echeance, fin.day)
             loyer, charges = bail.montants_du_mois(periode)
             echeance, cree = cls.objects.get_or_create(
                 bail=bail,
@@ -192,7 +190,7 @@ class Echeance(models.Model):
                 defaults={
                     "loyer_hc": loyer,
                     "charges": charges,
-                    "date_exigibilite": periode.replace(day=jour),
+                    "date_exigibilite": bail.date_exigibilite_du_mois(periode),
                 },
             )
             crees += cree

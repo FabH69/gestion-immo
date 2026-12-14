@@ -69,6 +69,16 @@ class BailSigneTests(TestCase):
         self.assertEqual(etats(page)["signe"], "faite")
         self.assertIn("Voir le loyer", page)
 
+    def test_premier_loyer_du_a_la_date_d_entree(self):
+        # entrée le 26/12, jour d'échéance le 3 : le premier loyer est dû le 26/12, pas le 03/12 (sinon « en retard »
+        # avant même l'entrée du locataire) ; les mois suivants restent au 3
+        b = self.bail()
+        b.jour_echeance = 3
+        b.save()
+        self.signer()
+        self.assertEqual(Echeance.objects.get(bail=b).date_exigibilite, date(2026, 12, 26))
+        self.assertEqual(b.date_exigibilite_du_mois(date(2027, 1, 1)), date(2027, 1, 3))
+
     def test_deux_clics_un_seul_loyer(self):
         b = self.bail()
         self.signer()

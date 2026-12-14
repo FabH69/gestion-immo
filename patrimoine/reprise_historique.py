@@ -47,10 +47,9 @@ def _echeance(bail, periode):
     e = bail.echeances.filter(periode=periode, nature=Echeance.Nature.LOYER).first()
     if e:
         return e
-    fin = periode.replace(day=calendar.monthrange(periode.year, periode.month)[1])
     loyer, charges = bail.montants_du_mois(periode)
     return Echeance.objects.create(bail=bail, periode=periode, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
-                                   date_exigibilite=periode.replace(day=min(bail.jour_echeance, fin.day)))
+                                   date_exigibilite=bail.date_exigibilite_du_mois(periode))
 
 
 def _bail_suivant(lot, mois):

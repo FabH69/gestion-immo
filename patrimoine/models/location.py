@@ -415,6 +415,13 @@ class Bail(models.Model):
             prochaine = _ajouter_mois(prochaine, 12)
         return prochaine
 
+    def date_exigibilite_du_mois(self, periode):
+        """Jour d'échéance du loyer de ce mois ; jamais avant l'entrée du locataire : le premier loyer d'un bail qui
+        commence après le jour d'échéance (ILEKTI, Vaugneray : bail au 27/12, échéance le 3) est dû à la date d'entrée."""
+        periode = periode.replace(day=1)
+        jour = periode.replace(day=min(self.jour_echeance, calendar.monthrange(periode.year, periode.month)[1]))
+        return max(jour, self.date_debut) if self.date_debut.replace(day=1) == periode else jour
+
     def montants_du_mois(self, periode):
         """Loyer HC et charges dus pour un mois : au prorata des jours occupés le mois d'entrée et le mois de sortie."""
         debut = periode.replace(day=1)
@@ -460,7 +467,7 @@ class Bail(models.Model):
         echeance, cree = Echeance.objects.get_or_create(
             bail=self, periode=p["periode"], nature=Echeance.Nature.LOYER,
             defaults={"loyer_hc": p["loyer_hc"], "charges": p["charges"],
-                      "date_exigibilite": p["periode"].replace(day=min(self.jour_echeance, p["nb_jours"]))})
+                      "date_exigibilite": self.date_exigibilite_du_mois(p["periode"])})
         if cree:
             Versement.imputer_avances(echeance)
         else:
