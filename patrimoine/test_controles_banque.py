@@ -53,7 +53,6 @@ class SansJustificatifTests(SoldeBase):
         self.assertEqual(trace.cle, f"ligne:{self.l.pk}")
         self.assertIn("PRLV SEPA EDF", trace.libelle)
         self.assertContains(r, "ignoré le")
-        self.assertNotContains(r, "1 sortie sans justificatif")
         self.assertEqual(controles.pour_accueil(), [])
         self.client.post(url, {"action": "exiger_justificatif", "ligne": self.l.pk})
         self.assertFalse(ControleIgnore.objects.exists())

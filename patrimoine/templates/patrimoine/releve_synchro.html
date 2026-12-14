@@ -1,7 +1,8 @@
-{# Bloc « Synchroniser avec la banque » du Relevé de banque (Enable Banking, mode gratuit pour vos propres comptes) #}
+{# Fenêtre « Synchroniser avec la banque » du Relevé de banque, ouverte depuis le menu « Réglages du compte » (Enable Banking, mode gratuit pour vos propres comptes) #}
 {% if peut_modifier %}
-<div class="bq-carte" id="synchro">
-  <div class="bq-depot"><b>🔄 Synchroniser avec la banque</b>
+<dialog class="bq-fenetre bq-synchro" id="synchro" aria-labelledby="titre-synchro">
+  <div class="bq-f-tete"><h2 id="titre-synchro">🔄 Synchroniser avec la banque</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
+  <div class="bq-f-corps bq-synchro-corps">
   {% if not acces_banque %}
     <span class="bq-regle">Les opérations arrivent toutes seules, sans télécharger de fichier. À régler une fois :</span>
     <a class="button" href="{{ url_connexion_bancaire }}">Régler la connexion à la banque</a>
@@ -31,5 +32,6 @@
     <span class="bq-regle">Vous passez sur la page de votre banque pour donner votre accord (lecture seule, 180 jours au plus), puis vous revenez ici. Le compte doit d'abord être lié à votre application sur enablebanking.com.{% if synchro.dernier_message %} Dernier message : {{ synchro.dernier_message }}{% endif %}</span>
   {% endif %}
   </div>
-</div>
+  <div class="bq-f-pied"><span></span><button type="button" class="lien-discret js-fermer-fenetre">Fermer</button></div>
+</dialog>
 {% endif %}

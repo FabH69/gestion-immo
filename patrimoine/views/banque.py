@@ -704,8 +704,6 @@ def releve(request):
         l.justif_ignore = ignores.get(f"ligne:{l.pk}") if l.a_justifier else None
         l.a_justifier = l.a_justifier and not l.justif_ignore
         l.joindre = rapprochement.peut_joindre(l) and not (l.piece_id and l.piece.fichier)
-    sans_justificatif = sum(1 for l in toutes if l.a_justifier)
-    annee = an or annee_fiscale(request)
     # lignes à classer d'une autre année que celle affichée : signalées pour ne rien laisser de côté
     ailleurs = {}
     if an:
@@ -714,7 +712,7 @@ def releve(request):
     contexte["a_classer_ailleurs"] = sorted(ailleurs.items())
     contexte.update({
         "onglets": [(c, t, len(compte_onglets[c])) for c, t in ONGLETS], "onglet": onglet, "lignes": compte_onglets.get(onglet, []),
-        "nb_sures": len(compte_onglets["sures"]), "sans_justificatif": sans_justificatif, "imports": compte.imports.all()[:5],
+        "nb_sures": len(compte_onglets["sures"]), "dernier_import": compte.imports.first(),
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],
         "lots_lcd": ctx.lots_lcd, "reservations_lcd": sorted(ctx.reservations, key=lambda r: r.arrivee, reverse=True)[:100],
@@ -729,7 +727,6 @@ def releve(request):
         "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
-        "fin_exercice": rapprochement.fin_exercice(compte.proprietaire, annee) if compte.engagement else None,
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
         "solde_actuel": tresorerie.solde_actuel(compte),
         "nb_regles": compte.regles.count(),
