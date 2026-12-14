@@ -306,7 +306,7 @@ AIDES_MENU = {
 
 def _menu_compta():
     """Mes dossiers (accueil : une carte par dossier, chacune avec son bouton Paramètres ; pas de sous-lien par dossier,
-    les pages des dossiers et des déclarations y sont rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Évolution des dépenses (plusieurs années)
+    les pages des dossiers et des déclarations y sont rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Revue des comptes (recettes et dépenses sur plusieurs années)
     et Réglages fiscaux."""
     from django.urls import reverse as r
 
@@ -335,7 +335,7 @@ def _menu_compta():
     return [("a_traiter", "À traiter", r("a_traiter"), [r("a_traiter")], []),
             ("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("evolution_depenses"), r("juridique")],
              [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
-              ("Évolution des dépenses", r("evolution_depenses")), ("Juridique", r("juridique"))]),
+              ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
             ("saisie", "Factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
             ("banque", "Banque et trésorerie", r("banque_tresorerie"), banque,
              [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),

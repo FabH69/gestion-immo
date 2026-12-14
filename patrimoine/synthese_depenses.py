@@ -1,5 +1,11 @@
-"""Comptabilité › Évolution des dépenses : les dépenses de plusieurs années, rangées par nature, avec l'écart d'une année
-sur l'autre.
+"""Comptabilité › Revue des comptes : les recettes et les dépenses de plusieurs années, rangées par nature, avec l'écart
+d'une année sur l'autre, par année ou mois par mois. Chaque montant s'ouvre sur ce qui le compose, pour corriger une
+erreur sur place (voir revue_comptes.py).
+
+Recettes (montants réels seulement, aucune estimation selon les baux) : loyers encaissés comme dans les déclarations
+(2072/2044 : date du paiement, provisions de charges exclues ; LMNP/société : mois du loyer, charges comprises, suivi repris
+pour les mois sans paiement), locations courte durée (encaissements saisis, sinon réservations importées, hors taxe de
+séjour), autres recettes (factures codées en recette : lignes 2 et 3, produits financiers, indemnités).
 
 Les biens en revenus fonciers (2044, 2072) sont codés sur les lignes du cerfa, ceux en LMNP ou en société sur des
 rubriques : chaque ligne et chaque rubrique est rattachée à une nature commune (assurance, travaux, taxe foncière…) pour
@@ -31,6 +37,12 @@ NATURES = [
     ("autres", "Autres charges", {"10", "11", "15"}, {"autre"}),
 ]
 HORS = ("hors", "Hors charges : capital des prêts, non déductible")
+RECETTES = [
+    ("loyers", "Loyers des baux"),
+    ("courte", "Locations courte durée"),
+    ("autres_recettes", "Autres recettes (indemnités, intérêts, subventions)"),
+]
+CODES_RECETTES = {c for c, _ in RECETTES}
 PAR_LIGNE = {l: code for code, _, lignes, _ in NATURES for l in lignes}
 PAR_RUBRIQUE = {r: code for code, _, _, rubriques in NATURES for r in rubriques}
 
@@ -84,6 +96,8 @@ def montants_bien(bien, annee):
     non = PieceComptable.objects.filter(bien=bien, ligne="non").exclude(compta.MANQUE)
     non = non.filter(Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee))
     m["hors"] += sum((p.montant for p in non), ZERO)
+    for r in recettes_bien(bien, annee):
+        m[r["code"]] += r["montant"]
     return m
 
 
@@ -112,25 +126,39 @@ def synthese(annees, biens):
     def somme(liste, i):
         return sum((v for v in liste if v is not None), ZERO) if connues[i] else None
 
-    lignes = []
-    for code, libelle, _, _ in NATURES:
-        valeurs = [somme([_val(par_bien[b.pk][a], code) for b in biens], i) for i, a in enumerate(annees)]
-        if not any(valeurs):
-            continue
-        detail = []
-        for b in biens:
-            vb = [_val(par_bien[b.pk][a], code) for a in annees]
-            if any(vb):
-                detail.append({"bien": b, "valeurs": vb, "ecart": ecart(vb[-2], vb[-1]) if len(vb) > 1 else None})
-        lignes.append({"code": code, "libelle": libelle, "valeurs": valeurs, "detail": detail,
-                       "ecart": ecart(valeurs[-2], valeurs[-1]) if len(annees) > 1 else None})
+    def construire(natures, inverse=False):
+        res = []
+        for code, libelle in natures:
+            valeurs = [somme([_val(par_bien[b.pk][a], code) for b in biens], i) for i, a in enumerate(annees)]
+            if not any(valeurs):
+                continue
+            detail = []
+            for b in biens:
+                vb = [_val(par_bien[b.pk][a], code) for a in annees]
+                if any(vb):
+                    detail.append({"bien": b, "valeurs": vb, "cases": list(zip(annees, vb)),
+                                   "ecart": ecart(vb[-2], vb[-1]) if len(vb) > 1 else None})
+            res.append({"code": code, "libelle": libelle, "valeurs": valeurs, "cases": list(zip(annees, valeurs)),
+                        "detail": detail, "inverse": inverse,
+                        "ecart": ecart(valeurs[-2], valeurs[-1]) if len(annees) > 1 else None})
+        return res
+
+    lignes = construire([(n[0], n[1]) for n in NATURES])
+    recettes = construire(RECETTES, inverse=True)
     totaux = [somme([l["valeurs"][i] for l in lignes], i) for i in range(len(annees))]
+    totaux_recettes = [somme([l["valeurs"][i] for l in recettes], i) for i in range(len(annees))]
+    resultat = [None if r is None or d is None else r - d for r, d in zip(totaux_recettes, totaux)]
     hors = [somme([_val(par_bien[b.pk][a], "hors") for b in biens], i) for i, a in enumerate(annees)]
     connus = [t for t in totaux if t is not None]
     hausses = sorted((l for l in lignes if l["ecart"] and l["ecart"]["sens"] == "hausse"), key=lambda l: -l["ecart"]["montant"])
     baisses = sorted((l for l in lignes if l["ecart"] and l["ecart"]["sens"] == "baisse"), key=lambda l: l["ecart"]["montant"])
     en_cours = timezone.localdate().year
     return {"annees": annees, "lignes": lignes, "totaux": totaux, "hors": hors if any(hors) else None,
+            "recettes": recettes, "totaux_recettes": totaux_recettes, "resultat": resultat,
+            "cases_totaux": list(zip(annees, totaux)), "cases_recettes": list(zip(annees, totaux_recettes)),
+            "cases_resultat": list(zip(annees, resultat)), "hors_cases": list(zip(annees, hors)),
+            "ecart_recettes": ecart(totaux_recettes[-2], totaux_recettes[-1]) if len(annees) > 1 else None,
+            "ecart_resultat": ecart(resultat[-2], resultat[-1]) if len(annees) > 1 else None,
             "ecart_total": ecart(totaux[-2], totaux[-1]) if len(annees) > 1 else None,
             "moyenne": sum(connus, ZERO) / len(connus) if connus else ZERO,
             "premiere_connue": next((a for a, c in zip(annees, connues) if c), annees[0] if annees else None),
@@ -138,6 +166,105 @@ def synthese(annees, biens):
             "plus_forte_hausse": hausses[0] if hausses else None, "plus_forte_baisse": baisses[0] if baisses else None,
             "annee_partielle": en_cours if en_cours in annees else None,
             "periode_partielle": compta.MOIS[compta.dernier_mois(en_cours) - 1] if en_cours in annees else ""}
+
+
+# --- recettes : loyers, courte durée, autres recettes (montants réels uniquement) ------------------------------------------
+def _locataires(bail):
+    return ", ".join(str(l) for l in bail.locataires.all()) if bail else ""
+
+
+def recettes_bien(bien, annee):
+    """[{code, mois, montant, date, libelle, type, ...}] : chaque recette réelle d'un bien pour une année, avec ce qu'il
+    faut pour l'ouvrir ou la corriger (versement_id, paiement_id, piece, lot). Le mois 0 n'est jamais utilisé."""
+    from datetime import date as _date
+
+    from django.urls import reverse
+
+    from .models import EncaissementHistorique, EncaissementLCD, Paiement
+
+    res = []
+    if not _actif(bien, annee):
+        return res
+    url_versement = lambda pk: reverse("admin:patrimoine_versement_change", args=[pk])
+    if bien.comptabilite in compta.PAR_RUBRIQUE:
+        # loyers : mois du loyer (engagement), charges comprises, comme le bilan LMNP ; suivi repris pour les mois sans paiement
+        from .lmnp import _ouverture_du_comptable
+
+        for lot in bien.lots.all():
+            q = Q(echeance__periode__year=annee)
+            if _ouverture_du_comptable(lot, annee):
+                q |= Q(date__year=annee, echeance__periode__lt=_date(annee, 1, 1))
+            groupes, payes = {}, set()
+            for p in Paiement.objects.filter(q, echeance__bail__lot=lot).select_related("echeance__bail") \
+                    .prefetch_related("echeance__bail__locataires").order_by("date", "pk"):
+                periode = p.echeance.periode
+                mois = periode.month if periode.year == annee else p.date.month
+                if periode.year == annee:
+                    payes.add(periode.month)
+                cle = (p.versement_id or f"p{p.pk}", mois)
+                g = groupes.setdefault(cle, {"code": "loyers", "mois": mois, "montant": ZERO, "date": p.date, "type": "versement",
+                                             "versement_id": p.versement_id, "paiement_id": None if p.versement_id else p.pk,
+                                             "bail_id": p.echeance.bail_id, "lot": lot,
+                                             "libelle": f"{_locataires(p.echeance.bail) or 'locataire'} ({lot.designation}) · "
+                                                        f"loyer de {compta.MOIS[periode.month - 1]} {periode.year}"})
+                g["montant"] += p.montant
+            for g in groupes.values():
+                g["url"] = url_versement(g["versement_id"]) if g["versement_id"] else ""
+                res.append(g)
+            for h in EncaissementHistorique.objects.filter(lot=lot, mois__year=annee).exclude(mois__month__in=payes):
+                res.append({"code": "loyers", "mois": h.mois.month, "montant": h.montant, "date": h.mois, "type": "historique",
+                            "lot": lot, "url": reverse("admin:patrimoine_encaissementhistorique_change", args=[h.pk]),
+                            "libelle": f"{lot.designation} · {compta.MOIS[h.mois.month - 1]} {annee} (suivi repris)"})
+        # courte durée : encaissements saisis, sinon réservations importées (hors taxe de séjour)
+        from .lcd import suivi_annuel
+
+        for lot in bien.lots.all():
+            saisies = {e.mois.month: e for e in EncaissementLCD.objects.filter(lot=lot, mois__year=annee)}
+            if not saisies and lot.exploitation != "courte" and not lot.reservations_lcd.exists():
+                continue
+            url = f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}"
+            for m in suivi_annuel(lot, annee):
+                n = m["mois"]
+                if n in saisies:
+                    e = saisies[n]
+                    montant, source = e.ca + e.aircover + e.regul, "encaissement saisi"
+                else:
+                    montant, source = m["brut"] - m["taxe"], "réservations importées"
+                if montant:
+                    res.append({"code": "courte", "mois": n, "montant": montant.quantize(Decimal("0.01")), "date": _date(annee, n, 1),
+                                "type": "lcd", "lot": lot, "url": url,
+                                "libelle": f"{lot.designation} · {compta.MOIS[n - 1]} {annee} ({source})"})
+        # produits saisis en factures (intérêts reçus, indemnités, retenues sur dépôt)
+        engagement = bien.comptabilite in ("lmnp", "societe")
+        for p in PieceComptable.objects.filter(bien=bien, preremplie=False, rubrique__in=PieceComptable.PRODUITS).exclude(montant=None):
+            jour = p.mois_concerne or ((p.date or p.date_paiement) if engagement else (p.date_paiement or p.date))
+            if jour and jour.year == annee:
+                res.append({"code": "autres_recettes", "mois": jour.month, "montant": p.montant, "date": p.date_paiement or p.date,
+                            "type": "piece", "piece": p, "libelle": f"{p.fournisseur or ''} {p.libelle}".strip()})
+    else:
+        # 2072 / 2044 : loyers de la ligne 1 (date du paiement, provisions exclues) et factures des lignes 2 et 3
+        from .annexe2072 import _annee_q, loyers_detailles
+
+        for l in loyers_detailles(bien, annee):
+            h = l.get("historique")
+            vid = l.get("versement_id")
+            if h is not None:
+                url = reverse("admin:patrimoine_encaissementhistorique_change", args=[h.pk])
+            else:
+                url = url_versement(vid) if vid else ""
+            res.append({"code": "loyers", "mois": l["date"].month, "montant": l["montant"], "date": l["date"],
+                        "type": "historique" if h is not None else "versement", "versement_id": vid,
+                        "paiement_id": None if vid or not l.get("paiements") else l["paiements"][0],
+                        "bail_id": l["bail"].pk if l.get("bail") else None, "lot": l["lot"], "url": url,
+                        "libelle": l["libelle"].split(" · ", 1)[-1]})
+        for p in PieceComptable.objects.filter(_annee_q(annee), bien=bien, ligne__in=PieceComptable.RECETTES).exclude(montant=None):
+            if p.a_codifier:
+                continue
+            res.append({"code": "autres_recettes", "mois": _mois_de(p), "montant": p.montant, "date": p.date_paiement or p.date,
+                        "type": "piece", "piece": p, "libelle": f"{p.fournisseur or ''} {p.libelle}".strip()})
+    for r in res:
+        r["bien"] = bien
+    return res
 
 
 # --- vue mensuelle : une année (ou jusqu'à 3 côte à côte), mois par mois -------------------------------------------------
@@ -180,6 +307,8 @@ def montants_bien_par_mois(bien, annee):
     non = PieceComptable.objects.filter(bien=bien, ligne="non").exclude(compta.MANQUE)
     for p in non.filter(Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)):
         m["hors"][_mois_de(p)] += p.montant
+    for r in recettes_bien(bien, annee):
+        m[r["code"]][r["mois"]] += r["montant"]
     # ce qui n'a pas pu être placé sur un mois (forfait, attestation de la banque…) va dans « à l'année »
     for code in set(annuel) | set(m):
         reste = annuel[code] - sum(m[code], ZERO)
@@ -199,7 +328,7 @@ def par_mois(annees, biens):
         dernier = compta.dernier_mois(a)
         donnees[a] = {"connue": bool(presents), "dernier": dernier,
                       "m": {code: [sum((pb[code][n] for pb in par_bien), ZERO) for n in range(13)]
-                            for code in [n[0] for n in NATURES] + ["hors"]}}
+                            for code in [n[0] for n in NATURES] + ["hors"] + [r[0] for r in RECETTES]}}
     avec_annee = any(donnees[a]["m"][code][0] for a in annees for code in donnees[a]["m"])
 
     def ligne(a, code):
@@ -210,13 +339,18 @@ def par_mois(annees, biens):
         return {"annee": a, "mois": [v[n] if n <= d["dernier"] else None for n in range(1, 13)], "a_l_annee": v[0],
                 "total": sum(v, ZERO)}
 
-    lignes = []
-    for code, libelle, _, _ in NATURES:
-        rangs = [ligne(a, code) for a in annees]
-        if any(r["total"] for r in rangs):
-            lignes.append({"code": code, "libelle": libelle, "annees": rangs})
+    def construire(natures):
+        res = []
+        for code, libelle in natures:
+            rangs = [ligne(a, code) for a in annees]
+            if any(r["total"] for r in rangs):
+                res.append({"code": code, "libelle": libelle, "annees": rangs})
+        return res
 
-    def total(a):
+    lignes = construire([(n[0], n[1]) for n in NATURES])
+    recettes = construire(RECETTES)
+
+    def total(a, lignes=lignes):
         rangs = [l["annees"][annees.index(a)] for l in lignes]
         d = donnees[a]
         if not d["connue"]:
@@ -226,9 +360,18 @@ def par_mois(annees, biens):
                 "total": sum((r["total"] or ZERO for r in rangs), ZERO)}
 
     totaux = [total(a) for a in annees]
+    totaux_recettes = [total(a, recettes) for a in annees]
+
+    def moins(x, y):
+        return None if x is None or y is None else x - y
+
+    resultat = [{"annee": r["annee"], "mois": [moins(x, y) for x, y in zip(r["mois"], d["mois"])],
+                 "a_l_annee": moins(r["a_l_annee"], d["a_l_annee"]), "total": moins(r["total"], d["total"])}
+                for r, d in zip(totaux_recettes, totaux)]
     hors = [ligne(a, "hors") for a in annees]
     en_cours = timezone.localdate().year
     return {"annees": annees, "lignes": lignes, "totaux": totaux, "hors": hors if any(h["total"] for h in hors) else None,
+            "recettes": recettes, "totaux_recettes": totaux_recettes, "resultat": resultat,
             "avec_annee": avec_annee, "mois_titres": compta.MOIS_COURTS,
             "annees_inconnues": [a for a in annees if not donnees[a]["connue"]],
             "annee_partielle": en_cours if en_cours in annees else None,
@@ -299,7 +442,16 @@ def _autres_sources(bien, annee, mois, codes):
 
 def detail_case(biens, annee, mois, code):
     """Factures (avec leur ligne de relevé) et autres sources d'une case du tableau mensuel.
-    mois : 1 à 12, 0 pour « à l'année », None pour toute l'année ; code : une nature, « hors » ou « tout » (toutes les natures)."""
+    mois : 1 à 12, 0 pour « à l'année », None pour toute l'année ; code : une nature, « hors » ou « tout » (toutes les natures),
+    une recette ou « recettes » (toutes les recettes)."""
+    if code == "recettes" or code in CODES_RECETTES:
+        codes = CODES_RECETTES if code == "recettes" else {code}
+        res = []
+        for b in biens:
+            if connu(b, annee):
+                res += [r for r in recettes_bien(b, annee) if r["code"] in codes and (mois is None or r["mois"] == mois)]
+        res.sort(key=lambda r: (r["date"], r["libelle"]))
+        return {"lignes": [], "autres": [], "recettes": res, "total": sum((r["montant"] for r in res), ZERO)}
     codes = {n[0] for n in NATURES} if code == "tout" else {code}
     lignes, autres, total = [], [], ZERO
     for b in biens:
@@ -316,4 +468,4 @@ def detail_case(biens, annee, mois, code):
             autres.append({"bien": b, "montant": reste, "sources": _autres_sources(b, annee, mois, codes)})
         total += valeur
     lignes.sort(key=lambda l: (l["piece"].date_paiement or l["piece"].date or timezone.localdate(), l["piece"].pk))
-    return {"lignes": lignes, "autres": autres, "total": total}
+    return {"lignes": lignes, "autres": autres, "recettes": [], "total": total}

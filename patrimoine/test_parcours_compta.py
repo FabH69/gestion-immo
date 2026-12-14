@@ -421,8 +421,8 @@ class Lot5Tests(Base):
         for libelle in ("À traiter", "Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
             self.assertIn(libelle, page)
         self.assertIn("/comptabilite/banque/", page)
-        self.assertIn("Évolution des dépenses", page)  # rangée sous Mes dossiers
-        self.assertContains(self.client.get("/comptabilite/evolution-des-depenses/"), "Mes dossiers")
+        self.assertIn("Revue des comptes", page)  # rangée sous Mes dossiers
+        self.assertContains(self.client.get("/comptabilite/revue-des-comptes/"), "Mes dossiers")
 
     def test_loyers_pas_vus_seulement_si_le_releve_va_au_dela(self):
         from .banque_tresorerie import loyers_pas_vus

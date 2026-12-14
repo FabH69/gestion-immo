@@ -870,7 +870,7 @@ class ModesSurAccueilCompta(Base):
 
         dossiers_menu = next(l for l in dict(_menu())["Ma comptabilité"] if l[0] == "dossiers")
         self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus",
-                                                          "Évolution des dépenses", "Juridique"])
+                                                          "Revue des comptes", "Juridique"])
 
     def test_bouton_parametres_sur_chaque_carte(self):
         r = self.client.get("/comptabilite/")

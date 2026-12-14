@@ -5312,14 +5312,14 @@ class EvolutionDepensesTests(TestCase):
     def test_page_et_filtres(self):
         url = reverse("evolution_depenses")
         page = self.client.get(f"{url}?debut=2023&fin=2024").content.decode()
-        for texte in ("Évolution des dépenses", "Assurance propriétaire (PNO)", "Taxe foncière et impôts", "Studio LMNP",
+        for texte in ("Revue des comptes", "Assurance propriétaire (PNO)", "Taxe foncière et impôts", "Studio LMNP",
                       "Total des dépenses", "Hors charges", "nouveau", "Plus forte hausse"):
             self.assertIn(texte, page)
         page = self.client.get(f"{url}?dossier=2072-{self.alfab.pk}&debut=2023&fin=2024").content.decode()
         self.assertNotIn("Studio LMNP</td>", page)
         page = self.client.get(f"{url}?bien={self.s.pk}&debut=2023&fin=2024").content.decode()
         self.assertNotIn("Taxe foncière et impôts", page)
-        self.assertIn("Évolution des dépenses", self.client.get(reverse("compta_accueil")).content.decode())
+        self.assertIn("Revue des comptes", self.client.get(reverse("compta_accueil")).content.decode())
 
     def test_annees_par_defaut_sans_annee_en_cours(self):
         t = timezone.localdate().year
@@ -5411,7 +5411,7 @@ class EvolutionDepensesTests(TestCase):
     def test_page_par_mois_et_comparaison(self):
         url = reverse("evolution_depenses")
         page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2024").content.decode()
-        for texte in ("Par mois", "Dépenses mois par mois · 2023, 2024", "Comparer avec", "à l'année", "févr.",
+        for texte in ("Par mois", "Recettes et dépenses mois par mois · 2023, 2024", "Comparer avec", "à l'année", "févr.",
                       "Total des dépenses", "Hors charges", 'name="vue" value="mois"'):
             self.assertIn(texte, page)
         # filtre bien gardé
@@ -5420,7 +5420,7 @@ class EvolutionDepensesTests(TestCase):
         self.assertIn(f"bien={self.s.pk}&amp;vue=mois", page)
         # trois comparaisons demandées : on garde l'année + 2
         page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2022&comparer=2021").content.decode()
-        self.assertIn("Dépenses mois par mois · 2022, 2023, 2024", page)
+        self.assertIn("Recettes et dépenses mois par mois · 2022, 2023, 2024", page)
 
 
     def test_detail_case_factures_et_releve(self):
