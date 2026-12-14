@@ -26,10 +26,36 @@ class AttestationPretInline(admin.TabularInline):
     model = AttestationPret
     formset = AttestationsFormSet
     extra = 0
-    fields = ["annee", "interets", "assurance"]
+    fields = ["annee", "interets", "assurance", "non_disponible"]
     verbose_name = "attestation annuelle de la banque"
-    verbose_name_plural = ("Attestations annuelles de la banque (facultatif : les montants saisis pour une année remplacent "
-                           "l'échéancier dans la 2044 et l'annexe 2072)")
+    verbose_name_plural = ("Attestations annuelles de la banque (les montants saisis pour une année remplacent "
+                           "l'échéancier dans la 2044 et l'annexe 2072 ; sans attestation, cochez « Non disponible »)")
+
+    def _annee_demandee(self, request, obj):
+        """?attestation=2025 (lien « attestation manquante ») : une ligne prête pour cette année, si elle n'existe pas."""
+        try:
+            annee = int(request.GET.get("attestation", ""))
+        except ValueError:
+            return None
+        if obj is not None and obj.pk and obj.attestations.filter(annee=annee).exists():
+            return None
+        return annee if 1900 < annee < 2200 else None
+
+    def get_extra(self, request, obj=None, **kwargs):
+        return 1 if self._annee_demandee(request, obj) else 0
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        annee = self._annee_demandee(request, obj)
+        if not annee:
+            return formset
+
+        class AvecAnnee(formset):
+            def __init__(self, *args, **kw):
+                kw.setdefault("initial", [{"annee": annee}])
+                super().__init__(*args, **kw)
+
+        return AvecAnnee
 
 
 class LotsFinancesFormSet(forms.BaseInlineFormSet):

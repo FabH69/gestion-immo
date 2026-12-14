@@ -5504,7 +5504,7 @@ class BlocComptaAccueilTests(TestCase):
                                 taux=Decimal("2.4"), duree_mois=120, date_premiere_echeance=date(annee, 1, 1))
         page = self._accueil(annee)
         self.assertIn("1 attestation manquante", page)
-        self.assertIn(reverse("admin:patrimoine_pret_change", args=[p.pk]) + "?next=", page)
+        self.assertIn(reverse("admin:patrimoine_pret_change", args=[p.pk]) + f"?attestation={annee}&amp;next=", page)
         DeclarationFaite.objects.create(annee=annee, formulaire="2072", proprietaire=self.alfab, date_declaration=date(annee + 1, 5, 15))
         self.assertNotIn("attestation manquante", self._accueil())
         # année en cours : les attestations n'arrivent qu'en janvier, pas de rappel
