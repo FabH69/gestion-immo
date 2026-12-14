@@ -6064,6 +6064,26 @@ class GalerieBiensTests(TestCase):
         self.assertLess(page.index(">Zèbre<"), page.index(">Lilas<"))
         self.assertEqual(self.client.get("/admin/patrimoine/bien/ordre-galerie/").status_code, 405)
 
+    def test_loyer_cc_un_seul_bail_par_lot(self):
+        """Ancien et nouveau bail encore actifs sur le même lot : la carte ne montre que le loyer du bail en cours."""
+        from datetime import timedelta
+
+        lot = Lot.objects.get(designation="A")
+        ancien = Bail.objects.get()
+        ancien.charges = 50
+        ancien.date_fin = date.today() + timedelta(days=10)
+        ancien.save()
+        Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date.today() + timedelta(days=11), loyer_hc=700, charges=60, actif=True)
+        page = self.client.get("/admin/patrimoine/bien/?vue=galerie").content.decode()
+        self.assertIn("650 €<small> CC / mois", page)
+        self.assertNotIn("1 410", page)
+        # l'ancien locataire est parti (date de fin passée, bail resté actif) : seul le nouveau compte
+        ancien.date_fin = date.today() - timedelta(days=1)
+        ancien.save()
+        Bail.objects.filter(loyer_hc=700).update(date_debut=date.today())
+        page = self.client.get("/admin/patrimoine/bien/?vue=galerie").content.decode()
+        self.assertIn("760 €<small> CC / mois", page)
+
     def test_colonnes_loyers_cc_et_courte_duree(self):
         bail = Bail.objects.get()
         bail.charges = 50
