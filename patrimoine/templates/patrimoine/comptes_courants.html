@@ -5,6 +5,16 @@
   .cc-report td { color: var(--body-quiet-color); font-style: italic; }
   .cc-total td { font-weight: 700; border-top: 2px solid var(--hairline-color); }
   .cc-coche { width: 28px; text-align: center; }
+  /* Largeurs fixes : les colonnes tombent au même endroit dans le tableau de chaque associé */
+  @media (min-width: 768px) {
+    .cc-table { table-layout: fixed; }
+    .cc-table col.cc-c-coche { width: 40px; }
+    .cc-table col.cc-c-date { width: 110px; }
+    .cc-table col.cc-c-compte { width: 18%; }
+    .cc-table col.cc-c-apport, .cc-table col.cc-c-solde { width: 130px; }
+    .cc-table col.cc-c-remb { width: 160px; }
+    .cc-table td { overflow-wrap: anywhere; }
+  }
   .cc-note { font-size: 12px; padding: 1px 7px; border-radius: 9px; background: var(--darkened-bg); color: var(--body-quiet-color); white-space: nowrap; }
   #cc-fenetre { position: fixed; z-index: 999; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--body-bg, #fff); color: var(--body-fg); border: 1px solid var(--border-color, #ccc);
@@ -14,7 +24,7 @@
   #cc-fenetre .button { cursor: pointer; height: auto; padding: 8px 14px; border-radius: 10px; font-weight: 600; }
   #cc-fenetre .principal { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
   @media (max-width: 767px) { #cc-fenetre { bottom: 10px; width: calc(100vw - 20px); } }
-  @media print { #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
+  @media print { .cc-table col.cc-c-coche { width: 0; } #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
 {% block content %}
@@ -30,7 +40,7 @@
 <form method="post" id="cc-form">{% csrf_token %}<input type="hidden" name="action" value="changer_associe">
 {% for c in comptes %}
 <div class="bq-carte"><h2>{{ c.associe }}{% if an %} – {{ an }}{% endif %}</h2>
-<table class="bq-table"><thead><tr>{% if peut_modifier and noms_associes %}<th class="cc-coche"><input type="checkbox" class="cc-tout" title="Tout cocher" aria-label="Tout cocher"></th>{% endif %}<th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
+<table class="bq-table cc-table"><colgroup>{% if peut_modifier and noms_associes %}<col class="cc-c-coche">{% endif %}<col class="cc-c-date"><col class="cc-c-libelle"><col class="cc-c-compte"><col class="cc-c-apport"><col class="cc-c-remb"><col class="cc-c-solde"></colgroup><thead><tr>{% if peut_modifier and noms_associes %}<th class="cc-coche"><input type="checkbox" class="cc-tout" title="Tout cocher" aria-label="Tout cocher"></th>{% endif %}<th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
 {% if an %}<tr class="cc-report">{% if peut_modifier and noms_associes %}<td class="cc-coche"></td>{% endif %}<td>01/01/{{ an }}</td><td colspan="4">Solde au 1er janvier</td><td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
 {% for m in c.mouvements %}<tr>{% if peut_modifier and noms_associes %}<td class="cc-coche"><input type="checkbox" name="mouvement" value="{{ m.type }}:{{ m.pk }}" aria-label="Cocher"></td>{% endif %}<td>{{ m.date|date:"d/m/Y" }}</td><td><a href="{{ m.url }}{% if m.type == 'note' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{{ m.libelle }}</a></td><td>{% if m.type == 'note' %}<span class="cc-note">{{ m.compte }}</span>{% else %}{{ m.compte }}{% endif %}</td>
   <td class="m">{% if m.apport %}{{ m.apport|euros:2 }}{% endif %}</td><td class="m">{% if m.remboursement %}{{ m.remboursement|euros:2 }}{% endif %}</td><td class="m">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
