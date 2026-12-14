@@ -506,6 +506,9 @@ def _regler(echeance, m, recap):
     parts = list(parts_agence(echeance).select_related("versement"))
     deja = sum((p.montant for p in parts), ZERO)
     if deja == m:
+        # même paiement, mais le loyer dû a pu changer (charges du compte rendu) : le statut est recalculé, sinon un loyer
+        # payé en entier restait « partiel » et ressortait en retard (Pontcharra, M. FILAIRE, mai et juin 2025)
+        echeance.mettre_a_jour_statut()
         return
     motif = f"Non encaissé par l'agence selon le récap {recap.annee}"
     for p in parts:
