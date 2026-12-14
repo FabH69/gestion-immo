@@ -150,3 +150,8 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
 .bq-synchro-corps > .bq-regle, .bq-synchro-corps form + .bq-regle { display: block; margin: 10px 0; }
 .bq-synchro-corps form { margin: 6px 0; }
 .bq-depot-fichier { flex-direction: column; align-items: flex-start; cursor: pointer; }
+.bq-cca-repartir { display: block; font-weight: 400 !important; margin-top: 6px; }
+.bq-cca-parts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 6px; }
+.bq-cca-parts label { font-weight: 400 !important; display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.bq-fenetre .grille .bq-cca-parts input[type=text] { width: 8em; }
+.bq-cca-parts[hidden], .bq-cca-un[hidden], .bq-f-etape[hidden], .bq-tuiles[hidden] { display: none; }

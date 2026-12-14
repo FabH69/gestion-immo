@@ -1348,7 +1348,7 @@ class ChoixGuideTests(Base):
     def test_tresorerie_sans_associe_refusee(self):
         l = self.ligne("VIR APPORT", "1000.00")
         r = self.choisir(l, nature="tresorerie")
-        self.assertIn("indiquez le nom de l'associé", self.messages(r)[0])
+        self.assertIn("choisissez l'associé", self.messages(r)[0])
         r = self.choisir(l, nature="tresorerie", associe="Dupont Marc")
         l.refresh_from_db()
         self.assertEqual(l.associe, "Dupont Marc")

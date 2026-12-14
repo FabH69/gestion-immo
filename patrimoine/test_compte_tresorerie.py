@@ -32,14 +32,14 @@ class CompteTresorerieTests(Base):
         self.assertEqual(l.contrepartie, en_face)
         self.assertEqual(rapprochement.comptes_courants(self.proprio), [])  # pas un compte courant d'associé
         r = self.client.get(f"{URL}?compte={self.compte.pk}&onglet=faites")
-        self.assertContains(r, "Depuis ou vers autre compte de trésorerie")
+        self.assertContains(r, "Mouvement interne de trésorerie")
         self.assertContains(r, "Compte à terme")
 
     def test_choix_propose_dans_la_liste(self):
         self.ligne("VIR QUELCONQUE", "-100")
         r = self.client.get(f"{URL}?compte={self.compte.pk}&onglet=aucune")
         self.assertContains(r, 'value="virement"')
-        self.assertContains(r, "depuis ou vers autre compte de trésorerie")
+        self.assertContains(r, "un mouvement interne de trésorerie")
 
     def test_numero_du_compte_dans_le_libelle_sure(self):
         p = self.proposer(self.ligne("VIR VERS CPTE 12345678901 TRESO", "-3000"))

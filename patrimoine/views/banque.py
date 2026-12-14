@@ -195,16 +195,36 @@ def _choix_manuel(request, ligne, ctx):
         bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien_vendu")), None)
         return (rapprochement.vente_du_bien(ligne, bien), None) if bien else (None, "Choisissez le bien vendu.")
     if nature == "tresorerie":
+        quoi = "Remboursement de compte courant" if debit else "Apport en compte courant"
+        if post.get("repartir_associes"):
+            parts, total = [], Decimal(0)
+            for nom, texte in zip(post.getlist("part_associe"), post.getlist("part_montant")):
+                try:
+                    m = _montant(texte)
+                except ValueError:
+                    return None, f"{quoi} : montant illisible pour {nom} (ex. 604,00)."
+                if m:
+                    if m < 0:
+                        return None, f"{quoi} : indiquez des montants positifs."
+                    parts.append((nom.strip(), -m if debit else m))
+                    total += m
+            if len(parts) < 2:
+                return None, f"{quoi} : pour répartir, indiquez un montant pour au moins deux associés."
+            if total != abs(ligne.montant):
+                return None, (f"{quoi} : la répartition fait {total} € au lieu de {abs(ligne.montant)} € "
+                              f"(écart {abs(ligne.montant) - total} €).")
+            noms = ", ".join(n for n, _ in parts)
+            return P("tresorerie", rapprochement.VERIFIER, f"{quoi} : {noms}", parts_associes=parts), None
         associe = post.get("associe", "").strip()
-        if associe == "__autre":
+        if associe == "__autre":  # ancien choix « Autre » : un virement interne se code en « Mouvement interne de trésorerie »
             associe = post.get("associe_autre", "").strip()
         if not associe:
-            return None, "Mouvement de trésorerie : indiquez le nom de l'associé."
-        return P("tresorerie", rapprochement.VERIFIER, "Mouvement de trésorerie", associe=associe), None
+            return None, f"{quoi} d'associé : choisissez l'associé."
+        return P("tresorerie", rapprochement.VERIFIER, f"{quoi} : {associe}", associe=associe), None
     if nature == "virement":
         autre = next((c for c in ctx.comptes_tresorerie if str(c.pk) == post.get("compte_lie")), None)
         if not autre:
-            return None, "Virement entre comptes : choisissez l'autre compte de trésorerie."
+            return None, "Mouvement interne de trésorerie : choisissez l'autre compte de la même entité."
         return rapprochement.proposition_virement(ligne, autre), None
     if nature == "depot":
         bail = next((b for b in ctx.baux if str(b.pk) == post.get("bail")), None)
@@ -257,6 +277,9 @@ def _retenir(request, ligne, p):
     A = RegleRapprochement.Action
     action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER,
               "virement": A.VIREMENT}.get(p.nature)
+    if p.parts_associes:  # une règle ne retient qu'un associé : la répartition reste à refaire à chaque ligne
+        messages.info(request, "Répartition entre associés : pas de règle apprise, elle se choisit à chaque ligne.")
+        return
     if action:
         # règle déjà là pour ce libellé (la plus précise qui vaut pour cette ligne : montant, année) : on la met à jour ;
         # sinon règle générale du libellé (sans montant ni année)
@@ -283,7 +306,7 @@ def _choisir_plusieurs(request, compte, filtre, ctx):
     ids = [x for x in request.POST.getlist("lignes") if x.isdigit()]
     if nature not in NATURES_GROUPEES:
         messages.error(request, "Choix groupé : choisissez « à ignorer », « une dépense à créer », « une échéance de prêt » "
-                                "ou « un mouvement de trésorerie (associé) ».")
+                                "ou « compte courant d'associé ».")
         return
     lignes = list(compte.lignes.filter(filtre, pk__in=ids, statut=LigneReleve.Statut.A_TRAITER).order_by("date", "pk"))
     if not lignes:
@@ -696,7 +719,9 @@ def releve(request):
     ignores = dict(ControleIgnore.objects.filter(code="releve_justif").values_list("cle", "cree_le"))
     for l in toutes:
         if l.statut != LigneReleve.Statut.A_TRAITER:  # « Changer » sur une ligne rapprochée : le choix actuel pré-rempli
-            l.prop = rapprochement.Proposition(l.nature, rapprochement.VERIFIER, l.get_nature_display(), associe=l.associe,
+            l.prop = rapprochement.Proposition(l.nature, rapprochement.VERIFIER, l.get_nature_display(),
+                                               associe="" if l.parts_associes else l.associe,
+                                               parts_associes=[(x["associe"], Decimal(x["montant"])) for x in l.parts_associes],
                                                pret=l.pret, bien=l.bien, piece=l.piece, agence=l.agence, compte_lie=l.compte_lie,
                                                bail=l.versement.bail if l.versement_id else None)
         l.retour = paires.get(l.pk)
@@ -912,12 +937,16 @@ def _changer_associe(request, titulaire):
     if not titulaire.associes.filter(nom=nouveau).exists():
         messages.error(request, "Choisissez l'associé à mettre sur les lignes cochées.")
         return
-    lignes, notes = [], []
+    lignes, notes, parts = [], [], {}
     for v in request.POST.getlist("mouvement"):
         genre, _, pk = v.partition(":")
-        if pk.isdigit():
+        if genre == "part":  # « part:pk:rang » : part d'une ligne répartie entre plusieurs associés
+            pk, _, rang = pk.partition(":")
+            if pk.isdigit() and rang.isdigit():
+                parts.setdefault(int(pk), set()).add(int(rang))
+        elif pk.isdigit():
             (lignes if genre == "ligne" else notes if genre == "note" else []).append(int(pk))
-    if not lignes and not notes:
+    if not lignes and not notes and not parts:
         messages.error(request, "Cochez au moins une ligne.")
         return
     faits, refus = 0, []
@@ -929,6 +958,18 @@ def _changer_associe(request, titulaire):
             l.associe = nouveau
             l.save(update_fields=["associe"])
             faits += 1
+    for l in LigneReleve.objects.filter(pk__in=parts, compte__proprietaire=titulaire, nature="tresorerie").select_related("compte"):
+        if l.date.year in ExerciceBancaire.annees_verrouillees(l.compte_id):
+            refus.append(f"{l.date:%d/%m/%Y} {l.libelle[:40]} (saisie {l.date.year} du compte {l.compte.nom} verrouillée)")
+            continue
+        change = False
+        for i, part in enumerate(l.parts_associes):
+            if i in parts[l.pk] and part["associe"] != nouveau:
+                part["associe"], change = nouveau, True
+                faits += 1
+        if change:
+            l.associe = ", ".join(x["associe"] for x in l.parts_associes)[:120]
+            l.save(update_fields=["associe", "parts_associes"])
     for p in PieceComptable.objects.filter(pk__in=notes, bien__proprietaire=titulaire).exclude(payee_par_associe=""):
         if p.est_verrouillee():
             refus.append(f"note de frais {p.fournisseur or p.libelle} ({p.motif_verrou()})")

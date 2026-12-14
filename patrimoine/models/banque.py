@@ -194,13 +194,13 @@ class LigneReleve(models.Model):
         PRET = "pret", "Échéance de prêt"
         DEPENSE = "depense", "Dépense créée"
         AVOIR = "avoir", "Avoir fournisseur (remboursement)"
-        TRESORERIE = "tresorerie", "Mouvement de trésorerie"
+        TRESORERIE = "tresorerie", "Compte courant d'associé (apport ou remboursement)"
         AGENCE = "agence", "Acompte ou solde de l'agence"
         VENTE = "vente", "Vente d'un bien (notaire)"
         DEPOT = "depot", "Dépôt de garantie"
         LCD = "lcd", "Versement de plateforme (courte durée)"
         CONCIERGERIE = "conciergerie", "Reversement de la conciergerie"
-        VIREMENT = "virement", "Depuis ou vers autre compte de trésorerie"
+        VIREMENT = "virement", "Mouvement interne de trésorerie"
         ACOMPTE_IMMO = "acompte_immo", "Acompte sur immobilisation"
         IGNORE = "ignore", "Ignorée"
 
@@ -221,6 +221,9 @@ class LigneReleve(models.Model):
     bien = models.ForeignKey(Bien, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                              help_text="Virement du notaire : bien vendu")
     associe = models.CharField("associé", max_length=120, blank=True, help_text="Mouvement de trésorerie : qui a apporté ou repris l'argent")
+    parts_associes = models.JSONField("répartition entre associés", default=list, blank=True,
+                                      help_text="Apport ou remboursement réparti entre plusieurs associés : [{associe, montant}] "
+                                                "(montants signés comme la ligne) ; vide = tout pour « associé »")
     agence = models.ForeignKey(AgenceGestion, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                                verbose_name="agence", help_text="Virement d'une agence de gestion : acompte mensuel ou solde du récap "
                                                                 "annuel (trésorerie, pas un loyer)")
