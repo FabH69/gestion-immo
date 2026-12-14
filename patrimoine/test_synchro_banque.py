@@ -371,3 +371,13 @@ class ReleveAllegeTests(SynchroBase):
         self.assertContains(r, '<span class="help">OFX (le plus fiable)')  # devient un « ? » à côté d'Importer
         self.assertNotContains(r, '<p class="bq-intro">Importez')
         self.assertNotContains(r, "à recevoir et à payer")
+
+    def test_importer_dans_une_fenetre(self):
+        r = self.page()
+        self.assertContains(r, 'data-fenetre="importer-releve">📥 Importer</button>')
+        self.assertContains(r, '<dialog class="bq-fenetre" id="importer-releve"')
+        self.assertNotContains(r, '<form method="post" enctype="multipart/form-data" class="bq-carte">')  # plus de bloc sur la page
+
+    def test_fenetres_choisir_toujours_preparees(self):
+        # les tuiles « C'est… » des fenêtres Choisir sont construites pour toutes les fenêtres du relevé (régression PR 278)
+        self.assertContains(self.page(), 'document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {')

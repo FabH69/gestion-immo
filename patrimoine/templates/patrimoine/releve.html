@@ -12,6 +12,7 @@
   {% if solde_actuel %}<a class="bq-etat {% if solde_actuel.negatif %}rouge{% else %}ok{% endif %}" href="{% url 'tresorerie_prevision' %}?compte={{ compte.pk }}" title="{{ solde_actuel.origine|capfirst }}. Cliquez pour la prévision de trésorerie.">Solde au {{ solde_actuel.date|date:"d/m/Y" }} : {{ solde_actuel.solde|euros:2 }}</a>{% endif %}
   {% if synchro.derniere_synchro %}<span class="bq-regle bq-maj" title="Dernière synchronisation avec la banque{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}">🔄 Synchronisé le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}</span>{% elif dernier_import %}<span class="bq-regle bq-maj" title="Dernier relevé importé : {{ dernier_import.fichier }} ({{ dernier_import.nb_nouvelles }} nouvelle(s) ligne(s))">Dernier import le {{ dernier_import.importe_le|date:"d/m/Y" }}</span>{% endif %}
   <span class="espace"></span>
+  {% if peut_modifier %}<span class="champ-aide"><span class="titre"><button type="button" class="button js-ouvrir-fenetre" data-fenetre="importer-releve">📥 Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span>{% endif %}
   <button type="button" class="button bq-bouton-aide js-ouvrir-fenetre" data-fenetre="aide-releve" title="Comment utiliser le relevé de banque">❓ Aide</button>
   <details class="bq-menu"><summary class="button">Réglages du compte ▾</summary>
     <div class="bq-menu-liste">
@@ -34,11 +35,14 @@
 {% if compte.mode == "saisie" %}<div class="bq-carte"><p style="margin:4px 0">Ce compte est suivi <b>en saisie</b> (page <a href="{% url 'encaisser_mois' %}">Encaisser le mois</a>). Vous pouvez quand même importer un relevé : les paiements déjà saisis sont retrouvés et reliés, sans doublon.</p></div>{% endif %}
 {% if compte.placement %}<div class="bq-carte"><p style="margin:4px 0">💰 <b>Compte de trésorerie</b> : aucun loyer, facture ni prêt n'y passe. Ses mouvements arrivent tout seuls quand vous rapprochez sur un autre compte un virement « depuis ou vers autre compte de trésorerie »{% if compte.date_solde_initial %}, à partir du solde de départ de {{ compte.solde_initial|euros:2 }} le {{ compte.date_solde_initial|date:"d/m/Y" }}{% else %} ; indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a>{% endif %}. Les intérêts ou les frais s'ajoutent à la main ci-dessous ; les intérêts se classent en « le remboursement d'un avoir », catégorie <b>Produits financiers</b> (compte 761), sur un bien du titulaire.</p></div>{% elif not compte.date_solde_initial and not imports %}<div class="bq-carte"><p style="margin:4px 0">Ce compte n'a pas encore de relevé : indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a> pour suivre son solde.</p></div>{% endif %}
 {% if annees_verrouillees %}<div class="bq-carte"><p style="margin:4px 0">🔒 Saisie verrouillée sur ce compte pour {% for a in annees_verrouillees %}<b>{{ a }}</b> (<a href="{% url 'controle_solde' compte.pk a %}">contrôle du solde</a>){% if not forloop.last %}, {% endif %}{% endfor %} : les lignes de ces années ne s'importent plus et ne se rapprochent plus. Pour modifier, déverrouillez l'année sur la page Contrôle du solde.</p></div>{% endif %}
-{% if peut_modifier %}
-<form method="post" enctype="multipart/form-data" class="bq-carte">{% csrf_token %}<input type="hidden" name="action" value="importer">
-  <div class="bq-depot"><b>Importer un relevé</b><input type="file" name="fichier" required accept=".ofx,.qfx,.csv,.txt,.xml,.pdf"><span class="champ-aide"><span class="titre"><button type="submit" class="button">Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span></div>
-</form>
-{% endif %}
+{% if peut_modifier %}<dialog class="bq-fenetre" id="importer-releve" aria-labelledby="titre-importer">
+  <div class="bq-f-tete"><h2 id="titre-importer">📥 Importer un relevé</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
+  <form method="post" enctype="multipart/form-data" id="form-importer" class="bq-f-corps">{% csrf_token %}<input type="hidden" name="action" value="importer">
+    <label class="bq-depot bq-depot-fichier"><span>Fichier du relevé de <b>{{ compte.nom }}</b></span><input type="file" name="fichier" required accept=".ofx,.qfx,.csv,.txt,.xml,.pdf"></label>
+    <p class="bq-regle">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</p>
+  </form>
+  <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-fenetre">Annuler</button><button type="submit" class="button" form="form-importer">Importer</button></div>
+</dialog>{% endif %}
 {% include "patrimoine/releve_synchro.html" %}
 {% if peut_modifier %}<details class="bq-carte bq-ajout"{% if compte.placement and not compte.lignes.exists %} open{% endif %}><summary><b>Ajouter un mouvement à la main</b> <span class="bq-regle">(compte qui ne se synchronise pas : intérêts, frais… ; les virements depuis vos autres comptes arrivent tout seuls)</span></summary>
 <form method="post" class="bq-depot" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="action" value="ajouter">
@@ -132,7 +136,7 @@ document.querySelectorAll(".bq-associe").forEach(function (s) {  // « Autre » 
   document.querySelectorAll(".js-ouvrir-fenetre").forEach(function (b) {
     b.addEventListener("click", function () { var m = b.closest("details"); if (m) m.open = false; ouvrir(document.getElementById(b.dataset.fenetre)); });
   });
-  document.querySelectorAll("#aide-releve, #synchro").forEach(function (d) {
+  document.querySelectorAll("#aide-releve, #synchro, #importer-releve").forEach(function (d) {
     d.querySelectorAll(".js-fermer-fenetre").forEach(function (b) { b.addEventListener("click", function () { d.close(); }); });
     d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
   });
@@ -234,7 +238,7 @@ document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
     pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Associé (compte courant)",
     virement: "Vers / depuis un autre compte", agence: "Agence (acompte ou solde du récap)", lcd: "Versement Airbnb / Booking",
     conciergerie: "Reversement conciergerie", ignore: "À ignorer"};
-  document.querySelectorAll("#aide-releve, #synchro").forEach(function (d) {
+  document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {
     var f = d.querySelector("form.bq-f-corps"), nature = f && f.querySelector("select[name=nature]"), tuiles = d.querySelector(".bq-tuiles");
     if (nature && tuiles) {
       nature.closest("div").hidden = true;  // la liste reste dans le formulaire, les tuiles la pilotent

@@ -149,3 +149,4 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
 .bq-synchro-corps { padding-bottom: 14px; }
 .bq-synchro-corps > .bq-regle, .bq-synchro-corps form + .bq-regle { display: block; margin: 10px 0; }
 .bq-synchro-corps form { margin: 6px 0; }
+.bq-depot-fichier { flex-direction: column; align-items: flex-start; cursor: pointer; }
