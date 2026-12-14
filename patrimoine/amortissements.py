@@ -50,6 +50,9 @@ def plan(immo):
             dotation = annuel * (360 - _jour_360(debut)) / 360
             if immo.premiere_dotation is not None and not (fin and annee == fin.year):
                 dotation = immo.premiere_dotation  # chiffre du tableau du comptable (prorata en jours réels…)
+        imposee = (immo.dotations_comptable or {}).get(str(annee))
+        if imposee not in (None, "") and not (fin and annee == fin.year):
+            dotation = Decimal(str(imposee))  # montant du tableau du comptable pour cette année
         if fin and annee == fin.year:
             jours = _jour_360(fin) + 1 - (_jour_360(debut) if annee == debut.year else 0)
             dotation = annuel * max(jours, 0) / 360

@@ -57,6 +57,9 @@ class Immobilisation(models.Model):
     premiere_dotation = models.DecimalField("dotation de la 1re année (€)", max_digits=12, decimal_places=2, null=True, blank=True,
                                             help_text="Montant du tableau du comptable pour l'année de mise en service (prorata "
                                                       "calculé autrement, en jours réels par exemple). Vide : calculée par l'appli")
+    # dotations recopiées du tableau du comptable, quand son logiciel arrondit ou proratise autrement que l'appli
+    # (ex. {"2026": "3568.68"}) : l'appli les reprend telles quelles et le dernier exercice absorbe la différence
+    dotations_comptable = models.JSONField("dotations du comptable par année", default=dict, blank=True)
     garantie_jusqua = models.DateField("garantie jusqu'au", null=True, blank=True)
     date_sortie = models.DateField("date de sortie", null=True, blank=True)
     motif_sortie = models.CharField("motif de sortie", max_length=12, choices=MotifSortie.choices, blank=True)
