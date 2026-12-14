@@ -351,12 +351,32 @@ class BienAdmin(admin.ModelAdmin):
         return super().get_queryset(request).select_related("proprietaire", "syndic").prefetch_related(
             "lots", "lots__photos", Prefetch("lots__baux", queryset=Bail.objects.filter(actif=True), to_attr="baux_actifs"))
 
+    @staticmethod
+    def bail_du_mois(lot):
+        """Le bail qui fait payer le lot aujourd'hui. Deux baux encore actifs sur un même lot (l'ancien locataire part à la
+        fin du mois, le nouveau est déjà signé ou entré) ne doivent pas additionner leurs loyers : on garde le bail en
+        cours le plus récent, sinon le prochain à commencer."""
+        from datetime import date
+
+        aujourdhui = date.today()
+        baux = getattr(lot, "baux_actifs", None)
+        if baux is None:
+            baux = list(lot.baux.filter(actif=True))
+        en_cours = [b for b in baux if (not b.date_debut or b.date_debut <= aujourdhui) and (not b.date_fin or b.date_fin >= aujourdhui)]
+        if en_cours:
+            return max(en_cours, key=lambda b: b.date_debut or date.min)
+        a_venir = [b for b in baux if b.date_debut and b.date_debut > aujourdhui]
+        return min(a_venir, key=lambda b: b.date_debut) if a_venir else None
+
+    def _baux_du_mois(self, obj):
+        return [b for b in (self.bail_du_mois(lot) for lot in obj.lots.all()) if b]
+
     def _loyers_hc(self, obj):
-        return sum((b.loyer_hc or 0 for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        return sum((b.loyer_hc or 0 for b in self._baux_du_mois(obj)), Decimal(0))
 
     def _loyers_cc(self, obj):
-        """Loyers charges comprises des baux actifs : ce que les locataires versent chaque mois."""
-        return sum(((b.loyer_hc or 0) + (b.charges or 0) for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        """Loyers charges comprises : un seul bail par lot (celui en cours), ce que les locataires versent chaque mois."""
+        return sum(((b.loyer_hc or 0) + (b.charges or 0) for b in self._baux_du_mois(obj)), Decimal(0))
 
     @staticmethod
     def _nb_courte_duree(obj):
@@ -440,7 +460,7 @@ class BienAdmin(admin.ModelAdmin):
             lots = [lot for lot in bien.lots.all()]
             courte = self._nb_courte_duree(bien)
             # un logement en courte durée n'a pas de bail mais n'est pas vacant
-            loues = sum(1 for lot in lots if lot.baux_actifs or (lot.exploitation == "courte" and not lot.vendu))
+            loues = sum(1 for lot in lots if self.bail_du_mois(lot) or (lot.exploitation == "courte" and not lot.vendu))
             loyers = self._loyers_cc(bien)
             bloc = blocs.setdefault(bien.proprietaire_id, {"proprietaire": bien.proprietaire, "cartes": [], "loyers": Decimal(0)})
             bloc["loyers"] += loyers
