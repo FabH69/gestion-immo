@@ -65,6 +65,14 @@
     });
     table.querySelectorAll("[data-total]").forEach(function (th) { th.textContent = euros(totaux[th.dataset.total] || 0); });
   }
+  function caler() {  // en-têtes figés juste sous la barre du haut (elle-même figée)
+    var barre = document.getElementById("header");
+    var haut = barre ? Math.max(0, Math.round(barre.getBoundingClientRect().bottom)) : 0;  // 0 si la barre est partie
+    if (haut !== table._haut) { table._haut = haut; table.style.setProperty("--haut-barre", haut + "px"); }
+  }
+  caler();
+  window.addEventListener("resize", caler);
+  window.addEventListener("scroll", caler, {passive: true});
   table.addEventListener("input", calculer);
   calculer();
 })();
