@@ -100,21 +100,22 @@ def loyers_detailles(bien, annee):
         avance = avances.pop(versement_id, ZERO) if versement_id else ZERO
         montant += avance
         noms = ", ".join(str(l) for l in e.bail.locataires.all()) or "locataire"
-        lignes.append({"date": p.date, "lot": e.bail.lot, "montant": montant,
+        lignes.append({"date": p.date, "lot": e.bail.lot, "montant": montant, "versement_id": versement_id,
+                       "paiements": [q.pk for q in parts], "bail": e.bail,
                        "libelle": f"{p.date:%d/%m/%Y} · {_mois_couverts(mois)}{_texte_avance(avance, True)} · {noms} "
                                   f"({e.bail.lot.designation}){_precision(e.bail, charges)}"})
         deja.add((e.bail.lot_id, p.date.month))
     for pk, avance in avances.items():
         v = versements[pk]
         noms = ", ".join(str(l) for l in v.bail.locataires.all()) or "locataire"
-        lignes.append({"date": v.date, "lot": v.bail.lot, "montant": avance,
+        lignes.append({"date": v.date, "lot": v.bail.lot, "montant": avance, "versement_id": pk, "paiements": [], "bail": v.bail,
                        "libelle": f"{v.date:%d/%m/%Y} · {_texte_avance(avance, False)} · {noms} ({v.bail.lot.designation})"})
     for h in EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot"):
         if (h.lot_id, h.mois.month) in deja:
             continue
         bail = h.lot.baux.filter(date_debut__lte=h.mois).order_by("-date_debut").first()
         noms = ", ".join(str(l) for l in bail.locataires.all()) if bail else ""
-        lignes.append({"date": h.mois, "lot": h.lot, "montant": _retenu(h.montant, h.charges, bail),
+        lignes.append({"date": h.mois, "lot": h.lot, "montant": _retenu(h.montant, h.charges, bail), "historique": h,
                        "libelle": f"{MOIS_LONGS[h.mois.month - 1].capitalize()} {h.mois.year} · {noms or 'suivi repris'} "
                                   f"({h.lot.designation}, suivi repris){_precision(bail, h.charges)}"})
     lignes.sort(key=lambda x: x["date"])

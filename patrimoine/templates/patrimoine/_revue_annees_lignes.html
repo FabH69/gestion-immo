@@ -1,0 +1,13 @@
+{% comment %}Revue des comptes › Par année : lignes d'un groupe (recettes ou dépenses). Chaque montant ouvre son détail (toute l'année).{% endcomment %}
+{% for l in groupe %}
+<tbody class="{% if l.detail|length > 1 %}a-detail{% endif %}">
+  <tr class="principale"><td>{% if l.detail|length > 1 %}<button type="button" class="deplier" aria-expanded="false" aria-label="Détail par bien">▸</button>{% endif %}{{ l.libelle }}{% if l.detail|length > 1 %}<span class="nb">{{ l.detail|length }}</span>{% endif %}</td>
+    {% for a, v in l.cases %}<td{% if not forloop.revcounter <= 2 %} class="ancienne"{% endif %}>{% if v is None %}<span title="Bien pas encore acheté">—</span>{% elif v %}<a class="lien-case" href="{{ lien_detail }}&amp;vue=annees&amp;nature={{ l.code }}&amp;annee={{ a }}" title="Voir le détail et corriger">{{ v|floatformat:"0g" }} €</a>{% else %}0 €{% endif %}</td>{% endfor %}
+    {% if l.ecart %}<td class="ecart {% if l.inverse %}inv-{% endif %}{{ l.ecart.sens }}">{% if l.ecart.montant > 0 %}+{% endif %}{{ l.ecart.montant|floatformat:"0g" }} €</td>
+    <td class="ecart pct {% if l.inverse %}inv-{% endif %}{{ l.ecart.sens }}">{% if l.ecart.pct is None %}nouveau{% else %}{% if l.ecart.pct > 0 %}+{% endif %}{{ l.ecart.pct|floatformat:"0" }} %{% endif %}</td>{% elif annees|length > 1 %}<td class="ecart"></td><td class="ecart pct"></td>{% endif %}</tr>
+  {% if l.detail|length > 1 %}{% for d in l.detail %}<tr class="sous"><td style="padding-left:34px">{{ d.bien.nom }}</td>
+    {% for a, v in d.cases %}<td{% if not forloop.revcounter <= 2 %} class="ancienne"{% endif %}>{% if v is None %}<span title="Bien pas encore acheté">—</span>{% elif v %}<a class="lien-case" href="{{ lien_detail }}&amp;vue=annees&amp;nature={{ l.code }}&amp;bien={{ d.bien.pk }}&amp;annee={{ a }}" title="Voir le détail et corriger">{{ v|floatformat:"0g" }} €</a>{% else %}0 €{% endif %}</td>{% endfor %}
+    {% if d.ecart %}<td class="ecart {% if l.inverse %}inv-{% endif %}{{ d.ecart.sens }}">{% if d.ecart.montant > 0 %}+{% endif %}{{ d.ecart.montant|floatformat:"0g" }} €</td>
+    <td class="ecart pct {% if l.inverse %}inv-{% endif %}{{ d.ecart.sens }}">{% if d.ecart.pct is None %}{% if d.ecart.montant %}nouveau{% endif %}{% else %}{% if d.ecart.pct > 0 %}+{% endif %}{{ d.ecart.pct|floatformat:"0" }} %{% endif %}</td>{% elif annees|length > 1 %}<td class="ecart"></td><td class="ecart pct"></td>{% endif %}</tr>{% endfor %}{% endif %}
+</tbody>
+{% endfor %}

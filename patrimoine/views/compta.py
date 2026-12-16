@@ -15,7 +15,7 @@ from django.utils import timezone
 from .. import compta, conciergerie
 from ..admin.communs import garder_origine as _garder_origine
 from ..declarations import annee_fiscale
-from ..models import Lot, PieceComptable
+from ..models import Bien, Lot, PieceComptable, Versement
 from .communs import _pdf
 
 
@@ -341,8 +341,9 @@ def dossier_compta(request, code):
 
 @staff_member_required
 def evolution_depenses(request):
-    """Comptabilité › Évolution des dépenses : dépenses par nature sur plusieurs années, avec l'écart d'une année sur
-    l'autre. Filtres : dossier, propriétaire, bien et plage d'années."""
+    """Comptabilité › Revue des comptes : recettes et dépenses par nature sur plusieurs années (ou mois par mois), avec
+    l'écart d'une année sur l'autre. Filtres : dossier, propriétaire, bien et plage d'années. Chaque montant s'ouvre
+    sur son détail, où l'on corrige un doublon ou le bien d'une facture."""
     from .. import dossiers, synthese_depenses as sd
     from ..models import Proprietaire
 
@@ -388,22 +389,25 @@ def evolution_depenses(request):
     else:
         contexte.update({"vue": "annees", **sd.synthese(annees, biens)})
     return render(request, "patrimoine/evolution_depenses.html",
-                  {**admin.site.each_context(request), **contexte, "title": "Évolution des dépenses"})
+                  {**admin.site.each_context(request), **contexte, "title": "Revue des comptes"})
 
 
 @staff_member_required
 def evolution_depenses_detail(request):
-    """Évolution des dépenses › Par mois : ce qui compose une case (catégorie × mois × année) — les factures, avec un lien
-    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts…)."""
-    from .. import dossiers, synthese_depenses as sd
-    from ..models import Proprietaire
+    """Revue des comptes › détail d'une case (catégorie × mois × année, ou toute l'année) : les factures, avec un lien
+    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts…) ; ou les
+    recettes (paiements des loyers, courte durée, autres recettes). Sur chaque ligne : supprimer un doublon, changer
+    le bien d'une facture, sauf si la saisie de l'année est verrouillée (le motif est affiché)."""
+    from .. import dossiers, revue_comptes as rc, synthese_depenses as sd
+    from ..rapprochement import famille_depense
 
     t = timezone.localdate().year
     a = request.GET.get("annee", "")
     annee = int(a) if a.isdigit() and t - 15 <= int(a) <= t else t
     m = request.GET.get("mois", "")
     mois = int(m) if m.isdigit() and 0 <= int(m) <= 12 else None
-    natures = {code: libelle for code, libelle, _, _ in sd.NATURES} | {"hors": sd.HORS[1], "tout": "Toutes les dépenses"}
+    natures = ({code: libelle for code, libelle, _, _ in sd.NATURES} | {"hors": sd.HORS[1], "tout": "Toutes les dépenses"}
+               | dict(sd.RECETTES) | {"recettes": "Toutes les recettes"})
     code = request.GET.get("nature") if request.GET.get("nature") in natures else "tout"
     dossier = dossiers.trouver(request.GET.get("dossier"))
     tous_biens = sd.biens_du_perimetre(dossier)
@@ -413,12 +417,90 @@ def evolution_depenses_detail(request):
     biens = sd.biens_du_perimetre(dossier, proprietaire, bien)
     filtres = {k: request.GET[k] for k in ("dossier", "proprietaire", "bien") if request.GET.get(k)}
     periode = "toute l'année" if mois is None else "sans mois (à l'année)" if mois == 0 else compta.MOIS[mois - 1]
+    vue = request.GET.get("vue") if request.GET.get("vue") in ("annees", "mois") else ("annees" if mois is None else "mois")
+    retour = {**filtres, "vue": "mois", "annee": annee} if vue == "mois" else {**filtres, "debut": annee - 3, "fin": annee}
+    detail = sd.detail_case(biens, annee, mois, code)
+
+    # corrections possibles : verrou de l'année, double probable, biens vers lesquels passer la facture
+    peut_modifier = request.user.has_perm("patrimoine.change_piececomptable")
+    peut_supprimer = request.user.has_perm("patrimoine.delete_piececomptable")
+    tous = list(Bien.objects.select_related("proprietaire").order_by("nom"))
+    familles = {}
+    for b in tous:
+        if not b.vendu or not b.date_vente or b.date_vente.year >= annee:
+            familles.setdefault(famille_depense(b), []).append(b)
+    pieces = [l["piece"] for l in detail["lignes"]] + [r["piece"] for r in detail["recettes"] if r["type"] == "piece"]
+    doubles = rc.doublons_pieces(pieces)
+    for l in detail["lignes"] + [r for r in detail["recettes"] if r["type"] == "piece"]:
+        p = l["piece"]
+        l["verrou"] = rc.verrou_piece(p)
+        l["double"] = doubles.get(p.pk)
+        l["choix_biens"] = [b for b in familles.get(famille_depense(p.bien), []) if b.pk != p.bien_id] if p.bien_id else []
+    doubles_v = rc.doublons_versements(detail["recettes"])
+    versements = {v.pk: v for v in Versement.objects.filter(pk__in=[r["versement_id"] for r in detail["recettes"] if r.get("versement_id")])
+                  .select_related("bail__lot__bien").prefetch_related("lignes_releve")}
+    for r in detail["recettes"]:
+        v = versements.get(r.get("versement_id"))
+        if v is not None:
+            r["verrou"] = rc.verrou_versement(v)
+            r["double"] = doubles_v.get(v.pk)
+            r["releve"] = list(v.lignes_releve.all())
     contexte = {"annee": annee, "mois": mois, "periode": periode, "libelle": natures[code], "code": code,
+                "est_recette": code == "recettes" or code in sd.CODES_RECETTES,
                 "perimetre": bien.nom if bien else proprietaire.nom if proprietaire else dossier["titre"] if dossier else "tous les biens",
-                "retour": reverse("evolution_depenses") + "?" + urlencode({**filtres, "vue": "mois", "annee": annee}),
-                "ici": request.get_full_path(), **sd.detail_case(biens, annee, mois, code)}
+                "retour": reverse("evolution_depenses") + "?" + urlencode(retour), "vue": vue,
+                "peut_modifier": peut_modifier, "peut_supprimer": peut_supprimer,
+                "peut_supprimer_paiement": request.user.has_perm("patrimoine.delete_versement"),
+                "ici": request.get_full_path(), **detail}
     return render(request, "patrimoine/evolution_depenses_detail.html",
                   {**admin.site.each_context(request), **contexte, "title": f"{natures[code]} · {periode} {annee}"})
+
+
+@staff_member_required
+def revue_comptes_corriger(request):
+    """Revue des comptes : supprimer une facture ou un paiement en double, changer le bien d'une facture (POST).
+    Revient sur la page du détail avec un message ; rien n'est changé si la saisie de l'année est verrouillée."""
+    from django.http import HttpResponseNotAllowed
+
+    from .. import revue_comptes as rc
+
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    retour = request.POST.get("next", "")
+    if not retour.startswith("/") or retour.startswith("//"):
+        retour = reverse("evolution_depenses")
+    action, pk = request.POST.get("action"), request.POST.get("pk", "")
+    try:
+        if action in ("supprimer_piece", "changer_bien"):
+            piece = PieceComptable.objects.select_related("bien").filter(pk=pk if pk.isdigit() else 0).first()
+            if piece is None:
+                raise rc.Refus("Facture introuvable (déjà supprimée ?).")
+            if action == "supprimer_piece":
+                if not request.user.has_perm("patrimoine.delete_piececomptable"):
+                    raise rc.Refus("Vous n'avez pas le droit de supprimer des factures.")
+                texte = rc.supprimer_piece(piece)
+            else:
+                if not request.user.has_perm("patrimoine.change_piececomptable"):
+                    raise rc.Refus("Vous n'avez pas le droit de modifier des factures.")
+                b = request.POST.get("bien", "")
+                cible = Bien.objects.filter(pk=b if b.isdigit() else 0).first()
+                if cible is None:
+                    raise rc.Refus("Choisissez le bien sur lequel passer la facture.")
+                texte = rc.changer_bien(piece, cible)
+        elif action == "supprimer_versement":
+            if not request.user.has_perm("patrimoine.delete_versement"):
+                raise rc.Refus("Vous n'avez pas le droit de supprimer des paiements.")
+            v = rc.trouver_versement(pk if pk.isdigit() else 0)
+            if v is None:
+                raise rc.Refus("Paiement introuvable (déjà supprimé ?).")
+            texte = rc.supprimer_versement(v)
+        else:
+            raise rc.Refus("Action inconnue.")
+    except rc.Refus as e:
+        messages.error(request, str(e))
+    else:
+        messages.success(request, texte)
+    return redirect(retour)
 
 
 @staff_member_required

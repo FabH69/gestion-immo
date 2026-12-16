@@ -1,0 +1,15 @@
+{% comment %}Revue des comptes › Par mois : lignes d'un groupe (recettes ou dépenses), une ligne par année comparée. Chaque montant ouvre son détail.{% endcomment %}
+{% for l in groupe %}
+<tbody class="nature-m">
+  {% for r in l.annees %}<tr>{% if forloop.first %}<td class="nat-m" rowspan="{{ l.annees|length }}">{{ l.libelle }}</td>{% endif %}{% if annees|length > 1 %}<td class="annee-m" style="text-align:left">{{ r.annee }}</td>{% endif %}
+    {% for v in r.mois %}<td{% if v is None or not v %} class="vide-m"{% endif %}>{% if v is None %}{% elif v %}<a href="{{ lien_detail }}&amp;nature={{ l.code }}&amp;annee={{ r.annee }}&amp;mois={{ forloop.counter }}" title="Voir le détail et corriger">{{ v|floatformat:"0g" }}</a>{% else %}·{% endif %}</td>{% endfor %}
+    {% if avec_annee %}<td{% if not r.a_l_annee %} class="vide-m"{% endif %}>{% if r.a_l_annee %}<a href="{{ lien_detail }}&amp;nature={{ l.code }}&amp;annee={{ r.annee }}&amp;mois=0">{{ r.a_l_annee|floatformat:"0g" }}</a>{% endif %}</td>{% endif %}
+    <td class="tot-m">{% if r.total is None %}<span title="Bien pas encore acheté">—</span>{% elif r.total %}<a href="{{ lien_detail }}&amp;nature={{ l.code }}&amp;annee={{ r.annee }}&amp;vue=mois">{{ r.total|floatformat:"0g" }} €</a>{% else %}0 €{% endif %}</td></tr>{% endfor %}
+</tbody>
+{% endfor %}
+{% if totaux_groupe %}<tbody class="nature-m">
+  {% for r in totaux_groupe %}<tr class="total-ev">{% if forloop.first %}<td class="nat-m" rowspan="{{ totaux_groupe|length }}">{{ titre_total }}</td>{% endif %}{% if annees|length > 1 %}<td class="annee-m" style="text-align:left">{{ r.annee }}</td>{% endif %}
+    {% for v in r.mois %}<td>{% if v %}<a href="{{ lien_detail }}&amp;nature={{ code_total }}&amp;annee={{ r.annee }}&amp;mois={{ forloop.counter }}">{{ v|floatformat:"0g" }}</a>{% elif v is not None %}0{% endif %}</td>{% endfor %}
+    {% if avec_annee %}<td>{% if r.a_l_annee %}<a href="{{ lien_detail }}&amp;nature={{ code_total }}&amp;annee={{ r.annee }}&amp;mois=0">{{ r.a_l_annee|floatformat:"0g" }}</a>{% endif %}</td>{% endif %}
+    <td class="tot-m">{% if r.total is None %}—{% else %}<a href="{{ lien_detail }}&amp;nature={{ code_total }}&amp;annee={{ r.annee }}&amp;vue=mois">{{ r.total|floatformat:"0g" }} €</a>{% endif %}</td></tr>{% endfor %}
+</tbody>{% endif %}
