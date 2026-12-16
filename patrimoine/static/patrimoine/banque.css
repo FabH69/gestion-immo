@@ -134,6 +134,9 @@ dialog.bq-fenetre::backdrop { background: rgba(15, 35, 36, .45); }
 /* Récap agence : saisie mois par mois, lignes serrées (12 mois × plusieurs locataires) */
 /* récap agence : les en-têtes de colonnes restent visibles sous la barre du haut quand on descend */
 .bq-table.recap-detail thead th { position: sticky; top: var(--haut-barre, 0px); z-index: 4; background: var(--body-bg); box-shadow: 0 1px 0 var(--hairline-color); }
+.bq-chiffre-lien { text-decoration: none; color: inherit; cursor: pointer; }
+.bq-chiffre-lien:hover { border-color: var(--primary); }
+#detail-acomptes { scroll-margin-top: 90px; }
 .bq-table.recap-detail td { padding: 2px 6px; }
 .bq-table.recap-detail tr:not(.recap-ligne) td { padding-top: 8px; }
 .bq-table.recap-detail tr.recap-sous-total td { padding: 4px 6px 6px; border-top: 1px solid var(--hairline-color); background: var(--darkened-bg); font-weight: 600; }

@@ -374,7 +374,15 @@ def est_acompte_probable(versement, agence):
         texte = f" {ligne.texte} "
         if any(f" {m} " in texte for m in agence.motifs_releve):
             return True
-    return False
+    # un même virement qui règle les loyers de plusieurs locataires des biens de l'agence : c'est l'acompte de l'agence
+    # (un locataire ne paie pas le loyer des autres ; ex. Pontcharra, virement sans libellé du 20/11/2026)
+    return len(baux_regles(versement, agence)) > 1
+
+
+def baux_regles(versement, agence):
+    """Baux des biens de l'agence dont ce paiement règle des loyers."""
+    return {p.echeance.bail_id for p in versement.paiements.select_related("echeance__bail__lot__bien")
+            if p.echeance.bail.lot.bien.agence_id == agence.pk}
 
 
 def remplacer_par_acompte(versement, agence):
