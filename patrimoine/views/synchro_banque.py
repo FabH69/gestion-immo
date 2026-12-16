@@ -2,6 +2,7 @@
 d'un compte (accord donné sur la page de la banque), retour de la banque et récupération des opérations."""
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -66,7 +67,8 @@ def connexion_bancaire(request):
     contexte = {**admin.site.each_context(request), "title": "Connexion à la banque", "acces": acces,
                 "adresse_retour": adresse_retour(request), "domaine": enable_banking.DOMAINE,
                 "comptes": CompteBancaire.objects.filter(actif=True).select_related("proprietaire", "synchro"),
-                "tache": ExecutionTache.objects.filter(code="quotidienne").first()}
+                "tache": ExecutionTache.objects.filter(code="quotidienne").first(),
+                "sur_vps": getattr(settings, "HEBERGEMENT", "") == "vps"}
     return render(request, "patrimoine/connexion_bancaire.html", contexte)
 
 
