@@ -108,11 +108,11 @@ def recap_agence(request, agence, proprietaire, annee):
     for e in echeances:
         valeur = ag.valeur_initiale(e)
         du = e.total - (e.remise or 0)
-        autres = ag.autres_paiements(e)
+        autres = [(v, part, len(ag.baux_regles(v, agence))) for v, part in ag.autres_paiements(e)]
         par_bail.setdefault(e.bail, []).append({
             "e": e, "nom": f"loyer-{e.pk}", "du": du, "valeur": valeur, "d": ag.detail_initial(e), "du_hc": ag.loyer_de_base(e), "manque": du - valeur if valeur < du else 0,
             "impaye": e.statut != Echeance.Statut.PAYE, "autres": autres,
-            "acompte_probable": any(ag.est_acompte_probable(v, agence) for v, _ in autres)})
+            "acompte_probable": any(ag.est_acompte_probable(v, agence) for v, _, _ in autres)})
     for bail, mois in manquants:  # mois sans loyer dans l'appli : préremplis d'après le bail, créés à l'enregistrement
         e = ag.loyer_virtuel(bail, mois)
         par_bail.setdefault(bail, []).append({"e": e, "nom": ag.cle_manquant(bail, mois), "du": e.total, "valeur": e.total,

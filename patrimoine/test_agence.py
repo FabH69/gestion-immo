@@ -430,6 +430,20 @@ class RepriseAnneePasseeTests(Base):
         self.bien.save()
         self.assertEqual([m.month for _, m in ag.loyers_manquants(self.agence, self.proprio, 2025)], [9, 10, 11, 12])
 
+    def test_meme_virement_pour_plusieurs_locataires_coche_l_acompte(self):
+        # novembre : un virement sans libellé rapproché comme loyer de deux locataires de l'agence = l'acompte de l'agence
+        autre = self._bail(self.bien, "Apt 3", "Petit", D("500"), D("20"))
+        Echeance.generer_pour_mois(date(2025, 11, 1))
+        a, b = self.e(11), Echeance.objects.get(bail=autre, periode=date(2025, 11, 1))
+        for e in (a, b):
+            Versement.objects.filter(paiements__echeance=e).delete()
+        v = Versement.objects.create(bail=self.bail, date=date(2025, 11, 20), montant=D("1270"), mode="virement")
+        v.repartir([(a, D("750")), (b, D("520"))])
+        r = self.client.get(self.url)
+        self.assertContains(r, "pour 2 locataires : sûrement l'acompte", count=2)
+        self.assertContains(r, f'name="remplacer-{a.pk}" value="1" checked')
+        self.assertContains(r, f'name="remplacer-{b.pk}" value="1" checked')
+
     def test_acompte_saisi_comme_loyer_redevient_acompte(self):
         # mars 2025 : le virement de l'agence (680 € nets) a été rapproché comme loyer avant le réglage de l'agence
         mars = self.e(3)
