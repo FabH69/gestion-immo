@@ -199,6 +199,8 @@ class SoldeChoisiAlaMainTests(Base):
         r = self.client.get(url)
         self.assertContains(r, "Détail des 12 acompte(s) du relevé de banque en 2025")
         self.assertContains(r, "Solde du récap 2024 ?", count=1)
+        self.assertContains(r, 'href="#detail-acomptes"')  # la tuile « Acomptes versés » ouvre le détail
+        self.assertContains(r, 'id="detail-acomptes"')
         self.assertEqual(r.context["bilan"].acomptes, D("16734.79"))
         rapprochement.derapprocher(LigneReleve.objects.get(pk=janvier.pk))  # sur le relevé : « Dérapprocher » puis « Choisir… »
         self.choisir(janvier, agence_solde="2024")

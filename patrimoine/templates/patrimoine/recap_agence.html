@@ -13,7 +13,7 @@
 <div class="bq-chiffres">
   <div class="bq-chiffre"><span>Encaissé par l'agence</span><b class="bq-credit">{{ bilan.loyers|euros:2 }}</b><small>dont loyers déclarés {{ bilan.recettes|euros:2 }}{% if bilan.rappels %} (rappels {{ bilan.rappels|euros:2 }}){% endif %} · charges récupérées {{ bilan.charges_locatives|euros:2 }}</small></div>
   <div class="bq-chiffre"><span>Charges + honoraires</span><b class="bq-debit">{{ bilan.frais|euros:2 }}</b></div>
-  <div class="bq-chiffre"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b></div>
+  {% if lignes_acomptes %}<a class="bq-chiffre bq-chiffre-lien" href="#detail-acomptes" onclick="var d=document.getElementById('detail-acomptes');if(d){d.open=true;}" title="Voir le détail des acomptes du relevé"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b><small>voir le détail ↓</small></a>{% else %}<div class="bq-chiffre"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b></div>{% endif %}
   <div class="bq-chiffre"><span>Solde calculé</span><b>{{ bilan.solde_calcule|euros:2 }}</b></div>
 </div>
 {% if recap.pk %}
@@ -98,7 +98,7 @@
   <div><label>Date du virement de régularisation</label><br><input type="date" name="date_solde" value="{{ recap.date_solde|date:'Y-m-d' }}"></div>
   <div><label>Récap de l'agence (PDF)</label><br>{% if recap.fichier %}<a href="{{ recap.fichier.url }}" target="_blank">📄 ouvrir</a> {% endif %}<input type="file" name="fichier" accept=".pdf,image/*"></div>
 </div>
-{% if lignes_acomptes %}<details class="bq-regle"{% if bilan.ecart_solde %} open{% endif %}><summary>Détail des {{ lignes_acomptes|length }} acompte(s) du relevé de banque en {{ annee }} : {{ bilan.acomptes_releve|euros:2 }}</summary>
+{% if lignes_acomptes %}<details id="detail-acomptes" class="bq-regle"{% if bilan.ecart_solde %} open{% endif %}><summary>Détail des {{ lignes_acomptes|length }} acompte(s) du relevé de banque en {{ annee }} : {{ bilan.acomptes_releve|euros:2 }}</summary>
 <table class="bq-table"><thead><tr><th>Date</th><th>Libellé</th><th class="m">Montant</th><th></th></tr></thead><tbody>
 {% for l in lignes_acomptes %}<tr><td>{{ l.date|date:"d/m/Y" }}</td><td>{{ l.libelle }}</td><td class="m">{{ l.montant|euros:2 }}</td>
 <td>{% if l.solde_probable %}<span class="bq-etat orange">Solde du récap {{ annee|add:"-1" }} ?</span> <small>si c'est le cas : relevé › « Choisir… » › Agence › « le solde du récap {{ annee|add:"-1" }} »</small> {% endif %}<a href="{{ releve }}?compte={{ l.compte_id }}&onglet=faites&an={{ l.date.year }}&q={{ l.montant|stringformat:'.2f' }}">voir sur le relevé</a></td></tr>{% endfor %}
