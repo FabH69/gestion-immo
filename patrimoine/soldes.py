@@ -19,6 +19,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 
 from .models import CompteBancaire, ExerciceBancaire, LigneReleve
+from .memo_page import par_page
 
 ZERO = Decimal("0.00")
 PROFONDEUR = 40  # années remontées au plus pour retrouver le premier solde connu
@@ -158,6 +159,7 @@ def _a_des_donnees(compte, annee):
         Q(date_debut__year=annee) | Q(date_fin__year=annee)).exclude(solde_debut=None, solde_fin=None).exists()
 
 
+@par_page(hors_cle=("_profondeur",))
 def controle(compte, annee, _profondeur=0):
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
     c = Controle(compte=compte, annee=annee, exercice=ex)
@@ -171,7 +173,7 @@ def controle(compte, annee, _profondeur=0):
             c.origine_initial += ", moins les lignes jusqu'à cette date"
     # Solde au 1/1 : le 31/12 de l'année d'avant, s'il est connu
     if c.initial is None and _profondeur < PROFONDEUR and _a_des_donnees(compte, annee - 1):
-        avant = controle(compte, annee - 1, _profondeur + 1)
+        avant = controle(compte, annee - 1, _profondeur=_profondeur + 1)
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
             c.origine_initial = f"solde au 31/12/{annee - 1} ({'banque' if avant.banque is not None else 'calculé'})"

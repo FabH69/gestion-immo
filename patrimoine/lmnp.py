@@ -103,6 +103,7 @@ def _courte_duree(lot, annee):
     return recettes, charges
 
 
+@par_page
 def bilan_lot(lot, annee):
     recettes, charges = [], []
     if lot.exploitation == "courte":

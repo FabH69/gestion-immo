@@ -8,6 +8,7 @@ from datetime import date
 
 from django.urls import reverse
 
+from . import memo_page
 from .models import _ajouter_mois
 
 BLOQUANT, A_COMPLETER = "bloquant", "completer"
@@ -345,10 +346,15 @@ def _soldes_a_verifier(aujourdhui=None):
     """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières) n'est pas
     vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
     vérifiée sans écart, ou verrouillée (contrôlée et close), ne ressort plus."""
+    aujourdhui = aujourdhui or date.today()
+    with memo_page.calcul():  # le contrôle de 2025 reprend celui de 2024 : calculé une seule fois
+        return _soldes_a_verifier_calcul(aujourdhui)
+
+
+def _soldes_a_verifier_calcul(aujourdhui):
     from . import soldes
     from .models import CompteBancaire
 
-    aujourdhui = aujourdhui or date.today()
     resultat = []
     for compte in CompteBancaire.objects.filter(actif=True).select_related("proprietaire").order_by("proprietaire__nom", "nom"):
         for annee in range(aujourdhui.year - ANNEES_SOLDES, aujourdhui.year):

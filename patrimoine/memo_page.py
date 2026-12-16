@@ -5,6 +5,7 @@ supprimée (signal post_save / post_delete / m2m_changed), donc jamais un chiffr
 
 Hors d'une page (commandes, tâche quotidienne, envoi de formulaire POST) rien n'est gardé : le calcul est refait à chaque
 appel, comme avant."""
+import contextlib
 import contextvars
 import copy
 import functools
@@ -46,6 +47,20 @@ def par_page(fonction=None, *, hors_cle=()):
     return enveloppe
 
 
+def partage(cle, fabrique):
+    """Données lues une fois pour toute la page (pas de copie : à lire seulement). Hors d'une page : None, l'appelant
+    fait sa requête habituelle."""
+    memo = _memo.get()
+    if memo is None:
+        return None
+    from . import base_essai
+
+    cle = ("partage", base_essai.active(), cle)
+    if cle not in memo:
+        memo[cle] = fabrique()
+    return memo[cle]
+
+
 def _copie(valeur):
     """Copie des listes et dictionnaires (les objets de la base, eux, sont partagés)."""
     if isinstance(valeur, list):
@@ -68,6 +83,19 @@ def oublier(**kwargs):
 
 for _signal in (post_save, post_delete, m2m_changed):
     _signal.connect(oublier, dispatch_uid=f"memo_page_{id(_signal)}")
+
+
+@contextlib.contextmanager
+def calcul():
+    """Mémoire active le temps d'un calcul hors page (commande, contrôle) ; réutilise celle de la page s'il y en a une."""
+    if _memo.get() is not None:
+        yield
+        return
+    jeton = _memo.set({})
+    try:
+        yield
+    finally:
+        _memo.reset(jeton)
 
 
 class MemoPageMiddleware:
