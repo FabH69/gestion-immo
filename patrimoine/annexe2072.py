@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
 
+from . import memo_page
 from .memo_page import par_page
 
 ZERO = Decimal("0.00")
@@ -70,21 +71,56 @@ def loyers_par_mois(bien, annee):
     return [(l["libelle"], l["montant"]) for l in loyers_detailles(bien, annee)]
 
 
+def _paiements_annee(annee):
+    from .models import Paiement
+
+    return (Paiement.objects.filter(date__year=annee).select_related("echeance__bail__lot")
+            .prefetch_related("echeance__bail__locataires").order_by("date", "echeance__periode", "pk"))
+
+
+def _versements_annee(annee):
+    from .models import Versement
+
+    return (Versement.objects.filter(date__year=annee, annule=False).select_related("bail__lot")
+            .prefetch_related("paiements", "bail__locataires"))
+
+
+def _sources_loyers(annee):
+    """Paiements, versements et suivis repris d'une année, rangés par bien (mêmes requêtes et même ordre que bien par bien)."""
+    from .models import EncaissementHistorique
+
+    res = {"paiements": {}, "versements": {}, "historiques": {}}
+    for p in _paiements_annee(annee):
+        res["paiements"].setdefault(p.echeance.bail.lot.bien_id, []).append(p)
+    for v in _versements_annee(annee):
+        res["versements"].setdefault(v.bail.lot.bien_id, []).append(v)
+    for h in EncaissementHistorique.objects.filter(mois__year=annee).select_related("lot"):
+        res["historiques"].setdefault(h.lot.bien_id, []).append(h)
+    return res
+
+
 @par_page
 def loyers_detailles(bien, annee):
     """Comme loyers_par_mois, avec le lot de chaque loyer : [{"date", "libelle", "montant", "lot"}], par date."""
-    from .models import EncaissementHistorique, Paiement, Versement
+    from .models import EncaissementHistorique
 
     lignes = []
-    paiements = Paiement.objects.filter(date__year=annee, echeance__bail__lot__bien=bien) \
-        .select_related("echeance__bail__lot").prefetch_related("echeance__bail__locataires").order_by("date", "echeance__periode", "pk")
+    # dans une page qui parcourt beaucoup de biens (déclaration de revenus, Revue des comptes, Mes dossiers) : les
+    # paiements, versements et suivis repris de l'année sont lus une fois pour tous les biens
+    sources = memo_page.partage(("loyers_annee", annee), lambda: _sources_loyers(annee))
+    if sources is not None:
+        paiements = sources["paiements"].get(bien.pk, [])
+    else:
+        paiements = _paiements_annee(annee).filter(echeance__bail__lot__bien=bien)
     # un paiement reçu réparti sur plusieurs loyers (il finit un mois et en avance un autre) = une seule ligne
     groupes = {}
     for p in paiements:
         groupes.setdefault((p.versement_id, p.date, p.echeance.bail_id), []).append(p)
     # trop-perçu gardé en avance (affecté à aucun loyer) : c'est de l'argent encaissé dans l'année, il compte aussi
-    versements = {v.pk: v for v in Versement.objects.filter(date__year=annee, annule=False, bail__lot__bien=bien)
-                  .select_related("bail__lot").prefetch_related("paiements", "bail__locataires")}
+    if sources is not None:
+        versements = {v.pk: v for v in sources["versements"].get(bien.pk, [])}
+    else:
+        versements = {v.pk: v for v in _versements_annee(annee).filter(bail__lot__bien=bien)}
     avances = {pk: v.avance for pk, v in versements.items() if v.avance > 0}
     deja = set()
     for (versement_id, _, _), parts in groupes.items():
@@ -113,7 +149,11 @@ def loyers_detailles(bien, annee):
         noms = ", ".join(str(l) for l in v.bail.locataires.all()) or "locataire"
         lignes.append({"date": v.date, "lot": v.bail.lot, "montant": avance, "versement_id": pk, "paiements": [], "bail": v.bail,
                        "libelle": f"{v.date:%d/%m/%Y} · {_texte_avance(avance, False)} · {noms} ({v.bail.lot.designation})"})
-    for h in EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot"):
+    if sources is not None:
+        historiques = sources["historiques"].get(bien.pk, [])
+    else:
+        historiques = EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot")
+    for h in historiques:
         if (h.lot_id, h.mois.month) in deja:
             continue
         bail = h.lot.baux.filter(date_debut__lte=h.mois).order_by("-date_debut").first()

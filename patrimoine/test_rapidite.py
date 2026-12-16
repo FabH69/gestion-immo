@@ -190,3 +190,32 @@ class PretRapideTests(TestCase):
         self.assertNotEqual(self.pret.echeancier()[0]["capital"], Decimal("0"))
         self.pret.duree_mois = 60
         self.assertEqual(len(self.pret.echeancier()), 60)
+
+
+class SourcesLoyersPartageesTests(TestCase):
+    """Dans une page, les loyers de la 2072 de tous les biens sont lus d'un coup : même résultat que bien par bien."""
+
+    def test_meme_resultat_qu_bien_par_bien(self):
+        from . import annexe2072, memo_page
+
+        proprio = Proprietaire.objects.create(nom="SCI S", type=Proprietaire.Type.SCI_IR)
+        biens = []
+        for i in range(2):
+            bien = Bien.objects.create(proprietaire=proprio, nom=f"Immeuble {i}", adresse="1 rue", code_postal="69000", ville="Lyon")
+            bail = Bail.objects.create(lot=Lot.objects.create(bien=bien, designation="Apt", surface=30), type=Bail.Type.NU,
+                                       date_debut=date(2025, 1, 1), loyer_hc=Decimal("600"), charges=Decimal("50"))
+            bail.locataires.add(Locataire.objects.create(nom=f"Locataire {i}"))
+            for m in (1, 2):
+                e = Echeance.objects.create(bail=bail, periode=date(2025, m, 1), loyer_hc=Decimal("600"), charges=Decimal("50"),
+                                            date_exigibilite=date(2025, m, 1))
+                v = Versement.objects.create(bail=bail, date=date(2025, m, 5), montant=Decimal("700"))
+                v.repartir([(e, Decimal("650"))])
+            biens.append(bien)
+        seul = [annexe2072.loyers_detailles(b, 2025) for b in biens]
+        with memo_page.calcul():
+            with CaptureQueriesContext(connection) as q:
+                ensemble = [annexe2072.loyers_detailles(b, 2025) for b in biens]
+        self.assertEqual([[(l["libelle"], l["montant"]) for l in x] for x in seul],
+                         [[(l["libelle"], l["montant"]) for l in x] for x in ensemble])
+        self.assertTrue(seul[0])
+        self.assertLess(len(q), 12)

@@ -11,6 +11,14 @@ from .biens import Bien, Proprietaire
 _ECHEANCIERS_CALCULES = {}  # conditions du prêt -> échéancier calculé (voir Pret.echeancier)
 
 
+def _tableaux_des_prets():
+    """{pret_id: [LigneEcheancier, …]} pour tous les prêts (dans l'ordre du tableau)."""
+    res = {}
+    for l in LigneEcheancier.objects.order_by("pret_id", "date", "rang"):
+        res.setdefault(l.pret_id, []).append(l)
+    return res
+
+
 class Pret(models.Model):
     """Emprunt immobilier. L'échéancier est recalculé à partir des conditions du prêt."""
 
@@ -152,7 +160,13 @@ class Pret(models.Model):
         # oublier_lignes_banque() après un import ou un retrait du tableau
         lues = self.__dict__.get("_lignes_banque_lues")
         if lues is None:
-            lues = self.__dict__["_lignes_banque_lues"] = list(self.lignes.all())
+            from .. import memo_page
+
+            # dans une page : les tableaux de tous les prêts lus en une seule requête
+            tous = memo_page.partage("tableaux_des_prets", _tableaux_des_prets)
+            lues = tous.get(self.pk, []) if tous is not None and "lignes" not in getattr(self, "_prefetched_objects_cache", {}) \
+                else list(self.lignes.all())
+            self.__dict__["_lignes_banque_lues"] = lues
         return [{"numero": l.rang, "date": l.date, "mensualite": l.capital + l.interets, "interets": l.interets,
                  "capital": l.capital, "assurance": assurance(l), "restant": l.restant, "reportes": l.interets_reportes}
                 for l in lues]
