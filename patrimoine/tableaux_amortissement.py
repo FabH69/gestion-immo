@@ -103,4 +103,5 @@ def enregistrer(pret, lignes):
         LigneEcheancier(pret=pret, rang=l["rang"], date=l["date"], capital=l["capital"], interets=l["interets"],
                         assurance=l["assurance"] or ZERO, restant=l["restant"], interets_reportes=l.get("reportes") or ZERO)
         for l in lignes])
+    pret.oublier_lignes_banque()
     return len(lignes)

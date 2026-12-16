@@ -15,7 +15,6 @@ PAGES = [
     ("À faire", "/a-faire/"),
     ("Contrôles", "/controles/"),
     ("Relances d'impayés", "/impayes/relancer/"),
-    ("Compléter avec Excel", "/impayes/completer/"),
     ("Suivi des encaissements", "/finances/encaissements/"),
     ("Loyers encaissés", "/etats/loyers-encaisses/"),
     ("Endettement", "/etats/endettement/"),
@@ -28,6 +27,17 @@ PAGES = [
     ("Factures", "/admin/patrimoine/piececomptable/"),
     ("Prêts", "/admin/patrimoine/pret/"),
     ("Rappels", "/admin/patrimoine/rappel/"),
+    ("Relevé de banque", "/loyers/releve-de-banque/"),
+    ("Encaisser le mois", "/loyers/encaisser-le-mois/"),
+    ("Trésorerie", "/loyers/tresorerie/"),
+    ("Banque", "/comptabilite/banque/"),
+    ("Mes dossiers", "/comptabilite/"),
+    ("À traiter (compta)", "/comptabilite/a-traiter/"),
+    ("Revue des comptes", "/comptabilite/revue-des-comptes/"),
+    ("Déclarations", "/comptabilite/declarations/"),
+    ("Annexe 2072", "/comptabilite/2072/"),
+    ("Récap 2044", "/comptabilite/2044/"),
+    ("Ma déclaration de revenus", "/comptabilite/ma-declaration-de-revenus/"),
 ]
 
 

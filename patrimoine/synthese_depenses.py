@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from . import compta, dossiers
 from .models import Bien, PieceComptable
+from .memo_page import par_page
 
 ZERO = Decimal("0.00")
 
@@ -73,6 +74,7 @@ def connu(bien, annee):
     return not bien.date_acquisition or bien.date_acquisition.year <= annee
 
 
+@par_page
 def montants_bien(bien, annee):
     """{nature: montant} d'un bien pour une année, avec « hors » pour le capital des prêts et le non déductible."""
     m = defaultdict(lambda: ZERO)
@@ -173,6 +175,7 @@ def _locataires(bail):
     return ", ".join(str(l) for l in bail.locataires.all()) if bail else ""
 
 
+@par_page
 def recettes_bien(bien, annee):
     """[{code, mois, montant, date, libelle, type, ...}] : chaque recette réelle d'un bien pour une année, avec ce qu'il
     faut pour l'ouvrir ou la corriger (versement_id, paiement_id, piece, lot). Le mois 0 n'est jamais utilisé."""

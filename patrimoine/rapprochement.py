@@ -19,7 +19,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Prefetch, Q, Sum, prefetch_related_objects
+from django.db.models import Max, Min, Prefetch, Q, Sum, prefetch_related_objects
 
 from . import amortissements
 from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, Lot, ModePaiement, MouvementDepot, PieceComptable,
@@ -133,9 +133,9 @@ class Contexte:
         self._echeances_pret = {}
         self.regles = sorted(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"),
                              key=lambda r: -r.precision)  # règle avec montant ou année d'abord
-        autres = CompteBancaire.objects.exclude(pk=compte.pk)
-        self.autres_lignes = list(LigneReleve.objects.filter(compte__in=autres, contrepartie=None).exclude(miroir=True)
-                                  .select_related("compte"))
+        # lignes des autres comptes (virement interne : même montant de sens opposé à 3 jours près) : lues seulement
+        # autour des dates des lignes à proposer, pas tout l'historique de tous les comptes (lignes_autour)
+        self._autres_par_jour, self._jours_lus = {}, set()
         # comptes de trésorerie du même titulaire : cible d'un virement « depuis ou vers autre compte de trésorerie »
         self.comptes_tresorerie = list(CompteBancaire.objects.filter(proprietaire=p, actif=True).exclude(pk=compte.pk))
         if compte.placement:
@@ -152,6 +152,34 @@ class Contexte:
                              .select_related("bien").distinct())
         self.agences = list(AgenceGestion.objects.filter(biens__in=biens).distinct())
         self.recaps = list(RecapAgence.objects.filter(proprietaire=p, ligne_solde=None).exclude(solde_annonce=None).select_related("agence"))
+
+    def _lire_autres(self, debut, fin):
+        jours = {debut + timedelta(days=i) for i in range((fin - debut).days + 1)} - self._jours_lus
+        if not jours:
+            return
+        debut, fin = min(jours), max(jours)
+        for autre in (LigneReleve.objects.filter(contrepartie=None, date__range=(debut, fin)).exclude(compte=self.compte)
+                      .exclude(miroir=True).select_related("compte").order_by("-date", "-pk")):
+            if autre.date in jours:
+                self._autres_par_jour.setdefault(autre.date, []).append(autre)
+        self._jours_lus |= jours
+
+    def lignes_autour(self, jour, ecart=3):
+        """Lignes des autres comptes (sans contrepartie, hors lignes en face créées par l'appli) à `ecart` jours près."""
+        debut, fin = jour - timedelta(days=ecart), jour + timedelta(days=ecart)
+        if not self._jours_lus:  # première fois : toute la période des lignes à traiter du compte, en une requête
+            bornes = self.compte.lignes.filter(statut=LigneReleve.Statut.A_TRAITER).aggregate(d=Min("date"), f=Max("date"))
+            if bornes["d"]:
+                self._lire_autres(min(debut, bornes["d"] - timedelta(days=ecart)), max(fin, bornes["f"] + timedelta(days=ecart)))
+        self._lire_autres(debut, fin)
+        # du plus récent au plus ancien, comme l'ordre des lignes de relevé
+        return [a for i in range((fin - debut).days, -1, -1) for a in self._autres_par_jour.get(debut + timedelta(days=i), [])]
+
+    @property
+    def autres_lignes(self):
+        """Toutes les lignes des autres comptes sans contrepartie (lecture complète : à éviter dans une boucle)."""
+        return list(LigneReleve.objects.filter(contrepartie=None).exclude(compte=self.compte).exclude(miroir=True)
+                    .select_related("compte"))
 
     def bail(self, pk):
         return next((b for b in self.baux if b.pk == pk), None)
@@ -333,8 +361,8 @@ def numero_de_compte(compte):
 
 
 def _virement_interne(ligne, ctx):
-    for autre in ctx.autres_lignes:
-        if autre.montant == -ligne.montant and abs((autre.date - ligne.date).days) <= 3:
+    for autre in ctx.lignes_autour(ligne.date):
+        if autre.montant == -ligne.montant:
             if autre.compte.proprietaire_id == ctx.compte.proprietaire_id:
                 return proposition_virement(ligne, autre.compte, SURE, f"même montant de sens opposé le {autre.date:%d/%m/%Y} sur "
                                             f"{autre.compte.nom}", contrepartie=autre)

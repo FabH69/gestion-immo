@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from . import compta, declarations
 from .models import PieceComptable, biens_du_formulaire
+from .memo_page import par_page
 
 ZERO = Decimal("0.00")
 
@@ -121,6 +122,7 @@ def resume(dossier, annee, acces=None):
             "apercu": lignes, "resultat": resultat}
 
 
+@par_page
 def dossier_du_bien(bien_id, liste=None):
     for d in liste if liste is not None else tous():
         if biens(d).filter(pk=bien_id).exists():

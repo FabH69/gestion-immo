@@ -18,6 +18,7 @@ from decimal import Decimal
 
 from django.db.models import Max, Q, Sum
 
+from .memo_page import par_page
 from .models import _ajouter_mois
 
 ZERO = Decimal("0.00")
@@ -144,7 +145,7 @@ def _loyers(compte, biens, du, au, prevision):
     existants = set(Echeance.objects.filter(bail__lot__bien__in=biens, nature=Echeance.Nature.LOYER, periode__gte=du.replace(day=1))
                .values_list("bail_id", "periode"))
     baux = (Bail.objects.filter(actif=True, lot__bien__in=biens).exclude(date_fin__lte=du)
-            .select_related("lot__bien").prefetch_related("locataires"))
+            .select_related("lot__bien").prefetch_related("locataires", "revisions"))
     for bail in baux:
         periode = du.replace(day=1)
         while periode <= au:
@@ -200,6 +201,17 @@ def _depenses(biens, du, au):
         jour = p.date_paiement or p.date
         res.append((jour, f"Facture {p.fournisseur or p.libelle} · {p.bien}", p.libelle if p.fournisseur else "", "facture", -p.montant))
     return res
+
+
+def _premier_negatif(compte, aujourdhui, jours, depart):
+    """Premier jour où le solde prévu passe sous zéro (l'accueil le demande deux fois : alertes et bloc Trésorerie)."""
+    return _premier_negatif_memo(compte, aujourdhui, jours, depart.date, depart.solde, depart.origine, depart.derniere_ligne,
+                                 depart=depart)
+
+
+@par_page(hors_cle=("depart",))
+def _premier_negatif_memo(compte, aujourdhui, jours, *cle_depart, depart):
+    return prevision(compte, aujourdhui, jours, depart).premier_negatif
 
 
 def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
@@ -272,7 +284,7 @@ def alertes(aujourdhui, jours=ALERTE_JOURS):
         if depart.negatif:
             res.append({"compte": compte, "genre": "negatif", "date": depart.date, "solde": depart.solde})
             continue
-        neg = prevision(compte, aujourdhui, jours, depart).premier_negatif
+        neg = _premier_negatif(compte, aujourdhui, jours, depart)
         if neg:
             res.append({"compte": compte, "genre": "prevu", "date": neg["date"], "solde": neg["solde"]})
     return res
@@ -295,7 +307,7 @@ def pour_accueil(aujourdhui, jours=ALERTE_JOURS):
                  "negatif": bool(depart and depart.negatif), "a_saisir": c.a_saisir, "prevu": None,
                  "synchro": synchro.derniere_synchro if synchro else None, "retard": False}
         if depart and not depart.negatif:
-            neg = prevision(c, aujourdhui, jours, depart).premier_negatif
+            neg = _premier_negatif(c, aujourdhui, jours, depart)
             if neg:
                 ligne["prevu"] = neg
         if depart and depart.date and (aujourdhui - depart.date).days > 7 and not c.placement:

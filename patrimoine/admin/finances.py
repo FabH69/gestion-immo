@@ -273,6 +273,7 @@ class PretAdmin(admin.ModelAdmin):
             if request.POST.get("action") == "calcul":
                 n = pret.lignes.count()
                 pret.lignes.all().delete()
+                pret.oublier_lignes_banque()
                 messages.success(request, f"Tableau de la banque retiré ({n} échéances) : l'échéancier est de nouveau calculé.")
                 return redirect(retour)
             fichier = request.FILES.get("fichier")
