@@ -12,7 +12,6 @@ Dans l'appli :
   dépenses (charges payées par l'agence, honoraires de gestion en ligne 6 de la 2072 = ligne 221 de la 2044, rubrique
   « Commission » en LMNP ou en société) et rapproche le solde du virement de régularisation."""
 from dataclasses import dataclass, field
-import calendar
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -347,10 +346,9 @@ def cle_manquant(bail, mois):
 
 def loyer_virtuel(bail, mois):
     """Loyer du mois d'après le bail, pas enregistré : pour préremplir le récap avant sa création."""
-    fin = calendar.monthrange(mois.year, mois.month)[1]
     loyer, charges = bail.montants_du_mois(mois)
     return Echeance(bail=bail, periode=mois, nature=Echeance.Nature.LOYER, loyer_hc=loyer, charges=charges,
-                    date_exigibilite=mois.replace(day=min(bail.jour_echeance, fin)))
+                    date_exigibilite=bail.date_exigibilite_du_mois(mois))
 
 
 def historiques_du_recap(manquants):
@@ -506,6 +504,9 @@ def _regler(echeance, m, recap):
     parts = list(parts_agence(echeance).select_related("versement"))
     deja = sum((p.montant for p in parts), ZERO)
     if deja == m:
+        # même paiement, mais le loyer dû a pu changer (charges du compte rendu) : le statut est recalculé, sinon un loyer
+        # payé en entier restait « partiel » et ressortait en retard (Pontcharra, M. FILAIRE, mai et juin 2025)
+        echeance.mettre_a_jour_statut()
         return
     motif = f"Non encaissé par l'agence selon le récap {recap.annee}"
     for p in parts:

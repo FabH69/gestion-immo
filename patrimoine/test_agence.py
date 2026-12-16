@@ -513,6 +513,14 @@ class DetailCompteRenduTests(Base):
         self.assertEqual(self.e(5).statut, Echeance.Statut.A_PAYER)
         self.assertEqual(dict((e.periode.month, m) for e, m in r.context["bilan"].non_encaisses), {4: D("50"), 5: D("750")})
 
+    def test_charges_corrigees_au_meme_paiement_loyer_paye(self):
+        # 1er enregistrement : 650 + 50 encaissés sur 750 dus (partiel) ; 2e : 700 + 0, le paiement reste à 700 € mais le
+        # dû passe à 700 € : le loyer est payé (avant, il restait « partiel » et ressortait en retard avec un reste dû nul)
+        self.poster({4: ("650", "50", "", "", "")})
+        self.assertEqual(self.e(4).statut, Echeance.Statut.PARTIEL)
+        self.poster({4: ("700", "0", "", "", "")})
+        self.assertEqual((self.e(4).reste_du, self.e(4).statut), (D("0"), Echeance.Statut.PAYE))
+
     def test_loyer_plus_haut_corrige_le_du(self):
         self.poster({m: ("720", "50", "", "", "") for m in range(1, 13)})
         self.assertEqual(self.e(2).loyer_hc, D("720"))
