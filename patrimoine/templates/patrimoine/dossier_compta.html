@@ -13,16 +13,51 @@
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}
   {% if filtre_biens|length > 2 %}<div class="groupe-filtre" role="group" aria-label="Bien">{% for f in filtre_biens %}<a href="{{ f.url }}" class="chip{% if f.actif %} actif{% endif %}">{{ f.libelle }}</a>{% endfor %}</div>{% endif %}</div>
 {% include "patrimoine/_onglets_compta.html" %}
+{% if calendrier %}<section class="calendrier-d" aria-label="Calendrier du dossier, revenus {{ annee }}"><div class="cal-titre">Calendrier · {{ d.titre }} · revenus {{ annee }}</div>
+  <div class="cal-ligne">{% for e in calendrier %}<a class="cal-d {{ e.etat }}"{% if e.url %} href="{{ e.url }}"{% endif %}><span class="quand">{{ e.quand }}</span><b>{{ e.libelle }}</b><span class="petit-d">{{ e.detail }}</span>
+    <span class="pill-d {% if e.etat == 'futur' %}mute{% else %}{{ e.etat }}{% endif %}">{% if e.etat == "ok" %}Fait{% elif e.etat == "ko" %}En retard{% elif e.etat == "todo" %}Bientôt{% else %}À venir{% endif %}</span></a>{% endfor %}</div></section>{% endif %}
 
 <div class="deux-col-d">
   <div class="large">
-    <section class="bloc-d" style="margin-bottom:16px">
-      <h2>Où en est le dossier</h2>
-      <div class="chiffres-d">
-        <div><span>Déclaration {{ d.cerfa }} {{ annee }}</span><span class="pill-d {{ d.statut.0 }}">{{ d.statut.1 }}</span></div>
-        <div><span>Factures à classer</span>{% if d.nb_a_saisir %}<a class="pill-d todo" href="{{ d.lien_a_saisir }}">{{ d.nb_a_saisir }} à classer</a>{% else %}<span class="pill-d ok">Aucune</span>{% endif %}</div>
-        {% for e in d.etapes %}{% if e.libelle != "Factures" %}<div><span>{{ e.libelle }}</span>{% if e.url %}<a href="{{ e.url }}" class="pill-d {{ e.etat }}">{{ e.texte }}</a>{% else %}<span class="pill-d {{ e.etat }}">{{ e.texte }}</span>{% endif %}</div>{% endif %}{% endfor %}
+    <section class="bloc-d" style="margin-bottom:16px" id="parcours" aria-label="Parcours de clôture {{ annee }}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>Parcours de clôture {{ annee }}</h2>
+        <span class="petit-d">{{ faites }} étape{{ faites|pluralize }} sur {{ total }} · Déclaration {{ d.cerfa }} <span class="pill-d {{ d.statut.0 }}">{{ d.statut.1 }}</span></span></div>
+      <div class="cl-barre"><i style="width:{{ pct }}%"></i></div>
+      {% for e in parcours %}
+      {% if e.code == "cloture" %}<div class="pc-separateur">Quand tout est validé</div>{% endif %}
+      <div class="pc-etape" id="etape-{{ e.code }}">
+        <div class="pc-rond {{ e.etat }}">{% if e.etat == "ok" %}✓{% elif e.etat == "ko" %}!{% else %}{{ e.numero }}{% endif %}</div>
+        <div><div class="pc-t">{{ e.numero }}. {{ e.titre }}</div><div class="pc-d">{% if e.etat == "ok" or not e.points %}{{ e.texte }}{% endif %}</div>
+          {% if e.points and e.etat != "ok" %}<ul class="pc-points">{% for p in e.points %}<li{% if p.bloquant %} class="bloquant"{% endif %}>{% if p.url %}<a href="{{ p.url }}{% if p.url|slice:":7" == "/admin/" %}{% if '?' in p.url %}&{% else %}?{% endif %}next={{ request.get_full_path|urlencode }}{% endif %}">{{ p.texte }}</a>{% else %}{{ p.texte }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+          {% if e.code == "tresorerie" and not comptes %}<p class="pc-d">Tout est en saisie. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ request.get_full_path|urlencode }}">Ajouter un compte bancaire</a> pour importer ses relevés.</p>{% endif %}
+          {% if e.code == "tresorerie" and comptes %}
+          <details class="param-d"{% if request.GET.ouvert == "comptes" %} open{% endif %}>
+            <summary>⚙️ Comptes bancaires du dossier</summary>
+            <div class="param-corps">
+              <div class="param-titre">Encaissements et dépenses <span class="aide-mode" title="Saisie : vous enregistrez à la main les loyers reçus (page Encaisser le mois) et les factures payées. Relevé de banque : vous importez le relevé téléchargé sur le site de la banque ; l'appli propose loyers, factures, prêts et frais, vous validez. On peut changer en cours d'année : ce qui est déjà saisi reste, et le relevé le retrouve sans doublon.">?</span></div>
+              <form method="post" action="{% url 'modes_comptes' %}">{% csrf_token %}<input type="hidden" name="retour" value="{{ d.code }}">
+                {% for compte in comptes %}
+                <div class="param-compte">
+                  <div><a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}?next={{ request.get_full_path|urlencode }}">{{ compte.nom }}</a>{% if compte.banque %} <span class="petit-d">{{ compte.banque }}</span>{% endif %}</div>
+                  {% if modes_modifiables %}<div class="modes-radio"><label><input type="radio" name="mode_{{ compte.pk }}" value="saisie"{% if compte.mode == "saisie" %} checked{% endif %} onchange="this.form.submit()"> ✍️ Saisie</label><label><input type="radio" name="mode_{{ compte.pk }}" value="releve"{% if compte.mode == "releve" %} checked{% endif %} onchange="this.form.submit()"> 🏦 Relevé de banque</label></div>
+                  {% else %}<div>{% if compte.mode == "releve" %}🏦 Relevé de banque{% else %}✍️ Saisie{% endif %}</div>{% endif %}
+                  <div class="petit-d">{% if compte.mode == "releve" %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}&an={{ annee }}">Relevé {{ annee }}</a>{% if compte.a_traiter %} · {{ compte.a_traiter }} ligne{{ compte.a_traiter|pluralize }} à traiter{% endif %}{% else %}<a href="{% url 'encaisser_mois' %}">Encaisser le mois</a>{% endif %}</div>
+                  <div class="petit-d solde-compte">{% with s=compte.controle %}Solde {{ annee }} : {% if s.initial is not None %}{{ s.initial|euros:2 }}{% else %}?{% endif %} au 1/1 → {% if s.final is not None %}{{ s.final|euros:2 }}{% else %}?{% endif %} au 31/12 <span class="pill-d {{ s.etat.0 }}">{{ s.etat.1 }}</span>{% if s.verrouille %} <span class="pill-d lock">🔒 {{ annee }} verrouillée</span>{% endif %} · <a href="{% url 'controle_solde' compte.pk annee %}">{% if s.verrouille %}Contrôle du solde{% else %}Contrôler et verrouiller{% endif %}</a>{% endwith %}</div>
+                </div>
+                {% endfor %}
+                {% if modes_modifiables %}<noscript><button type="submit" class="button">Enregistrer</button></noscript>{% endif %}
+              </form>
+            </div>
+          </details>
+          {% endif %}
+        </div>
+        <div class="pc-actions">
+          {% if e.url %}<a class="button" href="{{ e.url }}">{{ e.bouton }}</a>{% endif %}
+          {% if e.validable and peut_valider %}<form method="post">{% csrf_token %}<input type="hidden" name="etape" value="{{ e.code }}">{% if e.validee_le %}<button class="button" name="action" value="devalider" title="Validée le {{ e.validee_le|date:'d/m/Y' }}">Annuler la validation</button>{% elif e.bloquant %}<button class="button" disabled title="Il reste un point bloquant">Valider l'étape</button>{% else %}<button class="button default" name="action" value="valider">Valider l'étape</button>{% endif %}</form>{% endif %}
+          {% if e.code == "cloture" and peut_valider %}{% if e.cloture %}<form method="post" action="{{ e.url }}">{% csrf_token %}<input type="hidden" name="retour" value="{{ request.get_full_path }}"><button class="button" name="action" value="rouvrir" onclick="return confirm('Rouvrir rend la saisie de nouveau modifiable. Continuer ?')">Rouvrir</button></form>{% elif e.peut_cloturer %}<form method="post" action="{{ e.url }}">{% csrf_token %}<input type="hidden" name="retour" value="{{ request.get_full_path }}"><button class="button default" name="action" value="cloturer">Clôturer {{ annee }}</button></form>{% endif %}{% endif %}
+        </div>
       </div>
+      {% endfor %}
     </section>
     {% if disponibilites %}
     <section class="bloc-d" style="margin-bottom:16px" id="bilan-tresorerie">

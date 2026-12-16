@@ -813,9 +813,12 @@ def modes_comptes(request):
                                       f"saisissez ces paiements à la main ou repassez en relevé pour les valider." if reste else ""))
     if not changes:
         messages.info(request, "Aucun changement.")
-    retour = request.POST.get("retour", "")
-    ancre = f"#dossier-{retour}" if retour and retour.replace("-", "").isalnum() else ""
-    return redirect(reverse("compta_accueil") + (f"?ouvert={retour}" if ancre else "") + ancre)
+    from .. import dossiers
+
+    dossier = dossiers.trouver(request.POST.get("retour", ""))  # paramètres de l'étape Trésorerie d'un dossier
+    if dossier:
+        return redirect(reverse("dossier_compta", args=[dossier["code"]]) + "?ouvert=comptes#etape-tresorerie")
+    return redirect("compta_accueil")
 
 
 def _montant(texte):

@@ -14,6 +14,12 @@ D = Decimal
 
 
 class SoldeBase(Base):
+    def page_dossier(self, annee=2025):
+        from . import dossiers
+
+        code = next(d["code"] for d in dossiers.tous() if d["proprietaire"] == self.proprio)
+        return f"/comptabilite/dossier/{code}/?annee={annee}"
+
     def releve(self, debut, fin, solde_debut, solde_fin, nom="releve.ofx", compte=None):
         return ImportReleve.objects.create(compte=compte or self.compte, fichier=nom, format="OFX", date_debut=debut, date_fin=fin,
                                            solde_debut=D(solde_debut), solde_fin=D(solde_fin))
@@ -69,7 +75,7 @@ class ControleTests(SoldeBase):
 
     def test_accueil_compta_parametres_montre_le_solde(self):
         self.annee_2025()
-        r = self.client.get("/comptabilite/?annee=2025")
+        r = self.client.get(self.page_dossier())
         self.assertContains(r, "Solde vérifié")
         self.assertContains(r, f"/comptabilite/compte/{self.compte.pk}/2025/")
         self.assertContains(r, "Contrôler et verrouiller")
@@ -85,7 +91,7 @@ class VerrouTests(SoldeBase):
         r = self.verrouiller()
         self.assertContains(r, "Saisie 2025 du compte Compte SCI verrouillée")
         self.assertTrue(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
-        self.assertContains(self.client.get("/comptabilite/?annee=2025"), "🔒 2025 verrouillée")
+        self.assertContains(self.client.get(self.page_dossier()), "🔒 2025 verrouillée")
         r = self.client.post(f"/comptabilite/compte/{self.compte.pk}/2025/", {"action": "deverrouiller"}, follow=True)
         self.assertContains(r, "déverrouillée")
         self.assertFalse(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))

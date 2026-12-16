@@ -1,6 +1,6 @@
 """Parcours compta, lot 4 : de la clôture à la déclaration.
 
-- calendrier(annee, cartes) : les échéances qui suivent l'année des revenus, en haut de « Mes dossiers », chacune avec
+- calendrier(annee, cartes) : les échéances qui suivent l'année des revenus, en haut de chaque dossier (ses échéances), chacune avec
   son état tiré des données (clôtures, déclarations cochées, assemblées, dépôt au greffe).
 - statut(dossier, annee) : déclaré, clôturé ou provisoire, repris sur « Ma déclaration de revenus » à côté de chaque case.
 - chaine(dossier, annee, carte) : l'onglet « Déclaration » d'un dossier, dans l'ordre (clôture, cerfa, déclaration
@@ -79,7 +79,8 @@ def calendrier(annee, liste=None, aujourdhui=None):
     finis = [d for d in liste if st[d["code"]]["etat"] in ("ok", "lock")]
     reste = [d for d in liste if d not in finis]
     lignes.append({"date": date(a1, 1, 31), "quand": f"janvier {a1}", "libelle": f"Clôturer {annee}",
-                   "detail": f"{len(finis)} dossier{'s' if len(finis) > 1 else ''} sur {len(liste)}",
+                   "detail": (st[liste[0]["code"]]["libelle"] if len(liste) == 1
+                              else f"{len(finis)} dossier{'s' if len(finis) > 1 else ''} sur {len(liste)}"),
                    "etat": "futur" if aujourdhui.year < a1 else _etat(not reste, date(a1, 1, 31), aujourdhui),
                    "url": reverse("dossier_cloture", args=[reste[0]["code"]]) + f"?annee={annee}" if reste else ""})
     pro = date_pro(a1)
@@ -98,7 +99,9 @@ def calendrier(annee, liste=None, aujourdhui=None):
         fin = date(a1, 6, 5)
         lignes.append({"date": fin, "quand": f"fin mai – début juin {a1}", "libelle": "Déclaration de revenus 2042"
                        + (" et 2044" if nom_propre else ""), "detail": "date selon le département, publiée en avril",
-                       "etat": _etat(nom_propre is not None and st[nom_propre["code"]]["etat"] == "ok", fin, aujourdhui),
+                       # un seul dossier (calendrier d'un dossier) : fait quand sa déclaration est cochée
+                       "etat": _etat((len(liste) == 1 or nom_propre is not None) and st[(nom_propre or liste[0])["code"]]["etat"] == "ok",
+                                     fin, aujourdhui),
                        "url": reverse("declaration_revenus") + f"?annee={annee}"})
     from .juridique import est_sarl
 

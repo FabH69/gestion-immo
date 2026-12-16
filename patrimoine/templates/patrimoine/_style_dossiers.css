@@ -60,3 +60,24 @@ a.cal-d .quand { font-size: .75rem; color: var(--body-quiet-color); }
 a.cal-d b { font-size: .88rem; }
 a.cal-d .pill-d { align-self: flex-start; margin-top: 2px; }
 a.cal-d.ok { border-left-color: var(--ok); } a.cal-d.todo { border-left-color: var(--orange); } a.cal-d.ko { border-left-color: var(--rouge); }
+/* Mes dossiers : une tuile par dossier, cliquable ; parcours de clôture dans le dossier */
+a.tuile-d { color: var(--body-fg); text-decoration: none; gap: 10px; }
+a.tuile-d:hover { border-color: var(--primary); }
+a.tuile-d:hover .qui { text-decoration: underline; }
+.cl-barre { height: 8px; border-radius: 99px; background: var(--darkened-bg); overflow: hidden; margin: 6px 0 4px; }
+.cl-barre i { display: block; height: 100%; background: var(--primary); }
+.pc-etape { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: start; padding: 12px 0; border-top: 1px solid var(--hairline-color); }
+.pc-rond { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; background: var(--darkened-bg); color: var(--body-quiet-color); }
+.pc-rond.ok { background: var(--ok-c); color: var(--ok); }
+.pc-rond.todo { background: var(--orange-c); color: var(--orange); }
+.pc-rond.ko { background: var(--rouge-c); color: var(--rouge); }
+.pc-t { font-weight: 600; font-size: .95rem; }
+.pc-d { font-size: .84rem; color: var(--body-quiet-color); margin-top: 2px; }
+.pc-points { margin: 4px 0 0; padding-left: 18px; font-size: .84rem; }
+.pc-points li.bloquant a { color: var(--rouge); font-weight: 600; }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+.pc-actions form { display: inline; margin: 0; }
+.pc-actions .button { padding: 4px 12px; font-size: .8rem; }
+.pc-separateur { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--body-quiet-color); font-weight: 600; padding: 14px 0 2px; border-top: 1px solid var(--hairline-color); }
+.pc-etape details.param-d { margin-top: 8px; text-align: left; }
+@media (max-width: 600px) { .pc-etape { grid-template-columns: 30px 1fr; } .pc-actions { grid-column: 2; justify-content: flex-start; } }

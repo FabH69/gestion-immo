@@ -872,22 +872,24 @@ class ModesSurAccueilCompta(Base):
         self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus",
                                                           "Revue des comptes", "Juridique"])
 
-    def test_bouton_parametres_sur_chaque_carte(self):
-        r = self.client.get("/comptabilite/")
-        page = r.content.decode()
-        self.assertIn(f'id="dossier-{self.code}"', page)
-        self.assertIn("⚙️ Paramètres", page)
-        carte = page[page.index(f'id="dossier-{self.code}"'):]
-        carte = carte[:carte.index("</section>")]
+    def page(self):
+        return f"/comptabilite/dossier/{self.code}/"
+
+    def test_parametres_dans_l_etape_tresorerie_du_dossier(self):
+        self.assertNotIn("⚙️", self.client.get("/comptabilite/").content.decode())  # Mes dossiers : les tuiles seulement
+        page = self.client.get(self.page()).content.decode()
+        self.assertIn("⚙️ Comptes bancaires du dossier", page)
+        etape = page[page.index('id="etape-tresorerie"'):]
+        etape = etape[:etape.index('class="pc-actions"')]
         for texte in ("Compte SCI", "Compte Roses", f'name="mode_{self.compte.pk}" value="releve" checked',
                       f'name="mode_{self.autre.pk}" value="saisie" checked', f"/loyers/releve-de-banque/?compte={self.compte.pk}",
-                      "/loyers/encaisser-le-mois/", "ajouter à la main"):
-            self.assertIn(texte, carte)
+                      "/loyers/encaisser-le-mois/"):
+            self.assertIn(texte, etape)
 
-    def test_changer_un_compte_revient_sur_la_carte_ouverte(self):
+    def test_changer_un_compte_revient_sur_le_dossier(self):
         r = self.client.post("/comptabilite/modes-des-comptes/", {f"mode_{self.compte.pk}": "releve", f"mode_{self.autre.pk}": "releve",
                                                                   "retour": self.code})
-        self.assertRedirects(r, f"/comptabilite/?ouvert={self.code}#dossier-{self.code}", fetch_redirect_response=False)
+        self.assertRedirects(r, f"/comptabilite/dossier/{self.code}/?ouvert=comptes#etape-tresorerie", fetch_redirect_response=False)
         self.autre.refresh_from_db()
         self.assertEqual(self.autre.mode, "releve")
         r = self.client.get(r.url)
@@ -925,8 +927,8 @@ class ModesSurAccueilCompta(Base):
     def test_sans_compte_tout_en_saisie(self):
         LigneReleve.objects.all().delete()
         CompteBancaire.objects.all().delete()
-        r = self.client.get("/comptabilite/")
-        self.assertContains(r, "aucun compte bancaire pour ce dossier")
+        r = self.client.get(self.page())
+        self.assertContains(r, "Aucun compte bancaire suivi pour ce dossier")
         self.assertContains(r, "Ajouter un compte bancaire")
 
     def test_consultation_seule_ne_peut_pas_changer(self):
@@ -935,9 +937,10 @@ class ModesSurAccueilCompta(Base):
         u = User.objects.create_user("lecteur", "l@l.fr", "x", is_staff=True)
         droits.appliquer(u, {"loyers": droits.CONSULTATION, "compta": droits.CONSULTATION})
         self.client.force_login(u)
-        r = self.client.get("/comptabilite/")
-        self.assertContains(r, "⚙️ Paramètres")
+        r = self.client.get(self.page())
+        self.assertContains(r, "⚙️ Comptes bancaires du dossier")
         self.assertNotContains(r, f'name="mode_{self.compte.pk}"')
+        self.assertNotContains(r, "Valider l'étape")  # consultation : pas de validation des étapes
         r = self.client.post("/comptabilite/modes-des-comptes/", {"tous": "saisie"})
         self.assertEqual(r.status_code, 403)
         self.compte.refresh_from_db()
