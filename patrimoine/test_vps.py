@@ -73,9 +73,18 @@ class TachesDeNuitTests(TestCase):
     def test_sauvegardes_gardees_selon_reglage(self):
         with tempfile.TemporaryDirectory() as d, override_settings(SAUVEGARDES_ROOT=d, MEDIA_ROOT=d + "/m", PRIVE_ROOT=d + "/p",
                                                                     SAUVEGARDES_A_GARDER=5):
-            for _ in range(7):
-                sauvegarde.creer()
+            import os
+            import time
+            from pathlib import Path
+
+            for i in range(7):  # anciennes sauvegardes déjà présentes
+                f = Path(d) / f"{sauvegarde.PREFIXE}2026-01-0{i + 1}.zip"
+                f.write_bytes(b"x")
+                os.utime(f, (time.time() - 86400 * (10 - i),) * 2)
+            with mock.patch("django.db.connection"):  # copie de la base simulée : seul le tri des anciennes compte ici
+                nouvelle = sauvegarde.creer()
             self.assertEqual(len(sauvegarde.liste()), 5)
+            self.assertEqual(sauvegarde.liste()[0], nouvelle)
 
 
 class PagesVpsTests(TestCase):
@@ -89,3 +98,29 @@ class PagesVpsTests(TestCase):
             page = self.client.get(url).content.decode()
         self.assertNotIn("Hébergement PythonAnywhere", page)
         self.assertIn("chaque nuit vers 3 h", page)
+
+
+class ConnexionProtegeeTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        User.objects.create_superuser("fabien", "f@example.com", "bon-mot-de-passe")
+
+    def essai(self, mdp):
+        return self.client.post("/admin/login/", {"username": "fabien", "password": mdp, "next": "/admin/"})
+
+    def test_bloque_apres_5_echecs(self):
+        for _ in range(5):
+            self.assertEqual(self.essai("faux").status_code, 200)
+        r = self.essai("bon-mot-de-passe")
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("15 minutes", r.content.decode())
+
+    def test_succes_remet_le_compteur_a_zero(self):
+        for _ in range(4):
+            self.essai("faux")
+        self.assertEqual(self.essai("bon-mot-de-passe").status_code, 302)
+        self.client.logout()
+        for _ in range(4):
+            self.assertEqual(self.essai("faux").status_code, 200)

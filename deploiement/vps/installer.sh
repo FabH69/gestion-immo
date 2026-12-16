@@ -71,6 +71,7 @@ regler DJANGO_ALLOWED_HOSTS "$DOMAINE,www.$DOMAINE"
 regler DJANGO_HEBERGEMENT vps
 regler DJANGO_SQLITE_WAL 1
 regler DJANGO_SAUVEGARDES_A_GARDER 14
+regler DJANGO_CACHE_DOSSIER "$KOZ_RACINE/cache"
 
 echo "6/8 Installation de l'appli (quelques minutes)…"
 sudo -u "$KOZ_UTILISATEUR" -H bash "$KOZ_APPLI/deploiement/vps/etapes_appli.sh"

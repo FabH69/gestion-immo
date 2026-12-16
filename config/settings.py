@@ -53,6 +53,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "patrimoine.connexion_protegee.ConnexionProtegeeMiddleware",  # 5 mots de passe faux → 15 min d'attente
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "patrimoine.base_essai.ComptesProtegesMiddleware",
@@ -172,6 +173,11 @@ LOYERS_AUTO = TACHES_PAR_LA_PAGE  # loyers du mois créés automatiquement (pas 
 TACHE_QUOTIDIENNE_AUTO = TACHES_PAR_LA_PAGE  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
 # sauvegardes gardées sur le serveur (PythonAnywhere : 3, quota disque ; VPS : 14)
 SAUVEGARDES_A_GARDER = int(os.environ.get("DJANGO_SAUVEGARDES_A_GARDER", "3"))
+
+# Sur le VPS, plusieurs processus servent l'appli : cache partagé sur disque (compteur des mots de passe faux…)
+if os.environ.get("DJANGO_CACHE_DOSSIER"):
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+                          "LOCATION": os.environ["DJANGO_CACHE_DOSSIER"]}}
 
 # Envoi des mails par un serveur SMTP (Brevo sur le VPS : smtp-relay.brevo.com) au lieu du Gmail de Paramètres › Mails.
 # Les mails partent de MAIL_ADRESSE_ENVOI (adresse du domaine, ex. contact@kozilou.fr) ; les réponses vont à l'adresse
