@@ -102,10 +102,18 @@ class SauvegardeAutomatiqueMiddleware:
         response = self.get_response(request)
         user = getattr(request, "user", None)
         if getattr(settings, "SAUVEGARDE_AUTO", True) and user is not None and user.is_authenticated and user.is_staff:
-            try:
-                si_necessaire()
-            except Exception:  # une sauvegarde ratée ne doit jamais bloquer l'application
-                import logging
-
-                logging.getLogger(__name__).exception("Sauvegarde automatique impossible")
+            closers = getattr(response, "_resource_closers", None)
+            if closers is not None:
+                closers.append(_sauvegarder_sans_erreur)  # une fois la page envoyée : la page n'attend pas le zip
+            else:
+                _sauvegarder_sans_erreur()
         return response
+
+
+def _sauvegarder_sans_erreur():
+    try:
+        si_necessaire()
+    except Exception:  # une sauvegarde ratée ne doit jamais bloquer l'application
+        import logging
+
+        logging.getLogger(__name__).exception("Sauvegarde automatique impossible")

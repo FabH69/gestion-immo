@@ -62,6 +62,7 @@ MIDDLEWARE = [
     "patrimoine.loyers_auto.LoyersAutomatiquesMiddleware",
     "patrimoine.tache_quotidienne.TacheQuotidienneMiddleware",
     "patrimoine.controles.OublierApresModificationMiddleware",
+    "patrimoine.memo_page.MemoPageMiddleware",  # en dernier : après les loyers automatiques, juste autour de la vue
 ]
 
 ROOT_URLCONF = "config.urls"

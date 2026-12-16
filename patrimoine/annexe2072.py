@@ -9,6 +9,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
 
+from .memo_page import par_page
+
 ZERO = Decimal("0.00")
 FORFAIT_PAR_LOCAL = Decimal("20")
 
@@ -68,6 +70,7 @@ def loyers_par_mois(bien, annee):
     return [(l["libelle"], l["montant"]) for l in loyers_detailles(bien, annee)]
 
 
+@par_page
 def loyers_detailles(bien, annee):
     """Comme loyers_par_mois, avec le lot de chaque loyer : [{"date", "libelle", "montant", "lot"}], par date."""
     from .models import EncaissementHistorique, Paiement, Versement
@@ -180,6 +183,7 @@ def baux_au_forfait(biens, annee):
                 .order_by("lot__bien__nom", "lot__designation"))
 
 
+@par_page
 def colonne(bien, annee):
     """Montants de l'annexe pour un immeuble et une année, avec le détail des sources."""
     from .models import PieceComptable, Pret
@@ -195,6 +199,7 @@ def colonne(bien, annee):
 
     # factures codées
     for p in PieceComptable.objects.filter(_annee_q(annee), bien=bien).order_by("date"):
+        p.bien = bien  # déjà chargé : pas une requête par facture
         if p.ligne == "non" or p.a_codifier:
             continue
         cle = "9" if p.ligne == "9b" else p.ligne

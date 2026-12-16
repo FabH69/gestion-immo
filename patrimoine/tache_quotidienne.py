@@ -52,9 +52,19 @@ def lancer():
     return lignes
 
 
+_vu_le = {}  # par base : jour où ce processus a déjà vu la tâche prise (pas d'écriture dans la base à chaque page)
+
+
 def si_necessaire():
     """À appeler quand la page est partie : lance la tâche si elle n'a pas encore tourné aujourd'hui."""
-    if prendre():
+    from . import base_essai
+
+    aujourdhui, base = timezone.localdate(), base_essai.active()
+    if _vu_le.get(base) == aujourdhui:
+        return
+    pris = prendre(aujourdhui)
+    _vu_le[base] = aujourdhui  # prise par ce processus ou par un autre : plus rien à vérifier aujourd'hui
+    if pris:
         lancer()
 
 

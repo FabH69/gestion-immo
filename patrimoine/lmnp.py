@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.db.models import Q
 
 from .models import ChargeLMNP, EncaissementLCD, Lot, Paiement
+from .memo_page import par_page
 
 ZERO = Decimal(0)
 ABATTEMENT_MICRO = {"longue": Decimal(50), "courte": Decimal(30)}  # meublé classique / meublé de tourisme non classé (depuis 2025)
@@ -22,6 +23,7 @@ def _a_un_bail_dans_l_annee(lot, annee):
         .filter(Q(date_fin__isnull=True) | Q(date_fin__gte=date(annee, 1, 1))).exists()
 
 
+@par_page
 def _ouverture_du_comptable(lot, annee):
     """Le bilan d'ouverture de l'année vient du comptable (saisi ou repris : 1re année dans l'appli, ou année calée sur
     ses comptes) : les loyers d'avant reçus dans l'année n'y sont pas en créance, ils comptent dans l'année."""

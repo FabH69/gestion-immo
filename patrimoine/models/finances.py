@@ -8,6 +8,9 @@ from .communs import _ajouter_mois, stockage_prive
 from .biens import Bien, Proprietaire
 
 
+_ECHEANCIERS_CALCULES = {}  # conditions du prêt -> échéancier calculé (voir Pret.echeancier)
+
+
 class Pret(models.Model):
     """Emprunt immobilier. L'échéancier est recalculé à partir des conditions du prêt."""
 
@@ -145,9 +148,18 @@ class Pret(models.Model):
                 return Decimal(0)
             return l.assurance
 
+        # lu une seule fois par objet prêt (la mensualité, l'échéance courante et l'échéancier le relisent sans cesse) ;
+        # oublier_lignes_banque() après un import ou un retrait du tableau
+        lues = self.__dict__.get("_lignes_banque_lues")
+        if lues is None:
+            lues = self.__dict__["_lignes_banque_lues"] = list(self.lignes.all())
         return [{"numero": l.rang, "date": l.date, "mensualite": l.capital + l.interets, "interets": l.interets,
                  "capital": l.capital, "assurance": assurance(l), "restant": l.restant, "reportes": l.interets_reportes}
-                for l in self.lignes.all()]
+                for l in lues]
+
+    def oublier_lignes_banque(self):
+        self.__dict__.pop("_lignes_banque_lues", None)
+        getattr(self, "_prefetched_objects_cache", {}).pop("lignes", None)
 
     def _echeance_courante(self):
         """Échéance habituelle du tableau de la banque : la plus fréquente des 12 prochaines (ou des dernières si le prêt
@@ -173,6 +185,17 @@ class Pret(models.Model):
         banque = self.lignes_banque()
         if banque:
             return banque
+        # calcul pur à partir des conditions du prêt : gardé en mémoire (même conditions = même échéancier), une copie
+        # est rendue ; une condition modifiée donne une autre clé, donc un nouveau calcul
+        cle = tuple(getattr(self, f.attname) for f in self._meta.concrete_fields if f.attname != "notes")
+        lignes = _ECHEANCIERS_CALCULES.get(cle)
+        if lignes is None:
+            if len(_ECHEANCIERS_CALCULES) > 500:
+                _ECHEANCIERS_CALCULES.clear()
+            lignes = _ECHEANCIERS_CALCULES[cle] = self._echeancier_calcule()
+        return [dict(l) for l in lignes]
+
+    def _echeancier_calcule(self):
         t = self.taux / Decimal(1200)
         restant = self.montant
         mensualite = self.mensualite_hors_assurance

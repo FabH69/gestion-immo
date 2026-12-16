@@ -13,6 +13,7 @@ from .models import ExecutionTache
 
 class TacheQuotidienneTests(TestCase):
     def setUp(self):
+        tache_quotidienne._vu_le.clear()
         self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
 
     @override_settings(TACHE_QUOTIDIENNE_AUTO=True)
@@ -71,6 +72,15 @@ class TacheQuotidienneTests(TestCase):
         self.assertTrue(tache_quotidienne.prendre(date(2026, 12, 2)))
         self.assertFalse(tache_quotidienne.prendre(date(2026, 12, 2)))
         self.assertTrue(tache_quotidienne.prendre(date(2026, 12, 3)))
+
+    def test_une_seule_verification_par_jour_et_par_processus(self):
+        """Après le premier passage du jour, les pages suivantes n'écrivent plus rien dans la base pour la tâche."""
+        with mock.patch.object(tache_quotidienne, "call_command"):
+            tache_quotidienne.si_necessaire()
+        with mock.patch.object(tache_quotidienne, "prendre") as prendre:
+            tache_quotidienne.si_necessaire()
+            tache_quotidienne.si_necessaire()
+        prendre.assert_not_called()
 
     def test_commande_planifiee_ne_double_pas(self):
         tache_quotidienne.prendre()
