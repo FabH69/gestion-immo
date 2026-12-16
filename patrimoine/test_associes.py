@@ -53,9 +53,9 @@ class AssociesBanqueTests(Base):
     def test_releve_liste_deroulante(self):
         self.ligne("VIR APPORT", "1000.00")
         html = self.releve()
-        self.assertIn('<select name="associe" class="bq-associe" data-requis>', html)
+        self.assertIn('<select name="associe" data-requis>', html)
         self.assertIn('<option value="Jean-Pierre Dupont">Jean-Pierre Dupont</option>', html)
-        self.assertIn('value="__autre"', html)
+        self.assertNotIn('value="__autre"', html)  # un virement interne n'est plus un « autre associé »
         self.assertNotIn("Claire Autre", html)
 
     def test_releve_sans_associe_lien_vers_fiche(self):
@@ -87,6 +87,80 @@ class AssociesBanqueTests(Base):
                                           associe="Jean-Pierre Dupont")
         r = self.client.get(f"/admin/patrimoine/comptebancaire/{self.compte.pk}/change/")
         self.assertRegex(r.content.decode(), r'<select name="regles-0-associe"[^>]*>')
+
+
+class ApportRepartiTests(Base):
+    """Apport en compte courant réparti entre plusieurs associés ; mouvement interne limité aux comptes de l'entité."""
+    def setUp(self):
+        super().setUp()
+        Associe.objects.create(proprietaire=self.proprio, nom="Jean-Pierre Dupont")
+        self.url = f"/loyers/releve-de-banque/?compte={self.compte.pk}"
+
+    def choisir(self, ligne, **donnees):
+        post = {"action": "choisir", "ligne": ligne.pk, "nature": "tresorerie", "repartir_associes": "1",
+                "part_associe": ["Jean-Pierre Dupont", "Martin Paul"]}
+        post.update(donnees)
+        return self.client.post(self.url, post, follow=True)
+
+    def test_fenetre_libelles_distincts(self):
+        self.ligne("VIR INST SCI ALFAB", "1208.00")
+        html = self.client.get(self.url + "&onglet=aucune").content.decode()
+        self.assertIn("un apport en compte courant d'associé", html)
+        self.assertIn("un mouvement interne de trésorerie", html)
+        self.assertIn("Répartir la somme entre plusieurs associés", html)
+        self.assertNotIn("Autre (virement interne", html)
+
+    def test_repartition_entre_deux_associes(self):
+        l = self.ligne("VIR INST SCI ALFAB", "1208.00")
+        self.choisir(l, part_montant=["604,00", "604"])
+        l.refresh_from_db()
+        self.assertEqual((l.nature, l.statut), ("tresorerie", LigneReleve.Statut.RAPPROCHEE))
+        self.assertEqual(l.parts_associes, [{"associe": "Jean-Pierre Dupont", "montant": "604.00"},
+                                            {"associe": "Martin Paul", "montant": "604.00"}])
+        cc = {c["associe"]: c["solde"] for c in rapprochement.comptes_courants(self.proprio)}
+        self.assertEqual(cc, {"Jean-Pierre Dupont": D("604.00"), "Martin Paul": D("604.00")})
+        html = self.client.get(self.url + "&onglet=faites").content.decode()  # « Changer » : la répartition reprise
+        self.assertIn('name="repartir_associes" value="1" checked', html)
+        self.assertIn('name="part_montant" size="9" placeholder="0,00" value="604.00"', html)
+
+    def test_remboursement_reparti_negatif(self):
+        l = self.ligne("VIR REMB CCA", "-300.00")
+        self.choisir(l, part_montant=["100", "200"])
+        cc = {c["associe"]: c["solde"] for c in rapprochement.comptes_courants(self.proprio)}
+        self.assertEqual(cc, {"Jean-Pierre Dupont": D("-100.00"), "Martin Paul": D("-200.00")})
+
+    def test_total_different_refuse(self):
+        l = self.ligne("VIR INST SCI ALFAB", "1208.00")
+        r = self.choisir(l, part_montant=["600", "600"])
+        l.refresh_from_db()
+        self.assertEqual(l.statut, LigneReleve.Statut.A_TRAITER)
+        self.assertContains(r, "la répartition fait 1200.00 € au lieu de 1208.00 €")
+
+    def test_derapprocher_efface_la_repartition(self):
+        l = self.ligne("VIR INST SCI ALFAB", "1208.00")
+        self.choisir(l, part_montant=["604", "604"])
+        l.refresh_from_db()
+        rapprochement.derapprocher(l)
+        l.refresh_from_db()
+        self.assertEqual((l.parts_associes, l.associe), ([], ""))
+
+    def test_changer_associe_d_une_part(self):
+        l = self.ligne("VIR INST SCI ALFAB", "1208.00")
+        self.choisir(l, part_montant=["604", "604"])
+        self.client.post(f"/loyers/comptes-courants/{self.proprio.pk}/", {"action": "changer_associe", "mouvement": f"part:{l.pk}:1",
+                                                                          "nouvel_associe": "Jean-Pierre Dupont"})
+        cc = {c["associe"]: c["solde"] for c in rapprochement.comptes_courants(self.proprio)}
+        self.assertEqual(cc, {"Jean-Pierre Dupont": D("1208.00")})
+
+    def test_virement_d_une_autre_entite_n_est_pas_un_virement_interne(self):
+        autre = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        cm = CompteBancaire.objects.create(proprietaire=autre, nom="CM ALFAB", banque="Banque fictive")
+        self.ligne("VIR INST VERS SCI LILAS", "-1208.00", compte=cm)
+        l = self.ligne("VIR INST SCI ALFAB", "1208.00")
+        p = rapprochement.proposer(l, rapprochement.Contexte(CompteBancaire.objects.get(pk=self.compte.pk)))
+        self.assertNotIn("Virement interne", p.associe)
+        ctx = rapprochement.Contexte(CompteBancaire.objects.get(pk=self.compte.pk))
+        self.assertNotIn(cm, ctx.comptes_tresorerie)  # mouvement interne : comptes de la même entité seulement
 
 
 class MigrationAssociesTests(TransactionTestCase):

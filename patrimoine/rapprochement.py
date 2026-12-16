@@ -52,6 +52,7 @@ class Proposition:
     piece: object = None
     pret: object = None
     associe: str = ""
+    parts_associes: list = field(default_factory=list)  # compte courant réparti : [(associé, montant signé)]
     bien: object = None
     rubrique: str = ""
     fournisseur: str = ""
@@ -337,8 +338,13 @@ def _virement_interne(ligne, ctx):
             if autre.compte.proprietaire_id == ctx.compte.proprietaire_id:
                 return proposition_virement(ligne, autre.compte, SURE, f"même montant de sens opposé le {autre.date:%d/%m/%Y} sur "
                                             f"{autre.compte.nom}", contrepartie=autre)
-            return Proposition("tresorerie", SURE, f"Virement {'depuis' if ligne.montant > 0 else 'vers'} {autre.compte.nom}",
-                               "même montant de sens opposé sur un autre de vos comptes", associe=f"Virement interne – {autre.compte.nom}")
+            # compte d'un autre titulaire : ce n'est pas un mouvement interne (comptes de la même entité seulement) ; si
+            # l'entité n'a qu'un associé, c'est sans doute son apport ou son remboursement en compte courant, à vérifier
+            noms = ctx.compte.noms_associes
+            if len(noms) == 1:
+                return Proposition("tresorerie", VERIFIER, f"{ligne.sens_tresorerie} en compte courant : {noms[0]}",
+                                   f"même montant de sens opposé sur {autre.compte.nom} ({autre.compte.proprietaire}), "
+                                   "compte d'une autre entité", associe=noms[0])
     colle = ligne.texte.replace(" ", "")
     for c in ctx.comptes_tresorerie:
         numero = numero_de_compte(c)
@@ -1389,7 +1395,8 @@ def appliquer(ligne, p):
     elif p.nature == "pret":
         ligne.pret = p.pret
     elif p.nature == "tresorerie":
-        ligne.associe = p.associe[:120]
+        ligne.associe = (p.associe or ", ".join(n for n, _ in p.parts_associes))[:120]
+        ligne.parts_associes = [{"associe": n, "montant": str(m)} for n, m in p.parts_associes]
     elif p.nature == "agence":
         ligne.agence = p.agence
         if p.recap:
@@ -1463,7 +1470,7 @@ def _appliquer_virement(ligne, p):
     autre = autre or ligne_en_face(ligne, p.compte_lie)
     soldes.verifier(p.compte_lie.pk, autre.date if autre else ligne.date)
     ligne.nature, ligne.statut, ligne.compte_lie = LigneReleve.Nature.VIREMENT, LigneReleve.Statut.RAPPROCHEE, p.compte_lie
-    ligne.associe = ""
+    ligne.associe, ligne.parts_associes = "", []
     releve_couvre = p.compte_lie.imports.filter(date_debut__lte=ligne.date, date_fin__gte=ligne.date).exists()
     if autre:
         if autre.statut != LigneReleve.Statut.A_TRAITER:
@@ -1590,7 +1597,7 @@ def derapprocher_simple(ligne):
                 x.save(update_fields=["date_paiement"])
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
-                                                   bien=None, note="", associe="", agence=None, cree=False, date_paiement_avant=None,
+                                                   bien=None, note="", associe="", parts_associes=[], agence=None, cree=False, date_paiement_avant=None,
                                                    mouvement_depot=None, compte_lie=None, contrepartie=None, validee_auto=None)
     ligne.refresh_from_db()
     return ligne
@@ -1865,6 +1872,13 @@ def mouvements_comptes_courants(proprietaire):
     res = []
     for l in (LigneReleve.objects.filter(compte__proprietaire=proprietaire, nature="tresorerie")
               .exclude(associe__startswith="Virement interne").select_related("compte")):
+        url = f"{reverse('releve_banque')}?compte={l.compte_id}&onglet=faites&an={l.date.year}#ligne-{l.pk}"
+        if l.parts_associes:  # réparti entre plusieurs associés : une part chacun
+            for i, part in enumerate(l.parts_associes):
+                res.append({"type": "part", "pk": f"{l.pk}:{i}", "date": l.date, "libelle": f"{l.libelle} (part de {len(l.parts_associes)})",
+                            "compte": l.compte.nom, "montant": Decimal(part["montant"]), "associe": part["associe"] or "Associé",
+                            "ligne": l, "url": url})
+            continue
         res.append({"type": "ligne", "pk": l.pk, "date": l.date, "libelle": l.libelle, "compte": l.compte.nom, "montant": l.montant,
                     "associe": l.associe or "Associé", "ligne": l,
                     "url": f"{reverse('releve_banque')}?compte={l.compte_id}&onglet=faites&an={l.date.year}#ligne-{l.pk}"})
@@ -1878,7 +1892,7 @@ def mouvements_comptes_courants(proprietaire):
         res.append({"type": "note", "pk": p.pk, "date": jour, "libelle": f"Note de frais : {quoi} ({p.bien.nom})",
                     "compte": "Payée par l'associé", "montant": total, "associe": p.payee_par_associe, "piece": p,
                     "url": reverse("admin:patrimoine_piececomptable_change", args=[p.pk])})
-    res.sort(key=lambda m: (m["date"], m["type"] != "ligne", m["pk"]))
+    res.sort(key=lambda m: (m["date"], m["type"] == "note", str(m["pk"])))
     return res
 
 

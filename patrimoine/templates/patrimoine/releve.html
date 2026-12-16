@@ -100,11 +100,11 @@
   <div class="bq-f-tete"><h2 id="titre-groupe">Que représentent ces lignes ?</h2><button type="button" class="bq-f-fermer js-fermer-choix" aria-label="Fermer">✕</button>
     <div class="bq-f-recap"><div><b class="js-groupe-titre"></b><ul class="bq-f-liste js-groupe-liste"></ul></div><b class="js-groupe-total"></b></div></div>
   <form method="post" id="form-groupe" class="bq-f-corps">{% csrf_token %}<input type="hidden" name="action" value="choisir_plusieurs">
-    <p class="bq-f-etape">1 · C'est… <span class="pourquoi" style="text-transform:none;letter-spacing:0;font-weight:400">(le même choix pour chaque ligne)</span></p>
-    <div class="bq-tuiles" role="group" aria-label="C'est…"></div>
-    <p class="bq-f-etape bq-f-etape2">2 · Précisez</p>
+    <p class="bq-f-etape" hidden>1 · C'est… <span class="pourquoi" style="text-transform:none;letter-spacing:0;font-weight:400">(le même choix pour chaque ligne)</span></p>
+    <div class="bq-tuiles" role="group" aria-label="C'est…" hidden></div>
+    <p class="bq-f-etape bq-f-etape2" hidden>2 · Précisez</p>
     <div class="grille">
-      <div><label>C'est…</label><select name="nature"><option value="ignore">à ignorer (hors gestion)</option><option value="depense" data-debit>une dépense à créer</option><option value="pret" data-debit>une échéance de prêt</option><option value="tresorerie">un mouvement de trésorerie (associé)</option></select></div>
+      <div><label>C'est…</label><select name="nature"><option value="ignore">à ignorer (hors gestion)</option><option value="depense" data-debit>une dépense à créer</option><option value="pret" data-debit>une échéance de prêt</option><option value="tresorerie">compte courant d'associé (apport ou remboursement)</option></select></div>
       <div data-pour="depense"><label>Bien <b class="oblig">*</b></label><select name="bien" class="bq-bien-depense" data-requis><option value="">–</option>{% for b in biens %}<option value="{{ b.pk }}" data-famille="{{ b.famille_depense }}"{% if biens|length == 1 %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>
       <div data-pour="depense"><label>Catégorie <b class="oblig">*</b></label><select name="rubrique" class="bq-categorie" data-requis><option value="">– à préciser –</option>{% for f, titre, choix in categories_depense %}<optgroup label="{{ titre }}" data-famille="{{ f }}">{% for code, libelle in choix %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
       <div data-pour="depense"><label>Fournisseur</label><input type="text" name="fournisseur" placeholder="libellé de chaque ligne si vide"></div>
@@ -126,10 +126,6 @@
 {% endif %}
 <style>.bq-changer .oblig{color:#b42318}.bq-changer [data-pour][hidden]{display:none}</style>
 <script>
-document.querySelectorAll(".bq-associe").forEach(function (s) {  // « Autre » : un champ libre apparaît
-  var autre = s.parentNode.querySelector(".bq-associe-autre");
-  s.addEventListener("change", function () { autre.hidden = s.value !== "__autre"; autre.required = !autre.hidden; if (!autre.hidden) autre.focus(); });
-});
 /* Fenêtres « Aide » et « Synchroniser avec la banque » (menu Réglages du compte) ; #synchro dans l'adresse l'ouvre directement */
 (function () {
   function ouvrir(d) { if (!d) return; if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", ""); }
@@ -187,6 +183,31 @@ document.querySelectorAll(".bq-changer form").forEach(function (f) {
   }
   nature.addEventListener("change", montrer); montrer();
 });
+/* Compte courant d'associé : « Répartir entre plusieurs associés » remplace la liste par un montant par associé */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var nature = f.querySelector("select[name=nature]"), coche = f.querySelector("input[name=repartir_associes]");
+  if (!nature || !coche) return;
+  var un = f.querySelector(".bq-cca-un"), liste = un.querySelector("select"), parts = f.querySelector(".bq-cca-parts");
+  var ecart = parts.querySelector(".bq-cca-ecart"), total = parseFloat(parts.dataset.total);
+  function lire(x) { var v = parseFloat((x.value || "").replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? 0 : v; }
+  function calculer() {
+    var somme = 0;
+    parts.querySelectorAll("input[name=part_montant]").forEach(function (x) { somme += lire(x); });
+    var reste = Math.round((total - somme) * 100) / 100;
+    ecart.textContent = reste === 0 ? "✓ Répartition égale à la ligne" : (reste > 0 ? "Reste à répartir : " : "Trop réparti : ") + Math.abs(reste).toFixed(2).replace(".", ",") + " €";
+    ecart.style.color = reste === 0 ? "" : "#b42318";
+  }
+  function majour() {
+    var actif = nature.value === "tresorerie", rep = actif && coche.checked;
+    un.hidden = rep; parts.hidden = !rep;
+    liste.disabled = !actif || rep; liste.required = actif && !rep;
+    parts.querySelectorAll("input").forEach(function (x) { x.disabled = !rep; });
+    calculer();
+  }
+  coche.addEventListener("change", majour); nature.addEventListener("change", majour);
+  parts.addEventListener("input", calculer);
+  majour();
+});
 /* Dépense : seules les catégories qui valent pour le bien choisi (2044/2072, LMNP-société ou Ma maison) */
 document.querySelectorAll(".bq-changer form").forEach(function (f) {
   var bien = f.querySelector(".bq-bien-depense"), cat = f.querySelector(".bq-categorie");
@@ -235,8 +256,8 @@ document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
   var ICONES = {loyer: "🏠", vente: "🤝", avoir: "↩️", facture: "🧾", pret: "🏦", depense: "➕", acompte_immo: "🏗️", tresorerie: "👤",
     virement: "🔁", depot: "🔐", agence: "🏢", lcd: "🛏️", conciergerie: "🧹", ignore: "🚫"};
   var COURTS = {loyer: "Un loyer", vente: "Virement du notaire (vente)", avoir: "Remboursement d'un avoir", facture: "Facture déjà saisie",
-    pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Associé (compte courant)",
-    virement: "Vers / depuis un autre compte", agence: "Agence (acompte ou solde du récap)", lcd: "Versement Airbnb / Booking",
+    pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Compte courant d'associé",
+    virement: "Mouvement interne de trésorerie", agence: "Agence (acompte ou solde du récap)", lcd: "Versement Airbnb / Booking",
     conciergerie: "Reversement conciergerie", ignore: "À ignorer"};
   document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {
     var f = d.querySelector("form.bq-f-corps"), nature = f && f.querySelector("select[name=nature]"), tuiles = d.querySelector(".bq-tuiles");
@@ -247,11 +268,16 @@ document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
         b.type = "button"; b.className = "bq-tuile"; b.dataset.valeur = o.value; b.title = o.textContent;
         var court = COURTS[o.value] || o.textContent;
         if (o.value === "depot") court = o.textContent.indexOf("rendu") >= 0 ? "Dépôt rendu au locataire" : "Dépôt de garantie encaissé";
+        if (o.value === "tresorerie" && o.textContent.indexOf("apport") >= 0) court = "Apport en compte courant d'associé";
+        if (o.value === "tresorerie" && o.textContent.indexOf("remboursement de") >= 0) court = "Remboursement de compte courant d'associé";
         b.innerHTML = "<i aria-hidden=\"true\">" + (ICONES[o.value] || "•") + "</i>";
         b.appendChild(document.createTextNode(court));
         b.addEventListener("click", function () { nature.value = o.value; nature.dispatchEvent(new Event("change")); });
         tuiles.appendChild(b);
       });
+      // titres « 1 · C'est… » / « 2 · Précisez » seulement quand les tuiles sont là (sinon une section vide)
+      tuiles.hidden = false;
+      d.querySelectorAll(".bq-f-etape").forEach(function (p) { p.hidden = false; });
       function marquer() {
         tuiles.querySelectorAll(".bq-tuile").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.valeur === nature.value ? "true" : "false"); });
       }
