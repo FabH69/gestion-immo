@@ -43,7 +43,8 @@ class Command(BaseCommand):
                 w(f"  actif={bail.actif} | loyer {_e(bail.loyer_hc)} + charges {_e(bail.charges)} | échéance le {bail.jour_echeance}")
                 for e in bail.echeances.filter(periode__gte=depuis).order_by("periode", "nature").prefetch_related("paiements__versement"):
                     remise = f" | remise {_e(e.remise)} « {e.motif_remise} »" if e.remise else ""
-                    w(f"  Loyer {e.periode:%m/%Y} ({e.pk}) dû {_e(e.total)} payé {_e(e.montant_paye)} reste {_e(e.reste_du)} "
+                    detail = f" (loyer {_e(e.loyer_hc)} + charges {_e(e.charges)})" if e.charges else ""
+                    w(f"  Loyer {e.periode:%m/%Y} ({e.pk}) dû {_e(e.total)}{detail} payé {_e(e.montant_paye)} reste {_e(e.reste_du)} "
                       f"[{e.get_statut_display()}]{remise}")
                     for p in e.paiements.all():
                         v = p.versement
