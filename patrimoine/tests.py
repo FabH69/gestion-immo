@@ -5200,14 +5200,15 @@ class DossiersComptablesTests(TestCase):
 
     def test_accueil_une_carte_par_dossier(self):
         page = self.client.get("/comptabilite/?annee=2025").content.decode()
-        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "1 point à traiter", "1 facture à classer", "À jour",
-                      "1 facture importée", "Importée ALFAB", f"/comptabilite/dossier/{self.code}/", "Voir la 2072"):
+        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "Prochaine étape", "étape",
+                      f"/comptabilite/dossier/{self.code}/?annee=2025"):
             self.assertIn(texte, page)
+        self.assertNotIn("Importée ALFAB", page)  # une tuile par dossier, rien d'autre
 
     def test_dossier_ne_montre_que_ses_factures(self):
         page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
         self.assertNotIn("Plombier ALFAB", page)  # vue d'ensemble : plus de liste de factures (onglet Factures)
-        self.assertIn("Où en est le dossier", page)
+        self.assertIn("Parcours de clôture 2025", page)
         self.assertIn("R5 · Revenu net", page)  # aperçu de la 2072
         self.assertIn("Déclaration effectuée le", page)
         self.assertEqual(self.client.get("/comptabilite/dossier/2072-999/").status_code, 404)
@@ -5241,10 +5242,10 @@ class DossiersComptablesTests(TestCase):
 
     def test_vue_d_ensemble_allegee(self):
         page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
-        self.assertIn("Où en est le dossier", page)
+        self.assertIn("Parcours de clôture 2025", page)
         self.assertIn("Aperçu de la déclaration", page)
         self.assertNotIn("Factures 2025 du dossier", page)
-        onglets = page[page.index('class="onglets-page"'):page.index("Où en est le dossier")]
+        onglets = page[page.index('class="onglets-page"'):page.index("Parcours de clôture")]
         self.assertNotIn("Ajouter des factures", onglets)  # Actions rapides et menu Factures
         self.assertNotIn("Ajouter des factures à ce dossier", page)
         self.assertNotIn("Reprise FEC", onglets)  # SCI à l'IR : pas de FEC

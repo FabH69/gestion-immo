@@ -13,44 +13,93 @@ D = Decimal
 
 
 class BadgeDossierTests(Base):
+    """Mes dossiers : une tuile par dossier (avancement du parcours, prochaine étape) ; le détail est dans le dossier."""
+
     def setUp(self):
         super().setUp()
         self.bien.regime_fiscal = "sci_ir"
         self.bien.comptabilite = "foncier"
         self.bien.save()
+        from . import dossiers
+
+        self.code = next(d["code"] for d in dossiers.tous() if d["formulaire"] == "2072")
 
     def accueil(self, annee):
         return self.client.get(f"/comptabilite/?annee={annee}").content.decode()
 
-    def test_a_jour_quand_rien_ne_reste(self):
-        page = self.accueil(2026)
-        self.assertIn("À jour", page)
-        self.assertNotIn("à traiter</a>", page)
+    def dossier(self, annee):
+        return self.client.get(f"/comptabilite/dossier/{self.code}/?annee={annee}").content.decode()
 
-    def test_lignes_de_releve_et_factures_comptent(self):
+    def test_tuile_seule_sans_mois_ni_blocs(self):
+        page = self.accueil(2026)
+        self.assertIn(f'id="dossier-{self.code}"', page)
+        self.assertIn(f'href="/comptabilite/dossier/{self.code}/?annee=2026"', page)
+        self.assertIn("Prochaine étape : <b>Revue des recettes</b>", page)
+        for absent in ('class="mois-d"', "Factures importées, à classer", "Calendrier ·", "⚙️ Paramètres", "Déclarations 2025"):
+            self.assertNotIn(absent, page)
+
+    def test_lignes_de_releve_et_factures_dans_le_parcours(self):
         self.ligne("PRLV INCONNU", "-12.00")
         PieceComptable.objects.create(bien=self.bien, date=date(2026, 4, 1), libelle="Importée", montant=D("10"))
-        page = self.accueil(2026)
-        self.assertIn("2 points à traiter", page)
-        self.assertIn("1 facture à classer", page)
-        self.assertIn("1 ligne de relevé à classer", page)
-        self.assertNotIn("pill-d ok\">À jour", page)
+        page = self.dossier(2026)
+        self.assertIn("Parcours de clôture 2026", page)
+        self.assertIn("ligne à classer", page)
+        self.assertIn("pc-rond ko", page)  # banque pas complète : bloquant
+        self.assertIn("pill-d ko\">À traiter", self.accueil(2026))
 
     def test_sortie_sans_justificatif_compte(self):
         l = self.ligne("CB BRICO", "-30.00")
         piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 11, 8), libelle="Brico", montant=D("30"), ligne="9")
         l.piece, l.statut, l.nature = piece, l.Statut.RAPPROCHEE, "depense"
         l.save()
-        self.assertIn("1 sortie sans justificatif", self.accueil(2026))
+        self.assertIn("1 sortie sans facture jointe", self.dossier(2026))
 
     def test_annee_terminee_attestation_manquante_bloquante(self):
         Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P1", montant=D("100000"),
                             taux=D("1.5"), duree_mois=240, date_premiere_echeance=date(2020, 1, 5))
-        page = self.accueil(2025)
-        self.assertIn("pill-d ko", page)
+        page = self.dossier(2025)
         self.assertIn("attestation", page)
-        self.assertIn("?next=/comptabilite/", page)
-        self.assertNotIn("attestation manquante", self.accueil(2026))  # année en cours : pas encore d'attestation
+        self.assertIn('id="etape-depenses"', page)
+        etape = page[page.index('id="etape-depenses"'):]
+        self.assertIn("pc-rond ko", etape[:200])
+        self.assertIn("Valider l'étape</button>", etape[:etape.index('id="etape-', 10)])
+        self.assertIn("disabled", etape[:etape.index('id="etape-', 10)])
+
+    def test_valider_puis_annuler_une_revue(self):
+        url = f"/comptabilite/dossier/{self.code}/?annee=2026"
+        r = self.client.post(url, {"etape": "recettes", "action": "valider"})
+        self.assertRedirects(r, url + "#etape-recettes", fetch_redirect_response=False)
+        from . import parcours_dossier, dossiers
+
+        d = dossiers.trouver(self.code)
+        e = next(x for x in parcours_dossier.etapes(d, 2026) if x["code"] == "recettes")
+        self.assertEqual(e["etat"], "ok")
+        self.assertIn("Prochaine étape : <b>Revue des dépenses</b>", self.accueil(2026))
+        self.client.post(url, {"etape": "recettes", "action": "devalider"})
+        e = next(x for x in parcours_dossier.etapes(d, 2026) if x["code"] == "recettes")
+        self.assertEqual(e["etat"], "todo")
+        self.assertEqual(self.client.post(url, {"etape": "cloture"}).status_code, 404)  # pas une revue
+
+    def test_etapes_selon_le_regime(self):
+        from . import parcours_dossier, dossiers
+
+        codes = [e["code"] for e in parcours_dossier.etapes(dossiers.trouver(self.code), 2025)]
+        # SCI à l'IR : ni FNP, ni immobilisations, ni plaquette
+        self.assertEqual(codes, ["recettes", "depenses", "tresorerie", "comptes_courants", "cloture", "juridique"])
+        from .models import Proprietaire
+
+        moi = Proprietaire.objects.create(nom="Martin Paul", type=Proprietaire.Type.NOM_PROPRE)
+        Bien.objects.create(proprietaire=moi, nom="Les Tilleuls", adresse="3 rue", code_postal="69000", ville="Lyon",
+                            regime_fiscal="lmnp")
+        lmnp = next(d for d in dossiers.tous() if d["formulaire"] == "2031")
+        codes = [e["code"] for e in parcours_dossier.etapes(lmnp, 2025)]
+        self.assertEqual(codes, ["recettes", "depenses", "fnp", "immos", "tresorerie", "cloture", "plaquette"])
+
+    def test_calendrier_du_dossier_en_haut(self):
+        page = self.dossier(2025)
+        self.assertIn("Calendrier · ", page)
+        self.assertIn("Clôturer 2025", page)
+        self.assertLess(page.index("Calendrier · "), page.index("Parcours de clôture 2025"))
 
 
 class VocabulaireTests(Base):
@@ -58,8 +107,11 @@ class VocabulaireTests(Base):
         self.bien.regime_fiscal = "sci_ir"
         self.bien.save()
         PieceComptable.objects.create(bien=self.bien, date=date(2026, 4, 1), libelle="Importée", montant=D("10"))
-        page = self.client.get("/comptabilite/?annee=2026").content.decode()
-        self.assertIn("Factures importées, à classer", page)
+        from . import dossiers
+
+        code = next(d["code"] for d in dossiers.tous() if d["formulaire"] == "2072")
+        page = self.client.get(f"/comptabilite/dossier/{code}/?annee=2026").content.decode()
+        self.assertIn("à classer", page)
         self.assertNotIn("pas encore saisie", page)
 
 
@@ -253,7 +305,7 @@ class ClotureTests(Base):
         piece = PieceComptable(bien=self.bien, date=date(2025, 5, 1), fournisseur="X", montant=D("50"), ligne="9")
         with self.assertRaisesMessage(ValidationError, "Exercice 2025 clôturé"):
             piece.full_clean()
-        self.assertContains(self.client.get("/comptabilite/?annee=2025"), "🔒 Clôturé")
+        self.assertContains(self.client.get("/comptabilite/?annee=2025"), "🔒 Clôturé")  # tuile du dossier
         self.client.post(self.url, {"action": "rouvrir"})
         self.assertFalse(SaisieBloquee.objects.filter(bien=self.bien, annee=2025, active=True).exists())
         self.assertFalse(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
@@ -343,9 +395,9 @@ class DeclarationParcoursTests(Base):
         self.assertEqual(etats(date(2026, 6, 1))["2072"], "ok")
         self.assertEqual(etats(date(2025, 6, 1))["Clôturer 2025"], "futur")  # année pas finie
 
-    def test_calendrier_en_haut_de_mes_dossiers(self):
-        page = self.client.get("/comptabilite/?annee=2025").content.decode()
-        self.assertIn("Calendrier · revenus 2025", page)
+    def test_calendrier_en_haut_du_dossier(self):
+        page = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/?annee=2025").content.decode()
+        self.assertIn("revenus 2025", page)
         self.assertIn("Clôturer 2025", page)
         self.assertIn(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2025", page)
 
