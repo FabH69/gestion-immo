@@ -1,0 +1,24 @@
+{% extends "blog/base.html" %}
+{% block titre %}{% if theme_libelle %}{{ theme_libelle }} · {% endif %}Le blog des petits bailleurs · Kozilou{% endblock %}
+{% block description %}Location nue, SCI à l'IR, 2044, 2072, quittances : des articles clairs pour les petits bailleurs, vérifiés sur les textes officiels.{% endblock %}
+{% block style %}
+  .entete { padding: 36px 0 10px; }
+  .entete h1 { font-size: 2.3rem; margin: 0 0 6px; letter-spacing: -.03em; }
+  .entete p { color: var(--doux); margin: 0 0 20px; font-size: 1.08rem; }
+  .filtres { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+  .filtres a { padding: 6px 14px; border-radius: 999px; background: #fff; border: 1px solid #0000001a; font-size: .9rem; }
+  .filtres a.actif { background: var(--primaire); border-color: var(--primaire); color: #fff; }
+  @media (max-width: 640px) { .entete h1 { font-size: 1.8rem; } }
+{% endblock %}
+{% block contenu %}
+<section class="entete">
+  <h1>Le blog des petits bailleurs</h1>
+  <p>Location nue, SCI à l'IR, 2044, 2072, quittances : des articles clairs, vérifiés sur les textes officiels.</p>
+  <nav class="filtres" aria-label="Thèmes"><a href="{% url 'blog:liste' %}"{% if not theme %} class="actif"{% endif %}>Tous</a>{% for code, libelle in themes %}<a href="?theme={{ code }}"{% if theme == code %} class="actif"{% endif %}>{{ libelle }}</a>{% endfor %}</nav>
+</section>
+{% if articles %}
+<section class="grille">{% for a in articles %}{% include "blog/_carte.html" %}{% endfor %}</section>
+{% else %}
+<p class="vide">Pas encore d'article {% if theme_libelle %}sur ce thème{% else %}publié{% endif %}.</p>
+{% endif %}
+{% endblock %}

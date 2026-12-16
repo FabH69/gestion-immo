@@ -1,0 +1,50 @@
+{% extends "blog/base.html" %}
+{% block style %}
+  .hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: center; padding: 50px 0 60px; position: relative; }
+  .hero h1 { font-size: 2.8rem; line-height: 1.12; margin: 0 0 16px; letter-spacing: -.03em; }
+  .hero p { font-size: 1.15rem; color: var(--doux); margin: 0 0 26px; }
+  .hero .boutons { display: flex; gap: 10px; flex-wrap: wrap; }
+  .hero .visuel { position: relative; justify-self: center; width: 100%; max-width: 300px; }
+  .hero .visuel:before { content: ""; position: absolute; inset: -18%; border-radius: 50%; background: radial-gradient(circle, var(--teinte) 0, transparent 70%); z-index: -1; }
+  .hero .visuel svg { width: 100%; height: auto; display: block; }
+  .feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 64px; scroll-margin-top: 20px; }
+  .feat { background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000a; color: var(--doux); }
+  .feat .ic { width: 44px; height: 44px; border-radius: 12px; background: var(--teinte); display: grid; place-items: center; }
+  .feat .ic svg { width: 24px; height: 24px; stroke: var(--primaire); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .feat b { display: block; font-size: 1.1rem; margin: 14px 0 4px; color: var(--texte); }
+  h2 { font-size: 1.75rem; margin: 0 0 6px; letter-spacing: -.02em; }
+  .sous { color: var(--doux); margin: 0 0 22px; }
+  .tous { text-align: center; margin-top: 28px; }
+  @media (max-width: 760px) {
+    .hero { grid-template-columns: 1fr; padding: 20px 0 40px; text-align: center; }
+    .hero .visuel { max-width: 150px; grid-row: 1; }
+    .hero h1 { font-size: 2rem; }
+    .hero .boutons { justify-content: center; }
+    .feats { grid-template-columns: 1fr; }
+  }
+{% endblock %}
+{% block contenu %}
+<section class="hero">
+  <div>
+    <h1>Vos locations, gérées tranquillement.</h1>
+    <p>Baux, quittances, relances et déclarations 2044 / 2072 : Kozilou s'occupe de la paperasse des petits bailleurs, pour que vous gardiez du temps pour le reste.</p>
+    <div class="boutons"><a class="btn btn-plein" href="{% url 'blog:liste' %}">Découvrir le blog</a>{% if user.is_authenticated %}<a class="btn btn-bord" href="{% url 'admin:index' %}">Mon espace</a>{% else %}<a class="btn btn-bord" href="{% url 'admin:login' %}">Se connecter</a>{% endif %}</div>
+  </div>
+  <div class="visuel">{% include "blog/_mascotte.html" with classe="grande" %}</div>
+</section>
+
+<section class="feats" id="fonctionnalites">
+  <div class="feat"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span><b>Vos biens et vos baux</b>Lots, locataires, baux prêts à signer, dépôts de garantie, révision IRL.</div>
+  <div class="feat"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span><b>Quittances et relances</b>Quittance envoyée chaque mois, relance polie si le loyer n'arrive pas.</div>
+  <div class="feat"><span class="ic"><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13l2 2 4-4"/></svg></span><b>2044 et 2072 remplies</b>Vos déclarations calculées à partir de vos loyers et de vos factures.</div>
+</section>
+
+<h2>Derniers articles du blog</h2>
+<p class="sous">Des explications simples sur la location nue, la SCI à l'IR et vos déclarations.</p>
+{% if articles %}
+<section class="grille">{% for a in articles %}{% include "blog/_carte.html" %}{% endfor %}</section>
+<p class="tous"><a class="btn btn-bord" href="{% url 'blog:liste' %}">Tous les articles →</a></p>
+{% else %}
+<p class="vide">Les premiers articles arrivent bientôt.</p>
+{% endif %}
+{% endblock %}
