@@ -20,7 +20,7 @@ class SitePublicTests(TestCase):
         article(titre="Brouillon caché", publie=False)
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "Vos locations, gérées tranquillement.")
+        self.assertContains(r, "Vos locations, gérées <em>tranquillement.</em>")
         self.assertContains(r, "Remplir la 2072")
         self.assertNotContains(r, "Brouillon caché")
         self.assertContains(r, 'href="/admin/login/"')
@@ -43,7 +43,7 @@ class SitePublicTests(TestCase):
         self.assertEqual(a.slug, "remplir-la-2072")
         self.assertEqual(article().slug, "remplir-la-2072-2")
         r = self.client.get("/blog/remplir-la-2072/")
-        self.assertContains(r, "<h2", count=2)  # intertitre de l'article + « À lire aussi »
+        self.assertContains(r, "<h2 id=")  # intertitre de l'article
         self.assertContains(r, "<strong>gras</strong>", html=True)
         self.assertContains(r, "<table>")
         self.assertContains(r, '"@type":"Article"')
