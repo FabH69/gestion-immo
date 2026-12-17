@@ -1,10 +1,15 @@
 import datetime
+import re
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
+from django.core.management import call_command
+
+from .importation import DOSSIER, lire
 from .models import Article
+from .seo import questions_frequentes
 
 
 def article(**kw):
@@ -15,6 +20,9 @@ def article(**kw):
 
 
 class SitePublicTests(TestCase):
+    def setUp(self):
+        Article.objects.all().delete()  # la migration 0003 a importé les vrais articles : on part d'un blog vide
+
     def test_accueil_public_sans_compte(self):
         article()
         article(titre="Brouillon caché", publie=False)
@@ -46,7 +54,7 @@ class SitePublicTests(TestCase):
         self.assertContains(r, "<h2 id=")  # intertitre de l'article
         self.assertContains(r, "<strong>gras</strong>", html=True)
         self.assertContains(r, "<table>")
-        self.assertContains(r, '"@type":"Article"')
+        self.assertContains(r, '"@type": "Article"')
 
     def test_brouillon_et_date_future_invisibles(self):
         article(titre="Brouillon", publie=False)
@@ -80,3 +88,85 @@ class SitePublicTests(TestCase):
         self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
         self.assertEqual(self.client.get("/admin/blog/article/add/").status_code, 200)
         self.assertContains(self.client.get("/admin/"), "Articles du blog")
+
+
+FAQ = """Intro.
+
+## Comment ça marche ?
+
+Texte.
+
+## Questions fréquentes
+
+### Faut-il une 2044 ?
+
+Pas toujours : voir la [case 4BA](/blog/x/).
+
+### Quelle date limite ?
+
+Le **5 mai**.
+
+## Sources
+
+- un lien
+"""
+
+
+class ReferencementTests(TestCase):
+    def setUp(self):
+        Article.objects.all().delete()
+
+    def test_titre_et_description_seo(self):
+        a = article(titre="Un titre long pour la page", titre_seo="Titre court pour Google",
+                    meta_description="Description pour Google.")
+        r = self.client.get(a.get_absolute_url())
+        self.assertContains(r, "<title>Titre court pour Google | Kozilou</title>", html=True)
+        self.assertContains(r, '<meta name="description" content="Description pour Google.">', html=True)
+        self.assertContains(r, '<meta property="og:image" content="http://testserver/static/blog/partage.png">', html=True)
+        self.assertContains(r, "<h1>Un titre long pour la page</h1>", html=True)
+        # sans champs SEO : titre et résumé repris
+        b = article(titre="Remplir la 2044")
+        r = self.client.get(b.get_absolute_url())
+        self.assertContains(r, "<title>Remplir la 2044 | Kozilou</title>", html=True)
+        self.assertContains(r, '<meta name="description" content="Un exemple avec deux associés.">', html=True)
+
+    def test_faq_pour_google(self):
+        self.assertEqual(questions_frequentes(FAQ), [("Faut-il une 2044 ?", "Pas toujours : voir la case 4BA."),
+                                                     ("Quelle date limite ?", "Le 5 mai.")])
+        self.assertEqual(questions_frequentes("## Autre\n\n### Question ?\n\nRéponse."), [])
+        r = self.client.get(article(contenu=FAQ).get_absolute_url())
+        self.assertContains(r, '"@type": "FAQPage"')
+        self.assertContains(r, '"name": "Quelle date limite ?"')
+        self.assertContains(r, "Découvrir Kozilou")
+
+    def test_import_des_fichiers(self):
+        call_command("importer_articles", stdout=open("/dev/null", "w"))
+        fichiers = sorted(DOSSIER.glob("*.md"))
+        self.assertEqual(Article.objects.filter(publie=True).count(), len(fichiers))
+        slug, valeurs = lire(fichiers[0])
+        a = Article.objects.get(slug=slug)
+        self.assertEqual(a.titre, valeurs["titre"])
+        self.assertTrue(a.titre_seo and a.meta_description)
+        # une retouche dans l'administration n'est pas écrasée sans --forcer
+        a.titre = "Retouché"
+        a.save()
+        call_command("importer_articles", stdout=open("/dev/null", "w"))
+        self.assertEqual(Article.objects.get(slug=slug).titre, "Retouché")
+        call_command("importer_articles", "--forcer", stdout=open("/dev/null", "w"))
+        self.assertEqual(Article.objects.get(slug=slug).titre, valeurs["titre"])
+
+    def test_articles_fournis_complets(self):
+        """Chaque fichier : en-tête complet, titre Google < 61 caractères, liens internes vers des articles existants."""
+        slugs = {p.stem for p in DOSSIER.glob("*.md")}
+        themes = dict(Article.THEMES)
+        for chemin in DOSSIER.glob("*.md"):
+            slug, v = lire(chemin)
+            with self.subTest(slug):
+                self.assertLessEqual(len(v["titre_seo"]), 60)
+                self.assertLessEqual(len(v["meta_description"]), 170)
+                self.assertLessEqual(len(v["chapeau"]), 300)
+                self.assertIn(v["theme"], themes)
+                self.assertTrue(questions_frequentes(v["contenu"]))
+                self.assertIn("## Sources", v["contenu"])
+                for lien in re.findall(r"\]\(/blog/([^/)]+)/\)", v["contenu"]):
+                    self.assertIn(lien, slugs)
