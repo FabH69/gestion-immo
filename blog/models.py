@@ -26,6 +26,15 @@ class Article(models.Model):
                                help_text="Une ou deux phrases. Affiché sur les cartes de l'accueil et repris par Google sous le titre.")
     contenu = models.TextField(help_text="Texte de l'article en Markdown : ## pour un intertitre, **gras**, - pour une liste, "
                                          "| colonnes | pour un tableau, [texte](lien) pour un lien.")
+    titre_seo = models.CharField("Titre pour Google", max_length=70, blank=True,
+                                 help_text="Moins de 60 caractères, avec le mot-clé principal. Laissez vide pour reprendre le titre.")
+    meta_description = models.CharField("Description pour Google", max_length=170, blank=True,
+                                        help_text="Environ 155 caractères, affichés sous le titre dans Google. Laissez vide pour reprendre le résumé.")
+    mot_cle = models.CharField("Mot-clé principal", max_length=100, blank=True,
+                               help_text="L'expression que vous visez sur Google (pour mémoire, n'apparaît pas sur la page).")
+    image_partage = models.ImageField("Image de partage", upload_to="blog/", blank=True,
+                                      help_text="Image affichée quand l'article est partagé (Facebook, LinkedIn, WhatsApp), idéalement 1200 × 630. "
+                                                "Laissez vide pour l'image Kozilou par défaut.")
     publie = models.BooleanField("Publié", default=False, help_text="Décoché : l'article reste un brouillon, invisible sur le site.")
     date_publication = models.DateField("Date de publication", default=timezone.localdate)
     mis_a_jour = models.DateTimeField(auto_now=True)
@@ -49,6 +58,16 @@ class Article(models.Model):
 
     def get_absolute_url(self):
         return reverse("blog:article", args=[self.slug])
+
+    @property
+    def balise_title(self):
+        """Titre de l'onglet et de Google : le titre SEO (ou le titre), suivi de « | Kozilou » s'il reste de la place."""
+        base = self.titre_seo or self.titre
+        return f"{base} | Kozilou" if len(base) <= 50 else base
+
+    @property
+    def description_seo(self):
+        return self.meta_description or self.chapeau
 
     @property
     def minutes_de_lecture(self):

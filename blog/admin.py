@@ -13,6 +13,10 @@ class ArticleAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("titre",)}
     fieldsets = [
         (None, {"fields": ("titre", "theme", "chapeau", "contenu")}),
+        ("Référencement Google et partage", {"fields": ("titre_seo", "meta_description", "mot_cle", "image_partage"),
+                                             "description": "Facultatif : vides, le titre et le résumé sont repris. "
+                                                            "Une rubrique « ## Questions fréquentes » avec des ### questions "
+                                                            "est envoyée à Google comme FAQ."}),
         ("Publication", {"fields": ("publie", "date_publication", "slug")}),
     ]
 

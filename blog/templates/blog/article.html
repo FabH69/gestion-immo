@@ -1,11 +1,14 @@
 {% extends "blog/base.html" %}
-{% block titre %}{{ article.titre }} · Kozilou{% endblock %}
-{% block description %}{{ article.chapeau }}{% endblock %}
-{% block og_titre %}{{ article.titre }}{% endblock %}
-{% block og_description %}{{ article.chapeau }}{% endblock %}
+{% block titre %}{{ article.balise_title }}{% endblock %}
+{% block description %}{{ article.description_seo }}{% endblock %}
+{% block og_titre %}{{ article.titre_seo|default:article.titre }}{% endblock %}
+{% block og_description %}{{ article.description_seo }}{% endblock %}
+{% block og_image %}{{ image_partage }}{% endblock %}
 {% block og_type %}article{% endblock %}
 {% block tete %}{% if brouillon %}<meta name="robots" content="noindex">{% endif %}
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"{{ article.titre|escapejs }}","description":"{{ article.chapeau|escapejs }}","datePublished":"{{ article.date_publication|date:'Y-m-d' }}","dateModified":"{{ article.mis_a_jour|date:'c' }}","inLanguage":"fr","publisher":{"@type":"Organization","name":"Kozilou"}}</script>{% endblock %}
+<meta property="article:published_time" content="{{ article.date_publication|date:'Y-m-d' }}">
+{% for d in donnees_structurees %}<script type="application/ld+json">{{ d }}</script>
+{% endfor %}{% endblock %}
 {% block style %}
   .article { max-width: 740px; margin: 0 auto; padding: 30px 0 0; }
   .fil { font-size: .88rem; color: var(--gris); margin-bottom: 18px; }
@@ -24,6 +27,11 @@
   .corps th { background: var(--craie); font-weight: 600; }
   .corps blockquote { margin: 20px 0; padding: 16px 20px; background: #FDF0DC; border-radius: 16px; }
   .corps img { max-width: 100%; border-radius: 12px; }
+  .appel { margin: 48px 0 0; background: var(--encre); color: #fff; border-radius: 24px; padding: 28px 30px; display: flex; gap: 22px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .appel h2 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 800; }
+  .appel p { margin: 0; color: #C9CFD5; max-width: 470px; }
+  .appel .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .appel .btn-ligne { background: transparent; color: #fff; border-color: #5B6B78; }
   h2.lire { font-size: 1.6rem; margin: 56px 0 20px; font-weight: 800; }
   @media (max-width: 640px) { .corps table { display: block; overflow-x: auto; } .article h1 { font-size: 1.75rem; } }
 {% endblock %}
@@ -36,6 +44,16 @@
   <p class="chapeau">{{ article.chapeau }}</p>
   <span class="meta">{{ article.date_publication|date:"j E Y"|lower }} · {{ article.minutes_de_lecture }} min de lecture</span>
   <div class="corps">{{ contenu }}</div>
+  <aside class="appel">
+    <div>
+      <h2>Vos locations, sans la paperasse</h2>
+      <p>Loyers, quittances, relances, 2044 et 2072 : Kozilou tient le suivi pour vous. Et les simulateurs sont gratuits, sans compte.</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-ambre" href="/#fonctionnalites">Découvrir Kozilou</a>
+      <a class="btn btn-ligne" href="/simulateurs/">Simulateurs gratuits</a>
+    </div>
+  </aside>
 </article>
 {% if similaires %}
 <h2 class="lire">À lire aussi</h2>
