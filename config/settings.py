@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "patrimoine",
     "commandes",  # commandes groupées de balles de tennis (/balles/)
     "simulateurs",  # simulateurs publics, sans compte (/simulateurs/)
+    "blog",  # site public : page d'accueil kozilou.fr et blog (/, /blog/)
 ]
 
 MIDDLEWARE = [

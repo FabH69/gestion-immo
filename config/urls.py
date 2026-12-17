@@ -4,6 +4,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 from django.views.generic import RedirectView
 
+from blog import views as blog_views
 from patrimoine import views
 
 urlpatterns = [
@@ -137,7 +138,10 @@ urlpatterns = [
     path("mode-test/donnees-demo/", views.essai_demo, name="essai_demo"),
     path("balles/", include("commandes.urls")),
     path("simulateurs/", include("simulateurs.urls")),
-    path("", RedirectView.as_view(url="/admin/")),
+    path("blog/", include("blog.urls")),
+    path("sitemap.xml", blog_views.sitemap, name="sitemap"),
+    path("robots.txt", blog_views.robots, name="robots"),
+    path("", blog_views.accueil, name="accueil_public"),  # page publique ; l'appli reste derrière la connexion (/admin/)
 ]
 
 # Photos des logements, servies par Django aussi en ligne (volume faible, usage personnel).
