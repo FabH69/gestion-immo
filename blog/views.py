@@ -2,10 +2,12 @@
 import markdown
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 
 from .models import Article
+from .seo import json_ld
 
 
 def _peut_voir_brouillons(request):
@@ -38,8 +40,11 @@ def article(request, slug):
     similaires = list(autres.filter(theme=a.theme)[:3])
     if len(similaires) < 3:
         similaires += list(autres.exclude(theme=a.theme)[: 3 - len(similaires)])
+    url = request.build_absolute_uri(a.get_absolute_url())
+    image = request.build_absolute_uri(a.image_partage.url if a.image_partage else static("blog/partage.png"))
     return render(request, "blog/article.html", {"article": a, "contenu": mark_safe(html), "similaires": similaires,
-                                                  "brouillon": not en_ligne})
+                                                  "brouillon": not en_ligne, "image_partage": image,
+                                                  "donnees_structurees": [mark_safe(j) for j in json_ld(a, url, image)]})
 
 
 def sitemap(request):
