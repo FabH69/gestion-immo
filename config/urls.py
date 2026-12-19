@@ -140,6 +140,9 @@ urlpatterns = [
     path("balles/", include("commandes.urls")),
     path("simulateurs/", include("simulateurs.urls")),
     path("blog/", include("blog.urls")),
+    path("guide-investisseur-debutant/", blog_views.guide_investisseur, name="guide_investisseur"),
+    path("guide-investisseur-debutant/merci/", blog_views.guide_investisseur_merci, name="guide_investisseur_merci"),
+    path("guide-investisseur-debutant/telecharger/", blog_views.guide_investisseur_pdf, name="guide_investisseur_pdf"),
     path("sitemap.xml", blog_views.sitemap, name="sitemap"),
     path("robots.txt", blog_views.robots, name="robots"),
     path("", blog_views.accueil, name="accueil_public"),  # page publique ; l'appli reste derrière la connexion (/admin/)
