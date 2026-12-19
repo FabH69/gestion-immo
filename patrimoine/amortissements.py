@@ -71,6 +71,9 @@ def situation(immo, annee):
     """Valeur, amortissements avant l'année, dotation de l'année, valeur restante à la fin de l'année."""
     lignes = plan(immo)
     avant = max((l["cumul"] for l in lignes if l["annee"] < annee), default=ZERO)
+    # année d'avant la reprise (dernière année du comptable) : le cumul repris est celui de son 31/12, sans dotation
+    # calculée par l'appli ; sans cela, le bilan de cette année (colonne N-1, à-nouveaux du FEC) oublierait les amortissements
+    avant = max([avant] + [l["cumul"] for l in lignes if l["annee"] == annee and l["reprise"]])
     dot = next((l["dotation"] for l in lignes if l["annee"] == annee and not l["reprise"]), ZERO)
     sortie = immo.date_sortie is not None and immo.date_sortie.year < annee
     return {"immo": immo, "valeur": immo.valeur, "anterieurs": avant, "dotation": dot,
