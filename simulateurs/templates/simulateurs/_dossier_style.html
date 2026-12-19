@@ -1,5 +1,5 @@
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&display=swap">
+{% load static %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="{% static 'polices/polices.css' %}">
 <style>
   .dossier { --d-encre: #18302f; --d-doux: #5b706f; --d-bord: #d4e0df; --d-prim: #2f6b6b; --d-teinte: #e3efee; --d-or: #b07a2a; --d-bon: #2d7a4b; --d-alerte: #b5562c;
     --d-titre: "Manrope", Inter, "Segoe UI", system-ui, sans-serif; display: grid; gap: 22px; min-width: 0; color: var(--d-encre); }
