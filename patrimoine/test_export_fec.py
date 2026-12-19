@@ -207,3 +207,18 @@ class RepriseImmosTests(ExportBase):
         self.assertNotIn("471000", an)
         self.assertEqual(x.soldes["281310"], D(-12000))  # + dotation 2026 de 3 000
         self.assertTrue(x.ok, x.controles)
+
+
+class ArrondisTests(ExportBase):
+    def test_montants_a_plus_de_deux_decimales(self):
+        """Le récapitulatif garde parfois des millièmes (réservations au prorata des nuits) : le FEC arrondit au centime et
+        passe l'écart en « Arrondi », sans croix rouge dans les contrôles."""
+        from unittest import mock
+
+        self.donnees()
+        vrai = pq._recettes_bien
+        with mock.patch.object(pq, "_recettes_bien", lambda bien, annee: vrai(bien, annee) + D("0.023")):
+            x = self.export()
+            self.assertTrue(x.ok, x.controles)
+        self.assertTrue(any(e.piece_ref.startswith("ARR") for e in x.ecritures))
+        self.assertFalse(any("loyers : écart" in a for a in x.alertes))

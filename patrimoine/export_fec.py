@@ -29,6 +29,8 @@ from . import amortissements, dossiers, plaquette
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
+ARRONDI = Decimal("1.00")  # écart sous 1 € entre le détail et le récapitulatif : arrondi au centime, sans alerte
+TOLERANCE = Decimal("0.05")  # contrôles contre la plaquette, qui additionne les montants avant de les arrondir
 
 COLONNES = ["JournalCode", "JournalLib", "EcritureNum", "EcritureDate", "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib",
             "PieceRef", "PieceDate", "EcritureLib", "Debit", "Credit", "EcritureLet", "DateLet", "ValidDate", "Montantdevise",
@@ -295,6 +297,7 @@ class Export:
 
         codes = set(plaquette.RUBRIQUE_POSTE) | set(plaquette.RUBRIQUE_PRODUIT)
         for bien in self.biens:
+            depuis = len(self.ecritures)
             faites = defaultdict(lambda: ZERO)  # rubrique → montant au sens du récapitulatif (charges +, produits −)
             engagement = bien.comptabilite in ("lmnp", "societe")
             factures_menage = set()
@@ -334,15 +337,30 @@ class Export:
             for r, m in self._prets_charges(bien).items():
                 faites[r] += m
             # contrôle : même total par rubrique que le récapitulatif (donc que la plaquette)
+            # (montants écrits, donc arrondis au centime : le récapitulatif garde parfois plus de décimales)
             d = detail_bien(bien, self.annee, 12)
+            ecrits = self._ecrit_depuis(depuis)
             for code in codes:
                 attendu = sum((c["montant"] for c in d[code].values()), ZERO) if code in d else ZERO
-                ecart = arrondi(attendu - faites[code])
-                if ecart:
+                ecart = arrondi(attendu) - ecrits.get(COMPTES_RUBRIQUES[code][0], ZERO)
+                if not ecart:
+                    continue
+                if abs(ecart) < ARRONDI:
+                    self.ecrire("OD", self.fin, f"Arrondi {PieceComptable.LIBELLES_RUBRIQUES.get(code, code)} – {bien.nom}",
+                                f"ARR{self.annee}-{bien.pk}-{code}", [(self.charge(code), ecart), (self.equilibre, -ecart)])
+                else:
                     self.alertes.append(f"{bien.nom} – {PieceComptable.LIBELLES_RUBRIQUES.get(code, code)} : écart de {_fr(ecart)} € "
                                         f"entre le détail et le récapitulatif, passé en une écriture d'ajustement.")
                     self.ecrire("OD", self.fin, f"Ajustement {PieceComptable.LIBELLES_RUBRIQUES.get(code, code)} – {bien.nom}",
                                 f"AJR{self.annee}-{bien.pk}-{code}", [(self.charge(code), ecart), (self.equilibre, -ecart)])
+
+    def _ecrit_depuis(self, depuis):
+        """{compte: montant au débit} des écritures passées depuis la position donnée (montants arrondis au centime)."""
+        out = defaultdict(lambda: ZERO)
+        for e in self.ecritures[depuis:]:
+            for num, _, m, *_ in e.lignes:
+                out[num] += m
+        return out
 
     def _fournisseur(self, p):
         nom = (p.fournisseur or "").strip() or "Divers"
@@ -408,18 +426,24 @@ class Export:
     def recettes(self):
         from . import lmnp
 
+        comptes_ca = (LOYERS[0], COURTE_DUREE[0], CHARGES_REFACTUREES[0])
         for bien in self.biens:
-            fait = ZERO
+            depuis = len(self.ecritures)
             for lot in bien.lots.all():
                 if lot.exploitation == "courte":
-                    fait += self._courte_duree_recettes(lot)
+                    self._courte_duree_recettes(lot)
                     if lmnp._a_un_bail_dans_l_annee(lot, self.annee):
-                        fait += self._recettes_baux(lot)
+                        self._recettes_baux(lot)
                 else:
-                    fait += self._recettes_baux(lot)
+                    self._recettes_baux(lot)
+            ecrits = self._ecrit_depuis(depuis)
+            fait = -sum((ecrits.get(c, ZERO) for c in comptes_ca), ZERO)
             attendu = plaquette._recettes_bien(bien, self.annee)
-            ecart = arrondi(attendu - fait)
-            if ecart:
+            ecart = arrondi(attendu) - fait
+            if ecart and abs(ecart) < ARRONDI:
+                self.ecrire("OD", self.fin, f"Arrondi des loyers – {bien.nom}", f"ARR{self.annee}-{bien.pk}-loyers",
+                            [(self.equilibre, ecart), (self.produit_ca(LOYERS), -ecart)])
+            elif ecart:
                 self.alertes.append(f"{bien.nom} – loyers : écart de {_fr(ecart)} € entre le détail et la plaquette, passé en "
                                     f"une écriture d'ajustement.")
                 self.ecrire("OD", self.fin, f"Ajustement des loyers – {bien.nom}", f"AJL{self.annee}-{bien.pk}",
@@ -722,19 +746,19 @@ class Export:
         self.total_debit, self.total_credit = total_d, total_c
         self.controles.append(("Chaque écriture est équilibrée (total des débits = total des crédits)", total_d == total_c,
                                f"{_fr(total_d)} € au débit, {_fr(total_c)} € au crédit"))
-        ok = arrondi(self.resultat_fec) == arrondi(self.resultat_plaquette)
+        ok = proches(self.resultat_fec, self.resultat_plaquette)
         self.controles.append(("Le résultat du FEC est celui de la plaquette", ok,
                                f"{_fr(self.resultat_fec)} € (plaquette : {_fr(self.resultat_plaquette)} €)"))
         for poste, (lib, _) in list(plaquette.POSTES.items()) + [("dotations", ("Dotations aux amortissements", None))]:
             fec_m = self.postes.get(poste, ZERO)
             if fec_m or res.get(poste):
-                self.controles.append((lib, arrondi(fec_m) == arrondi(res.get(poste) or ZERO),
+                self.controles.append((lib, proches(fec_m, res.get(poste)),
                                        f"{_fr(fec_m)} € (plaquette : {_fr(res.get(poste) or ZERO)} €)"))
         ca = self.postes.get("ca", ZERO)
-        self.controles.insert(2, ("Chiffre d'affaires", arrondi(ca) == arrondi(res["ca"]), f"{_fr(ca)} € (plaquette : {_fr(res['ca'])} €)"))
+        self.controles.insert(2, ("Chiffre d'affaires", proches(ca, res["ca"]), f"{_fr(ca)} € (plaquette : {_fr(res['ca'])} €)"))
         for poste, (lib, _) in plaquette.PRODUITS.items():
             if self.postes.get(poste) or res.get(poste):
-                self.controles.append((lib, arrondi(self.postes.get(poste, ZERO)) == arrondi(res.get(poste) or ZERO),
+                self.controles.append((lib, proches(self.postes.get(poste, ZERO), res.get(poste)),
                                        f"{_fr(self.postes.get(poste, ZERO))} € (plaquette : {_fr(res.get(poste) or ZERO)} €)"))
         if self.cibles is None:
             self.ecart_bilan = None
@@ -743,8 +767,10 @@ class Export:
         else:
             cible = self.cibles.get(self.equilibre[0], ("", ZERO))[1]
             self.ecart_bilan = arrondi(self.soldes[self.equilibre[0]] - cible)
-            self.controles.append((f"Les soldes de bilan retombent sur le bilan du 31/12/{self.annee}", not self.ecart_bilan,
-                                   "identiques" if not self.ecart_bilan else f"écart de {_fr(self.ecart_bilan)} € sur le compte {self.equilibre[0]}"))
+            self.controles.append((f"Les soldes de bilan retombent sur le bilan du 31/12/{self.annee}", abs(self.ecart_bilan) <= TOLERANCE,
+                                   "identiques" if not self.ecart_bilan else
+                                   f"écart de {_fr(self.ecart_bilan)} € sur le compte {self.equilibre[0]}"
+                                   + (" (arrondis)" if abs(self.ecart_bilan) <= TOLERANCE else "")))
 
     @property
     def ok(self):
@@ -767,6 +793,11 @@ class Export:
             out[e.journal]["nb"] += 1
             out[e.journal]["debit"] += e.debit
         return [x for x in out.values() if x["nb"]]
+
+
+def proches(a, b):
+    """Égaux au centime près, ou à quelques centimes : la plaquette additionne les montants avant de les arrondir."""
+    return abs(arrondi(a) - arrondi(b or ZERO)) <= TOLERANCE
 
 
 def _fr(v):
