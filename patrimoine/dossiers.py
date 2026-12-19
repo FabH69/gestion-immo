@@ -170,6 +170,7 @@ def onglets(dossier, actif, annee):
         liste.append(("fnp", "Factures non parvenues", reverse("factures_non_parvenues", args=[dossier["code"]]) + f"?annee={annee}"))
         liste.append(("ouverture", "Bilan d'ouverture", reverse("bilan_ouverture", args=[dossier["code"]])))
         liste.append(("plaquette", "Plaquette des comptes", reverse("plaquette", args=[dossier["code"]]) + f"?annee={annee}"))
+        liste.append(("export_fec", "Export FEC", reverse("export_fec", args=[dossier["code"]]) + f"?annee={annee}"))
     return [{"code": c, "libelle": l, "url": u, "compte": None, "actif": c == actif} for c, l, u in liste]
 
 

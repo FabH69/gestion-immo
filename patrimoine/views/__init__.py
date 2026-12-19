@@ -91,6 +91,7 @@ from .immobilisations import decomposer as decomposer_bien, en_cours as immos_en
 from .fnp import factures_non_parvenues  # noqa: F401
 from .plaquette import plaquette, plaquette_edition, plaquette_efi  # noqa: F401
 from .juridique import juridique, juridique_document  # noqa: F401
+from .export_fec import export_fec  # noqa: F401
 from .reprise_fec import bilan_ouverture, reprise_fec, reprise_fec_annuler, reprise_fec_detail  # noqa: F401
 from .comparatif import comparatif_lcd  # noqa: F401
 from .edl import edl_commencer, edl_resume, edl_saisie  # noqa: F401

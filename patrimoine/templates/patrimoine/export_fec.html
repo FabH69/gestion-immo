@@ -1,0 +1,78 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.fec-d table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
+.fec-d table.t th, .fec-d table.t td { padding: 4px 6px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); text-align: left; vertical-align: top; }
+.fec-d table.t td.m, .fec-d table.t th.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fec-d .ok { color: #067647; font-weight: 600; } .fec-d .ko { color: #b42318; font-weight: 600; }
+.fec-d .alerte-d { border-left: 4px solid #b54708; background: #fffaeb; padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; }
+.fec-d .vert-d { border-left: 4px solid #067647; background: #ecfdf3; padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; }
+.fec-d tr.debut td { border-top: 2px solid var(--border-color, #ccc); }
+.fec-d details summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'dossier_compta' d.code %}">{{ d.titre }}</a> › Export FEC</div>{% endblock %}
+{% block content %}
+<div class="fec-d">
+<div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1></div>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }}</p>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+<div class="info-a">Le <b>FEC</b> (fichier des écritures comptables) est le fichier que l'administration fiscale demande lors d'un contrôle, si vous tenez votre comptabilité vous-même (article L. 47 A et A47 A-1 du livre des procédures fiscales).
+  L'appli le fabrique à partir de ce que vous avez saisi : factures, loyers, relevés de banque, prêts, immobilisations et dépôts de garantie. Les totaux retombent sur la <a href="{% url 'plaquette' d.code %}?annee={{ annee }}">plaquette des comptes</a>.</div>
+
+{% if provisoire %}<div class="alerte-d"><b>FEC provisoire :</b> l'exercice {{ annee }} n'est pas clôturé. Vous pouvez télécharger ce fichier pour le contrôler, mais le FEC définitif se télécharge une fois la saisie clôturée dans l'onglet <a href="{% url 'dossier_cloture' d.code %}?annee={{ annee }}">Clôture {{ annee }}</a> : les écritures sont alors figées et la date de validation est celle de la clôture.</div>
+{% else %}<div class="vert-d"><b>FEC définitif :</b> exercice {{ annee }} clôturé le {{ cloture.cloturee_le|date:"d/m/Y" }} (date de validation des écritures).</div>{% endif %}
+
+<div class="deux-col-d"><div class="large">
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Télécharger le FEC {{ annee }}</h2>
+  <form method="get">
+    <input type="hidden" name="annee" value="{{ annee }}"><input type="hidden" name="telecharger" value="1">
+    <p><label>SIREN <input type="text" name="siren" value="{{ siren }}" maxlength="9" pattern="\d{9}" class="champ-a" style="width:9em" {% if not siren %}required{% endif %}></label>
+      {% if not siren %}<span class="petit-d">Indiquez le SIREN (9 chiffres) : il donne son nom au fichier. Vous pouvez aussi l'enregistrer sur la fiche du propriétaire (SIRET).</span>{% endif %}</p>
+    <p class="petit-d">Fichier <code>{{ nom_fichier }}</code> : {{ nb_ecritures }} écritures, {{ nb_lignes }} lignes, 18 colonnes séparées par une tabulation, encodage ISO 8859-15.</p>
+    <div class="boutons-a"><button type="submit" class="button default">Télécharger le FEC{% if provisoire %} provisoire{% endif %}</button></div>
+  </form>
+  <p class="petit-d">Pour vérifier le fichier comme le ferait un contrôleur, passez-le dans l'outil gratuit de la DGFiP <b>Test Compta Demat</b> (sur impots.gouv.fr, espace professionnel).</p>
+</section>
+
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Contrôles</h2>
+  <table class="t"><tbody>
+  {% for lib, ok, detail in x.controles %}<tr><td>{% if ok %}<span class="ok">✓</span>{% else %}<span class="ko">✗</span>{% endif %} {{ lib }}</td><td class="m">{{ detail }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if x.alertes %}<h3 style="margin-top:12px">À savoir</h3><ul>{% for a in x.alertes %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+</section>
+</div>
+<div class="etroit">
+<section class="bloc-d" style="margin-bottom:16px">
+  <h2>Journaux</h2>
+  <table class="t"><thead><tr><th>Journal</th><th class="m">Écritures</th><th class="m">Total</th></tr></thead><tbody>
+  {% for j in journaux %}<tr><td>{{ j.code }} · {{ j.libelle }}</td><td class="m">{{ j.nb }}</td><td class="m">{{ j.debit|euros:2 }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="petit-d">La dernière écriture, « Régularisation au bilan du 31/12 », porte au compte {% if d.formulaire == "2031" %}de l'exploitant (108){% else %}courant des associés (455){% endif %} ce que l'appli ne détaille pas : apports et retraits, lignes du relevé non rattachées, sorties d'immobilisations.</p>
+</section>
+</div></div>
+
+<section class="bloc-d" style="margin-bottom:16px">
+  <details><summary>Balance générale ({{ balance|length }} comptes)</summary>
+  <div class="defile-a"><table class="t"><thead><tr><th>Compte</th><th>Libellé</th><th class="m">Débit</th><th class="m">Crédit</th><th class="m">Solde</th></tr></thead><tbody>
+  {% for num, lib, deb, cre, solde in balance %}<tr><td>{{ num }}</td><td>{{ lib }}</td><td class="m">{{ deb|euros:2 }}</td><td class="m">{{ cre|euros:2 }}</td><td class="m">{{ solde|euros:2 }}</td></tr>{% endfor %}
+  <tr><td colspan="2"><b>Total</b></td><td class="m"><b>{{ x.total_debit|euros:2 }}</b></td><td class="m"><b>{{ x.total_credit|euros:2 }}</b></td><td></td></tr>
+  </tbody></table></div></details>
+</section>
+
+<section class="bloc-d">
+  <details><summary>Aperçu des écritures{% if nb_ecritures > 40 %} (40 premières sur {{ nb_ecritures }}){% endif %}</summary>
+  <div class="defile-a"><table class="t"><thead><tr><th>N°</th><th>Jnl</th><th>Date</th><th>Pièce</th><th>Libellé</th><th>Compte</th><th class="m">Débit</th><th class="m">Crédit</th></tr></thead><tbody>
+  {% for e in apercu %}{% for num, lib, m, aux, auxlib in e.lignes %}<tr{% if forloop.first %} class="debut"{% endif %}>
+    <td>{% if forloop.first %}{{ e.numero }}{% endif %}</td><td>{% if forloop.first %}{{ e.journal }}{% endif %}</td>
+    <td>{% if forloop.first %}{{ e.jour|date:"d/m/Y" }}{% endif %}</td><td>{% if forloop.first %}{{ e.piece_ref }}{% endif %}</td>
+    <td>{% if forloop.first %}{{ e.libelle }}{% endif %}</td><td>{{ num }} {{ lib }}{% if auxlib %} · {{ auxlib }}{% endif %}</td>
+    <td class="m">{% if m > 0 %}{{ m|euros:2 }}{% endif %}</td><td class="m">{% if m < 0 %}{% widthratio m 1 -1 as c %}{{ c|euros:2 }}{% endif %}</td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div></details>
+</section>
+</div>
+{% endblock %}
