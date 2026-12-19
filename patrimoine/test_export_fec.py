@@ -185,3 +185,25 @@ class FichierTests(ExportBase):
         r = self.client.get(reverse("plaquette", args=[self.code]) + "?annee=2025")
         self.assertContains(r, "Export FEC")
         self.assertEqual(self.client.get(reverse("export_fec", args=["2044"])).status_code, 404)
+
+
+class RepriseImmosTests(ExportBase):
+    """Immobilisations reprises au 1/1/2026 avec le cumul du comptable au 31/12/2025 : le bilan 2025 (colonne N-1, à-nouveaux
+    du FEC 2026) garde ces amortissements."""
+
+    def test_cumul_repris_dans_le_bilan_d_avant_et_les_a_nouveaux(self):
+        Immobilisation.objects.all().delete()
+        Immobilisation.objects.create(bien=self.bien, designation="Bâtiment", categorie="gros_oeuvre", mise_en_service=date(2023, 1, 1),
+                                      valeur=D(90000), duree=30, origine="fec", annee_reprise=2026, amortissements_anterieurs=D(9000))
+        LigneBilanOuverture.objects.filter(dossier=self.code).delete()
+        for rub, lib, m in ((R.CAPITAUX, "Capital social", 1000), (R.ASSOCIES, "Comptes courants", 80000)):
+            LigneBilanOuverture.objects.create(dossier=self.code, annee=2026, rubrique=rub, libelle=lib, montant=D(m))
+        b = pq.bilan(self.dossier, 2025)
+        self.assertEqual(b["immo"]["net"], D(81000))
+        self.assertEqual(b["ecart"], 0)
+        x = ef.exporter(self.dossier, 2026)
+        an = {l[0]: l[2] for l in x.ecritures[0].lignes}
+        self.assertEqual((an["213100"], an["281310"]), (D(90000), D(-9000)))
+        self.assertNotIn("471000", an)
+        self.assertEqual(x.soldes["281310"], D(-12000))  # + dotation 2026 de 3 000
+        self.assertTrue(x.ok, x.controles)
