@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.core.management import call_command
 
 from .importation import DOSSIER, lire
-from .models import Article
+from .models import Article, DemandeGuide
 from .seo import questions_frequentes
 
 
@@ -170,3 +170,123 @@ class ReferencementTests(TestCase):
                 self.assertIn("## Sources", v["contenu"])
                 for lien in re.findall(r"\]\(/blog/([^/)]+)/\)", v["contenu"]):
                     self.assertIn(lien, slugs)
+
+
+class ParcoursInvestirTests(TestCase):
+    """Les 3 articles du parcours « Investir » (débutant) : importés par la migration, liés entre eux, avec FAQ."""
+    SLUGS = ["avant-d-investir-objectifs-et-profil", "questions-avant-visite-investissement-locatif",
+             "acheter-en-copropriete-pv-ag-reglement"]
+
+    def test_articles_en_ligne_et_theme(self):
+        for slug in self.SLUGS:
+            a = Article.objects.get(slug=slug)
+            self.assertEqual(a.theme, "investir")
+            self.assertTrue(a.publie and a.titre_seo and a.meta_description and a.mot_cle)
+            self.assertLessEqual(len(a.titre_seo), 70)
+            self.assertLessEqual(len(a.meta_description), 170)
+            r = self.client.get(a.get_absolute_url())
+            self.assertEqual(r.status_code, 200)
+            self.assertContains(r, '"@type": "FAQPage"')
+            self.assertGreaterEqual(len(questions_frequentes(a.contenu)), 3)
+        r = self.client.get("/blog/?theme=investir")
+        for slug in self.SLUGS:
+            self.assertContains(r, f"/blog/{slug}/")
+
+    def test_liens_internes_valides(self):
+        slugs = {p.stem for p in DOSSIER.glob("*.md")}
+        for slug in self.SLUGS:
+            contenu = Article.objects.get(slug=slug).contenu
+            for cible in re.findall(r"\]\((/blog/[^)]+)\)", contenu):
+                self.assertIn(cible.strip("/").split("/")[-1], slugs, f"{slug} : lien cassé {cible}")
+            for cible in re.findall(r"\]\((/simulateurs/[^)]+)\)", contenu):
+                self.assertNotEqual(self.client.get(cible).status_code, 404, f"{slug} : lien cassé {cible}")
+
+
+class GuideInvestisseurTests(TestCase):
+    """Le petit guide de l'investisseur débutant : PDF offert contre un e-mail."""
+    URL = "/guide-investisseur-debutant/"
+
+    def test_page_publique_et_formulaire(self):
+        r = self.client.get(self.URL)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "par où commencer")
+        self.assertContains(r, 'name="email"')
+        self.assertNotContains(r, 'name="accepte_nouvelles" checked')  # consentement jamais coché d'avance
+
+    def test_pdf_inaccessible_sans_email(self):
+        self.assertRedirects(self.client.get(self.URL + "telecharger/"), self.URL)
+        self.assertRedirects(self.client.get(self.URL + "merci/"), self.URL)
+
+    def test_email_invalide(self):
+        r = self.client.post(self.URL, {"email": "pas-un-mail"})
+        self.assertContains(r, "ne semble pas valide")
+        self.assertFalse(DemandeGuide.objects.exists())
+
+    def test_parcours_complet(self):
+        r = self.client.post(self.URL, {"prenom": "Léa", "email": "Lea@Exemple.fr"})
+        self.assertRedirects(r, self.URL + "merci/")
+        d = DemandeGuide.objects.get()
+        self.assertEqual((d.email, d.prenom, d.accepte_nouvelles), ("lea@exemple.fr", "Léa", False))
+        self.assertContains(self.client.get(self.URL + "merci/"), "Merci Léa")
+        pdf = self.client.get(self.URL + "telecharger/")
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertIn("attachment", pdf["Content-Disposition"])
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        # même e-mail redemandé : pas de doublon, l'accord donné une fois n'est jamais retiré
+        self.client.post(self.URL, {"email": "lea@exemple.fr", "accepte_nouvelles": "on"})
+        self.client.post(self.URL, {"email": "lea@exemple.fr"})
+        d = DemandeGuide.objects.get()
+        self.assertEqual((d.nombre, d.accepte_nouvelles, d.prenom), (3, True, "Léa"))
+
+    def test_robot_ignore(self):
+        self.client.post(self.URL, {"email": "robot@exemple.fr", "site_web": "http://spam"})
+        self.assertFalse(DemandeGuide.objects.exists())
+        self.assertRedirects(self.client.get(self.URL + "telecharger/"), self.URL)
+
+    def test_liens_vers_le_guide(self):
+        self.assertContains(self.client.get("/"), self.URL)
+        self.assertContains(self.client.get("/blog/avant-d-investir-objectifs-et-profil/"), self.URL)
+        self.assertContains(self.client.get("/sitemap.xml"), "/guide-investisseur-debutant/</loc>")
+        self.assertContains(self.client.get("/robots.txt"), "Disallow: /guide-investisseur-debutant/telecharger/")
+
+    def test_export_csv_admin(self):
+        self.client.post(self.URL, {"prenom": "Léa", "email": "lea@exemple.fr", "accepte_nouvelles": "on"})
+        self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
+        self.assertContains(self.client.get("/admin/blog/demandeguide/"), "lea@exemple.fr")
+        r = self.client.post("/admin/blog/demandeguide/", {"action": "exporter_csv",
+                                                             "_selected_action": [DemandeGuide.objects.get().pk]})
+        self.assertIn("lea@exemple.fr;Léa;oui", r.content.decode("utf-8-sig"))
+
+
+class PagesLegalesTests(TestCase):
+    def test_pages_publiques_et_liens(self):
+        for url, texte in (("/mentions-legales/", "Directeur de la publication"), ("/confidentialite/", "Vos droits")):
+            r = self.client.get(url)
+            self.assertContains(r, texte)
+            self.assertContains(r, "OVH SAS")
+            self.assertContains(r, "contact@kozilou.fr")
+            self.assertContains(r, "à compléter")  # identité de l'éditeur pas encore choisie
+            self.assertNotContains(r, "Visible seulement par les administrateurs")
+        accueil = self.client.get("/")
+        self.assertContains(accueil, 'href="/mentions-legales/"')
+        self.assertContains(accueil, 'href="/confidentialite/"')
+        self.assertContains(self.client.get("/guide-investisseur-debutant/"), 'href="/confidentialite/"')
+        self.assertContains(self.client.get("/sitemap.xml"), "/confidentialite/</loc>")
+
+    def test_bandeau_admin_si_editeur_vide(self):
+        self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
+        self.assertContains(self.client.get("/mentions-legales/"), "Visible seulement par les administrateurs")
+
+    def test_editeur_renseigne(self):
+        editeur = {"nom": "Kozilou SAS", "statut": "SAS", "immatriculation": "RCS Lyon 123", "adresse": "1 rue A, Lyon",
+                   "telephone": "", "directeur_publication": "", "email": "contact@kozilou.fr"}
+        with self.settings(SITE_EDITEUR=editeur):
+            r = self.client.get("/mentions-legales/")
+            self.assertContains(r, "Kozilou SAS")
+            self.assertNotContains(r, "à compléter")
+
+    def test_purge_apres_3_ans(self):
+        self.client.post("/guide-investisseur-debutant/", {"email": "ancien@exemple.fr"})
+        DemandeGuide.objects.update(derniere_demande=timezone.now() - datetime.timedelta(days=4 * 365))
+        self.client.post("/guide-investisseur-debutant/", {"email": "nouveau@exemple.fr"})
+        self.assertEqual(list(DemandeGuide.objects.values_list("email", flat=True)), ["nouveau@exemple.fr"])

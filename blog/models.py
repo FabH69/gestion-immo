@@ -10,6 +10,7 @@ from django.utils.text import slugify
 
 class Article(models.Model):
     THEMES = [
+        ("investir", "Investir"),
         ("fiscalite", "Fiscalité"),
         ("sci", "SCI à l'IR"),
         ("loyers", "Loyers"),
@@ -77,3 +78,22 @@ class Article(models.Model):
     @classmethod
     def en_ligne(cls):
         return cls.objects.filter(publie=True, date_publication__lte=timezone.localdate())
+
+
+class DemandeGuide(models.Model):
+    """Une personne qui a laissé son e-mail pour télécharger le petit guide de l'investisseur débutant (kozilou.fr/guide-investisseur-debutant/)."""
+    email = models.EmailField("E-mail", unique=True)
+    prenom = models.CharField("Prénom", max_length=80, blank=True)
+    accepte_nouvelles = models.BooleanField("Accepte de recevoir des nouvelles de Kozilou", default=False,
+                                            help_text="Case cochée par la personne elle-même (jamais cochée par défaut).")
+    cree_le = models.DateTimeField("Première demande", auto_now_add=True)
+    derniere_demande = models.DateTimeField("Dernière demande", auto_now=True)
+    nombre = models.PositiveIntegerField("Nombre de demandes", default=1)
+
+    class Meta:
+        ordering = ["-cree_le"]
+        verbose_name = "demande du guide débutant"
+        verbose_name_plural = "demandes du guide débutant"
+
+    def __str__(self):
+        return self.email

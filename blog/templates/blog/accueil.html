@@ -1,5 +1,9 @@
 {% extends "blog/base.html" %}
 {% block style %}
+  .debutant { margin: 56px 0 0; background: #FDF0DC; border-radius: 24px; padding: 28px 32px; display: flex; align-items: center; justify-content: space-between; gap: 22px; }
+  .debutant h2 { margin: 6px 0 6px; font-size: 1.5rem; font-weight: 800; }
+  .debutant p { margin: 0; color: var(--gris); max-width: 560px; }
+  @media (max-width: 680px) { .debutant { flex-direction: column; align-items: flex-start; } }
   .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; padding: 56px 0 64px; }
   .hero h1 { font-size: 3.4rem; line-height: 1.05; margin: 14px 0 18px; font-weight: 800; }
   .hero h1 em { font-style: normal; background: linear-gradient(transparent 62%, #F9D9A6 62%); }
@@ -51,6 +55,11 @@
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span><h3>Vos biens et vos baux</h3><p>Lots, locataires, baux prêts à signer, dépôts de garantie, révision IRL.</p></div>
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span><h3>Quittances et relances</h3><p>Quittance envoyée chaque mois, relance polie si le loyer n'arrive pas.</p></div>
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13l2 2 4-4"/></svg></span><h3>2044 et 2072 remplies</h3><p>Vos déclarations calculées à partir de vos loyers et de vos factures.</p></div>
+</section>
+
+<section class="debutant">
+  <div><span class="lab ambre">Vous débutez ?</span><h2>Envie d'investir, mais pas sûr de savoir comment ?</h2><p>Notre petit guide offert vous accompagne en 7 étapes, avec des check-lists à cocher et les 12 erreurs à éviter.</p></div>
+  <a class="btn btn-encre" href="{% url 'guide_investisseur' %}">Recevoir le guide gratuit</a>
 </section>
 
 <div class="entete"><div><span class="lab">Le blog</span><h2>Derniers articles</h2></div>{% if articles %}<a class="btn btn-ligne" href="{% url 'blog:liste' %}">Tous les articles →</a>{% endif %}</div>

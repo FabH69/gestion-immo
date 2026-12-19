@@ -33,6 +33,8 @@
   .appel p { margin: 0; color: #C9CFD5; max-width: 470px; }
   .appel .actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .appel .btn-ligne { background: transparent; color: #fff; border-color: #5B6B78; }
+  .appel-guide { background: #FDF0DC; color: var(--encre); margin-top: 40px; }
+  .appel-guide p { color: var(--gris); }
   h2.lire { font-size: 1.6rem; margin: 56px 0 20px; font-weight: 800; }
   @media (max-width: 640px) { .corps table { display: block; overflow-x: auto; } .article h1 { font-size: 1.75rem; } }
 {% endblock %}
@@ -45,6 +47,15 @@
   <p class="chapeau">{{ article.chapeau }}</p>
   <span class="meta">{{ article.date_publication|date:"j E Y"|lower }} · {{ article.minutes_de_lecture }} min de lecture</span>
   <div class="corps">{{ contenu }}</div>
+  {% if article.theme == "investir" %}
+  <aside class="appel appel-guide">
+    <div>
+      <h2>Vous débutez ? Le guide est offert</h2>
+      <p>7 étapes pour réussir votre premier investissement locatif, des check-lists à cocher et les 12 erreurs à éviter. En PDF, gratuitement.</p>
+    </div>
+    <div class="actions"><a class="btn btn-ambre" href="{% url 'guide_investisseur' %}">Recevoir le guide</a></div>
+  </aside>
+  {% endif %}
   <aside class="appel">
     <div>
       <h2>Vos locations, sans la paperasse</h2>

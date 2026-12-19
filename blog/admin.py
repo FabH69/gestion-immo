@@ -1,7 +1,10 @@
+import csv
+
 from django.contrib import admin
+from django.http import HttpResponse
 from django.utils.html import format_html
 
-from .models import Article
+from .models import Article, DemandeGuide
 
 
 @admin.register(Article)
@@ -26,3 +29,26 @@ class ArticleAdmin(admin.ModelAdmin):
             return ""
         libelle = "Voir l'article ↗" if obj.publie else "Aperçu du brouillon ↗"
         return format_html('<a href="{}" target="_blank" rel="noopener">{}</a>', obj.get_absolute_url(), libelle)
+
+
+@admin.register(DemandeGuide)
+class DemandeGuideAdmin(admin.ModelAdmin):
+    list_display = ("email", "prenom", "accepte_nouvelles", "cree_le", "nombre")
+    list_filter = ("accepte_nouvelles",)
+    search_fields = ("email", "prenom")
+    readonly_fields = ("email", "accepte_nouvelles", "cree_le", "derniere_demande", "nombre")
+    actions = ["exporter_csv"]
+
+    def has_add_permission(self, request):
+        return False  # les demandes viennent seulement du formulaire public
+
+    @admin.action(description="Exporter en CSV (pour Brevo ou Excel)")
+    def exporter_csv(self, request, queryset):
+        reponse = HttpResponse(content_type="text/csv; charset=utf-8")
+        reponse["Content-Disposition"] = 'attachment; filename="demandes-guide-debutant.csv"'
+        reponse.write("\ufeff")  # pour qu'Excel lise bien les accents
+        ecrivain = csv.writer(reponse, delimiter=";")
+        ecrivain.writerow(["email", "prenom", "accepte_nouvelles", "premiere_demande"])
+        for d in queryset:
+            ecrivain.writerow([d.email, d.prenom, "oui" if d.accepte_nouvelles else "non", d.cree_le.strftime("%d/%m/%Y")])
+        return reponse
