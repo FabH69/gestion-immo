@@ -50,6 +50,19 @@
   .feuille-de-route b { display: block; font-size: 11pt; }
   .feuille-de-route span { color: #3D4C58; }
   .petit { font-size: 8.5pt; color: var(--ardoise); }
+  .outil { border: .4mm solid var(--ligne); border-radius: 4mm; padding: 3.5mm 4.5mm; margin: 0 0 3mm; page-break-inside: avoid; }
+  .outil .nom { font-family: Manrope, Inter, sans-serif; font-weight: 800; font-size: 11.5pt; }
+  .outil .nom span { display: inline-block; font-size: 7pt; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; color: #A7651A; margin-left: 2mm; }
+  .outil.vedette { background: var(--encre); color: #fff; border-color: var(--encre); }
+  .outil.vedette .nom span { color: var(--ambre); }
+  .outil.vedette a { color: var(--ambre); }
+  .outil ul { margin: 1.5mm 0 0; }
+  .sections-dossier { display: flex; flex-wrap: wrap; gap: 2.5mm; margin: 2mm 0 3mm; }
+  .sections-dossier div { width: 84mm; background: var(--craie); border-radius: 3mm; padding: 2.5mm 3.5mm; font-size: 9pt; page-break-inside: avoid; }
+  .sections-dossier b { display: block; font-size: 9.6pt; }
+  .etapes-dossier { display: flex; gap: 3mm; margin: 2mm 0 3mm; }
+  .etapes-dossier div { flex: 1; border: .4mm solid var(--ligne); border-radius: 3mm; padding: 2.5mm 3mm; font-size: 9pt; }
+  .etapes-dossier .numero { width: 6.5mm; height: 6.5mm; line-height: 6.5mm; font-size: 9.5pt; border-radius: 2mm; margin: 0 0 1.5mm; display: block; }
 
   /* Couverture */
   .couverture { page: couverture; height: 297mm; background: var(--encre); color: #fff; padding: 26mm 22mm; position: relative; }
@@ -99,6 +112,7 @@
       <li><strong>De l'ordre</strong> : les bonnes questions, dans le bon ordre, en 7 étapes.</li>
       <li><strong>Des check-lists à cocher</strong> pour ne rien oublier à chaque étape. Imprimez-les, emportez-les en visite.</li>
       <li><strong>Les pièges classiques</strong>, pour les voir venir avant qu'ils ne vous coûtent cher.</li>
+      <li><strong>Les bons outils</strong> : à chaque étape, le simulateur Kozilou qui fait les calculs pour vous, jusqu'au dossier à présenter à la banque.</li>
     </ul>
   </div>
 
@@ -127,6 +141,44 @@
     <div class="titre">Le fil rouge de tout le guide</div>
     <p>Un bon investissement, ce n'est pas « le meilleur rendement du marché ». C'est <strong>un projet adapté à votre situation</strong>, que vous comprenez, que vous pouvez financer sans vous mettre en danger, et que vous aurez le temps de gérer.</p>
   </div>
+</section>
+
+<!-- ============ LES OUTILS KOZILOU ============ -->
+<section class="page">
+  <span class="etiquette">Vos outils</span>
+  <h2>Kozilou fait les calculs, vous prenez les décisions</h2>
+  <p class="intro">Ce guide vous donne la méthode. Les outils Kozilou vous évitent les tableurs et les calculs à la main, et vous permettent de vous présenter devant un vendeur ou un banquier avec des chiffres solides.</p>
+
+  <div class="outil vedette">
+    <div class="nom">Le simulateur d'investissement locatif <span>Gratuit · sans compte</span></div>
+    <ul>
+      <li><strong>Rentabilité et cash-flow</strong> d'un appartement ou d'un immeuble, avec toutes les charges.</li>
+      <li><strong>La fiscalité comparée</strong> : location nue, meublée (LMNP), SCI… jusqu'à 6 régimes côte à côte, pour voir lequel vous fait payer le moins d'impôt.</li>
+      <li><strong>Le prix à négocier</strong> : vous indiquez le cash-flow que vous voulez, il vous donne le prix d'achat qui l'atteint.</li>
+      <li><strong>Le prix du marché</strong> du secteur, d'après les ventes récentes, et la <strong>vérification du DPE</strong> du logement.</li>
+    </ul>
+    <p style="margin:2mm 0 0"><a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></p>
+  </div>
+
+  <div class="outil">
+    <div class="nom">Le dossier banque <span>Avec un compte Kozilou</span></div>
+    <p style="margin:1.5mm 0 0">Votre simulation devient, en quelques clics, un dossier de financement complet et soigné : votre projet, le bien, le marché, le montage, un prévisionnel sur 10 ans, les travaux, le DPE et la liste des pièces à fournir. Tout le détail à l'étape 7.</p>
+  </div>
+
+  <div class="deux">
+    <div class="outil"><div class="nom">Frais de notaire <span>Gratuit</span></div><p style="margin:1.5mm 0 0">Ancien ou neuf, avec les droits de mutation 2026 de votre département.</p></div>
+    <div class="outil"><div class="nom">Prêt immobilier <span>Gratuit</span></div><p style="margin:1.5mm 0 0">Mensualité, assurance, coût total, TAEG et tableau d'amortissement.</p></div>
+  </div>
+
+  <h3>Quel outil, à quelle étape ?</h3>
+  <table>
+    <tr><th style="width:36%">Étape</th><th>L'outil Kozilou</th></tr>
+    <tr><td>2 · Faire ses comptes</td><td>Simulateurs de prêt et de frais de notaire, pour connaître votre vrai budget</td></tr>
+    <tr><td>4 · Trier les annonces</td><td>Simulateur d'investissement : deux minutes pour savoir si un bien vaut un appel</td></tr>
+    <tr><td>5 · Visiter</td><td>Prix du marché du secteur et vérification du DPE</td></tr>
+    <tr><td>6 · Chiffrer les travaux</td><td>Travaux et devis intégrés à la simulation, marge pour imprévus comprise</td></tr>
+    <tr><td>7 · Offre et financement</td><td>Prix à négocier, puis dossier banque prêt à présenter</td></tr>
+  </table>
 </section>
 
 <!-- ============ ÉTAPE 1 ============ -->
@@ -238,7 +290,7 @@
     <li><strong>Les charges de copropriété</strong> et le nombre de lots.</li>
     <li><strong>L'ancienneté de l'annonce</strong> : en ligne depuis longtemps, elle laisse de la marge de négociation, ou cache un défaut.</li>
     <li><strong>Les photos</strong> : ce qui n'est pas montré pose souvent problème (salle de bain, cuisine, vue, entrée de l'immeuble).</li>
-    <li><strong>Une simulation rapide</strong> : si le bien n'est pas rentable même dans le meilleur scénario, inutile d'appeler.</li>
+    <li><strong>Une simulation rapide</strong> dans le <a href="https://kozilou.fr/simulateurs/rentabilite/">simulateur Kozilou</a> : si le bien n'est pas rentable même dans le meilleur scénario, inutile d'appeler.</li>
   </ul>
 
   <h3>Les questions à poser par téléphone</h3>
@@ -357,7 +409,7 @@
 
   <div class="encadre encre">
     <div class="titre">L'exercice qui change tout</div>
-    <p>Dans votre simulation, faites varier le budget travaux de + 10 %, + 30 %, puis ajoutez trois mois de retard. Si le projet tient toujours, vous pouvez y aller sereinement. S'il ne tient que dans le scénario parfait, méfiance.</p>
+    <p>Dans votre simulation Kozilou, faites varier le budget travaux de + 10 %, + 30 %, puis ajoutez trois mois de retard. Si le projet tient toujours, vous pouvez y aller sereinement. S'il ne tient que dans le scénario parfait, méfiance.</p>
   </div>
 </section>
 
@@ -367,7 +419,7 @@
   <p class="intro">Vous avez trouvé le bon bien, vous l'avez chiffré honnêtement. Il reste à l'acheter au bon prix, avec les bonnes protections.</p>
 
   <h3>Trouver le bon prix</h3>
-  <p>Partez de la simulation, pas de l'annonce : <strong>quel prix maximum vous permet d'atteindre votre objectif</strong> (rendement, cash-flow), travaux et imprévus compris ? Comparez-le aux ventes récentes du quartier. Votre offre se situe entre les deux.</p>
+  <p>Partez de la simulation, pas de l'annonce : <strong>quel prix maximum vous permet d'atteindre votre objectif</strong> (rendement, cash-flow), travaux et imprévus compris ? Le <strong>prix à négocier</strong> du simulateur Kozilou vous le donne directement. Comparez-le aux ventes récentes du quartier : votre offre se situe entre les deux.</p>
 
   <h3>Vos arguments de négociation</h3>
   <ul>
@@ -387,12 +439,47 @@
   </ul>
 
   <h3>Le financement</h3>
-  <p>Faites jouer la concurrence entre plusieurs banques, ou passez par un courtier. Comparez le coût total du crédit, l'assurance emprunteur (que vous pouvez choisir ailleurs qu'à la banque), les frais de dossier et de garantie, et la souplesse du prêt (remboursement anticipé, modulation des échéances).</p>
+  <p>Faites jouer la concurrence entre plusieurs banques, ou passez par un courtier. Comparez le coût total du crédit, l'assurance emprunteur (que vous pouvez choisir ailleurs qu'à la banque), les frais de dossier et de garantie, et la souplesse du prêt (remboursement anticipé, modulation des échéances). Et présentez-vous avec un vrai dossier : c'est la page suivante.</p>
 
   <div class="encadre">
     <div class="titre">Et après la signature ?</div>
     <p>Une nouvelle aventure commence : trouver un locataire, signer le bail, encaisser les loyers, faire sa première déclaration. C'est là que <strong>Kozilou</strong> prend le relais : baux, quittances, relances, révision du loyer et déclarations, sans paperasse.</p>
   </div>
+</section>
+
+<!-- ============ DOSSIER BANQUE ============ -->
+<section class="page">
+  <span class="etiquette">Étape 7 · Le financement</span>
+  <h2>Arrivez à la banque avec un dossier de pro</h2>
+  <p class="intro">Un banquier voit passer beaucoup de demandes. Un dossier clair, chiffré et complet montre que vous avez préparé votre projet sérieusement : pour un premier investissement, c'est un vrai atout pour être pris au sérieux.</p>
+
+  <p>Avec un compte Kozilou, votre simulation se transforme en <strong>dossier de financement</strong> mis en page, que vous imprimez ou enregistrez en PDF pour l'envoyer à votre banque ou à votre courtier. Il reprend tous vos chiffres, sans rien ressaisir.</p>
+
+  <h3>Ce que contient le dossier</h3>
+  <div class="sections-dossier">
+    <div><b>Le porteur du projet</b>Votre situation, vos revenus, votre épargne, et un mot pour présenter votre projet.</div>
+    <div><b>Le bien et son emplacement</b>Vos photos et l'adresse sur une carte.</div>
+    <div><b>Marché et loyers</b>Les prix des ventes récentes du secteur et le loyer visé.</div>
+    <div><b>Montage financier</b>Coût total, apport, prêt, mensualité.</div>
+    <div><b>Prévisionnel sur 10 ans</b>Loyers, charges, crédit et cash-flow, année par année.</div>
+    <div><b>Travaux et devis</b>Ce qui est prévu, chiffré, avec les devis.</div>
+    <div><b>Performance énergétique</b>Le DPE du logement et ce que la loi Climat impose pour pouvoir le louer.</div>
+    <div><b>Pièces jointes</b>La liste des documents que la banque va demander, à cocher.</div>
+  </div>
+
+  <div class="encadre">
+    <div class="titre">Votre taux d'endettement, calculé comme la banque</div>
+    <p>Les banques suivent la recommandation du Haut Conseil de stabilité financière : un taux d'endettement de 35&nbsp;% au maximum, en ne comptant en général que 70&nbsp;% des loyers attendus dans vos revenus. Le dossier fait ce calcul pour vous, avec vos crédits en cours : vous savez avant le rendez-vous si votre projet passe, et vous pouvez l'ajuster.</p>
+  </div>
+
+  <h3>En quatre étapes</h3>
+  <div class="etapes-dossier">
+    <div><span class="numero">1</span>Enregistrez votre simulation d'investissement.</div>
+    <div><span class="numero">2</span>Complétez vos revenus, vos photos, le DPE et votre mot de présentation.</div>
+    <div><span class="numero">3</span>Choisissez les parties à inclure et vérifiez l'aperçu des pages.</div>
+    <div><span class="numero">4</span>Imprimez ou enregistrez en PDF, et envoyez-le à la banque.</div>
+  </div>
+  <p>Et une fois le bien acheté, un clic suffit pour <strong>créer le bien dans Kozilou</strong> à partir de la simulation, et passer à la gestion : bail, quittances, déclarations.</p>
 </section>
 
 <!-- ============ LES 12 ERREURS ============ -->
@@ -517,7 +604,7 @@
 
   <h3>Pour aller plus loin, gratuitement</h3>
   <ul>
-    <li><strong>Le simulateur de rentabilité</strong> : rendement, cash-flow et impôt selon plusieurs régimes, prix maximum à proposer. <a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></li>
+    <li><strong>Le simulateur d'investissement locatif</strong> : rentabilité, cash-flow, fiscalité comparée, prix à négocier. <a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></li>
     <li><strong>Les simulateurs de frais de notaire et de prêt immobilier</strong>. <a href="https://kozilou.fr/simulateurs/">kozilou.fr/simulateurs/</a></li>
     <li><strong>Les articles du blog</strong>, pour approfondir chaque étape :
       <ul>
@@ -531,7 +618,7 @@
 
   <div class="encadre encre">
     <div class="titre">Kozilou, la gestion locative tranquille</div>
-    <p>Une fois votre bien acheté, Kozilou s'occupe de la paperasse : baux prêts à signer, quittances, relances, révision du loyer, dépôts de garantie et déclarations. Pour que votre premier investissement reste un plaisir. <a href="https://kozilou.fr/">kozilou.fr</a></p>
+    <p>Avant l'achat, Kozilou transforme votre simulation en dossier banque soigné. Une fois votre bien acheté, il s'occupe de la paperasse : baux prêts à signer, quittances, relances, révision du loyer, dépôts de garantie et déclarations. Pour que votre premier investissement reste un plaisir. <a href="https://kozilou.fr/">kozilou.fr</a></p>
   </div>
 
   <p class="petit" style="margin-top:10mm">Ce guide est une information générale, à jour en décembre 2026. Les règles évoluent : vérifiez les points juridiques et fiscaux au moment de votre projet. Il ne constitue pas un conseil en investissement personnalisé et ne remplace pas l'avis d'un professionnel (banquier, courtier, notaire, conseiller en gestion de patrimoine). Les chiffres des exemples sont des illustrations.</p>
