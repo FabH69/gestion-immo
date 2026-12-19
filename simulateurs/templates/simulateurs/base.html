@@ -1,11 +1,11 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titre %}Simulateurs immobiliers{% endblock %}</title>
 <meta name="description" content="{% block description %}Simulateurs immobiliers gratuits : frais de notaire, mensualités de prêt et plus encore.{% endblock %}">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="{% static 'polices/polices.css' %}">
 <style>
   :root { --primaire: #2f6f73; --fonce: #24585c; --accent: #f2c14e; --texte: #1f2933; --doux: #6b7785; --fond: #f4f7f7; --bord: #dfe5ea; --carte: #fff; --teinte: #eef4f4; --erreur: #c62828; }
   * { box-sizing: border-box; }

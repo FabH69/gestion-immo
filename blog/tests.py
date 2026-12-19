@@ -290,3 +290,15 @@ class PagesLegalesTests(TestCase):
         DemandeGuide.objects.update(derniere_demande=timezone.now() - datetime.timedelta(days=4 * 365))
         self.client.post("/guide-investisseur-debutant/", {"email": "nouveau@exemple.fr"})
         self.assertEqual(list(DemandeGuide.objects.values_list("email", flat=True)), ["nouveau@exemple.fr"])
+
+
+class PolicesLocalesTests(TestCase):
+    def test_aucune_police_chez_google(self):
+        from django.contrib.staticfiles import finders
+        self.assertTrue(finders.find("polices/polices.css"))
+        self.assertTrue(finders.find("polices/manrope-latin-800-normal.woff2"))
+        for url in ("/", "/blog/", "/guide-investisseur-debutant/", "/confidentialite/", "/simulateurs/"):
+            r = self.client.get(url)
+            self.assertNotContains(r, "fonts.googleapis.com", msg_prefix=url)
+            self.assertNotContains(r, "fonts.gstatic.com", msg_prefix=url)
+        self.assertContains(self.client.get("/"), "polices/polices.css")

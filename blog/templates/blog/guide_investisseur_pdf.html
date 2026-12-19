@@ -50,6 +50,24 @@
   .feuille-de-route b { display: block; font-size: 11pt; }
   .feuille-de-route span { color: #3D4C58; }
   .petit { font-size: 8.5pt; color: var(--ardoise); }
+  .groupes-questions { display: flex; flex-wrap: wrap; gap: 2.5mm; margin: 1mm 0 3mm; }
+  .groupes-questions > div { width: 87mm; background: var(--craie); border-radius: 3mm; padding: 2.4mm 3.5mm; page-break-inside: avoid; }
+  .groupes-questions b { display: block; font-size: 9.6pt; margin-bottom: .8mm; }
+  .groupes-questions b span { font-size: 7pt; letter-spacing: .1em; text-transform: uppercase; color: #A7651A; margin-left: 1.5mm; }
+  .groupes-questions p { margin: 0 0 .6mm; font-style: italic; color: #3D4C58; font-size: 9pt; }
+  .outil { border: .4mm solid var(--ligne); border-radius: 4mm; padding: 3.5mm 4.5mm; margin: 0 0 3mm; page-break-inside: avoid; }
+  .outil .nom { font-family: Manrope, Inter, sans-serif; font-weight: 800; font-size: 11.5pt; }
+  .outil .nom span { display: inline-block; font-size: 7pt; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; color: #A7651A; margin-left: 2mm; }
+  .outil.vedette { background: var(--encre); color: #fff; border-color: var(--encre); }
+  .outil.vedette .nom span { color: var(--ambre); }
+  .outil.vedette a { color: var(--ambre); }
+  .outil ul { margin: 1.5mm 0 0; }
+  .sections-dossier { display: flex; flex-wrap: wrap; gap: 2.5mm; margin: 2mm 0 3mm; }
+  .sections-dossier div { width: 84mm; background: var(--craie); border-radius: 3mm; padding: 2.5mm 3.5mm; font-size: 9pt; page-break-inside: avoid; }
+  .sections-dossier b { display: block; font-size: 9.6pt; }
+  .etapes-dossier { display: flex; gap: 3mm; margin: 2mm 0 3mm; }
+  .etapes-dossier div { flex: 1; border: .4mm solid var(--ligne); border-radius: 3mm; padding: 2.5mm 3mm; font-size: 9pt; }
+  .etapes-dossier .numero { width: 6.5mm; height: 6.5mm; line-height: 6.5mm; font-size: 9.5pt; border-radius: 2mm; margin: 0 0 1.5mm; display: block; }
 
   /* Couverture */
   .couverture { page: couverture; height: 297mm; background: var(--encre); color: #fff; padding: 26mm 22mm; position: relative; }
@@ -70,7 +88,7 @@
 <section class="couverture">
   <div class="marque"><svg viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#F6F4EF"/><path d="M12 23.5 L24 13 L36 23.5 V34 a2 2 0 0 1-2 2 H14 a2 2 0 0 1-2-2Z" fill="#F0A23A"/><rect x="21" y="27" width="6" height="9" rx="1.5" fill="#13293D"/></svg><span><b>Kozi</b>lou</span></div>
   <h1>Le petit guide<br>de l'investisseur<br><span>débutant.</span></h1>
-  <p class="sous-titre">Vous avez envie d'investir dans l'immobilier, mais vous ne savez pas par où commencer ? Ce guide vous accompagne pas à pas, pour franchir le pas sereinement et éviter les embûches.</p>
+  <p class="sous-titre">Vous avez envie d'investir dans l'immobilier, mais vous ne savez pas par où commencer ? Ce guide vous accompagne pas à pas, pour franchir le pas sereinement et éviter les embûches.</p>
   <div class="pastilles"><span>7 étapes</span><span>Des check-lists à cocher</span><span>Les 12 erreurs à éviter</span></div>
   <div class="pied"><span>Offert par Kozilou · kozilou.fr</span><span>Édition de décembre 2026</span></div>
 </section>
@@ -78,34 +96,51 @@
 <!-- ============ MOT D'ACCUEIL ============ -->
 <section class="page">
   <span class="etiquette">Avant de commencer</span>
-  <h2>Vous voulez investir, mais vous vous posez mille questions ?</h2>
-  <p class="intro">C'est normal. Et c'est même plutôt bon signe : ceux qui se posent des questions avant d'acheter sont rarement ceux qui se trompent le plus.</p>
+  <h2>Vous voulez investir, mais vous vous posez mille questions ?</h2>
+  <p class="intro">C'est normal. Et c'est même plutôt bon signe : ceux qui se posent des questions avant d'acheter sont rarement ceux qui se trompent le plus.</p>
 
-  <p>Peut-être vous reconnaissez-vous dans certaines de ces questions :</p>
-  <ul>
-    <li class="question">« Est-ce que j'ai assez d'apport ? Est-ce que la banque va me suivre ? »</li>
-    <li class="question">« Location vide, meublée, courte durée… qu'est-ce qui me convient ? »</li>
-    <li class="question">« Et si j'achète au mauvais prix ? Et si les travaux explosent ? »</li>
-    <li class="question">« Et si mon locataire ne paie pas ? »</li>
-    <li class="question">« Comment savoir si un appartement est une bonne affaire, ou un piège ? »</li>
-    <li class="question">« Est-ce que j'aurai le temps, avec mon travail et ma famille ? »</li>
-  </ul>
+  <p>Peut-être vous reconnaissez-vous dans certaines de ces questions. Chacune trouve sa réponse dans ce guide :</p>
+  <div class="groupes-questions">
+    <div><b>Se lancer <span>étape 1</span></b>
+      <p>« Par où commencer ? Qu'est-ce que je dois savoir avant d'acheter ? »</p>
+      <p>« Est-ce le bon moment, avec mon travail et ma famille ? »</p>
+      <p>« Investir à deux, comment se mettre d'accord ? »</p></div>
+    <div><b>Le budget et la banque <span>étapes 2 et 7</span></b>
+      <p>« Ai-je assez d'apport ? La banque va-t-elle me suivre ? »</p>
+      <p>« Combien coûte vraiment un achat, frais de notaire compris ? »</p>
+      <p>« Rendement, cash-flow : quels chiffres regarder ? »</p></div>
+    <div><b>Choisir le bon bien <span>étapes 3 et 4</span></b>
+      <p>« Location vide, meublée ou courte durée : qu'est-ce qui me convient ? »</p>
+      <p>« Comment savoir si un appartement est une bonne affaire, ou un piège ? »</p>
+      <p>« Quelles questions poser avant de me déplacer pour une visite ? »</p></div>
+    <div><b>Les travaux et la copropriété <span>étapes 5 et 6</span></b>
+      <p>« Comment évaluer un budget travaux ? Et s'il explose ? »</p>
+      <p>« Que faut-il regarder dans les PV d'assemblée générale ? »</p>
+      <p>« Un DPE classé F ou G, est-ce rédhibitoire ? »</p></div>
+    <div><b>Acheter au bon prix <span>étape 7</span></b>
+      <p>« Quel prix proposer, et comment négocier ? »</p>
+      <p>« Comment me protéger au moment du compromis ? »</p></div>
+    <div><b>Convaincre la banque <span>étape 7</span></b>
+      <p>« Comment présenter mon projet pour être pris au sérieux ? »</p>
+      <p>« Mon taux d'endettement passe-t-il ? »</p></div>
+  </div>
 
-  <p>Toutes ces questions ont une réponse. Le problème, c'est qu'on les trouve en vrac, sur des forums, des vidéos et des blogs qui se contredisent parfois. Résultat : beaucoup de gens repoussent leur projet pendant des années, ou se lancent trop vite et le regrettent.</p>
+  <p>Le problème, c'est qu'on trouve les réponses en vrac, sur des forums, des vidéos et des blogs qui se contredisent parfois. Résultat : beaucoup de gens repoussent leur projet pendant des années, ou se lancent trop vite et le regrettent.</p>
 
   <div class="encadre">
     <div class="titre">Ce que ce guide va vous apporter</div>
     <ul>
-      <li><strong>De l'ordre</strong> : les bonnes questions, dans le bon ordre, en 7 étapes.</li>
+      <li><strong>De l'ordre</strong> : les bonnes questions, dans le bon ordre, en 7 étapes.</li>
       <li><strong>Des check-lists à cocher</strong> pour ne rien oublier à chaque étape. Imprimez-les, emportez-les en visite.</li>
       <li><strong>Les pièges classiques</strong>, pour les voir venir avant qu'ils ne vous coûtent cher.</li>
+      <li><strong>Les bons outils</strong> : à chaque étape, le simulateur Kozilou qui fait les calculs pour vous, jusqu'au dossier à présenter à la banque.</li>
     </ul>
   </div>
 
-  <p>Ce guide ne vous dira pas quel bien acheter : personne ne peut le faire à votre place sans connaître votre situation. En revanche, il vous aidera à vous poser les bonnes questions et à trouver <strong>le projet qui vous ressemble</strong>.</p>
+  <p>Ce guide ne vous dira pas quel bien acheter : personne ne peut le faire à votre place sans connaître votre situation. En revanche, il vous aidera à vous poser les bonnes questions et à trouver <strong>le projet qui vous ressemble</strong>.</p>
 
   <h3>Comment l'utiliser</h3>
-  <p>Lisez-le une première fois en entier, d'une traite : comptez une petite heure. Puis reprenez-le étape par étape, au rythme de votre projet. Les check-lists de chaque étape sont regroupées à la fin, prêtes à imprimer.</p>
+  <p>Lisez-le une première fois en entier, d'une traite : comptez une petite heure. Puis reprenez-le étape par étape, au rythme de votre projet. Les check-lists de chaque étape sont regroupées à la fin, prêtes à imprimer.</p>
   <p class="petit">Ce guide est une information générale, à jour en décembre 2026. Il ne constitue pas un conseil en investissement personnalisé et ne remplace pas l'avis d'un professionnel (banquier, courtier, notaire, conseiller en gestion de patrimoine).</p>
 </section>
 
@@ -113,10 +148,10 @@
 <section class="page">
   <span class="etiquette">La feuille de route</span>
   <h2>Votre premier investissement en 7 étapes</h2>
-  <p class="intro">Chaque étape s'appuie sur la précédente. La tentation est de commencer par la 4 (regarder des annonces) : résistez-y quelques jours, vous gagnerez des semaines.</p>
+  <p class="intro">Chaque étape s'appuie sur la précédente. La tentation est de commencer par la 4 (regarder des annonces) : résistez-y quelques jours, vous gagnerez des semaines.</p>
   <div class="feuille-de-route">
     <div class="ligne"><span class="numero">1</span><div><b>Se connaître</b><span>Pourquoi investir, avec quel temps, quelle énergie, et qui embarquer dans le projet.</span></div></div>
-    <div class="ligne"><span class="numero">2</span><div><b>Faire ses comptes</b><span>Apport, épargne de sécurité, budget total, et les trois chiffres à comprendre : rendement, charges, cash-flow.</span></div></div>
+    <div class="ligne"><span class="numero">2</span><div><b>Faire ses comptes</b><span>Apport, épargne de sécurité, budget total, et les trois chiffres à comprendre : rendement, charges, cash-flow.</span></div></div>
     <div class="ligne"><span class="numero">3</span><div><b>Choisir sa stratégie</b><span>Avec ou sans travaux, location vide ou meublée, près ou loin de chez soi.</span></div></div>
     <div class="ligne"><span class="numero">4</span><div><b>Trier les annonces sans se déplacer</b><span>Lire une annonce, poser les bonnes questions par téléphone, demander les documents.</span></div></div>
     <div class="ligne"><span class="numero">5</span><div><b>Visiter et décrypter la copropriété</b><span>Ce qu'on regarde sur place, et ce que racontent les PV d'assemblée générale et le règlement.</span></div></div>
@@ -125,8 +160,46 @@
   </div>
   <div class="encadre encre">
     <div class="titre">Le fil rouge de tout le guide</div>
-    <p>Un bon investissement, ce n'est pas « le meilleur rendement du marché ». C'est <strong>un projet adapté à votre situation</strong>, que vous comprenez, que vous pouvez financer sans vous mettre en danger, et que vous aurez le temps de gérer.</p>
+    <p>Un bon investissement, ce n'est pas « le meilleur rendement du marché ». C'est <strong>un projet adapté à votre situation</strong>, que vous comprenez, que vous pouvez financer sans vous mettre en danger, et que vous aurez le temps de gérer.</p>
   </div>
+</section>
+
+<!-- ============ LES OUTILS KOZILOU ============ -->
+<section class="page">
+  <span class="etiquette">Vos outils</span>
+  <h2>Kozilou fait les calculs, vous prenez les décisions</h2>
+  <p class="intro">Ce guide vous donne la méthode. Les outils Kozilou vous évitent les tableurs et les calculs à la main, et vous permettent de vous présenter devant un vendeur ou un banquier avec des chiffres solides.</p>
+
+  <div class="outil vedette">
+    <div class="nom">Le simulateur d'investissement locatif <span>Gratuit · sans compte</span></div>
+    <ul>
+      <li><strong>Rentabilité et cash-flow</strong> d'un appartement ou d'un immeuble, avec toutes les charges.</li>
+      <li><strong>La fiscalité comparée</strong> : location nue, meublée (LMNP), SCI… jusqu'à 6 régimes côte à côte, pour voir lequel vous fait payer le moins d'impôt.</li>
+      <li><strong>Le prix à négocier</strong> : vous indiquez le cash-flow que vous voulez, il vous donne le prix d'achat qui l'atteint.</li>
+      <li><strong>Le prix du marché</strong> du secteur, d'après les ventes récentes, et la <strong>vérification du DPE</strong> du logement.</li>
+    </ul>
+    <p style="margin:2mm 0 0"><a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></p>
+  </div>
+
+  <div class="outil">
+    <div class="nom">Le dossier banque <span>Avec un compte Kozilou</span></div>
+    <p style="margin:1.5mm 0 0">Votre simulation devient, en quelques clics, un dossier de financement complet et soigné : votre projet, le bien, le marché, le montage, un prévisionnel sur 10 ans, les travaux, le DPE et la liste des pièces à fournir. Tout le détail à l'étape 7.</p>
+  </div>
+
+  <div class="deux">
+    <div class="outil"><div class="nom">Frais de notaire <span>Gratuit</span></div><p style="margin:1.5mm 0 0">Ancien ou neuf, avec les droits de mutation 2026 de votre département.</p></div>
+    <div class="outil"><div class="nom">Prêt immobilier <span>Gratuit</span></div><p style="margin:1.5mm 0 0">Mensualité, assurance, coût total, TAEG et tableau d'amortissement.</p></div>
+  </div>
+
+  <h3>Quel outil, à quelle étape ?</h3>
+  <table>
+    <tr><th style="width:36%">Étape</th><th>L'outil Kozilou</th></tr>
+    <tr><td>2 · Faire ses comptes</td><td>Simulateurs de prêt et de frais de notaire, pour connaître votre vrai budget</td></tr>
+    <tr><td>4 · Trier les annonces</td><td>Simulateur d'investissement : deux minutes pour savoir si un bien vaut un appel</td></tr>
+    <tr><td>5 · Visiter</td><td>Prix du marché du secteur et vérification du DPE</td></tr>
+    <tr><td>6 · Chiffrer les travaux</td><td>Travaux et devis intégrés à la simulation, marge pour imprévus comprise</td></tr>
+    <tr><td>7 · Offre et financement</td><td>Prix à négocier, puis dossier banque prêt à présenter</td></tr>
+  </table>
 </section>
 
 <!-- ============ ÉTAPE 1 ============ -->
@@ -135,33 +208,33 @@
   <p class="intro">La plupart des premiers investissements qui tournent mal ne viennent pas d'un mauvais bien, mais d'un projet mal choisi pour la personne.</p>
 
   <h3>Définir son objectif</h3>
-  <p>L'objectif décide de tout le reste : la ville, le type de bien, la fiscalité, le financement. Sans objectif clair, on achète au coup de cœur, ou parce qu'on « a entendu que c'était rentable ».</p>
+  <p>L'objectif décide de tout le reste : la ville, le type de bien, la fiscalité, le financement. Sans objectif clair, on achète au coup de cœur, ou parce qu'on « a entendu que c'était rentable ».</p>
   <table>
     <tr><th style="width:38%">Votre objectif principal</th><th>Ce que ça implique</th></tr>
-    <tr><td>Un revenu complémentaire dès maintenant</td><td>Viser un cash-flow positif : souvent des villes moyennes, de petites surfaces, du meublé.</td></tr>
+    <tr><td>Un revenu complémentaire dès maintenant</td><td>Viser un cash-flow positif : souvent des villes moyennes, de petites surfaces, du meublé.</td></tr>
     <tr><td>Construire un patrimoine</td><td>Accepter un petit effort chaque mois en échange d'un emplacement solide, qui gardera sa valeur.</td></tr>
     <tr><td>Préparer sa retraite</td><td>Un crédit remboursé avant la retraite, des loyers qui prennent le relais ensuite.</td></tr>
-    <tr><td>Payer moins d'impôts</td><td>À manier avec prudence : un avantage fiscal ne rattrape jamais un mauvais bien.</td></tr>
+    <tr><td>Payer moins d'impôts</td><td>À manier avec prudence : un avantage fiscal ne rattrape jamais un mauvais bien.</td></tr>
     <tr><td>Transmettre à ses enfants</td><td>La qualité du bien et la façon de le détenir comptent plus que le rendement.</td></tr>
   </table>
 
   <h3>Faire le point sur soi, honnêtement</h3>
   <div class="deux">
     <div>
-      <p><strong>Votre travail.</strong> Un salarié en CDI, un indépendant et un fonctionnaire ne sont pas regardés de la même façon par les banques. Une mutation ou un changement de poste est-il prévu ?</p>
-      <p><strong>Votre temps.</strong> La première année demande des heures : recherches, visites, banque, notaire, travaux, recherche du locataire. Combien d'heures par semaine pouvez-vous y consacrer sur les prochains mois ?</p>
-      <p><strong>Votre charge mentale.</strong> On peut avoir du temps et la tête déjà pleine. Une naissance, un déménagement, un nouveau poste ou un proche malade : ce n'est peut-être pas le moment.</p>
+      <p><strong>Votre travail.</strong> Un salarié en CDI, un indépendant et un fonctionnaire ne sont pas regardés de la même façon par les banques. Une mutation ou un changement de poste est-il prévu ?</p>
+      <p><strong>Votre temps.</strong> La première année demande des heures : recherches, visites, banque, notaire, travaux, recherche du locataire. Combien d'heures par semaine pouvez-vous y consacrer sur les prochains mois ?</p>
+      <p><strong>Votre charge mentale.</strong> On peut avoir du temps et la tête déjà pleine. Une naissance, un déménagement, un nouveau poste ou un proche malade : ce n'est peut-être pas le moment.</p>
     </div>
     <div>
-      <p><strong>Vos talents de bricoleur.</strong> Soyez honnête : rien du tout, petits travaux (peinture, montage), travaux moyens (sols, cuisine) ou gros travaux ? Votre temps n'est pas gratuit, et être bricoleur ne fait pas de vous un chef de chantier.</p>
-      <p><strong>Votre rapport au risque.</strong> Dormirez-vous tranquille avec un gros crédit, ou un mois sans locataire ?</p>
+      <p><strong>Vos talents de bricoleur.</strong> Soyez honnête : rien du tout, petits travaux (peinture, montage), travaux moyens (sols, cuisine) ou gros travaux ? Votre temps n'est pas gratuit, et être bricoleur ne fait pas de vous un chef de chantier.</p>
+      <p><strong>Votre rapport au risque.</strong> Dormirez-vous tranquille avec un gros crédit, ou un mois sans locataire ?</p>
       <p><strong>La distance.</strong> Investir loin de chez soi est possible, à condition de déléguer la gestion et d'en compter le coût.</p>
     </div>
   </div>
 
   <div class="encadre">
-    <div class="titre">En couple : parlez-en vraiment, avant</div>
-    <p>Investir à deux ne se résume pas à additionner deux salaires. Mettez-vous d'accord sur l'objectif, le risque acceptable et la façon de détenir le bien (en nom propre, en indivision, avec une SCI), à voir avec un notaire. Et anticipez l'impact sur votre vie : un chantier qui s'éternise, des week-ends sacrifiés ou un budget qui dérape mettent un couple à rude épreuve. <strong>Est-ce un projet commun, ou le projet de l'un que l'autre suit ?</strong></p>
+    <div class="titre">En couple : parlez-en vraiment, avant</div>
+    <p>Investir à deux ne se résume pas à additionner deux salaires. Mettez-vous d'accord sur l'objectif, le risque acceptable et la façon de détenir le bien (en nom propre, en indivision, avec une SCI), à voir avec un notaire. Et anticipez l'impact sur votre vie : un chantier qui s'éternise, des week-ends sacrifiés ou un budget qui dérape mettent un couple à rude épreuve. <strong>Est-ce un projet commun, ou le projet de l'un que l'autre suit ?</strong></p>
   </div>
   <p>Décaler son projet de six mois n'est pas un échec. C'est souvent la meilleure décision qu'on puisse prendre.</p>
 </section>
@@ -169,32 +242,32 @@
 <!-- ============ ÉTAPE 2 ============ -->
 <section class="page">
   <h2 class="entete-etape"><span class="numero">2</span>Faire ses comptes</h2>
-  <p class="intro">Pas besoin d'être bon en maths : il suffit de comprendre trois ou quatre chiffres, et de ne jamais les regarder seuls.</p>
+  <p class="intro">Pas besoin d'être bon en maths : il suffit de comprendre trois ou quatre chiffres, et de ne jamais les regarder seuls.</p>
 
   <h3>Votre argent disponible</h3>
   <ul>
-    <li><strong>L'apport</strong> : ce que vous pouvez mettre dans le projet, sans toucher à votre épargne de sécurité.</li>
-    <li><strong>L'épargne de sécurité</strong> : le matelas qui doit rester après l'achat, pour faire face à un mois sans locataire, un impayé ou une grosse réparation. <strong>Ne mettez jamais toute votre épargne dans l'apport.</strong></li>
-    <li><strong>Vos crédits en cours</strong> (voiture, consommation, résidence principale) : ils comptent dans la réponse de la banque.</li>
+    <li><strong>L'apport</strong> : ce que vous pouvez mettre dans le projet, sans toucher à votre épargne de sécurité.</li>
+    <li><strong>L'épargne de sécurité</strong> : le matelas qui doit rester après l'achat, pour faire face à un mois sans locataire, un impayé ou une grosse réparation. <strong>Ne mettez jamais toute votre épargne dans l'apport.</strong></li>
+    <li><strong>Vos crédits en cours</strong> (voiture, consommation, résidence principale) : ils comptent dans la réponse de la banque.</li>
   </ul>
 
   <h3>Ce que la banque regarde</h3>
   <p>La stabilité de vos revenus, votre taux d'endettement, ce qu'il vous reste pour vivre une fois les crédits payés, et la bonne tenue de vos comptes sur les derniers mois. Un courtier peut vous aider à présenter votre dossier et à comparer les offres, assurance emprunteur comprise.</p>
 
   <h3>Le vrai budget d'un achat</h3>
-  <p>Le prix affiché n'est qu'une partie de la facture. Le budget total, c'est : <strong>prix d'achat + frais de notaire + travaux + ameublement (en meublé) + frais de dossier et de garantie du prêt</strong>. Dans l'ancien, les frais de notaire représentent souvent de l'ordre de 7 à 8 % du prix.</p>
+  <p>Le prix affiché n'est qu'une partie de la facture. Le budget total, c'est : <strong>prix d'achat + frais de notaire + travaux + ameublement (en meublé) + frais de dossier et de garantie du prêt</strong>. Dans l'ancien, les frais de notaire représentent souvent de l'ordre de 7 à 8 % du prix.</p>
 
   <h3>Les trois chiffres à comprendre</h3>
-  <p>Prenons un exemple simple, avec des chiffres d'illustration : un studio acheté 100 000 €, 8 000 € de frais de notaire et 10 000 € de travaux, soit <strong>118 000 €</strong> au total, loué 550 € par mois.</p>
+  <p>Prenons un exemple simple, avec des chiffres d'illustration : un studio acheté 100 000 €, 8 000 € de frais de notaire et 10 000 € de travaux, soit <strong>118 000 €</strong> au total, loué 550 € par mois.</p>
   <table>
     <tr><th style="width:30%">Le chiffre</th><th style="width:40%">Le calcul</th><th>Ce qu'il dit</th></tr>
     <tr><td><strong>Rendement brut</strong></td><td>6 600 € de loyers par an ÷ 118 000 € = <strong>5,6 %</strong></td><td>Le chiffre des annonces. Flatteur, il oublie toutes les dépenses.</td></tr>
-    <tr><td><strong>Rendement après charges</strong></td><td>On retire 1 800 € par an : taxe foncière, charges de copropriété non récupérables, assurance, un mois sans locataire. (6 600 − 1 800) ÷ 118 000 = <strong>4,1 %</strong></td><td>Plus proche de la réalité. Il reste encore l'impôt à déduire.</td></tr>
-    <tr><td><strong>Cash-flow</strong></td><td>(6 600 − 1 800) ÷ 12 = 400 € par mois. Avec une mensualité de crédit de 480 € : <strong>− 80 € par mois</strong>, avant impôt</td><td>Ce que vous mettez (ou gagnez) chaque mois. Le chiffre qui dit si le projet est supportable.</td></tr>
+    <tr><td><strong>Rendement après charges</strong></td><td>On retire 1 800 € par an : taxe foncière, charges de copropriété non récupérables, assurance, un mois sans locataire. (6 600 − 1 800) ÷ 118 000 = <strong>4,1 %</strong></td><td>Plus proche de la réalité. Il reste encore l'impôt à déduire.</td></tr>
+    <tr><td><strong>Cash-flow</strong></td><td>(6 600 − 1 800) ÷ 12 = 400 € par mois. Avec une mensualité de crédit de 480 € : <strong>− 80 € par mois</strong>, avant impôt</td><td>Ce que vous mettez (ou gagnez) chaque mois. Le chiffre qui dit si le projet est supportable.</td></tr>
   </table>
   <div class="encadre">
     <div class="titre">Un cash-flow négatif n'est pas forcément une erreur</div>
-    <p>Dans cet exemple, vous « payez » 80 € par mois pour vous constituer un patrimoine de 100 000 € remboursé par le locataire. Si votre objectif est le patrimoine, ça peut être un très bon projet. Si votre objectif est un revenu immédiat, non. D'où l'étape 1 !</p>
+    <p>Dans cet exemple, vous « payez » 80 € par mois pour vous constituer un patrimoine de 100 000 € remboursé par le locataire. Si votre objectif est le patrimoine, ça peut être un très bon projet. Si votre objectif est un revenu immédiat, non. D'où l'étape 1 !</p>
   </div>
   <p>La fiscalité (location vide ou meublée, régime micro ou réel) peut changer le résultat du tout au tout. Le <a href="https://kozilou.fr/simulateurs/rentabilite/">simulateur de rentabilité Kozilou</a> fait le calcul complet, impôt compris, selon plusieurs régimes.</p>
 </section>
@@ -206,24 +279,24 @@
   <table>
     <tr><th style="width:42%">Si vous êtes plutôt…</th><th>Les projets qui conviennent souvent</th></tr>
     <tr><td>Pressé par le temps, pas bricoleur, la tête déjà bien remplie</td><td>Un bien sans travaux, une gestion déléguée (agence, conciergerie), éventuellement plus loin de chez vous.</td></tr>
-    <tr><td>Disponible, bricoleur, et votre couple est partant</td><td>Un bien à rénover : plus de travail, mais un potentiel de rentabilité plus élevé.</td></tr>
+    <tr><td>Disponible, bricoleur, et votre couple est partant</td><td>Un bien à rénover : plus de travail, mais un potentiel de rentabilité plus élevé.</td></tr>
     <tr><td>Avec des revenus irréguliers ou peu d'apport</td><td>Un petit budget et une grosse épargne de sécurité, ou attendre un peu.</td></tr>
     <tr><td>En plein projet de vie, ou pas d'accord à deux</td><td>Reporter, ou choisir un projet très simple.</td></tr>
   </table>
-  <p class="petit">Ce sont des tendances, pas des règles : à vous de les adapter à votre situation.</p>
+  <p class="petit">Ce sont des tendances, pas des règles : à vous de les adapter à votre situation.</p>
 
-  <h3>Location vide, meublée ou courte durée ?</h3>
+  <h3>Location vide, meublée ou courte durée ?</h3>
   <table>
     <tr><th style="width:20%"></th><th>Location vide</th><th>Location meublée</th><th>Courte durée (type Airbnb)</th></tr>
     <tr><td><strong>Le bail</strong></td><td>3 ans (pour un bailleur particulier)</td><td>1 an (9 mois pour un étudiant)</td><td>Des séjours de quelques jours</td></tr>
     <tr><td><strong>Les locataires</strong></td><td>Plus stables</td><td>Plus de rotation</td><td>Des voyageurs, en continu</td></tr>
-    <tr><td><strong>Votre temps</strong></td><td>Peu de gestion</td><td>Un peu plus : meubles, entrées et sorties</td><td>Beaucoup, ou une conciergerie à payer</td></tr>
+    <tr><td><strong>Votre temps</strong></td><td>Peu de gestion</td><td>Un peu plus : meubles, entrées et sorties</td><td>Beaucoup, ou une conciergerie à payer</td></tr>
     <tr><td><strong>À vérifier</strong></td><td>La fiscalité des revenus fonciers</td><td>Le statut LMNP, souvent intéressant</td><td>Les règles de la mairie et du règlement de copropriété</td></tr>
   </table>
-  <p>Pour comprendre la fiscalité de chaque formule, lisez notre article <a href="https://kozilou.fr/blog/regimes-fiscaux-location-2026/">Régimes fiscaux de la location : le tableau complet</a>.</p>
+  <p>Pour comprendre la fiscalité de chaque formule, lisez notre article <a href="https://kozilou.fr/blog/regimes-fiscaux-location-2026/">Régimes fiscaux de la location : le tableau complet</a>.</p>
 
-  <h3>Où investir ?</h3>
-  <p>Là où des gens veulent louer. Avant de regarder le prix, regardez la <strong>demande locative</strong> : y a-t-il des étudiants, des emplois, des transports, des commerces ? Les annonces de location du quartier partent-elles vite ? Un rendement élevé dans une ville où personne ne veut habiter est un piège classique.</p>
+  <h3>Où investir ?</h3>
+  <p>Là où des gens veulent louer. Avant de regarder le prix, regardez la <strong>demande locative</strong> : y a-t-il des étudiants, des emplois, des transports, des commerces ? Les annonces de location du quartier partent-elles vite ? Un rendement élevé dans une ville où personne ne veut habiter est un piège classique.</p>
 </section>
 
 <!-- ============ ÉTAPE 4 ============ -->
@@ -233,12 +306,12 @@
 
   <h3>Lire l'annonce avec un œil d'investisseur</h3>
   <ul>
-    <li><strong>Le prix au m²</strong>, comparé au quartier : un écart important doit avoir une explication.</li>
-    <li><strong>La classe énergie (DPE)</strong> : les logements les plus énergivores sont progressivement interdits à la location (voir l'étape 6).</li>
+    <li><strong>Le prix au m²</strong>, comparé au quartier : un écart important doit avoir une explication.</li>
+    <li><strong>La classe énergie (DPE)</strong> : les logements les plus énergivores sont progressivement interdits à la location (voir l'étape 6).</li>
     <li><strong>Les charges de copropriété</strong> et le nombre de lots.</li>
-    <li><strong>L'ancienneté de l'annonce</strong> : en ligne depuis longtemps, elle laisse de la marge de négociation, ou cache un défaut.</li>
-    <li><strong>Les photos</strong> : ce qui n'est pas montré pose souvent problème (salle de bain, cuisine, vue, entrée de l'immeuble).</li>
-    <li><strong>Une simulation rapide</strong> : si le bien n'est pas rentable même dans le meilleur scénario, inutile d'appeler.</li>
+    <li><strong>L'ancienneté de l'annonce</strong> : en ligne depuis longtemps, elle laisse de la marge de négociation, ou cache un défaut.</li>
+    <li><strong>Les photos</strong> : ce qui n'est pas montré pose souvent problème (salle de bain, cuisine, vue, entrée de l'immeuble).</li>
+    <li><strong>Une simulation rapide</strong> dans le <a href="https://kozilou.fr/simulateurs/rentabilite/">simulateur Kozilou</a> : si le bien n'est pas rentable même dans le meilleur scénario, inutile d'appeler.</li>
   </ul>
 
   <h3>Les questions à poser par téléphone</h3>
@@ -246,16 +319,16 @@
     <div>
       <p><strong>Sur la vente</strong></p>
       <ul>
-        <li>Pourquoi le propriétaire vend-il ?</li>
-        <li>Depuis quand est-ce en vente ? Le prix a-t-il baissé ?</li>
-        <li>Y a-t-il eu des offres ?</li>
-        <li>Le prix est-il négociable ?</li>
+        <li>Pourquoi le propriétaire vend-il ?</li>
+        <li>Depuis quand est-ce en vente ? Le prix a-t-il baissé ?</li>
+        <li>Y a-t-il eu des offres ?</li>
+        <li>Le prix est-il négociable ?</li>
       </ul>
       <p><strong>Sur le logement</strong></p>
       <ul>
         <li>Surface Carrez exacte, étage, ascenseur, exposition.</li>
-        <li>Chauffage individuel ou collectif ?</li>
-        <li>Électricité, plomberie, fenêtres : refaites quand ?</li>
+        <li>Chauffage individuel ou collectif ?</li>
+        <li>Électricité, plomberie, fenêtres : refaites quand ?</li>
         <li>Classe DPE exacte et date du diagnostic.</li>
       </ul>
     </div>
@@ -264,12 +337,12 @@
       <ul>
         <li>Charges annuelles, et ce qu'elles comprennent.</li>
         <li>Montant de la taxe foncière.</li>
-        <li>Des travaux sont-ils votés ? D'autres sont-ils évoqués (toiture, façade, ascenseur) ?</li>
+        <li>Des travaux sont-ils votés ? D'autres sont-ils évoqués (toiture, façade, ascenseur) ?</li>
       </ul>
       <p><strong>Si le logement est loué</strong></p>
       <ul>
         <li>Loyer, charges, type de bail, date de fin.</li>
-        <li>Le locataire paie-t-il à l'heure ?</li>
+        <li>Le locataire paie-t-il à l'heure ?</li>
       </ul>
     </div>
   </div>
@@ -280,10 +353,10 @@
   <div class="encadre">
     <div class="titre">Les réponses qui doivent vous faire tiquer</div>
     <ul>
-      <li>« Je ne sais pas » sur les charges ou les travaux.</li>
-      <li>« Il y a des travaux à prévoir, mais rien n'est voté. »</li>
+      <li>« Je ne sais pas » sur les charges ou les travaux.</li>
+      <li>« Il y a des travaux à prévoir, mais rien n'est voté. »</li>
       <li>Un refus d'envoyer les PV d'assemblée générale.</li>
-      <li>« Le prix est ferme » alors que le bien est en vente depuis des mois.</li>
+      <li>« Le prix est ferme » alors que le bien est en vente depuis des mois.</li>
     </ul>
     <p>Aucune n'élimine un bien à elle seule. Mais chacune doit être chiffrée avant de faire une offre.</p>
   </div>
@@ -292,72 +365,72 @@
 <!-- ============ ÉTAPE 5 ============ -->
 <section class="page">
   <h2 class="entete-etape"><span class="numero">5</span>Visiter et décrypter la copropriété</h2>
-  <p class="intro">En copropriété, vous n'achetez pas seulement un appartement : vous achetez une part d'un immeuble, avec ses travaux à venir et ses règles.</p>
+  <p class="intro">En copropriété, vous n'achetez pas seulement un appartement : vous achetez une part d'un immeuble, avec ses travaux à venir et ses règles.</p>
 
   <h3>Pendant la visite, regardez aussi ce qui ne se voit pas sur les photos</h3>
   <div class="deux">
     <ul>
-      <li>L'état des parties communes : entrée, cage d'escalier, toiture visible, façade.</li>
-      <li>Les traces d'humidité : plafonds, angles, bas des murs, odeur.</li>
+      <li>L'état des parties communes : entrée, cage d'escalier, toiture visible, façade.</li>
+      <li>Les traces d'humidité : plafonds, angles, bas des murs, odeur.</li>
       <li>Le tableau électrique et les prises.</li>
     </ul>
     <ul>
       <li>Les fenêtres, le bruit, la luminosité.</li>
       <li>Le quartier à une autre heure (le soir, le week-end).</li>
-      <li>Si des travaux sont à prévoir : revenez avec un artisan.</li>
+      <li>Si des travaux sont à prévoir : revenez avec un artisan.</li>
     </ul>
   </div>
 
-  <h3>Les procès-verbaux d'assemblée générale : la boule de cristal</h3>
-  <p><strong>Un sujet qui revient d'assemblée en assemblée sans être voté finira par l'être, souvent dans l'urgence, donc plus cher.</strong> L'exemple classique : la réfection de la toiture évoquée chaque année et toujours repoussée. Cherchez :</p>
+  <h3>Les procès-verbaux d'assemblée générale : la boule de cristal</h3>
+  <p><strong>Un sujet qui revient d'assemblée en assemblée sans être voté finira par l'être, souvent dans l'urgence, donc plus cher.</strong> L'exemple classique : la réfection de la toiture évoquée chaque année et toujours repoussée. Cherchez :</p>
   <ul>
-    <li>les sujets qui reviennent chaque année (toiture, ravalement, ascenseur, canalisations) ;</li>
-    <li>les formules d'attente : « devis à demander », « point reporté », « étude en cours » ;</li>
-    <li>les résolutions refusées faute de majorité ;</li>
+    <li>les sujets qui reviennent chaque année (toiture, ravalement, ascenseur, canalisations) ;</li>
+    <li>les formules d'attente : « devis à demander », « point reporté », « étude en cours » ;</li>
+    <li>les résolutions refusées faute de majorité ;</li>
     <li>les sinistres à répétition, les impayés importants, les procédures en justice, les changements de syndic fréquents.</li>
   </ul>
 
   <div class="encadre">
     <div class="titre">Calculer sa part des travaux</div>
-    <p>Ce qui compte, c'est votre quote-part, calculée avec les tantièmes du lot. Exemple : une toiture à 120 000 € et un lot de 45/1 000es, soit 120 000 × 45 ÷ 1 000 = <strong>5 400 €</strong> pour vous. Le règlement peut prévoir d'autres clés pour certains postes : vérifiez.</p>
+    <p>Ce qui compte, c'est votre quote-part, calculée avec les tantièmes du lot. Exemple : une toiture à 120 000 € et un lot de 45/1 000es, soit 120 000 × 45 ÷ 1 000 = <strong>5 400 €</strong> pour vous. Le règlement peut prévoir d'autres clés pour certains postes : vérifiez.</p>
   </div>
 
-  <h3>Qui paie les travaux votés avant la vente ?</h3>
-  <p>Ce n'est pas la date du vote qui compte, mais celle à laquelle chaque appel de fonds devient exigible : celui qui est propriétaire à cette date paie. Si des travaux sont votés mais appelés après votre achat, c'est donc vous qui paierez, sauf si l'avant-contrat prévoit une autre répartition. <strong>C'est à négocier avant de signer</strong>, avec le notaire. Et les travaux évoqués mais pas encore votés sont un argument pour négocier le prix.</p>
+  <h3>Qui paie les travaux votés avant la vente ?</h3>
+  <p>Ce n'est pas la date du vote qui compte, mais celle à laquelle chaque appel de fonds devient exigible : celui qui est propriétaire à cette date paie. Si des travaux sont votés mais appelés après votre achat, c'est donc vous qui paierez, sauf si l'avant-contrat prévoit une autre répartition. <strong>C'est à négocier avant de signer</strong>, avec le notaire. Et les travaux évoqués mais pas encore votés sont un argument pour négocier le prix.</p>
 
-  <h3>Le règlement de copropriété : ce que vous aurez le droit de faire</h3>
-  <p>Dès que vos travaux touchent aux parties communes ou à l'aspect extérieur de l'immeuble, il faut en principe l'accord de l'assemblée générale. C'est le cas d'une <strong>climatisation</strong> avec unité extérieure, d'un <strong>percement de façade</strong> pour une chaudière ou une VMC, de l'ouverture d'un <strong>mur porteur</strong>, souvent aussi du changement des <strong>fenêtres</strong>. Le piège : acheter en comptant sur des travaux que vous n'aurez pas le droit de faire.</p>
-  <p><strong>Pour la location courte durée</strong>, cherchez une clause d'« habitation bourgeoise » : depuis la loi Le Meur de novembre 2024, une copropriété dont le règlement en contient une peut voter, à la majorité des deux tiers, l'interdiction des meublés de tourisme dans les logements qui ne sont pas des résidences principales.</p>
-  <p>Tout le détail dans notre article <a href="https://kozilou.fr/blog/acheter-en-copropriete-pv-ag-reglement/">Acheter en copropriété : lire les PV d'AG et le règlement</a>.</p>
+  <h3>Le règlement de copropriété : ce que vous aurez le droit de faire</h3>
+  <p>Dès que vos travaux touchent aux parties communes ou à l'aspect extérieur de l'immeuble, il faut en principe l'accord de l'assemblée générale. C'est le cas d'une <strong>climatisation</strong> avec unité extérieure, d'un <strong>percement de façade</strong> pour une chaudière ou une VMC, de l'ouverture d'un <strong>mur porteur</strong>, souvent aussi du changement des <strong>fenêtres</strong>. Le piège : acheter en comptant sur des travaux que vous n'aurez pas le droit de faire.</p>
+  <p><strong>Pour la location courte durée</strong>, cherchez une clause d'« habitation bourgeoise » : depuis la loi Le Meur de novembre 2024, une copropriété dont le règlement en contient une peut voter, à la majorité des deux tiers, l'interdiction des meublés de tourisme dans les logements qui ne sont pas des résidences principales.</p>
+  <p>Tout le détail dans notre article <a href="https://kozilou.fr/blog/acheter-en-copropriete-pv-ag-reglement/">Acheter en copropriété : lire les PV d'AG et le règlement</a>.</p>
 </section>
 
 <!-- ============ ÉTAPE 6 ============ -->
 <section class="page">
   <h2 class="entete-etape"><span class="numero">6</span>Chiffrer les travaux</h2>
-  <p class="intro">Les travaux dérapent presque toujours. Ce n'est pas une fatalité : c'est une donnée, qu'il suffit d'intégrer dès le départ.</p>
+  <p class="intro">Les travaux dérapent presque toujours. Ce n'est pas une fatalité : c'est une donnée, qu'il suffit d'intégrer dès le départ.</p>
 
   <h3>Pourquoi ça dérape</h3>
   <ul>
-    <li><strong>Le coût</strong> : les devis oublient des postes, et des surprises apparaissent une fois les murs ouverts (électricité hors normes, humidité, canalisations anciennes).</li>
-    <li><strong>Les délais</strong> : artisans peu disponibles, matériaux en retard, autorisation de la copropriété ou de la mairie à obtenir.</li>
-    <li><strong>Le coût caché</strong> : chaque mois de travaux en plus, c'est un mois de crédit sans loyer.</li>
+    <li><strong>Le coût</strong> : les devis oublient des postes, et des surprises apparaissent une fois les murs ouverts (électricité hors normes, humidité, canalisations anciennes).</li>
+    <li><strong>Les délais</strong> : artisans peu disponibles, matériaux en retard, autorisation de la copropriété ou de la mairie à obtenir.</li>
+    <li><strong>Le coût caché</strong> : chaque mois de travaux en plus, c'est un mois de crédit sans loyer.</li>
   </ul>
 
   <h3>Les bons réflexes</h3>
   <ul>
     <li>Visitez avec un artisan <strong>avant</strong> de faire une offre.</li>
     <li>Demandez plusieurs devis détaillés, poste par poste.</li>
-    <li>Ajoutez une <strong>marge pour imprévus</strong> : beaucoup d'investisseurs comptent 10 à 20 % de plus que les devis, davantage pour un bien très dégradé.</li>
+    <li>Ajoutez une <strong>marge pour imprévus</strong> : beaucoup d'investisseurs comptent 10 à 20 % de plus que les devis, davantage pour un bien très dégradé.</li>
     <li>Comptez quelques mois sans loyer dans votre simulation.</li>
-    <li>Si vous faites vous-même, chiffrez aussi votre temps : combien de week-ends, combien de mois avant le premier loyer ?</li>
+    <li>Si vous faites vous-même, chiffrez aussi votre temps : combien de week-ends, combien de mois avant le premier loyer ?</li>
   </ul>
 
   <h3>Le DPE, à ne jamais oublier</h3>
-  <p>Pour être loué, un logement doit être « décent », ce qui inclut un niveau minimal de performance énergétique. <strong>Depuis le 1er janvier 2025, un logement classé G ne peut plus être loué</strong> pour un nouveau bail, un renouvellement ou une reconduction, et les exigences augmentent progressivement pour les classes suivantes. Un bien classé F ou G peut donc imposer des travaux de rénovation énergétique, parfois lourds, avant de pouvoir le louer. Intégrez-les dans votre budget, ou dans votre négociation.</p>
+  <p>Pour être loué, un logement doit être « décent », ce qui inclut un niveau minimal de performance énergétique. <strong>Depuis le 1er janvier 2025, un logement classé G ne peut plus être loué</strong> pour un nouveau bail, un renouvellement ou une reconduction, et les exigences augmentent progressivement pour les classes suivantes. Un bien classé F ou G peut donc imposer des travaux de rénovation énergétique, parfois lourds, avant de pouvoir le louer. Intégrez-les dans votre budget, ou dans votre négociation.</p>
 
   <div class="encadre encre">
     <div class="titre">L'exercice qui change tout</div>
-    <p>Dans votre simulation, faites varier le budget travaux de + 10 %, + 30 %, puis ajoutez trois mois de retard. Si le projet tient toujours, vous pouvez y aller sereinement. S'il ne tient que dans le scénario parfait, méfiance.</p>
+    <p>Dans votre simulation Kozilou, faites varier le budget travaux de + 10 %, + 30 %, puis ajoutez trois mois de retard. Si le projet tient toujours, vous pouvez y aller sereinement. S'il ne tient que dans le scénario parfait, méfiance.</p>
   </div>
 </section>
 
@@ -367,7 +440,7 @@
   <p class="intro">Vous avez trouvé le bon bien, vous l'avez chiffré honnêtement. Il reste à l'acheter au bon prix, avec les bonnes protections.</p>
 
   <h3>Trouver le bon prix</h3>
-  <p>Partez de la simulation, pas de l'annonce : <strong>quel prix maximum vous permet d'atteindre votre objectif</strong> (rendement, cash-flow), travaux et imprévus compris ? Comparez-le aux ventes récentes du quartier. Votre offre se situe entre les deux.</p>
+  <p>Partez de la simulation, pas de l'annonce : <strong>quel prix maximum vous permet d'atteindre votre objectif</strong> (rendement, cash-flow), travaux et imprévus compris ? Le <strong>prix à négocier</strong> du simulateur Kozilou vous le donne directement. Comparez-le aux ventes récentes du quartier : votre offre se situe entre les deux.</p>
 
   <h3>Vos arguments de négociation</h3>
   <ul>
@@ -376,23 +449,58 @@
     <li>Un DPE F ou G, et le coût de la rénovation.</li>
     <li>L'ancienneté de l'annonce et les baisses de prix déjà faites.</li>
   </ul>
-  <p>Faites votre offre par écrit, avec un prix et une durée de validité. Restez courtois : un vendeur qui se sent respecté négocie plus volontiers.</p>
+  <p>Faites votre offre par écrit, avec un prix et une durée de validité. Restez courtois : un vendeur qui se sent respecté négocie plus volontiers.</p>
 
   <h3>Le compromis et ses protections</h3>
   <ul>
-    <li><strong>La condition suspensive de prêt</strong> : si vous n'obtenez pas votre crédit, vous récupérez votre dépôt de garantie.</li>
+    <li><strong>La condition suspensive de prêt</strong> : si vous n'obtenez pas votre crédit, vous récupérez votre dépôt de garantie.</li>
     <li><strong>D'autres conditions</strong> peuvent être négociées avec le notaire, par exemple l'obtention de l'autorisation de l'assemblée générale pour des travaux indispensables à votre projet.</li>
-    <li><strong>Le délai de rétractation</strong> : en tant qu'acheteur particulier, vous disposez de 10 jours après la signature de l'avant-contrat pour changer d'avis.</li>
+    <li><strong>Le délai de rétractation</strong> : en tant qu'acheteur particulier, vous disposez de 10 jours après la signature de l'avant-contrat pour changer d'avis.</li>
     <li><strong>La répartition des travaux votés</strong> entre vous et le vendeur (voir l'étape 5).</li>
   </ul>
 
   <h3>Le financement</h3>
-  <p>Faites jouer la concurrence entre plusieurs banques, ou passez par un courtier. Comparez le coût total du crédit, l'assurance emprunteur (que vous pouvez choisir ailleurs qu'à la banque), les frais de dossier et de garantie, et la souplesse du prêt (remboursement anticipé, modulation des échéances).</p>
+  <p>Faites jouer la concurrence entre plusieurs banques, ou passez par un courtier. Comparez le coût total du crédit, l'assurance emprunteur (que vous pouvez choisir ailleurs qu'à la banque), les frais de dossier et de garantie, et la souplesse du prêt (remboursement anticipé, modulation des échéances). Et présentez-vous avec un vrai dossier : c'est la page suivante.</p>
 
   <div class="encadre">
-    <div class="titre">Et après la signature ?</div>
-    <p>Une nouvelle aventure commence : trouver un locataire, signer le bail, encaisser les loyers, faire sa première déclaration. C'est là que <strong>Kozilou</strong> prend le relais : baux, quittances, relances, révision du loyer et déclarations, sans paperasse.</p>
+    <div class="titre">Et après la signature ?</div>
+    <p>Une nouvelle aventure commence : trouver un locataire, signer le bail, encaisser les loyers, faire sa première déclaration. C'est là que <strong>Kozilou</strong> prend le relais : baux, quittances, relances, révision du loyer et déclarations, sans paperasse.</p>
   </div>
+</section>
+
+<!-- ============ DOSSIER BANQUE ============ -->
+<section class="page">
+  <span class="etiquette">Étape 7 · Le financement</span>
+  <h2>Arrivez à la banque avec un dossier de pro</h2>
+  <p class="intro">Un banquier voit passer beaucoup de demandes. Un dossier clair, chiffré et complet montre que vous avez préparé votre projet sérieusement : pour un premier investissement, c'est un vrai atout pour être pris au sérieux.</p>
+
+  <p>Avec un compte Kozilou, votre simulation se transforme en <strong>dossier de financement</strong> mis en page, que vous imprimez ou enregistrez en PDF pour l'envoyer à votre banque ou à votre courtier. Il reprend tous vos chiffres, sans rien ressaisir.</p>
+
+  <h3>Ce que contient le dossier</h3>
+  <div class="sections-dossier">
+    <div><b>Le porteur du projet</b>Votre situation, vos revenus, votre épargne, et un mot pour présenter votre projet.</div>
+    <div><b>Le bien et son emplacement</b>Vos photos et l'adresse sur une carte.</div>
+    <div><b>Marché et loyers</b>Les prix des ventes récentes du secteur et le loyer visé.</div>
+    <div><b>Montage financier</b>Coût total, apport, prêt, mensualité.</div>
+    <div><b>Prévisionnel sur 10 ans</b>Loyers, charges, crédit et cash-flow, année par année.</div>
+    <div><b>Travaux et devis</b>Ce qui est prévu, chiffré, avec les devis.</div>
+    <div><b>Performance énergétique</b>Le DPE du logement et ce que la loi Climat impose pour pouvoir le louer.</div>
+    <div><b>Pièces jointes</b>La liste des documents que la banque va demander, à cocher.</div>
+  </div>
+
+  <div class="encadre">
+    <div class="titre">Votre taux d'endettement, calculé comme la banque</div>
+    <p>Les banques suivent la recommandation du Haut Conseil de stabilité financière : un taux d'endettement de 35&nbsp;% au maximum, en ne comptant en général que 70&nbsp;% des loyers attendus dans vos revenus. Le dossier fait ce calcul pour vous, avec vos crédits en cours : vous savez avant le rendez-vous si votre projet passe, et vous pouvez l'ajuster.</p>
+  </div>
+
+  <h3>En quatre étapes</h3>
+  <div class="etapes-dossier">
+    <div><span class="numero">1</span>Enregistrez votre simulation d'investissement.</div>
+    <div><span class="numero">2</span>Complétez vos revenus, vos photos, le DPE et votre mot de présentation.</div>
+    <div><span class="numero">3</span>Choisissez les parties à inclure et vérifiez l'aperçu des pages.</div>
+    <div><span class="numero">4</span>Imprimez ou enregistrez en PDF, et envoyez-le à la banque.</div>
+  </div>
+  <p>Et une fois le bien acheté, un clic suffit pour <strong>créer le bien dans Kozilou</strong> à partir de la simulation, et passer à la gestion : bail, quittances, déclarations.</p>
 </section>
 
 <!-- ============ LES 12 ERREURS ============ -->
@@ -406,17 +514,17 @@
     <tr><td><strong>3</strong></td><td><strong>Négliger l'emplacement et la demande locative.</strong> Un fort rendement là où personne ne veut louer est un piège.</td></tr>
     <tr><td><strong>4</strong></td><td><strong>Sous-estimer les travaux et leurs délais.</strong></td></tr>
     <tr><td><strong>5</strong></td><td><strong>Vider son épargne</strong> dans l'apport, sans garder de matelas de sécurité.</td></tr>
-    <tr><td><strong>6</strong></td><td><strong>Ignorer la copropriété</strong> : ne pas lire les PV d'assemblée générale, ni le règlement.</td></tr>
-    <tr><td><strong>7</strong></td><td><strong>Choisir sa fiscalité au hasard.</strong> Vide ou meublé, micro ou réel : la différence peut être énorme.</td></tr>
+    <tr><td><strong>6</strong></td><td><strong>Ignorer la copropriété</strong> : ne pas lire les PV d'assemblée générale, ni le règlement.</td></tr>
+    <tr><td><strong>7</strong></td><td><strong>Choisir sa fiscalité au hasard.</strong> Vide ou meublé, micro ou réel : la différence peut être énorme.</td></tr>
     <tr><td><strong>8</strong></td><td><strong>Oublier le DPE</strong> et ses conséquences sur la possibilité de louer.</td></tr>
     <tr><td><strong>9</strong></td><td><strong>Investir loin sans prévoir la gestion</strong>, ou sans en compter le coût.</td></tr>
     <tr><td><strong>10</strong></td><td><strong>Se lancer sans l'accord réel de son conjoint.</strong></td></tr>
-    <tr><td><strong>11</strong></td><td><strong>Suivre aveuglément un vendeur ou un « coach »</strong> qui a intérêt à ce que vous achetiez.</td></tr>
+    <tr><td><strong>11</strong></td><td><strong>Suivre aveuglément un vendeur ou un « coach »</strong> qui a intérêt à ce que vous achetiez.</td></tr>
     <tr><td><strong>12</strong></td><td><strong>Vouloir tout optimiser avant d'agir.</strong> Un premier investissement correct vaut mieux qu'un investissement parfait jamais réalisé.</td></tr>
   </table>
   <div class="encadre encre">
     <div class="titre">La bonne nouvelle</div>
-    <p>Si vous avez lu ce guide jusqu'ici, vous savez déjà éviter la plupart de ces erreurs. Le plus dur n'est pas de tout savoir : c'est de se poser les bonnes questions au bon moment. Les check-lists qui suivent sont là pour ça.</p>
+    <p>Si vous avez lu ce guide jusqu'ici, vous savez déjà éviter la plupart de ces erreurs. Le plus dur n'est pas de tout savoir : c'est de se poser les bonnes questions au bon moment. Les check-lists qui suivent sont là pour ça.</p>
   </div>
 </section>
 
@@ -435,7 +543,7 @@
       <li>Aucun gros événement de vie n'est prévu pendant le projet (ou je l'ai pris en compte).</li>
       <li>J'ai évalué honnêtement mon niveau de bricolage.</li>
       <li>Je sais si je peux gérer moi-même, ou s'il faudra déléguer.</li>
-      <li>En couple : nous sommes d'accord sur l'objectif, le risque et le temps à y consacrer.</li>
+      <li>En couple : nous sommes d'accord sur l'objectif, le risque et le temps à y consacrer.</li>
     </ul>
   </div>
 
@@ -454,8 +562,8 @@
   <div class="checklist">
     <div class="titre"><span>Étape 3 ·</span> Ma stratégie</div>
     <ul class="liste">
-      <li>J'ai choisi : avec ou sans travaux.</li>
-      <li>J'ai choisi : location vide, meublée ou courte durée.</li>
+      <li>J'ai choisi : avec ou sans travaux.</li>
+      <li>J'ai choisi : location vide, meublée ou courte durée.</li>
       <li>J'ai choisi une ou deux villes, ou quartiers, où la demande locative est réelle.</li>
       <li>Je connais le loyer pratiqué pour le type de bien que je vise.</li>
     </ul>
@@ -472,7 +580,7 @@
       <li>Raison de la vente et ancienneté de l'annonce connues.</li>
       <li>État de l'électricité, de la plomberie et des fenêtres demandé.</li>
       <li>Travaux votés ou évoqués dans la copropriété demandés.</li>
-      <li>Si loué : loyer, bail, date de fin, régularité des paiements.</li>
+      <li>Si loué : loyer, bail, date de fin, régularité des paiements.</li>
       <li>DPE, PV des 3 dernières AG et photos manquantes demandés.</li>
       <li>Simulation rapide faite avec ces vrais chiffres.</li>
     </ul>
@@ -484,13 +592,13 @@
       <li>Parties communes, façade et toiture visible regardées.</li>
       <li>Humidité, électricité, fenêtres, bruit, luminosité vérifiés.</li>
       <li>Quartier vu à une autre heure.</li>
-      <li>PV des 3 dernières AG lus : sujets récurrents repérés.</li>
+      <li>PV des 3 dernières AG lus : sujets récurrents repérés.</li>
       <li>Travaux votés, dates d'appel de fonds et répartition vendeur / acheteur connus.</li>
       <li>Quote-part des travaux probables estimée.</li>
       <li>Fonds de travaux et plan pluriannuel de travaux regardés.</li>
       <li>Impayés et procédures en cours vérifiés.</li>
-      <li>Règlement lu : mes travaux sont permis (ou un vote de l'AG sera nécessaire).</li>
-      <li>Règlement lu : mon type de location est compatible.</li>
+      <li>Règlement lu : mes travaux sont permis (ou un vote de l'AG sera nécessaire).</li>
+      <li>Règlement lu : mon type de location est compatible.</li>
     </ul>
   </div>
 
@@ -511,32 +619,32 @@
 
 <!-- ============ DERNIÈRE PAGE ============ -->
 <section class="page">
-  <span class="etiquette">Et maintenant ?</span>
+  <span class="etiquette">Et maintenant ?</span>
   <h2>Vous n'êtes pas seul pour franchir le pas</h2>
   <p class="intro">Un premier investissement fait toujours un peu peur. C'est normal, et c'est sain. Mais avec de la méthode, les bonnes questions et des chiffres honnêtes, il devient un projet à votre portée.</p>
 
   <h3>Pour aller plus loin, gratuitement</h3>
   <ul>
-    <li><strong>Le simulateur de rentabilité</strong> : rendement, cash-flow et impôt selon plusieurs régimes, prix maximum à proposer. <a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></li>
+    <li><strong>Le simulateur d'investissement locatif</strong> : rentabilité, cash-flow, fiscalité comparée, prix à négocier. <a href="https://kozilou.fr/simulateurs/rentabilite/">kozilou.fr/simulateurs/rentabilite/</a></li>
     <li><strong>Les simulateurs de frais de notaire et de prêt immobilier</strong>. <a href="https://kozilou.fr/simulateurs/">kozilou.fr/simulateurs/</a></li>
-    <li><strong>Les articles du blog</strong>, pour approfondir chaque étape :
+    <li><strong>Les articles du blog</strong>, pour approfondir chaque étape :
       <ul>
-        <li><a href="https://kozilou.fr/blog/avant-d-investir-objectifs-et-profil/">Avant d'investir : définir ses objectifs et son profil</a></li>
+        <li><a href="https://kozilou.fr/blog/avant-d-investir-objectifs-et-profil/">Avant d'investir : définir ses objectifs et son profil</a></li>
         <li><a href="https://kozilou.fr/blog/questions-avant-visite-investissement-locatif/">Les questions à poser par téléphone avant de visiter</a></li>
-        <li><a href="https://kozilou.fr/blog/acheter-en-copropriete-pv-ag-reglement/">Acheter en copropriété : lire les PV d'AG et le règlement</a></li>
-        <li><a href="https://kozilou.fr/blog/regimes-fiscaux-location-2026/">Régimes fiscaux de la location : le tableau complet</a></li>
+        <li><a href="https://kozilou.fr/blog/acheter-en-copropriete-pv-ag-reglement/">Acheter en copropriété : lire les PV d'AG et le règlement</a></li>
+        <li><a href="https://kozilou.fr/blog/regimes-fiscaux-location-2026/">Régimes fiscaux de la location : le tableau complet</a></li>
       </ul>
     </li>
   </ul>
 
   <div class="encadre encre">
     <div class="titre">Kozilou, la gestion locative tranquille</div>
-    <p>Une fois votre bien acheté, Kozilou s'occupe de la paperasse : baux prêts à signer, quittances, relances, révision du loyer, dépôts de garantie et déclarations. Pour que votre premier investissement reste un plaisir. <a href="https://kozilou.fr/">kozilou.fr</a></p>
+    <p>Avant l'achat, Kozilou transforme votre simulation en dossier banque soigné. Une fois votre bien acheté, il s'occupe de la paperasse : baux prêts à signer, quittances, relances, révision du loyer, dépôts de garantie et déclarations. Pour que votre premier investissement reste un plaisir. <a href="https://kozilou.fr/">kozilou.fr</a></p>
   </div>
 
-  <p class="petit" style="margin-top:10mm">Ce guide est une information générale, à jour en décembre 2026. Les règles évoluent : vérifiez les points juridiques et fiscaux au moment de votre projet. Il ne constitue pas un conseil en investissement personnalisé et ne remplace pas l'avis d'un professionnel (banquier, courtier, notaire, conseiller en gestion de patrimoine). Les chiffres des exemples sont des illustrations.</p>
-  <p class="petit">Sources consultées en décembre 2026 : service-public.fr (vente d'un logement en copropriété ; interdiction de louer les logements classés G), ecologie.gouv.fr (interdiction de location des passoires énergétiques), justice.fr (fonds de travaux, plan pluriannuel de travaux), décret n° 67-223 du 17 mars 1967 (articles 6-2 et 6-3), loi n° 2024-1039 du 19 novembre 2024 dite « Le Meur ».</p>
-  <p class="petit">© Kozilou. Ce guide est offert : vous pouvez le partager librement, sans le modifier.</p>
+  <p class="petit" style="margin-top:10mm">Ce guide est une information générale, à jour en décembre 2026. Les règles évoluent : vérifiez les points juridiques et fiscaux au moment de votre projet. Il ne constitue pas un conseil en investissement personnalisé et ne remplace pas l'avis d'un professionnel (banquier, courtier, notaire, conseiller en gestion de patrimoine). Les chiffres des exemples sont des illustrations.</p>
+  <p class="petit">Sources consultées en décembre 2026 : service-public.fr (vente d'un logement en copropriété ; interdiction de louer les logements classés G), ecologie.gouv.fr (interdiction de location des passoires énergétiques), justice.fr (fonds de travaux, plan pluriannuel de travaux), décret n° 67-223 du 17 mars 1967 (articles 6-2 et 6-3), loi n° 2024-1039 du 19 novembre 2024 dite « Le Meur ».</p>
+  <p class="petit">© Kozilou. Ce guide est offert : vous pouvez le partager librement, sans le modifier.</p>
 </section>
 
 </body>
