@@ -256,3 +256,37 @@ class GuideInvestisseurTests(TestCase):
         r = self.client.post("/admin/blog/demandeguide/", {"action": "exporter_csv",
                                                              "_selected_action": [DemandeGuide.objects.get().pk]})
         self.assertIn("lea@exemple.fr;Léa;oui", r.content.decode("utf-8-sig"))
+
+
+class PagesLegalesTests(TestCase):
+    def test_pages_publiques_et_liens(self):
+        for url, texte in (("/mentions-legales/", "Directeur de la publication"), ("/confidentialite/", "Vos droits")):
+            r = self.client.get(url)
+            self.assertContains(r, texte)
+            self.assertContains(r, "OVH SAS")
+            self.assertContains(r, "contact@kozilou.fr")
+            self.assertContains(r, "à compléter")  # identité de l'éditeur pas encore choisie
+            self.assertNotContains(r, "Visible seulement par les administrateurs")
+        accueil = self.client.get("/")
+        self.assertContains(accueil, 'href="/mentions-legales/"')
+        self.assertContains(accueil, 'href="/confidentialite/"')
+        self.assertContains(self.client.get("/guide-investisseur-debutant/"), 'href="/confidentialite/"')
+        self.assertContains(self.client.get("/sitemap.xml"), "/confidentialite/</loc>")
+
+    def test_bandeau_admin_si_editeur_vide(self):
+        self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
+        self.assertContains(self.client.get("/mentions-legales/"), "Visible seulement par les administrateurs")
+
+    def test_editeur_renseigne(self):
+        editeur = {"nom": "Kozilou SAS", "statut": "SAS", "immatriculation": "RCS Lyon 123", "adresse": "1 rue A, Lyon",
+                   "telephone": "", "directeur_publication": "", "email": "contact@kozilou.fr"}
+        with self.settings(SITE_EDITEUR=editeur):
+            r = self.client.get("/mentions-legales/")
+            self.assertContains(r, "Kozilou SAS")
+            self.assertNotContains(r, "à compléter")
+
+    def test_purge_apres_3_ans(self):
+        self.client.post("/guide-investisseur-debutant/", {"email": "ancien@exemple.fr"})
+        DemandeGuide.objects.update(derniere_demande=timezone.now() - datetime.timedelta(days=4 * 365))
+        self.client.post("/guide-investisseur-debutant/", {"email": "nouveau@exemple.fr"})
+        self.assertEqual(list(DemandeGuide.objects.values_list("email", flat=True)), ["nouveau@exemple.fr"])

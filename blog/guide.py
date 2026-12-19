@@ -4,7 +4,10 @@ Le PDF est fabriqué par WeasyPrint à partir du gabarit blog/guide_investisseur
 (le texte ne change qu'avec une mise à jour du code). L'accès au téléchargement passe par la session : il est ouvert
 dès que la personne a laissé son e-mail dans ce navigateur.
 """
+import datetime
+
 from django import forms
+from django.utils import timezone
 from django.template.loader import render_to_string
 
 NOM_FICHIER = "petit-guide-investisseur-debutant-kozilou.pdf"
@@ -41,6 +44,12 @@ def enregistrer(DemandeGuide, donnees):
             demande.accepte_nouvelles = True
         demande.save()
     return demande
+
+
+def purger(DemandeGuide, ans=3):
+    """Supprime les demandes sans nouvelle demande depuis 3 ans (durée annoncée dans la politique de confidentialité)."""
+    limite = timezone.now() - datetime.timedelta(days=365 * ans + 1)
+    return DemandeGuide.objects.filter(derniere_demande__lt=limite).delete()[0]
 
 
 def pdf():

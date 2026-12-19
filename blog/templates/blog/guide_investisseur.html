@@ -70,7 +70,7 @@
     <div class="piege" aria-hidden="true"><label for="{{ form.site_web.id_for_label }}">Ne pas remplir</label>{{ form.site_web }}</div>
     <label class="case">{{ form.accepte_nouvelles }}<span>{{ form.accepte_nouvelles.label }}</span></label>
     <button class="btn btn-ambre" type="submit">Télécharger le guide</button>
-    <p class="rgpd">Votre e-mail sert à vous donner accès au guide et, seulement si vous cochez la case, à vous envoyer nos nouveaux conseils. Il n'est ni vendu ni cédé. Vous pouvez demander à tout moment qu'il soit supprimé.</p>
+    <p class="rgpd">Votre e-mail sert à vous donner accès au guide et, seulement si vous cochez la case, à vous envoyer nos nouveaux conseils. Il n'est ni vendu ni cédé. Vous pouvez demander à tout moment qu'il soit supprimé. <a href="{% url 'confidentialite' %}" style="text-decoration:underline">Politique de confidentialité</a></p>
   </form>
 </section>
 {% endblock %}

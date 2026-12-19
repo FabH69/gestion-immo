@@ -172,3 +172,23 @@ if not DEBUG:
 # alors que le nouveau est déjà entré. Contraire à l'art. 15 de la loi de 1989 : à mettre à False (ou retirer) dans la
 # version commercialisable de l'appli. Voir VERSION_COMMERCIALE.md.
 OPTION_CONSERVER_LOYER_PREAVIS = os.environ.get("OPTION_CONSERVER_LOYER_PREAVIS", "1") == "1"
+
+
+# Site public : mentions légales (kozilou.fr/mentions-legales/) et politique de confidentialité (kozilou.fr/confidentialite/).
+# L'identité de l'éditeur reste à choisir (nom avec adresse de domiciliation, ou société) : à régler par variables
+# d'environnement sur le serveur. Tant qu'elle est vide, les pages affichent « à compléter » et un bandeau aux administrateurs.
+SITE_EDITEUR = {
+    "nom": os.environ.get("EDITEUR_NOM", ""),  # ex. « Fabien X, entrepreneur individuel » ou « Kozilou SAS »
+    "statut": os.environ.get("EDITEUR_STATUT", ""),  # ex. « SAS au capital de 1 000 € »
+    "immatriculation": os.environ.get("EDITEUR_IMMATRICULATION", ""),  # ex. « SIRET 123 456 789 00012 » ou « RCS Lyon 123 456 789 »
+    "adresse": os.environ.get("EDITEUR_ADRESSE", ""),  # adresse du siège ou de domiciliation
+    "telephone": os.environ.get("EDITEUR_TELEPHONE", ""),
+    "directeur_publication": os.environ.get("EDITEUR_DIRECTEUR_PUBLICATION", ""),
+    "email": os.environ.get("EDITEUR_EMAIL", "contact@kozilou.fr"),
+}
+SITE_HEBERGEUR = {
+    "nom": os.environ.get("HEBERGEUR_NOM", "OVH SAS"),
+    "adresse": os.environ.get("HEBERGEUR_ADRESSE", "2 rue Kellermann, 59100 Roubaix, France"),
+    "telephone": os.environ.get("HEBERGEUR_TELEPHONE", "1007"),
+    "site": os.environ.get("HEBERGEUR_SITE", "https://www.ovhcloud.com"),
+}

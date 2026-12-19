@@ -1,5 +1,8 @@
 """Site public : page d'accueil de Kozilou, blog, plan du site pour Google. Pages ouvertes à tous, sans compte."""
+import datetime
+
 import markdown
+from django.conf import settings
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
@@ -52,6 +55,7 @@ def guide_investisseur(request):
     """Page publique du petit guide de l'investisseur débutant : le PDF est offert contre un e-mail."""
     form = guide.FormulaireGuide(request.POST or None)
     if request.method == "POST" and form.is_valid():
+        guide.purger(DemandeGuide)
         if not form.est_un_robot():
             demande = guide.enregistrer(DemandeGuide, form.cleaned_data)
             request.session[guide.CLE_SESSION] = demande.email
@@ -76,9 +80,29 @@ def guide_investisseur_pdf(request):
     return reponse
 
 
+MAJ_PAGES_LEGALES = datetime.date(2026, 12, 19)
+CHAMPS_EDITEUR = [("nom", "nom de l'éditeur"), ("immatriculation", "immatriculation"), ("adresse", "adresse")]
+
+
+def _page_legale(request, gabarit):
+    editeur = settings.SITE_EDITEUR
+    manquant = [libelle for cle, libelle in CHAMPS_EDITEUR if not editeur.get(cle)]
+    return render(request, gabarit, {"editeur": editeur, "hebergeur": settings.SITE_HEBERGEUR, "manquant": manquant,
+                                     "maj": MAJ_PAGES_LEGALES})
+
+
+def mentions_legales(request):
+    return _page_legale(request, "blog/mentions_legales.html")
+
+
+def confidentialite(request):
+    return _page_legale(request, "blog/confidentialite.html")
+
+
 def sitemap(request):
     base = request.build_absolute_uri("/").rstrip("/")
-    lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None)]
+    lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None),
+              (base + reverse("mentions_legales"), None), (base + reverse("confidentialite"), None)]
     lignes += [(base + a.get_absolute_url(), a.mis_a_jour.date().isoformat()) for a in Article.en_ligne()]
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for url, modif in lignes:

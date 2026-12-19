@@ -74,6 +74,6 @@
   {% block contenu %}{% endblock %}
   {% block bande %}<section class="bande">{% if user.is_authenticated %}<div><h2>Bon retour ! <span>Vos locations vous attendent.</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:index' %}">Mon espace</a>{% else %}<div><h2>Déjà un compte ? <span>Content de vous revoir.</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:login' %}">Se connecter</a>{% endif %}</section>{% endblock %}
 </div>
-<footer><div class="wrap"><span>© {% now "Y" %} Kozilou · la gestion locative tranquille</span><span><a href="{% url 'blog:liste' %}">Le blog</a> · <a href="{% url 'admin:login' %}">Se connecter</a></span></div></footer>
+<footer><div class="wrap"><span>© {% now "Y" %} Kozilou · la gestion locative tranquille</span><span><a href="{% url 'blog:liste' %}">Le blog</a> · <a href="{% url 'mentions_legales' %}">Mentions légales</a> · <a href="{% url 'confidentialite' %}">Confidentialité</a> · <a href="{% url 'admin:login' %}">Se connecter</a></span></div></footer>
 </body>
 </html>
