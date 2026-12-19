@@ -37,6 +37,10 @@ def _ajouter_dossier(archive, racine, nom):
                 archive.write(f, f"{nom}/{f.relative_to(racine)}")
 
 
+def a_garder():
+    return max(1, int(getattr(settings, "SAUVEGARDES_A_GARDER", A_GARDER)))
+
+
 def creer():
     """Crée une sauvegarde complète et supprime les plus anciennes au-delà de 7 ; renvoie le chemin du zip."""
     base = f"{PREFIXE}{datetime.now():%Y-%m-%d-%Hh%M-%S}"
@@ -48,7 +52,7 @@ def creer():
     for reste in dossier().glob("*.tmp"):  # zip d'une sauvegarde interrompue : place perdue
         reste.unlink(missing_ok=True)
     # place faite avant d'écrire la nouvelle (disque presque plein) : on garde les A_GARDER - 1 plus récentes
-    for ancienne in liste()[A_GARDER - 1:]:
+    for ancienne in liste()[a_garder() - 1:]:
         ancienne.unlink(missing_ok=True)
     # copie de la base dans le dossier des sauvegardes, pas dans /tmp : sur PythonAnywhere, /tmp est petit et partagé
     # (« disk I/O error » quand il est plein)
@@ -71,7 +75,7 @@ def creer():
                 "db.sqlite3 : toutes les données. media : photos. prive : pièces d'identité (confidentiel).\n"
                 "Pour restaurer : remplacer db.sqlite3, media et prive dans le dossier gestion-immo, puis recharger l'application.\n"))
     temporaire.rename(cible)
-    for ancienne in liste()[A_GARDER:]:
+    for ancienne in liste()[a_garder():]:
         ancienne.unlink(missing_ok=True)
     return cible
 

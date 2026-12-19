@@ -54,6 +54,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "patrimoine.connexion_protegee.ConnexionProtegeeMiddleware",  # 5 mots de passe faux → 15 min d'attente
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "patrimoine.base_essai.ComptesProtegesMiddleware",
@@ -96,6 +97,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # Sur le VPS (disque local), journal WAL : les pages restent rapides pendant la sauvegarde de nuit.
+        # Pas sur PythonAnywhere (disque réseau, WAL déconseillé).
+        "OPTIONS": {"timeout": 20, **({"init_command": "PRAGMA journal_mode=WAL;"} if os.environ.get("DJANGO_SQLITE_WAL") == "1" else {})},
     },
     # Base de test (bouton « Mode test ») : fichier à part, la vraie base n'y est jamais mêlée (patrimoine/base_essai.py)
     "essai": {
@@ -159,9 +163,31 @@ MEDIA_ROOT = BASE_DIR / "media"
 PRIVE_ROOT = BASE_DIR / "prive"
 # sauvegardes automatiques (les 7 dernières) : Paramètres › Sauvegardes
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
-SAUVEGARDE_AUTO = CHARGER_MODELES = "test" not in sys.argv  # pas de sauvegarde automatique pendant les tests
-LOYERS_AUTO = "test" not in sys.argv  # loyers du mois créés automatiquement (pas pendant les tests)
-TACHE_QUOTIDIENNE_AUTO = "test" not in sys.argv  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
+# Hébergement : « pythonanywhere » (par défaut) ou « vps » (kozilou.fr, deploiement/vps/). Sur le VPS, la sauvegarde,
+# les loyers du jour, les mails des rappels, les calendriers et la synchro bancaire tournent la nuit (minuteur systemd,
+# commande taches_de_nuit) au lieu de la première page ouverte.
+HEBERGEMENT = os.environ.get("DJANGO_HEBERGEMENT", "pythonanywhere")
+TACHES_PAR_LA_PAGE = "test" not in sys.argv and HEBERGEMENT != "vps"
+SAUVEGARDE_AUTO = TACHES_PAR_LA_PAGE  # pas de sauvegarde automatique pendant les tests
+CHARGER_MODELES = "test" not in sys.argv
+LOYERS_AUTO = TACHES_PAR_LA_PAGE  # loyers du mois créés automatiquement (pas pendant les tests)
+TACHE_QUOTIDIENNE_AUTO = TACHES_PAR_LA_PAGE  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
+# sauvegardes gardées sur le serveur (PythonAnywhere : 3, quota disque ; VPS : 14)
+SAUVEGARDES_A_GARDER = int(os.environ.get("DJANGO_SAUVEGARDES_A_GARDER", "3"))
+
+# Sur le VPS, plusieurs processus servent l'appli : cache partagé sur disque (compteur des mots de passe faux…)
+if os.environ.get("DJANGO_CACHE_DOSSIER"):
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+                          "LOCATION": os.environ["DJANGO_CACHE_DOSSIER"]}}
+
+# Envoi des mails par un serveur SMTP (Brevo sur le VPS : smtp-relay.brevo.com) au lieu du Gmail de Paramètres › Mails.
+# Les mails partent de MAIL_ADRESSE_ENVOI (adresse du domaine, ex. contact@kozilou.fr) ; les réponses vont à l'adresse
+# de Paramètres › Mails.
+MAIL_SMTP_HOTE = os.environ.get("MAIL_SMTP_HOTE", "")
+MAIL_SMTP_PORT = int(os.environ.get("MAIL_SMTP_PORT", "587"))
+MAIL_SMTP_IDENTIFIANT = os.environ.get("MAIL_SMTP_IDENTIFIANT", "")
+MAIL_SMTP_MOT_DE_PASSE = os.environ.get("MAIL_SMTP_MOT_DE_PASSE", "")
+MAIL_ADRESSE_ENVOI = os.environ.get("MAIL_ADRESSE_ENVOI", "")
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
