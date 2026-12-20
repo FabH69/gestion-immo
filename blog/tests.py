@@ -87,7 +87,8 @@ class SitePublicTests(TestCase):
     def test_admin_articles(self):
         self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
         self.assertEqual(self.client.get("/admin/blog/article/add/").status_code, 200)
-        self.assertContains(self.client.get("/admin/"), "Articles du blog")
+        self.assertNotContains(self.client.get("/admin/"), "Articles du blog")  # sorti du menu
+        self.assertContains(self.client.get("/reglages/"), "Articles du blog")  # Paramètres › Avancé
 
 
 FAQ = """Intro.
