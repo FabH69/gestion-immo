@@ -80,7 +80,7 @@ def _anniversaire_recent(depart, aujourdhui):
 # filtres de la page « À faire » : (code, libellé)
 GENRES = [("loyers", "Loyers"), ("revisions", "Révisions"), ("assurances", "Assurances"), ("chaudieres", "Chaudières"),
           ("dpe", "DPE"), ("entrees", "Entrées et sorties"),
-          ("conges", "Congés pour vente"), ("tresorerie", "Trésorerie"), ("rappels", "Mes rappels")]
+          ("conges", "Congés pour vente"), ("rappels", "Mes rappels")]
 
 
 def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
@@ -185,19 +185,7 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 f"{reverse('releve_banque')}?compte={synchro.compte_id}#synchro", important=True,
                 limite_propre=aujourdhui + timedelta(days=ACCORD_BANQUE_JOURS))
 
-    # trésorerie : compte à découvert à la date des dernières lignes remontées, ou solde prévu qui passe sous zéro
-    from . import tresorerie
-
-    for a in tresorerie.alertes(aujourdhui):
-        compte, montant = a["compte"], f"{a['solde']:,.2f} €".replace(",", " ").replace(".", ",").replace("-", "−")
-        if a["genre"] == "negatif":
-            titre, detail = (f"Solde négatif : {montant} au {a['date']:%d/%m/%Y}",
-                             f"{compte.nom} · {compte.proprietaire} · à la date des dernières lignes du relevé")
-        else:
-            titre, detail = (f"Solde prévu négatif le {a['date']:%d/%m/%Y} : {montant}",
-                             f"{compte.nom} · {compte.proprietaire} · d'après les loyers attendus et les décaissements connus")
-        ajouter(a["date"], titre, detail, "Banque", f"{reverse('tresorerie_prevision')}?compte={compte.pk}", important=True,
-                limite_propre=aujourdhui + timedelta(days=tresorerie.ALERTE_JOURS), genre="tresorerie")
+    # soldes négatifs (actuels ou prévus) : plus dans « À faire », seulement dans le bloc Trésorerie de l'accueil
 
     if avec_taches:
         # dossier de bail (2e étape) renvoyé par le candidat retenu : le bail est à créer
