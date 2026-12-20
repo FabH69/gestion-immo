@@ -318,6 +318,22 @@ class PreferencesAccueil(models.Model):
         return f"Accueil de {self.utilisateur}"
 
 
+class PreferencesAffichage(models.Model):
+    """Mode simplifié : masque les menus et blocs « expert » (LMNP, société, courte durée, clôture, outils d'analyse) pour un
+    bailleur débutant en location nue. Rien n'est supprimé : on rebascule en mode complet à tout moment (patrimoine/mode_simple.py)."""
+
+    utilisateur = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="preferences_affichage")
+    mode_simplifie = models.BooleanField("mode simplifié", default=False)
+    modifie_le = models.DateTimeField("modifié le", auto_now=True)
+
+    class Meta:
+        verbose_name = "préférences d'affichage"
+        verbose_name_plural = "préférences d'affichage"
+
+    def __str__(self):
+        return f"Affichage de {self.utilisateur}"
+
+
 class AbonnementAgenda(models.Model):
     """Lien secret d'abonnement à l'agenda d'un utilisateur : le téléphone ou Google Agenda le relit tout seul.
 

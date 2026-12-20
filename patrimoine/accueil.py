@@ -2,6 +2,7 @@
 données montrées dans certains blocs. Les réglages sont gardés dans PreferencesAccueil ; ce qui manque (nouveau bloc,
 réglage jamais fait) prend la valeur d'origine, ce qui est inconnu est ignoré."""
 
+from patrimoine import mode_simple
 from patrimoine.rappels import GENRES
 
 LARGEUR, GAUCHE, DROITE = "largeur", "gauche", "droite"
@@ -69,6 +70,8 @@ _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS
 def _visible_pour(code, droits):
     """Le bloc a-t-il quelque chose à montrer avec ces droits ?"""
     d = droits or {}
+    if d.get("mode_simple") and code in mode_simple.BLOCS_EXPERTS:
+        return False
     if code == "chiffres":
         return bool(d.get("loyers") or d.get("finances"))
     if code == "compta":
@@ -83,7 +86,10 @@ def _visible_pour(code, droits):
 
 
 def _donnee_permise(droit, code_donnee, droits):
-    """Droit « module » : il suffit de le voir ; « module:modification » : il faut pouvoir le modifier."""
+    """Droit « module » : il suffit de le voir ; « module:modification » : il faut pouvoir le modifier.
+    En mode simplifié, les données expertes ne sont ni montrées ni proposées."""
+    if (droits or {}).get("mode_simple") and code_donnee in mode_simple.DONNEES_EXPERTES:
+        return False
     if droit is None:
         return True
     module, _, niveau = droit.partition(":")
@@ -200,7 +206,8 @@ def disposition(user, droits):
     for b in reglages(user)["blocs"]:
         if not b["visible"] or not _visible_pour(b["code"], droits):
             continue
-        donnees[b["code"]] = list(b["donnees"] or [])
+        donnees[b["code"]] = [c for c in b["donnees"] or []
+                              if not ((droits or {}).get("mode_simple") and c in mode_simple.DONNEES_EXPERTES)]
         libelles[b["code"]] = b.get("libelles") or {}
         if b["place"] == LARGEUR:
             sections.append({"largeur": b["code"]})

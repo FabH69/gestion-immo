@@ -403,12 +403,27 @@ def menu_lateral(context):
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
                       "dossiers": "compta", "a_traiter": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
                       "rappels": "outils"}
+    from patrimoine import mode_simple
+
+    simple = mode_simple.actif(user)
     groupes, actif_trouve = [], False
     for titre, liens in _menu():
         lignes = []
         for ico, libelle, url, prefixes, sous in liens:
             if ico in module_du_lien and not acces.get(module_du_lien[ico]):
                 continue
+            if simple and ico in mode_simple.ENTREES_EXPERTES:
+                continue
+            if simple and ico == "encaissements":
+                # le suivi des encaissements fait doublon avec Loyers : on garde l'état des loyers encaissés, en entrée directe
+                if not acces.get("etats"):
+                    continue
+                from django.urls import reverse
+
+                libelle, url, sous = "État des loyers encaissés", reverse("etat_loyers_encaisses"), []
+            if simple:
+                sous = [s for s in sous if s[0] not in mode_simple.SOUS_LIENS_EXPERTS
+                        or (len(s) >= 3 and s[2] == ADMIN)]
             actif = any(_correspond(p, chemin, params) for p in prefixes)
             pastille = pastilles.get(libelle)
             if ico == "dossiers":
@@ -441,8 +456,10 @@ def menu_lateral(context):
             actif_trouve |= actif
         if lignes:
             groupes.append({"titre": titre, "liens": lignes})
-    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if acces.get("outils") else [], "sites_visibles": bool(acces.get("outils")),
-            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test")}
+    sites = bool(acces.get("outils")) and not simple
+    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if sites else [], "sites_visibles": sites,
+            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test"), "mode_simple": simple,
+            "chemin": request.get_full_path() if request else ""}
 
 
 # --- Tableau de bord : chiffres clés ------------------------------------------------------------------------------
