@@ -9,8 +9,8 @@
 }
 /* zone de toucher plus large que le rond (téléphone) */
 .bouton-aide::after { content: ""; position: absolute; inset: -10px; }
-.bouton-aide:hover, .bouton-aide[aria-expanded="true"] { background: var(--primary, #2f6f73); border-color: var(--primary, #2f6f73); color: #fff; }
-.bouton-aide:focus-visible { outline: 2px solid var(--primary, #2f6f73); outline-offset: 2px; }
+.bouton-aide:hover, .bouton-aide[aria-expanded="true"] { background: var(--primary, #13293D); border-color: var(--primary, #13293D); color: #fff; }
+.bouton-aide:focus-visible { outline: 2px solid var(--primary, #13293D); outline-offset: 2px; }
 label.avec-aide { white-space: normal; }
 .aide-insecable { white-space: nowrap; }
 

@@ -576,8 +576,8 @@
     for (let k = 0; k <= 6; k++) { const p = xs[0] + (xs[xs.length - 1] - xs[0]) * k / 6; s += `<text x="${X(p)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="#6b7785">${Math.round(p / 1000)} k€</text>`; }
     const pts = xs.map((x, k) => [x, ys[k]]).filter((q) => q[1] !== null);
     const chemin = pts.map((q, k) => (k ? "L" : "M") + X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join("");
-    s += `<path d="${chemin} L${X(pts[pts.length - 1][0])},${Y(yMin)} L${X(pts[0][0])},${Y(yMin)}Z" fill="#2f6f73" opacity=".08"/>`;
-    s += `<path d="${chemin}" fill="none" stroke="#2f6f73" stroke-width="2.5"/>`;
+    s += `<path d="${chemin} L${X(pts[pts.length - 1][0])},${Y(yMin)} L${X(pts[0][0])},${Y(yMin)}Z" fill="#13293D" opacity=".08"/>`;
+    s += `<path d="${chemin}" fill="none" stroke="#13293D" stroke-width="2.5"/>`;
     s += `<line x1="${g}" x2="${W - dr}" y1="${Y(cible)}" y2="${Y(cible)}" stroke="#f2c14e" stroke-width="2" stroke-dasharray="6 5"/>`;
     if (d.prix_actuel >= xs[0] && d.prix_actuel <= xs[xs.length - 1]) {
       const yA = interpoler(xs, ys, d.prix_actuel);
