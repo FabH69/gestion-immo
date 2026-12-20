@@ -919,3 +919,33 @@ input.champ-heure { width: 9em; }
 .alerte-visale li a:not(.button) { color: inherit; }
 .alerte-visale-actions { display: flex; gap: 8px; align-items: center; }
 .alerte-visale-actions form { margin: 0; }
+
+/* ============================================================================================================
+   Couleurs Kozilou (décembre 2026) : mêmes couleurs que le site public kozilou.fr.
+   Encre #13293D, ambre #F0A23A (jamais en texte sur fond clair), fond crème #F6F4EF, titres en Manrope.
+   Seules les couleurs et les polices changent ; la mise en page reste la même.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --encre: #13293D; --encre-fonce: #0A1724; --ambre: #F0A23A; --ambre-texte: #A7651A; --creme: #FBFAF7; --craie: #F6F4EF; --ardoise: #5B6B78;
+  --primary: #13293D; --secondary: #0A1724; --accent: #F0A23A; --primary-fg: #fff;
+  --body-fg: #1C2B38; --body-bg: #ffffff; --body-quiet-color: #5B6B78; --body-loud-color: #13293D;
+  --link-fg: #1F4A6E; --link-hover-color: #13293D; --link-selected-fg: #13293D;
+  --breadcrumbs-fg: #5B6B78; --breadcrumbs-link-fg: #1F4A6E; --breadcrumbs-bg: #F6F4EF;
+  --hairline-color: #E9E5DC; --border-color: #DCD7CC; --darkened-bg: #F6F4EF; --selected-bg: #ECEFF3; --selected-row: #FDF3E1;
+  --button-bg: #13293D; --button-hover-bg: #0A1724; --default-button-bg: #13293D; --default-button-hover-bg: #0A1724;
+  --object-tools-bg: #ECEFF3; --object-tools-fg: #13293D; --object-tools-hover-bg: #13293D;
+  --lateral-bg: #13293D; --lateral-fg: #DCE3EA; --lateral-quiet: #8C9DAD;
+  --font-titre: "Manrope", "Inter", -apple-system, "Segoe UI", sans-serif;
+}
+#content h1, #content h2, .module h2, .module caption, .logo-lateral, #site-name { font-family: var(--font-titre); letter-spacing: -.02em; }
+#content h1 { font-weight: 800; }
+/* logo : maison sur carré ambre, texte encre */
+.logo-lateral .logo, #site-name .logo { background: var(--ambre); color: var(--encre); }
+.menu-pastille.douce, .onglets-page .compte { background: var(--ambre); color: var(--encre); }
+.menu-entree.actif { background: rgba(240, 162, 58, .16); }
+.menu-entree.actif .icone { color: var(--ambre); }
+#changelist table thead th { background: var(--creme); }
+.login #header { background: var(--encre); }
+.doc-bail .doc-titre { color: var(--encre); }
+.doc-type { background: #ECEFF3; color: var(--encre); }
+input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .45); border-color: var(--encre); }

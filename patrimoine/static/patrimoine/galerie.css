@@ -32,7 +32,7 @@
 .deplacer-bien { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; flex-direction: column; gap: 2px;
   opacity: 0; transition: opacity .12s ease; }
 .place-carte:hover .deplacer-bien, .deplacer-bien:focus-within { opacity: 1; }
-.deplacer-bien button { border: 1px solid var(--border-color); background: rgba(255, 255, 255, .92); color: #24585c; border-radius: 8px;
+.deplacer-bien button { border: 1px solid var(--border-color); background: rgba(255, 255, 255, .92); color: #13293D; border-radius: 8px;
   width: 26px; height: 22px; padding: 0; font-size: 1rem; line-height: 1; cursor: pointer; transform: rotate(90deg); }
 .deplacer-bien button:hover { border-color: var(--primary); }
 .place-carte:first-child .bien-avant, .place-carte:last-child .bien-apres { visibility: hidden; }
@@ -54,7 +54,7 @@ a.carte-bien:hover { text-decoration: none; transform: translateY(-2px); box-sha
   background: linear-gradient(135deg, var(--selected-bg), var(--darkened-bg)); }
 .photo-bien.sans-photo span { font-size: .8rem; color: var(--body-quiet-color); }
 .photo-bien .pill { position: absolute; top: 10px; }
-.photo-bien .pill.regime { left: 10px; background: rgba(255, 255, 255, .92); color: #24585c; }
+.photo-bien .pill.regime { left: 10px; background: rgba(255, 255, 255, .92); color: #13293D; }
 .photo-bien .pill.vendu { right: 44px; }  /* laisse la place aux flèches de déplacement */
 .corps-carte { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
 .corps-carte strong { font-size: 1rem; color: var(--body-loud-color); }
