@@ -38,6 +38,7 @@
   <tr><th colspan="4">Clés, badges et télécommandes remis</th></tr>
   <tr><td colspan="4">{{ edl.nb_cles|default:"–" }}</td></tr>
 </table>
+{% if photos_compteurs %}<div class="photos">{% for p in photos_compteurs %}<div class="photo"><img src="{{ p.donnees }}" alt=""><div class="legende"><strong>N° {{ p.numero }}</strong> · Compteur {{ p.libelle|lower }}<br>Reçue le {{ p.recue_le|date:"d/m/Y à H:i:s" }}{% if p.prise_le %}<br>Prise de vue (appareil) : {{ p.prise_le|date:"d/m/Y H:i" }}{% endif %}<br>SHA-256 {{ p.empreinte|slice:":16" }}…</div></div>{% endfor %}</div>{% endif %}
 
 {% if sortie %}<h2>Comparaison avec l'entrée</h2>
 {% if differences %}<div class="diff"><strong>{{ differences|length }} élément{{ differences|length|pluralize }} dont l'état s'est dégradé :</strong><ul>{% for e in differences %}<li>{{ e.piece }} – {{ e.nom }} : {{ e.get_etat_entree_display }} → {{ e.get_etat_display }}{% if e.commentaire %} ({{ e.commentaire }}){% endif %}</li>{% endfor %}</ul></div>{% elif entree %}<p>Aucun élément dont l'état s'est dégradé par rapport à l'entrée.</p>{% else %}<p class="petit">Pas d'état des lieux d'entrée détaillé dans l'application : pas de comparaison automatique.</p>{% endif %}{% endif %}

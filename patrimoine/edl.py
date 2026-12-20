@@ -98,8 +98,9 @@ def _date_prise_de_vue(image):
         return None
 
 
-def enregistrer_photo(element, fichier):
-    """Redresse et réduit la photo, la range hors du dossier public, et note l'heure de réception et l'empreinte du fichier gardé."""
+def enregistrer_photo(element, fichier, edl=None, compteur=""):
+    """Redresse et réduit la photo, la range hors du dossier public, et note l'heure de réception et l'empreinte du fichier gardé.
+    Photo d'un compteur : element=None, edl et compteur (« electricite », « eau_froide »…) donnés."""
     from PIL import Image, ImageOps
 
     image = Image.open(fichier)
@@ -109,15 +110,18 @@ def enregistrer_photo(element, fichier):
     tampon = io.BytesIO()
     image.save(tampon, "JPEG", quality=82, optimize=True)
     contenu = tampon.getvalue()
-    photo = PhotoEDL(edl=element.edl, element=element, prise_le=prise_le, empreinte=hashlib.sha256(contenu).hexdigest())
+    photo = PhotoEDL(edl=edl or element.edl, element=element, compteur=compteur, prise_le=prise_le,
+                     empreinte=hashlib.sha256(contenu).hexdigest())
     photo.image.save("photo.jpg", ContentFile(contenu), save=False)
     photo.save()
     return photo
 
 
 def contenu_signe(edl):
-    """Tout ce que la signature engage, sous une forme stable : l'empreinte est calculée dessus et peut être recalculée pour vérifier."""
-    return json.dumps({
+    """Tout ce que la signature engage, sous une forme stable : l'empreinte est calculée dessus et peut être recalculée pour vérifier.
+    Les notes « à faire avant la prochaine entrée » n'en font pas partie. Les photos des compteurs n'y entrent que s'il y en a,
+    pour que les états des lieux signés avant leur arrivée gardent la même empreinte."""
+    contenu = {
         "bail": edl.bail_id, "type": edl.type, "date": edl.date.isoformat() if edl.date else "",
         "compteurs": [edl.compteur_electricite, edl.compteur_gaz, edl.compteur_eau_froide, edl.compteur_eau_chaude],
         "cles": edl.nb_cles, "nouvelle_adresse": edl.nouvelle_adresse, "observations": edl.observations,
@@ -126,7 +130,69 @@ def contenu_signe(edl):
                      for e in edl.elements.prefetch_related("photos")],
         "signatures": [hashlib.sha256(edl.signature_bailleur.encode()).hexdigest(), hashlib.sha256(edl.signature_locataire.encode()).hexdigest()],
         "bailleur_signe_le": edl.bailleur_signe_le.isoformat() if edl.bailleur_signe_le else "",
-    }, ensure_ascii=False, sort_keys=True)
+    }
+    photos_compteurs = [[p.compteur, p.empreinte] for p in edl.photos.filter(element__isnull=True).order_by("recue_le", "pk")]
+    if photos_compteurs:
+        contenu["photos_compteurs"] = photos_compteurs
+    return json.dumps(contenu, ensure_ascii=False, sort_keys=True)
+
+
+COMPTEURS = [("electricite", "Électricité", "compteur_electricite"), ("gaz", "Gaz", "compteur_gaz"),
+             ("eau_froide", "Eau froide", "compteur_eau_froide"), ("eau_chaude", "Eau chaude", "compteur_eau_chaude")]
+
+
+def separer_hp_hc(index):
+    """« HP 12345 / HC 6789 » → ("12345", "6789", "") ; un index unique → ("", "", index)."""
+    import re
+
+    texte = (index or "").strip()
+    hp = re.search(r"\bHP\s*:?\s*([^/;,]+)", texte, re.I)
+    hc = re.search(r"\bHC\s*:?\s*([^/;,]+)", texte, re.I)
+    if not (hp or hc):
+        return "", "", texte
+    return (hp.group(1).strip() if hp else ""), (hc.group(1).strip() if hc else ""), ""
+
+
+def assembler_hp_hc(hp, hc, base):
+    """Heures pleines / creuses saisies : « HP … / HC … » (format du bail) ; sinon l'index unique."""
+    hp, hc = (hp or "").strip(), (hc or "").strip()
+    if hp or hc:
+        return " / ".join(x for x in (f"HP {hp}" if hp else "", f"HC {hc}" if hc else "") if x)
+    return (base or "").strip()
+
+
+def photos_compteurs(edl):
+    """{code compteur: [photos]} pour les compteurs."""
+    resultat = {code: [] for code, _, _ in COMPTEURS}
+    for p in edl.photos.filter(element__isnull=True).order_by("recue_le", "pk"):
+        resultat.setdefault(p.compteur, []).append(p)
+    return resultat
+
+
+TITRE_NOTES = "À faire avant la prochaine entrée"
+
+
+def enregistrer_notes(edl, texte):
+    """Notes libres « à faire avant la prochaine entrée » : une tâche dans « À faire » (rappel du bien, daté du jour) les reprend.
+    Vider les notes retire la tâche si elle n'a pas été faite."""
+    from .models import Rappel
+
+    texte = (texte or "").strip()[:5000]
+    edl.notes_prochaine_entree = texte
+    rappel = edl.rappel_notes
+    if texte:
+        titre = f"{TITRE_NOTES} – {edl.bail.lot}"[:200]
+        if rappel is None or rappel.fait:
+            rappel = Rappel(date=timezone.localdate(), categorie=Rappel.Categorie.TRAVAUX, bien=edl.bail.lot.bien)
+        rappel.titre, rappel.notes, rappel.actif = titre, texte, True
+        rappel.save()
+        edl.rappel_notes = rappel
+    elif rappel is not None:
+        if not rappel.fait:
+            rappel.delete()
+        edl.rappel_notes = None
+    edl.save(update_fields=["notes_prochaine_entree", "rappel_notes"])
+    return edl.rappel_notes
 
 
 def calculer_empreinte(edl):
