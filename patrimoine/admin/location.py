@@ -426,6 +426,12 @@ class BailForm(forms.ModelForm):
     confirmer_occupation = forms.BooleanField(
         label="Enregistrer quand même", required=False,
         help_text="Le logement est déjà loué sur ces dates : cochez pour confirmer.")
+    # électricité en heures pleines / creuses : deux cases, enregistrées dans l'index du bail sous la forme « HP … / HC … »
+    # (format repris par les états des lieux et par le Word du bail)
+    elec_hp_entree = forms.CharField(label="heures pleines (HP) à l'entrée", max_length=40, required=False)
+    elec_hp_sortie = forms.CharField(label="heures pleines (HP) à la sortie", max_length=40, required=False)
+    elec_hc_entree = forms.CharField(label="heures creuses (HC) à l'entrée", max_length=40, required=False)
+    elec_hc_sortie = forms.CharField(label="heures creuses (HC) à la sortie", max_length=40, required=False)
 
     class Meta:
         model = Bail
@@ -449,6 +455,15 @@ class BailForm(forms.ModelForm):
             champ.label_from_instance = lambda a: a.nom + {"nu": " (location nue)", "meuble": " (meublé)"}.get(a.types_bail, "") + (" 📎" if a.a_un_fichier else "")
             if not self.instance.pk and not self.initial.get("annexes"):
                 self.initial["annexes"] = [a.pk for a in DocumentAnnexe.objects.filter(actif=True, coche_par_defaut=True)]
+        from ..edl import separer_hp_hc
+
+        for moment in ("entree", "sortie"):
+            champ = f"index_elec_{moment}"
+            if champ in self.fields:
+                self.fields[champ].label = f"ou index unique à {'l’entrée' if moment == 'entree' else 'la sortie'}"
+                self.fields[champ].help_text = "Compteur sans heures creuses"
+                hp, hc, base = separer_hp_hc(self.initial.get(champ, ""))
+                self.initial.update({f"elec_hp_{moment}": hp, f"elec_hc_{moment}": hc, champ: base})
         if "depot_garantie" in self.fields:
             self.fields["depot_garantie"].help_text = ("Maximum légal : 1 mois de loyer hors charges en location nue, 2 mois en meublé, "
                                                        "aucun en bail mobilité, pas de plafond pour un garage loué seul. "
@@ -456,6 +471,12 @@ class BailForm(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
+        from ..edl import assembler_hp_hc
+
+        for moment in ("entree", "sortie"):
+            champ = f"index_elec_{moment}"
+            if champ in self.fields:
+                donnees[champ] = assembler_hp_hc(donnees.get(f"elec_hp_{moment}"), donnees.get(f"elec_hc_{moment}"), donnees.get(champ))[:50]
         r_montant, r_debut, r_fin = donnees.get("reduction_montant"), donnees.get("reduction_debut"), donnees.get("reduction_fin")
         if r_montant and not r_debut:
             self.add_error("reduction_debut", "Indiquez à partir de quand la réduction s'applique.")
@@ -877,8 +898,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
                                                  "commence ou finit en cours de mois). Les loyers non encore réglés sont recalculés à l'enregistrement."}),
         ("Garantie", {"fields": [("type_garantie", "detail_garantie")], "description": "Les garants se saisissent en bas de page."}),
-        ("Relevés des compteurs", {"fields": [("pdl_electricite", "index_elec_entree", "index_elec_sortie"),
-                                              ("heures_creuses", "plages_heures_creuses"),
+        ("Relevés des compteurs", {"fields": [("pdl_electricite", "elec_hp_entree", "elec_hp_sortie"),
+                                              ("heures_creuses", "elec_hc_entree", "elec_hc_sortie"),
+                                              ("plages_heures_creuses", "index_elec_entree", "index_elec_sortie"),
                                               ("pce_gaz", "index_gaz_entree", "index_gaz_sortie"),
                                               ("compteur_eau", "index_eau_froide_entree", "index_eau_froide_sortie"),
                                               ("compteur_eau_chaude", "index_eau_chaude_entree", "index_eau_chaude_sortie")],
