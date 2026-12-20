@@ -509,6 +509,13 @@ class EtatDesLieux(models.Model):
     repris_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, editable=False, related_name="+",
                                   verbose_name="repris de l'état des lieux",
                                   help_text="Entrée préparée à partir de l'état des lieux de sortie du locataire précédent")
+    # hors document signé : notes de travail pour préparer la prochaine entrée (une tâche « À faire » les reprend)
+    notes_prochaine_entree = models.TextField(
+        "à faire avant la prochaine entrée", blank=True,
+        help_text="Notes libres, absentes du document signé : elles créent une tâche dans « À faire » sur l'accueil.")
+    rappel_notes = models.ForeignKey("patrimoine.Rappel", null=True, blank=True, on_delete=models.SET_NULL, editable=False, related_name="+")
+    envoye_le = models.DateTimeField("envoyé au locataire le", null=True, blank=True, editable=False)
+    envoye_a = models.CharField("envoyé à", max_length=300, blank=True, editable=False)
 
     class Meta:
         verbose_name = "état des lieux"
@@ -603,10 +610,18 @@ class ElementEDL(models.Model):
 
 
 class PhotoEDL(models.Model):
-    """Photo prise pendant l'état des lieux : heure de réception par le serveur, date de prise de vue (si l'appareil la donne) et empreinte du fichier."""
+    """Photo prise pendant l'état des lieux : heure de réception par le serveur, date de prise de vue (si l'appareil la donne) et empreinte du fichier.
+    Rattachée à un élément d'une pièce, ou à un compteur (électricité, gaz, eau) pour la photo de l'index."""
+
+    class Compteur(models.TextChoices):
+        ELECTRICITE = "electricite", "Électricité"
+        GAZ = "gaz", "Gaz"
+        EAU_FROIDE = "eau_froide", "Eau froide"
+        EAU_CHAUDE = "eau_chaude", "Eau chaude"
 
     edl = models.ForeignKey(EtatDesLieux, on_delete=models.CASCADE, related_name="photos")
-    element = models.ForeignKey(ElementEDL, on_delete=models.CASCADE, related_name="photos")
+    element = models.ForeignKey(ElementEDL, on_delete=models.CASCADE, null=True, blank=True, related_name="photos")
+    compteur = models.CharField(max_length=12, choices=Compteur.choices, blank=True)
     image = models.ImageField(upload_to=_chemin_photo_edl, storage=stockage_prive)
     recue_le = models.DateTimeField("reçue par le serveur le", auto_now_add=True)
     prise_le = models.DateTimeField("prise de vue (appareil)", null=True, blank=True)
@@ -620,7 +635,8 @@ class PhotoEDL(models.Model):
         ordering = ["recue_le", "pk"]
 
     def __str__(self):
-        return f"Photo {self.element} – {self.recue_le:%d/%m/%Y %H:%M}"
+        objet = self.element or f"Compteur {self.get_compteur_display().lower()}"
+        return f"Photo {objet} – {self.recue_le:%d/%m/%Y %H:%M}"
 
 
 class RevisionLoyer(models.Model):

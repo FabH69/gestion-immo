@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from .. import modele_edl
 from ..documents import INVENTAIRE_MEUBLE, duree_texte
-from ..models import Bail, EtatDesLieux, Garant, MouvementDepot
+from ..models import Bail, EtatDesLieux, Garant, MouvementDepot, PhotoEDL
 from .communs import _contexte_bail, _pdf, _reponse_docx
 
 
@@ -48,6 +48,14 @@ def _rendu_edl_detaille(bail, edl):
     contexte = _contexte_bail(bail)
     liste = logique.pieces(edl)
     numero = 0
+    photos_compteurs = []
+    if edl.pk:
+        libelles = dict(PhotoEDL.Compteur.choices)
+        for code, photos in logique.photos_compteurs(edl).items():
+            for p in photos:
+                numero += 1
+                p.numero, p.donnees, p.libelle = numero, _photo_pour_pdf(p), libelles.get(code, code)
+                photos_compteurs.append(p)
     for _, elements in liste:
         for e in elements:
             e.liste_photos = list(e.photos.all())
@@ -55,7 +63,7 @@ def _rendu_edl_detaille(bail, edl):
                 numero += 1
                 p.numero, p.donnees = numero, _photo_pour_pdf(p)
     sortie = edl.type == EtatDesLieux.Type.SORTIE
-    contexte.update(edl=edl, pieces=liste, sortie=sortie, entree=edl.edl_entree() if sortie else None, nb_photos=numero,
+    contexte.update(edl=edl, pieces=liste, sortie=sortie, photos_compteurs=photos_compteurs, entree=edl.edl_entree() if sortie else None, nb_photos=numero,
                     differences=logique.differences(edl) if sortie else [])
     return _pdf(render_to_string("patrimoine/etat_des_lieux_detaille.html", contexte), f"etat des lieux {edl.get_type_display()} {bail.lot} {edl.date}")
 
