@@ -96,11 +96,14 @@ def niveaux(user):
 
 
 def contexte(request):
-    """`droits` dans les gabarits : {code: niveau} ; `droits.admin` vrai pour un administrateur."""
+    """`droits` dans les gabarits : {code: niveau} ; `droits.admin` vrai pour un administrateur ;
+    `droits.mode_simple` vrai quand l'utilisateur a choisi le mode simplifié (écrans experts masqués)."""
+    from . import mode_simple
+
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
-    return {"droits": {**niveaux(user), "admin": user.is_superuser}}
+    return {"droits": {**niveaux(user), "admin": user.is_superuser, "mode_simple": mode_simple.actif(user)}}
 
 
 def appliquer(user, choix):

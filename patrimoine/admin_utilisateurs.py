@@ -20,6 +20,10 @@ class _AvecDroits(forms.Form):
     """Un choix de niveau par module (champs déclarés plus bas), prérempli d'après les permissions actuelles."""
 
     def ajouter_droits(self):
+        from . import mode_simple
+
+        if self.instance and self.instance.pk:
+            self.fields["mode_simplifie"].initial = mode_simple.actif(self.instance)
         if self.instance and self.instance.pk and not self.instance.is_superuser:
             for code, niveau in droits.niveaux(self.instance).items():
                 self.fields[f"droit_{code}"].initial = niveau
@@ -30,6 +34,10 @@ class _AvecDroits(forms.Form):
 
 for _code, _libelle, *_ in droits.MODULES:
     _AvecDroits.base_fields[f"droit_{_code}"] = _AvecDroits.declared_fields[f"droit_{_code}"] = _champ_droit(_libelle)
+_AvecDroits.base_fields["mode_simplifie"] = _AvecDroits.declared_fields["mode_simplifie"] = forms.BooleanField(
+    label="Mode simplifié", required=False,
+    help_text="Masque les écrans experts (LMNP, société, courte durée, clôture, outils d'analyse). "
+              "L'utilisateur peut revenir au mode complet en bas du menu.")
 
 
 class UtilisateurCreationForm(_AvecDroits, UserCreationForm):
@@ -61,13 +69,13 @@ class UtilisateurAdmin(UserAdmin):
     fieldsets = [
         (None, {"fields": ["username", "password"]}),
         ("Identité", {"fields": ["first_name", "last_name", "email"]}),
-        ("Accès", {"fields": ["is_active", "is_superuser", "last_login"]}),
+        ("Accès", {"fields": ["is_active", "is_superuser", "mode_simplifie", "last_login"]}),
         ("Droits par module", {"fields": CHAMPS_DROITS, "description": TEXTE_DROITS, "classes": ["droits-modules"]}),
     ]
     add_fieldsets = [
         (None, {"fields": ["username", "password1", "password2"]}),
         ("Identité", {"fields": ["first_name", "last_name", "email"]}),
-        ("Accès", {"fields": ["is_superuser"]}),
+        ("Accès", {"fields": ["is_superuser", "mode_simplifie"]}),
         ("Droits par module", {"fields": CHAMPS_DROITS, "description": TEXTE_DROITS, "classes": ["droits-modules"]}),
     ]
     readonly_fields = ["last_login"]
@@ -104,6 +112,10 @@ class UtilisateurAdmin(UserAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         droits.appliquer(form.instance, {} if form.instance.is_superuser else form.choix_droits())
+        from . import mode_simple
+
+        if "mode_simplifie" in form.cleaned_data:
+            mode_simple.regler(form.instance, form.cleaned_data["mode_simplifie"])
 
     def response_add(self, request, obj, post_url_continue=None):
         # pas de passage obligé par la fiche après création : retour à la liste

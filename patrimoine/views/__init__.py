@@ -72,6 +72,7 @@ from .outils import (  # noqa: F401
     agenda_flux,
     enregistrer_note,
     personnaliser_accueil,
+    basculer_mode_simple,
     fichier_prive,
     ne_plus_rappeler,
     ne_pas_reviser,
