@@ -48,7 +48,7 @@ class BlocTresorerieTests(Base):
         self.assertNotIn("Total des comptes", html)
 
     def test_a_jour_sans_ligne(self):
-        self.assertIn("Toutes les lignes du relevé sont saisies", self.accueil())
+        self.assertIn("Trésorerie à jour", self.accueil())  # rien à signaler : une ligne verte
 
     def test_solde_negatif_et_passage_sous_zero(self):
         OperationPrevue.objects.create(compte=self.compte, libelle="Taxe foncière", montant=D("5000"),
@@ -75,7 +75,7 @@ class BlocTresorerieTests(Base):
                 b["donnees"] = ["lignes"]
         accueil.enregistrer(u, reglages)
         html = self.accueil()
-        self.assertIn("Toutes les lignes du relevé sont saisies", html)
+        self.assertIn("Trésorerie à jour", html)
         self.assertNotIn("Compte à terme", html)
 
 

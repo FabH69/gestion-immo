@@ -1,0 +1,21 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres</div>{% endblock %}
+{% block content_title %}<div class="entete-page-parametres"><h1>Paramètres</h1><p class="sous-titre">Tout ce qui se règle une fois, rangé par thème.</p></div>{% endblock %}
+{% block content %}
+<div id="content-main" class="page-parametres">
+  <div class="cartes-parametres">
+    {% for c in cartes %}<section class="carte-parametre" id="carte-{{ c.code }}">
+      <div class="cp-entete"><span class="cp-icone">{% icone c.icone 20 %}</span><div><h2>{{ c.titre }}</h2><p>{{ c.phrase }}</p></div></div>
+      {% for l in c.liens %}<a class="cp-lien" href="{{ l.url }}">{{ l.libelle }}{% if l.pastille %}<span class="pill {{ l.pastille.1 }}">{{ l.pastille.0 }}</span>{% endif %}</a>{% endfor %}
+      {% if c.code == "compte" %}<form method="post" action="{% url 'basculer_mode_simple' %}" class="cp-mode">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <span>Affichage : <b>{% if mode_simple %}mode simplifié{% else %}mode complet{% endif %}</b></span>
+        <button type="submit" class="bouton-discret">{% if mode_simple %}Passer au mode complet{% else %}Passer au mode simplifié{% endif %}</button></form>{% endif %}
+    </section>{% endfor %}
+  </div>
+  {% if avance %}<details class="carte-avance">
+    <summary>Avancé <span>· {% for l in avance.liens %}{{ l.libelle|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}</span></summary>
+    <div class="cp-avance-liens">{% for l in avance.liens %}<a class="cp-lien" href="{{ l.url }}">{{ l.libelle }}{% if l.pastille %}<span class="pill {{ l.pastille.1 }}">{{ l.pastille.0 }}</span>{% endif %}</a>{% endfor %}</div>
+  </details>{% endif %}
+</div>
+{% endblock %}

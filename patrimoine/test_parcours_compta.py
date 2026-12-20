@@ -492,7 +492,7 @@ class Lot5Tests(Base):
 
     def test_menu_en_cinq_entrees(self):
         page = self.client.get("/comptabilite/").content.decode()
-        for libelle in ("À traiter", "Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
+        for libelle in ("À traiter", "Mes dossiers", "Factures", "Banque et trésorerie", "Réglages fiscaux"):
             self.assertIn(libelle, page)
         self.assertIn("/comptabilite/banque/", page)
         self.assertIn("Revue des comptes", page)  # rangée sous Mes dossiers

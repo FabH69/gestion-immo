@@ -6,7 +6,7 @@
     <h1>Bonjour {% firstof user.first_name user.get_username|capfirst %}</h1>
     <p class="sous-titre">{% now "l j F Y" %}</p>
   </div>
-  <a class="lien-personnaliser" href="{% url 'personnaliser_accueil' %}" title="Choisir, ranger et masquer les blocs de l'accueil">{% icone "reglages" 16 %} Personnaliser l'accueil</a>
+  <a class="button bouton-secondaire bouton-icone lien-personnaliser" href="{% url 'personnaliser_accueil' %}" title="Personnaliser l'accueil : choisir, ranger et masquer les blocs, les actions rapides et les chiffres" aria-label="Personnaliser l'accueil">{% icone "reglages" 18 %}</a>
 </div>
 {% endblock %}
 {% block content %}

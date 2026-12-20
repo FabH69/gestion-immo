@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Aide</div>{% endblock %}
+{% block content_title %}<div class="entete-page-parametres"><h1>Aide</h1><p class="sous-titre">Ce que vous trouverez dans chaque rubrique du menu. Les « ? » du menu et des formulaires expliquent le reste.</p></div>{% endblock %}
+{% block content %}
+<div id="content-main" class="page-parametres">
+  <div class="cartes-parametres">
+    {% for r in rubriques %}<section class="carte-parametre">
+      <div class="cp-entete"><span class="cp-icone">{{ r.icone }}</span><div><h2><a href="{{ r.url }}">{{ r.libelle }}</a></h2><p>{{ r.texte }}</p></div></div>
+      {% if r.sous %}<p class="cp-sous">{% for s in r.sous %}<a href="{{ s.url }}">{{ s.libelle }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    </section>{% endfor %}
+  </div>
+  {% if sites %}<section class="carte-parametre" style="margin-top:18px">
+    <div class="cp-entete"><div><h2>Sites utiles</h2><p>Vos liens externes, à gérer dans <a href="{% url 'admin:patrimoine_siteutile_changelist' %}">Paramètres › Sites utiles</a>.</p></div></div>
+    {% for s in sites %}<a class="cp-lien" href="{{ s.url }}" target="_blank" rel="noopener">{{ s.nom }} ↗</a>{% endfor %}
+  </section>{% endif %}
+</div>
+{% endblock %}
