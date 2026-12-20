@@ -246,7 +246,7 @@ def _menu():
 
     a = lambda nom: r(f"admin:patrimoine_{nom}_changelist")
     lcd = [r("lcd_accueil"), r("lcd_calendrier"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd"), a("facturesejour"),
-           r("comparatif_lcd")]
+           r("comparatif_lcd"), r("lcd_versements")]
     biens = ("biens", "Biens", a("bien"), [a("bien"), a("lot"), a("proprietaire"), a("syndic")] + lcd, [
         ("Biens et lots", a("bien"), "biens"), ("Propriétaires", a("proprietaire"), "biens"), ("Lots", a("lot"), "biens"),
         ("Syndics", a("syndic"), "biens"),

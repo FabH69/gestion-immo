@@ -104,3 +104,34 @@ def facture_sejour_pdf(request, pk):
     contexte = {"f": f, "lignes": lignes, "total": total, "total_lettres": euros_en_lettres(total), "siren_loueur": siren,
                 "pied": pied, "logo": factures_sejour.logo_data_uri(f.plateforme), "reglement_html": reglement_html}
     return _pdf(render_to_string("patrimoine/facture_sejour_pdf.html", contexte), f"Facture {f.numero} {f.client_nom}")
+
+
+@staff_member_required
+def lcd_versements(request):
+    """Courte durée › Récap des versements par mois de versement (pour le comptable) : écran imprimable et CSV."""
+    from django.http import HttpResponse
+
+    from .. import lcd_versements as lv
+
+    lots = Lot.objects.select_related("bien").order_by("bien__nom", "designation")
+    lots_lcd = [l for l in lots if l.exploitation == "courte" or l.reservations_lcd.exists()]
+    choisi = request.GET.get("lot", "")
+    lot = next((l for l in lots_lcd if str(l.pk) == choisi), lots_lcd[0] if lots_lcd else None)
+    aujourdhui = timezone.localdate()
+    a, m = request.GET.get("annee", ""), request.GET.get("mois", "")
+    annee = int(a) if a.isdigit() and aujourdhui.year - 15 <= int(a) <= aujourdhui.year + 1 else aujourdhui.year
+    mois = int(m) if m.isdigit() and 1 <= int(m) <= 12 else None
+    if lot and request.GET.get("format") == "csv":
+        reponse = HttpResponse(content_type="text/csv; charset=utf-8")
+        nom = f"versements-{lot.bien.nom}-{lot.designation}-{annee}{f'-{mois:02d}' if mois else ''}".replace(" ", "-")
+        reponse["Content-Disposition"] = f'attachment; filename="{nom}.csv"'
+        reponse.write("\ufeff")  # Excel reconnaît l'UTF-8
+        csv.writer(reponse, delimiter=";").writerows(lv.lignes_csv(lot, annee, mois))
+        return reponse
+    contexte = {**admin.site.each_context(request), "title": "Récap des versements courte durée", "lots": lots_lcd, "lot": lot,
+                "annee": annee, "mois": mois, "annees": range(aujourdhui.year - 3, aujourdhui.year + 1),
+                "noms_mois": list(enumerate(lv.MOIS, 1))}
+    if lot:
+        r = lv.versements(lot, annee, mois)
+        contexte.update(mois_liste=r["mois"], non_versees=r["non_versees"], totaux=r["totaux"])
+    return render(request, "patrimoine/lcd_versements.html", contexte)
