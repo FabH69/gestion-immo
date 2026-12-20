@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from ..models import DocumentAnnexe, ModeleDocument, ParametresMail, SiteUtile, Rappel
+from ..models import DocumentAnnexe, EnvoiAutomatique, ModeleDocument, ParametresMail, SiteUtile, Rappel
 
 
 @admin.register(SiteUtile)
@@ -192,6 +192,27 @@ class ParametresMailAdmin(admin.ModelAdmin):
         return format_html('<button type="submit" class="button" formaction="{}" formnovalidate>M\'envoyer un mail de test</button>',
                            reverse("tester_mail"))
 
+
+
+@admin.register(EnvoiAutomatique)
+class EnvoiAutomatiqueAdmin(admin.ModelAdmin):
+    """Historique des envois automatiques (Paramètres › Envois automatiques › Tout l'historique) : lecture seule."""
+    list_display = ["date_envoi", "type", "objet", "destinataires", "bail", "statut"]
+    list_filter = ["statut", "type"]
+    search_fields = ["objet", "destinataires", "bail__lot__designation", "bail__lot__bien__nom"]
+    fields = ["type", "statut", "bail", "echeance", "destinataires", "objet", "texte", "cree_le", "envoye_le"]
+    readonly_fields = fields
+    list_select_related = ["bail__lot__bien"]
+
+    @admin.display(description="date", ordering="cree_le")
+    def date_envoi(self, obj):
+        return f"{(obj.envoye_le or obj.cree_le):%d/%m/%Y}"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 class ModeleArchiveFilter(admin.SimpleListFilter):
     """Modèles « Actifs » par défaut ; les anciennes versions (décochées « actif ») vont dans « Archivés »."""

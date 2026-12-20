@@ -14,7 +14,7 @@ CARTES = [
         ("Documents annexes", "admin:patrimoine_documentannexe_changelist", "outils"),
         ("Modèles d'annonces", "admin:patrimoine_modeleannonce_changelist", "outils")]),
     ("envois", "Envois et automatisations", "Ce que l'appli envoie ou prépare pour vous.", "mail", [
-        ("Mails (Gmail)", "admin:patrimoine_parametresmail_changelist", ADMIN),
+        ("Envois automatiques", "envois_automatiques", ADMIN),
         ("Tâches entrée / sortie", "admin:patrimoine_tachepardefaut_changelist", ADMIN),
         ("Sites utiles", "admin:patrimoine_siteutile_changelist", "outils")]),
     ("donnees", "Mes données", "Importer et sauvegarder.", "donnees", [
@@ -68,10 +68,14 @@ def _pastille(libelle, user):
     if libelle == "Modèles location":
         n = sum(len(m["inconnus"]) for m in etat_modeles())
         return (f"{n} champ{'s' if n > 1 else ''} à vérifier", "orange") if n else None
-    if libelle == "Mails (Gmail)":
+    if libelle == "Envois automatiques":
+        from patrimoine import envois_auto
         from patrimoine.models import ParametresMail
 
-        return ("connecté", "ok") if ParametresMail.objects.exists() else ("à régler", "gris")
+        if not ParametresMail.objects.exists():
+            return ("Gmail à connecter", "gris")
+        n = envois_auto.a_valider().count()
+        return (f"{n} à valider", "orange") if n else None
     if libelle == "Sauvegardes":
         from datetime import datetime
 

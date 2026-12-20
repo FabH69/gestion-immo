@@ -528,7 +528,7 @@ AIDE_RUBRIQUES = {
     "Argent": "Loyers (encaisser, relancer, réviser), dépôts de garantie, banque et trésorerie, prêts.",
     "Compta": "Ce qui reste à classer, vos dossiers et déclarations (2044, 2072, LMNP…), vos factures.",
     "Investir": "Simulations d'achat et calcul de la plus-value à la revente.",
-    "Paramètres": "Ce qui se règle une fois : votre compte, vos modèles de documents, les mails, l'import et les sauvegardes.",
+    "Paramètres": "Ce qui se règle une fois : votre compte, vos modèles de documents, les envois automatiques (quittances, relances…), l'import et les sauvegardes.",
 }
 
 

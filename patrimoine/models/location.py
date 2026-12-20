@@ -91,6 +91,11 @@ class Bail(models.Model):
     date_derniere_revision = models.DateField("dernière révision", null=True, blank=True)
     date_attestation_assurance = models.DateField("dernière attestation d'assurance reçue", null=True, blank=True)
     rappel_assurance = models.BooleanField("rappel annuel de l'attestation d'assurance", default=True)
+    envois_auto = models.CharField(
+        "envois automatiques", max_length=15, blank=True, default="", choices=[
+            ("", "Comme dans Paramètres"), ("sans_quittance", "Pas de quittance automatique"),
+            ("sans_relance", "Pas de relance automatique"), ("aucun", "Aucun envoi automatique")],
+        help_text="Paramètres › Envois automatiques s'applique à tous les baux ; choisissez ici une exception pour ce bail.")
     rappel_revision = models.BooleanField(
         "rappel de la révision annuelle", default=True,
         help_text="Décoché : la révision de ce bail n'apparaît plus dans « À faire » (révision volontairement non appliquée).")

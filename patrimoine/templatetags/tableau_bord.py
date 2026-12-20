@@ -575,6 +575,7 @@ TYPES_A_FAIRE = {
     "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
     "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
+    "Envoi": ("envoi automatique à valider", "envois automatiques à valider", "Valider"),
 }
 
 
@@ -617,6 +618,8 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("relances_impayes")
             # le locataire a peut-être payé : « Encaisser » ouvre le formulaire prérempli (un loyer) ou la liste à encaisser
             encaisser = liste[0].get("encaisser") if n == 1 else reverse("admin:patrimoine_echeance_changelist") + "?retard=oui"
+        elif categorie == "Envoi":
+            url = reverse("envois_a_valider")
         elif n == 1:
             url, bouton = liste[0]["url"], bouton if categorie in TYPES_A_FAIRE else "Ouvrir"
         else:

@@ -1880,7 +1880,7 @@ class MenusNovembreTests(TestCase):
         self.assertNotIn("Articles du blog", menu)
         page = self.client.get("/reglages/").content.decode()
         for lien in ("Mon compte", "Mes documents", "Envois et automatisations", "Mes données", "Modèles location", "Import Excel",
-                     "Sauvegardes", "Mails (Gmail)", "Utilisateurs et droits", "Sites utiles"):
+                     "Sauvegardes", "Envois automatiques", "Utilisateurs et droits", "Sites utiles"):
             self.assertIn(lien, page)
         avance = page.split('class="carte-avance"')[1]
         for lien in ("Liste des champs", "Toutes les tables", "Contrôles", "Balles", "Articles du blog"):
@@ -2772,7 +2772,7 @@ class DroitsTests(TestCase):
         self.assertIn("<span>Paramètres</span>", r.content.decode())
         parametres = self.client.get("/reglages/").content.decode().split('id="content-main"')[1]
         self.assertIn("Import Excel", parametres)  # l'import Excel suit le droit « Biens »
-        for reserve in ("Sauvegardes", "Mails (Gmail)", "Utilisateurs", "Modèles location", "Balles"):
+        for reserve in ("Sauvegardes", "Envois automatiques", "Utilisateurs", "Modèles location", "Balles"):
             self.assertNotIn(reserve, parametres)
 
     def test_menu_parametres_vide_masque(self):

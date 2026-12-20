@@ -24,11 +24,12 @@ MODULES = [
                                                           "patrimoine.comptebancaire", "patrimoine.importreleve", "patrimoine.lignereleve",
                                                           "patrimoine.reglerapprochement", "patrimoine.agencegestion",
                                                           "patrimoine.recapagence", "patrimoine.lignerecapagence",
-                                                          "patrimoine.chargerecapagence", "patrimoine.operationprevue"],
+                                                          "patrimoine.chargerecapagence", "patrimoine.operationprevue", "patrimoine.envoiautomatique"],
      ["document_echeance", "envoyer_quittance", "preparer_mail_quittance", "recu_depot_mouvement", "recu_depot_bail",
       "document_recu_depot", "revision_loyer", "lettre_revision", "admin:patrimoine_echeance_generer",
       "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "relances_impayes", "lettre_relance", "solder_impayes", "loyer_non_recouvrable", "preparer_mail_relance", "depot_bail",
-      "encaisser_mois", "releve_banque", "recap_agence", "modes_comptes", "synchro_compte", "retour_banque", "tresorerie_prevision"],
+      "encaisser_mois", "releve_banque", "recap_agence", "modes_comptes", "synchro_compte", "retour_banque", "tresorerie_prevision",
+      "envois_a_valider"],
      ["revision_loyer", "admin:patrimoine_echeance_generer", "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "lettre_relance",
       "solder_impayes", "preparer_mail_relance", "depot_bail", "retour_banque"]),
     ("relocation", "Location (candidatures, annonces)", ["patrimoine.candidature", "patrimoine.garantcandidature",
@@ -67,7 +68,7 @@ MODULES = [
     ("balles", "Balles", ["commandes.joueur", "commandes.article", "commandes.commande", "commandes.ligne"], [], []),
 ]
 LIBELLES = {code: libelle for code, libelle, *_ in MODULES}
-RESERVE_ADMIN = {"connexion_bancaire", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
+RESERVE_ADMIN = {"envois_automatiques", "connexion_bancaire", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
 # pièces privées : le dossier dit à quel module elles appartiennent
 DOSSIERS_PRIVES = {"factures/": ["compta"], "devis-travaux/": ["investissement"], "photos-dossier/": ["investissement"], "modeles-word/": ["outils"], "modeles-annonces/": ["outils"],
                    "pieces-identite/": ["locataires", "baux", "relocation"], "etats-des-lieux/": ["baux"]}
