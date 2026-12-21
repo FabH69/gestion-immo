@@ -211,7 +211,7 @@ class EnvoisAutoTests(TestCase):
 
     def test_page_reglages(self):
         self.client.force_login(User.objects.create_superuser("admin", "a@a.fr", "x"))
-        self.assertContains(self.client.get("/reglages/"), "Envois automatiques")
+        self.assertContains(self.client.get("/admin/"), "Envois automatiques")  # menu Paramètres
         r = self.client.get("/reglages/envois/")
         self.assertContains(r, "Quittance de loyer")
         self.assertContains(r, "Envoyer seul")
