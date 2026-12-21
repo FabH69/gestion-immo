@@ -779,7 +779,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             _signaler_chevauchement(request, form.instance)
     onglets = [
         ("general", "Général", [None, "Clauses particulières", "Envois automatiques"], []),
-        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
+        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Locataire société", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
         ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
@@ -803,6 +803,13 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = super().get_fieldsets(request, obj)
+        if obj is not None and obj.pk and any(l.est_societe for l in obj.locataires.all()):
+            # locataire société (Code civil) : occupant logé et délais de congé écrits dans le bail société
+            fieldsets = [("Locataire société" if t == "Préavis (garage / parking)" else t, {**o, "classes": [c for c in o.get("classes", []) if c != "bail-garage"] + ["bail-societe"],
+                              "fields": ["occupant", *o["fields"]],
+                              "description": "Locataire société : le bail relève du Code civil (pas de la loi de 1989). Indiquez la personne "
+                                             "logée et les délais de congé de chaque partie, écrits dans le modèle « Bail d'habitation à une société »."})
+                         if t == "Préavis (garage / parking)" else (t, o) for t, o in fieldsets]
         if obj is not None:
             return [(t, {**o, "description": "Les garants se saisissent dans l'onglet « Garants et documents »."} if t == "Garantie" else o)
                     for t, o in fieldsets]

@@ -157,3 +157,55 @@ class LocataireSocieteTests(TestCase):
                          ("DUPONT CONSEIL", True, "123456789", "5 place Bellecour, 69002 Lyon", ""))
         self.assertEqual(loc.representant, "Jean DUPONT, gérant")
         self.assertEqual(loc.garants.count(), 1)
+
+
+class BailSocieteTests(TestCase):
+    """Bail d'habitation à une société : modèle Word du Code civil proposé à la place des baux nu / meublé."""
+
+    def setUp(self):
+        proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        bien = Bien.objects.create(proprietaire=proprio, nom="Immeuble", adresse="1 rue", code_postal="69000", ville="Lyon")
+        self.lot = Lot.objects.create(bien=bien, designation="T2")
+        self.bail = Bail.objects.create(lot=self.lot, type=Bail.Type.MEUBLE, date_debut=date(2027, 1, 1), loyer_hc=800, charges=50,
+                                        depot_garantie=1600, occupant="Paul MARTIN", preavis_bailleur_mois=3, preavis_locataire_mois=1)
+
+    def test_modele_propose_selon_le_locataire(self):
+        from .models import ModeleDocument
+
+        societe_ = ModeleDocument(type="bail_societe")
+        meuble = ModeleDocument(type="bail_meuble")
+        self.bail.locataires.add(Locataire.objects.create(nom="Martin"))
+        self.assertEqual((societe_.convient(self.bail), meuble.convient(self.bail)), (False, True))
+        self.bail.locataires.set([societe()])
+        self.assertEqual((societe_.convient(self.bail), meuble.convient(self.bail)), (True, False))
+        self.bail.type = Bail.Type.PARKING
+        self.assertFalse(societe_.convient(self.bail))
+
+    def test_word_rempli(self):
+        import io
+        import re
+        import zipfile
+
+        from .word import remplir_docx
+
+        self.bail.locataires.add(societe())
+        xml = zipfile.ZipFile(io.BytesIO(remplir_docx("bail_societe.docx", valeurs(self.bail)))).read("word/document.xml").decode()
+        t = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", xml))
+        self.assertNotIn("{", t)
+        self.assertIn("CONTRAT DE LOCATION D'UN LOGEMENT À UNE SOCIÉTÉ", t)
+        self.assertIn("la société DUPONT CONSEIL, SARL", t)
+        self.assertIn("Occupant désigné à la signature du présent contrat : Paul MARTIN.", t)
+        self.assertIn("à tout moment, moyennant un mois de préavis", t)
+        self.assertIn("moyennant trois mois de préavis avant ce terme", t)
+        self.assertIn("inventaire annexé", t)  # meublé
+        self.assertIn("5 place Bellecour, 69002 Lyon", t)
+
+    def test_fiche_bail_bloc_locataire_societe(self):
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        self.bail.locataires.add(Locataire.objects.create(nom="Martin"))
+        page = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
+        self.assertNotIn('name="occupant"', page)
+        self.bail.locataires.set([societe()])
+        page = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
+        self.assertIn('name="occupant"', page)
+        self.assertIn("Locataire société", page)

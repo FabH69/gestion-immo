@@ -160,13 +160,16 @@ class Bail(models.Model):
     depot_mois = models.PositiveSmallIntegerField(
         "dépôt de garantie en mois de loyer", null=True, blank=True,
         help_text="Rempli : le dépôt est calculé tout seul (nombre de mois × loyer hors charges à la signature).")
-    # garage ou parking loué seul (Code civil, durée indéterminée) : délais de congé de chaque partie
+    occupant = models.CharField(
+        "occupant du logement", max_length=200, blank=True,
+        help_text="Locataire société : nom et prénom de la personne logée (salarié, dirigeant). Écrit dans le bail société {Occupant}.")
+    # garage ou parking loué seul (Code civil, durée indéterminée), ou locataire société : délais de congé de chaque partie
     preavis_bailleur_mois = models.PositiveSmallIntegerField(
         "préavis du bailleur (mois)", default=1, null=True, blank=True,
-        help_text="Délai à respecter quand le bailleur donne congé. Écrit dans le bail de garage.")
+        help_text="Délai à respecter quand le bailleur donne congé. Écrit dans le bail de garage et dans le bail société.")
     preavis_locataire_mois = models.PositiveSmallIntegerField(
         "préavis du locataire (mois)", default=2, null=True, blank=True,
-        help_text="Délai à respecter quand le locataire donne congé. Écrit dans le bail de garage.")
+        help_text="Délai à respecter quand le locataire donne congé. Écrit dans le bail de garage et dans le bail société.")
     type_garantie = models.CharField("type de garantie", max_length=10, blank=True, choices=TYPES_GARANTIE)
     detail_garantie = models.CharField(
         "précisions sur la garantie", max_length=200, blank=True,
