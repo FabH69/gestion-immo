@@ -20,7 +20,7 @@ echo "1/8 Mises à jour du système (quelques minutes)…"
 timedatectl set-timezone Europe/Paris
 apt-get update -q
 apt-get upgrade -y -q
-apt-get install -y -q git python3 python3-venv python3-dev build-essential sqlite3 unzip rsync rclone \
+apt-get install -y -q sudo curl git python3 python3-venv python3-dev build-essential sqlite3 unzip rsync rclone \
   caddy ufw fail2ban unattended-upgrades \
   libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 libjpeg-turbo8 libopenjp2-7 libffi-dev \
   fonts-dejavu-core fonts-liberation

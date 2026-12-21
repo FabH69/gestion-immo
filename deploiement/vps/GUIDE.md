@@ -18,9 +18,9 @@ Ouvrez **PowerShell** (touche Windows, tapez « PowerShell », Entrée), puis (r
 Vous êtes connecté quand la ligne commence par `ubuntu@vps-…:~$`.
 
 ## 2. Installer l'appli (10 à 15 minutes)
-Collez ces trois lignes d'un coup :
+Collez ces trois lignes d'un coup (si vous êtes connecté en `root`, comme chez OuiHeberg, la commande `sudo` est installée au passage) :
 
-    sudo apt-get update && sudo apt-get install -y git
+    apt-get update && apt-get install -y sudo git  # en root ; sinon : sudo apt-get update && sudo apt-get install -y git
     sudo git clone -b etape-6-candidatures https://github.com/fabh69/gestion-immo /srv/kozilou/gestion-immo
     sudo bash /srv/kozilou/gestion-immo/deploiement/vps/installer.sh kozilou.fr
 
