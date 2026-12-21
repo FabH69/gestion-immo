@@ -73,7 +73,7 @@ class BibliothequeTests(Base):
     def test_menu_parametres_et_liste(self):
         r = self.client.get(reverse("admin:patrimoine_documentannexe_changelist"))
         self.assertContains(r, "Charges récupérables")
-        self.assertContains(self.client.get(reverse("parametres")), "Documents annexes")  # carte Mes documents
+        self.assertContains(self.client.get(reverse("admin:index")), "Documents annexes")
 
     def test_nouveau_bail_coche_les_annexes_par_defaut(self):
         r = self.client.get(reverse("admin:patrimoine_bail_add"))

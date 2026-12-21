@@ -1,5 +1,4 @@
-{% load tableau_bord %}{% if visible and not lignes %}<div class="module carte ligne-verte compta-a-jour"><span class="coche-verte" aria-hidden="true">✓</span><span><b>Compta à jour</b><small>Factures saisies, justificatifs joints, soldes de banque vérifiés · <a href="{% url 'compta_accueil' %}">ouvrir la compta</a></small></span></div>
-{% elif visible %}<div class="module carte compta-a-faire">
+{% load tableau_bord %}{% if visible %}<div class="module carte compta-a-faire">
   <h2>Comptabilité à faire<a class="lien-carte" href="{% url 'compta_accueil' %}">Ouvrir la comptabilité</a></h2>
   {% for l in lignes %}<a class="ligne-carte" href="{% if l.retour %}{% avec_retour l.url %}{% else %}{{ l.url }}{% endif %}">
     <span class="lc-texte"><b>{{ l.titre }}</b><small>{{ l.detail }}</small></span>

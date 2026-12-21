@@ -1,5 +1,4 @@
-{% if visible and calme %}<div class="module carte ligne-verte bloc-treso-calme"><span class="coche-verte" aria-hidden="true">✓</span><span><b>Trésorerie à jour</b><small>{% if nb_comptes %}{{ nb_comptes }} compte{{ nb_comptes|pluralize }} suivi{{ nb_comptes|pluralize }}, tout est classé, aucun solde sous zéro prévu · <a href="{% url 'tresorerie_prevision' %}">voir les soldes</a>{% else %}Aucun compte bancaire suivi · <a href="{% url 'admin:patrimoine_comptebancaire_add' %}">en ajouter un</a>{% endif %}</small></span></div>
-{% elif visible %}<div class="module carte bloc-treso">
+{% if visible %}<div class="module carte bloc-treso">
   <h2>Trésorerie<a class="lien-carte" href="{% url 'tresorerie_prevision' %}">Voir la prévision</a></h2>
   {% if montrer_lignes %}{% if a_saisir %}<a class="ligne-carte treso-a-saisir" href="{% url 'releve_banque' %}?compte={{ premier_a_saisir.pk }}&onglet=a_verifier">
     <span class="treso-nb">{{ a_saisir }}</span>
