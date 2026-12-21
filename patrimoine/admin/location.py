@@ -7,6 +7,9 @@ from django.contrib import admin, messages
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
+from django.utils.safestring import mark_safe
+
+from ..models.location import ENVOIS_BAIL
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
@@ -462,6 +465,9 @@ class BailForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for code in ENVOIS_BAIL:  # envois automatiques : pas envoyé (formulaire sans le bloc) = reste éteint
+            if f"{code}_auto" in self.fields:
+                self.fields[f"{code}_auto"].required = False
         if "locataires" in self.fields:
             # seuls les locataires sans bail en cours et ceux déjà sur ce bail sont proposés (recherche par le nom)
             deja = self.instance.locataires.all() if self.instance.pk else Locataire.objects.none()
@@ -493,6 +499,9 @@ class BailForm(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
+        for code in ENVOIS_BAIL:  # envois automatiques absents du formulaire envoyé : on garde le réglage (éteint pour un nouveau bail)
+            if f"{code}_auto" in self.fields and not donnees.get(f"{code}_auto"):
+                donnees[f"{code}_auto"] = (getattr(self.instance, f"{code}_auto") if self.instance.pk else "") or "eteint"
         from ..edl import assembler_hp_hc
 
         for moment in ("entree", "sortie"):
@@ -737,6 +746,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     enregistrer_vers_liste = True  # après « Enregistrer » sur un bail existant : retour à la liste des baux
     form = BailForm
     actions = ["refaire_historique"]
+    radio_fields = {c: admin.HORIZONTAL for c in ("quittance_auto", "avis_auto", "relance_auto", "assurance_auto")}
 
     def add_view(self, request, form_url="", extra_context=None):
         if request.method == "GET" and "locataires" not in request.GET:
@@ -960,9 +970,12 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                               "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
-        ("Envois automatiques", {"fields": ["envois_auto"],
-                                 "description": "Quittances, avis d'échéance, relances et demande d'attestation d'assurance "
-                                                "envoyés par l'appli : réglages communs dans Paramètres › Envois automatiques."}),
+        ("Envois automatiques", {"fields": [("quittance_auto", "avis_auto"), ("relance_auto", "assurance_auto")],
+                                 "classes": ["envois-auto-bail"],
+                                 "description": mark_safe(
+                                     "Ce que l'appli envoie au locataire pour ce bail : « Envoyer seul », « Me demander » (prêt, à "
+                                     "valider dans À faire) ou « Éteint ». Tout est éteint par défaut. Délais et textes communs : "
+                                     '<a href="/reglages/envois/">Paramètres › Envois automatiques</a>.')}),
         ("Garants", {"fields": ["importer_garant"]}),
         ("Pièces annexées", {"fields": ["annexes"],
                              "description": "Cochez les pièces jointes à ce bail : seules leurs lignes restent dans le tableau « Annexes » du bail Word "

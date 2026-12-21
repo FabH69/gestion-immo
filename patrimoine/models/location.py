@@ -138,6 +138,10 @@ def mois_depot_maximum(type_bail):
 TYPES_GARANTIE = [("garant", "Garant (caution d'une personne)"), ("visale", "Garantie Visale"), ("autre", "Autre garantie"), ("aucune", "Aucune")]
 
 
+MODES_ENVOI = [("eteint", "Éteint"), ("seul", "Envoyer seul"), ("demander", "Me demander")]
+ENVOIS_BAIL = ("quittance", "avis", "relance", "assurance")
+
+
 class Bail(models.Model):
     class Type(models.TextChoices):
         NU = "nu", "Location nue (3 ans)"
@@ -195,11 +199,15 @@ class Bail(models.Model):
     date_derniere_revision = models.DateField("dernière révision", null=True, blank=True)
     date_attestation_assurance = models.DateField("dernière attestation d'assurance reçue", null=True, blank=True)
     rappel_assurance = models.BooleanField("rappel annuel de l'attestation d'assurance", default=True)
-    envois_auto = models.CharField(
-        "envois automatiques", max_length=15, blank=True, default="", choices=[
-            ("", "Comme dans Paramètres"), ("sans_quittance", "Pas de quittance automatique"),
-            ("sans_relance", "Pas de relance automatique"), ("aucun", "Aucun envoi automatique")],
-        help_text="Paramètres › Envois automatiques s'applique à tous les baux ; choisissez ici une exception pour ce bail.")
+    # envois automatiques, réglés bail par bail (tout éteint par défaut) ; délais et textes communs dans Paramètres
+    quittance_auto = models.CharField("quittance", max_length=10, choices=MODES_ENVOI, default="eteint")
+    avis_auto = models.CharField("avis d'échéance", max_length=10, choices=MODES_ENVOI, default="eteint")
+    relance_auto = models.CharField("relances d'impayé", max_length=10, choices=MODES_ENVOI, default="eteint")
+    assurance_auto = models.CharField("attestation d'assurance", max_length=10, choices=MODES_ENVOI, default="eteint")
+    quittance_auto_depuis = models.DateField(null=True, blank=True, editable=False)
+    avis_auto_depuis = models.DateField(null=True, blank=True, editable=False)
+    relance_auto_depuis = models.DateField(null=True, blank=True, editable=False)
+    assurance_auto_depuis = models.DateField(null=True, blank=True, editable=False)
     rappel_revision = models.BooleanField(
         "rappel de la révision annuelle", default=True,
         help_text="Décoché : la révision de ce bail n'apparaît plus dans « À faire » (révision volontairement non appliquée).")
@@ -284,6 +292,12 @@ class Bail(models.Model):
     def save(self, *args, **kwargs):
         if self.loyer_initial is None:
             self.loyer_initial = self.loyer_hc
+        for code in ENVOIS_BAIL:  # date d'activation de chaque envoi : rien d'antérieur n'est envoyé
+            actif = getattr(self, f"{code}_auto") != "eteint"
+            if actif and not getattr(self, f"{code}_auto_depuis"):
+                setattr(self, f"{code}_auto_depuis", date.today())
+            elif not actif:
+                setattr(self, f"{code}_auto_depuis", None)
         if not self.pdl_electricite and self.lot_id and self.lot.pdl:
             self.pdl_electricite = self.lot.pdl
         if not self.irl_date_parution and self.irl_trimestre and self.irl_valeur:

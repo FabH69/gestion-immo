@@ -34,9 +34,14 @@ class EnvoisAutoTests(TestCase):
         self.bail.locataires.add(self.loc)
         self.reglages = ReglagesEnvois.charger()
 
-    def _activer(self, **modes):
-        for champ, valeur in modes.items():
-            setattr(self.reglages, champ, valeur)
+    def _activer(self, **reglages):
+        """quittance_mode="seul" → réglé sur le bail (quittance_auto) ; le reste → Paramètres (délais, textes)."""
+        for champ, valeur in reglages.items():
+            if champ.endswith("_mode"):
+                setattr(self.bail, champ.replace("_mode", "_auto"), valeur)
+            else:
+                setattr(self.reglages, champ, valeur)
+        self.bail.save()
         self.reglages.save()
 
     def _loyer(self, periode, exigible, paye=False):
@@ -106,16 +111,15 @@ class EnvoisAutoTests(TestCase):
         self.assertEqual(envoi.statut, S.ENVOYE)
         self.assertEqual(len(mail.outbox), 1)
 
-    def test_sans_adresse_et_exceptions(self):
-        self._activer(quittance_mode="seul")
+    def test_tout_eteint_par_defaut_agence_et_sans_adresse(self):
         mois = self.aujourdhui.replace(day=1)
         self._loyer(mois, mois, paye=True)
-        self.bail.envois_auto = "sans_quittance"
-        self.bail.save()
         envois_auto.executer(self.aujourdhui)
-        self.assertFalse(EnvoiAutomatique.objects.exists())
-        self.bail.envois_auto = ""
-        self.bail.save()
+        self.assertFalse(EnvoiAutomatique.objects.exists())  # rien n'est activé sur le bail
+        autre = Bail.objects.create(lot=Lot.objects.create(bien=self.bien, designation="T3"), type=Bail.Type.NU,
+                                    date_debut=date(2025, 1, 1), loyer_hc=Decimal("700"), quittance_auto="seul")
+        self.assertEqual(autre.quittance_auto_depuis, date.today())
+        self._activer(quittance_mode="seul")
         self.bien.agence = AgenceGestion.objects.create(nom="Agence")
         self.bien.save()
         envois_auto.executer(self.aujourdhui)
@@ -214,17 +218,19 @@ class EnvoisAutoTests(TestCase):
         self.assertContains(self.client.get("/admin/"), "Envois automatiques")  # menu Paramètres
         r = self.client.get("/reglages/envois/")
         self.assertContains(r, "Quittance de loyer")
-        self.assertContains(r, "Envoyer seul")
-        donnees = {"copie_a_moi": "on", "quittance_mode": "seul", "quittance_quand": "encaisse", "quittance_jour": 5,
-                   "texte_quittance": envois_auto.TEXTES["quittance"], "avis_mode": "eteint", "avis_jours": 5,
-                   "texte_avis": "Mon texte {montant}", "relance_mode": "demander", "relance_j1": 5, "relance_j2": 15,
-                   "relance_garant": "on", "relance_j3": 30, "texte_rappel": "", "assurance_mode": "eteint",
+        self.assertContains(r, f'name="quittance_auto_{self.bail.pk}"')
+        donnees = {"copie_a_moi": "on", "quittance_quand": "encaisse", "quittance_jour": 5,
+                   "texte_quittance": envois_auto.TEXTES["quittance"], "avis_jours": 5,
+                   "texte_avis": "Mon texte {montant}", "relance_j1": 5, "relance_j2": 15,
+                   "relance_garant": "on", "relance_j3": 30, "texte_rappel": "",
                    "assurance_intervalle": 15, "assurance_max": 2, "texte_assurance": "", "irl_actif": "",
-                   "accuse_au_candidat": "eteint", "alerte_rappels": "on", "alerte_nouveau_dossier": "off"}
+                   "accuse_au_candidat": "eteint", "alerte_rappels": "on", "alerte_nouveau_dossier": "off",
+                   f"quittance_auto_{self.bail.pk}": "seul", f"relance_auto_{self.bail.pk}": "demander"}
         self.assertEqual(self.client.post("/reglages/envois/", donnees).status_code, 302)
         r = ReglagesEnvois.charger()
-        self.assertEqual((r.quittance_mode, r.relance_mode), ("seul", "demander"))
-        self.assertEqual(r.quittance_depuis, self.aujourdhui)
+        self.bail.refresh_from_db()
+        self.assertEqual((self.bail.quittance_auto, self.bail.relance_auto, self.bail.avis_auto), ("seul", "demander", "eteint"))
+        self.assertEqual(self.bail.quittance_auto_depuis, date.today())
         self.assertEqual(r.texte_quittance, "")  # inchangé : le texte de l'appli
         self.assertEqual(r.texte_avis, "Mon texte {montant}")
         self.assertFalse(r.irl_actif)
@@ -232,6 +238,8 @@ class EnvoisAutoTests(TestCase):
         self.assertFalse(m.accuse_au_candidat)
         self.assertFalse(m.alerte_nouveau_dossier)
         self.assertTrue(m.alerte_rappels)
+        fiche = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/")
+        self.assertContains(fiche, 'name="quittance_auto"')
         donnees.update(relance_j2=3)
         self.assertContains(self.client.post("/reglages/envois/", donnees), "Les paliers de relance doivent se suivre")
 
