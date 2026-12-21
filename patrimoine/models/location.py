@@ -8,7 +8,101 @@ from .communs import _ajouter_mois, _chemin_piece, stockage_prive
 from .biens import Lot
 
 
-class Locataire(models.Model):
+TYPES_PERSONNE = [("particulier", "Particulier"), ("societe", "Société")]
+
+
+def formater_siren(siren):
+    """« 123456789 » → « 123 456 789 » (le SIRET à 14 chiffres garde ses 5 derniers à part)."""
+    chiffres = "".join(c for c in siren or "" if c.isdigit())
+    if len(chiffres) not in (9, 14):
+        return (siren or "").strip()
+    texte = f"{chiffres[:3]} {chiffres[3:6]} {chiffres[6:9]}"
+    return texte + (f" {chiffres[9:]}" if len(chiffres) == 14 else "")
+
+
+class InfosSociete(models.Model):
+    """Locataire (ou candidat) personne morale : la société signe le bail, représentée par son représentant légal.
+    Les champs civilité, prénom et nom du modèle désignent alors ce représentant."""
+
+    type_personne = models.CharField(
+        "le locataire est", max_length=12, choices=TYPES_PERSONNE, default="particulier", blank=True,
+        help_text="Société : le bail, les quittances et les documents sont au nom de la société, "
+                  "représentée par son représentant légal (civilité, prénom et nom ci-dessous).")
+    denomination = models.CharField("dénomination de la société", max_length=150, blank=True,
+                                    help_text="Nom exact de la société, tel qu'il figure sur l'extrait Kbis")
+    forme_juridique = models.CharField("forme juridique", max_length=40, blank=True, help_text="SARL, SAS, SCI, EURL…")
+    siren = models.CharField("SIREN", max_length=20, blank=True, help_text="9 chiffres (sur l'extrait Kbis)")
+    rcs = models.CharField("numéro RCS", max_length=80, blank=True,
+                           help_text="ex. « RCS Lyon 123 456 789 ». Vide : rempli avec le SIREN et la ville du greffe si vous les connaissez.")
+    siege_rue = models.CharField("siège social : n° et rue", max_length=255, blank=True)
+    siege_code_postal = models.CharField("siège : code postal", max_length=10, blank=True)
+    siege_ville = models.CharField("siège : ville", max_length=100, blank=True)
+    representant_qualite = models.CharField("qualité du représentant légal", max_length=60, blank=True,
+                                            help_text="gérant, président, directeur général…")
+
+    class Meta:
+        abstract = True
+
+    CHAMPS_SOCIETE = ["denomination", "forme_juridique", "siren", "rcs", "siege_rue", "siege_code_postal", "siege_ville",
+                      "representant_qualite"]
+
+    @property
+    def est_societe(self):
+        return self.type_personne == "societe"
+
+    @property
+    def siren_formate(self):
+        return formater_siren(self.siren)
+
+    @property
+    def rcs_texte(self):
+        """« RCS Lyon 123 456 789 » tel que saisi ; sinon « SIREN 123 456 789 »."""
+        if self.rcs.strip():
+            return self.rcs.strip()
+        return f"SIREN {self.siren_formate}" if self.siren.strip() else ""
+
+    @property
+    def siege_complet(self):
+        ville = " ".join(x for x in (self.siege_code_postal, self.siege_ville) if x)
+        return ", ".join(x for x in (self.siege_rue.strip(), ville) if x)
+
+    @property
+    def representant(self):
+        """« Monsieur Jean DUPONT, gérant »."""
+        civ = {"M.": "Monsieur", "Mme": "Madame"}.get(self.civilite, "")
+        nom = " ".join(x for x in (civ, self.prenom, (self.nom or "").upper()) if x)
+        return ", ".join(x for x in (nom, self.representant_qualite) if x)
+
+    @property
+    def nom_societe(self):
+        return self.denomination.strip() or f"{self.prenom} {self.nom}".strip()
+
+    @property
+    def identite_societe(self):
+        """« la société DUPONT IMMO, SARL, RCS Lyon 123 456 789, dont le siège est …, représentée par Monsieur Jean DUPONT, gérant »."""
+        texte = f"la société {self.nom_societe}"
+        if self.forme_juridique:
+            texte += f", {self.forme_juridique}"
+        if self.rcs_texte:
+            texte += f", immatriculée sous le n° {self.rcs_texte}" if self.rcs.strip() else f", {self.rcs_texte}"
+        if self.siege_complet:
+            texte += f", dont le siège social est {self.siege_complet}"
+        if self.representant:
+            texte += f", représentée par {self.representant}"
+        return texte
+
+    def erreurs_societe(self, obligatoires=("denomination", "siren")):
+        """Champs société manquants ou faux, {champ: message} ; rien pour un particulier."""
+        if not self.est_societe:
+            return {}
+        erreurs = {c: "Ce champ est obligatoire pour une société." for c in obligatoires if not str(getattr(self, c) or "").strip()}
+        chiffres = "".join(c for c in self.siren or "" if c.isdigit())
+        if self.siren.strip() and len(chiffres) != 9:
+            erreurs["siren"] = "Le SIREN compte 9 chiffres."
+        return erreurs
+
+
+class Locataire(InfosSociete):
     civilite = models.CharField("civilité", max_length=10, blank=True, choices=[("M.", "M."), ("Mme", "Mme")])
     nom = models.CharField(max_length=100)
     prenom = models.CharField("prénom", max_length=100, blank=True)
@@ -26,7 +120,14 @@ class Locataire(models.Model):
         ordering = ["nom", "prenom"]
 
     def __str__(self):
+        if self.est_societe and self.denomination.strip():
+            return self.denomination.strip()
         return f"{self.civilite} {self.prenom} {self.nom}".strip()
+
+    @property
+    def adresse_courrier(self):
+        """Adresse où écrire au locataire hors du logement : siège de la société, sinon adresse actuelle."""
+        return (self.siege_complet if self.est_societe else "") or self.adresse_actuelle
 
 
 def mois_depot_maximum(type_bail):

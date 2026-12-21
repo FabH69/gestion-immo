@@ -17,6 +17,7 @@ class CandidatureForm(forms.ModelForm):
     class Meta:
         model = Candidature
         fields = [
+            "type_personne", "denomination", "forme_juridique", "siren", "representant_qualite",
             "civilite", "prenom", "nom", "email", "telephone",
             "situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement", "nb_occupants",
             "date_entree_souhaitee", "type_garantie", "garant_lien", "garant_revenus", "garant_profession",
@@ -26,12 +27,24 @@ class CandidatureForm(forms.ModelForm):
             "date_entree_souhaitee": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "visale_validite": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "message": forms.Textarea(attrs={"rows": 3}),
+            "type_personne": forms.RadioSelect,
         }
+
+    # société : pas de situation professionnelle ni de revenus personnels (remplacés par le Kbis et les bilans)
+    CHAMPS_PARTICULIER = ("situation", "revenus_mensuels")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for nom in ("nom", "prenom", "email", "telephone", "situation", "revenus_mensuels", "type_garantie"):
             self.fields[nom].required = True
+        for nom in self.CHAMPS_PARTICULIER:
+            self.fields[nom].required = False  # vérifiés dans clean() selon particulier / société
+        self.fields["type_personne"].label = "Vous louez"
+        self.fields["type_personne"].choices = [("particulier", "en tant que particulier"),
+                                                ("societe", "au nom d'une société (logement de fonction, salarié…)")]
+        self.fields["type_personne"].help_text = ""
+        self.fields["type_personne"].required = False  # rien de coché : particulier
+        self.fields["representant_qualite"].label = "Votre fonction dans la société"
         self.fields["type_garantie"].help_text = ""
         self.fields["garant_lien"].label = "Lien avec le garant"
         self.fields["garant_lien"].help_text = "ex. père, mère, famille, ami…"
@@ -50,6 +63,20 @@ class CandidatureForm(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
+        donnees["type_personne"] = donnees.get("type_personne") or "particulier"
+        societe = donnees["type_personne"] == "societe"
+        if societe:
+            for champ, message in Candidature(**{c: donnees.get(c) or "" for c in ["type_personne", *Candidature.CHAMPS_SOCIETE]}) \
+                    .erreurs_societe(("denomination", "siren", "representant_qualite")).items():
+                self.add_error(champ, message)
+            if donnees.get("type_garantie") == "visale":
+                self.add_error("type_garantie", "La garantie Visale n'est pas ouverte aux sociétés : choisissez une autre garantie.")
+        else:
+            for nom in self.CHAMPS_PARTICULIER:
+                if not donnees.get(nom):
+                    self.add_error(nom, "Ce champ est obligatoire.")
+            for nom in ("denomination", "forme_juridique", "siren", "representant_qualite"):
+                donnees[nom] = ""
         if donnees.get("type_garantie") == "garant":
             for nom in ("garant_lien", "garant_revenus", "garant_profession"):
                 if not donnees.get(nom):
@@ -72,17 +99,36 @@ class CandidatureBailForm(forms.ModelForm):
 
     class Meta:
         model = Candidature
-        fields = ["civilite", "prenom", "nom", "email", "telephone",
+        fields = ["denomination", "forme_juridique", "siren", "rcs", "siege_rue", "siege_code_postal", "siege_ville",
+                  "representant_qualite", "civilite", "prenom", "nom", "email", "telephone",
                   "date_naissance", "lieu_naissance", "adresse_rue", "adresse_code_postal", "adresse_ville"]
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    CHAMPS_SOCIETE = ["denomination", "forme_juridique", "siren", "rcs", "siege_rue", "siege_code_postal", "siege_ville",
+                      "representant_qualite"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # nom, prénom, e-mail, téléphone : déjà saisis à la 1re étape, repris ici (le candidat corrige s'il le faut)
         for nom in self.fields:
-            self.fields[nom].required = nom != "civilite"
+            self.fields[nom].required = nom not in ("civilite", "rcs")
         self.fields["adresse_rue"].label = "Adresse actuelle : n° et rue"
+        # société : l'identité de la société et son siège ; le représentant légal n'a pas à donner sa naissance ni son adresse
+        enlever = ("date_naissance", "lieu_naissance", "adresse_rue", "adresse_code_postal", "adresse_ville") \
+            if self.instance.est_societe else self.CHAMPS_SOCIETE
+        for nom in enlever:
+            del self.fields[nom]
+        if "representant_qualite" in self.fields:
+            self.fields["representant_qualite"].label = "Votre fonction dans la société"
         _aides_signature(self)
+
+    def clean(self):
+        donnees = super().clean()
+        if self.instance.est_societe:
+            essai = Candidature(type_personne="societe", **{c: donnees.get(c) or "" for c in self.CHAMPS_SOCIETE})
+            for champ, message in essai.erreurs_societe(()).items():
+                self.add_error(champ, message)
+        return donnees
 
 
 def _aides_signature(form):

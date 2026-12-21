@@ -221,6 +221,20 @@ class LocataireForm(forms.ModelForm):
     class Meta:
         model = Locataire
         exclude = ["garant"]
+        widgets = {"type_personne": forms.RadioSelect}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "type_personne" in self.fields:
+            self.fields["type_personne"].required = False  # rien de coché : particulier
+
+    def clean(self):
+        donnees = super().clean()
+        donnees["type_personne"] = donnees.get("type_personne") or "particulier"
+        essai = Locataire(**{c: donnees.get(c) or "" for c in ["type_personne", *Locataire.CHAMPS_SOCIETE]})
+        for champ, message in essai.erreurs_societe().items():
+            self.add_error(champ, message)
+        return donnees
 
 
 class DocumentLocataireInline(admin.TabularInline):
@@ -234,17 +248,20 @@ class DocumentLocataireInline(admin.TabularInline):
 class LocataireAdmin(FicheMixin, admin.ModelAdmin):
     form = LocataireForm
     onglets = [
-        ("general", "Général", ["Identité", "Notes"], []),
+        ("general", "Général", ["Particulier ou société", "Société", "Identité", "Notes"], []),
         ("documents", "Documents", ["Documents"], ["DocumentLocataireInline"]),
         ("garants", "Garants", [], ["GarantInline"]),
     ]
+
+    class Media:
+        js = ["patrimoine/type_locataire.js"]
 
     def contenu_fiche(self, request, obj):
         return fiches.fiche_locataire(obj)
     list_display = ["fiche", "statut_present", "contact", "bouton_contacter"]
     list_display_links = ["fiche"]
     list_filter = [PresentFilter, BienLocataireFilter]
-    search_fields = ["nom", "prenom", "email"]
+    search_fields = ["nom", "prenom", "email", "denomination", "siren"]
     inlines = [DocumentLocataireInline, GarantInline]
     readonly_fields = ["encart_documents"]
 
@@ -261,10 +278,15 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         identite = ("Identité", {"classes": ["fiche-compacte"], "fields": [
             ("civilite", "prenom", "nom"), ("email", "telephone"), ("date_naissance", "lieu_naissance", "nationalite"), "adresse_actuelle"]})
         notes = ("Notes", {"classes": ["fiche-compacte"], "fields": ["notes"]})
+        # société : la dénomination, le SIREN, le RCS et le siège ; « Identité » devient le représentant légal (type_locataire.js)
+        type_personne = ("Particulier ou société", {"classes": ["fiche-compacte", "bloc-type-personne"], "fields": ["type_personne"]})
+        societe = ("Société", {"classes": ["fiche-compacte", "bloc-societe"], "fields": [
+            ("denomination", "forme_juridique"), ("siren", "rcs"), "siege_rue", ("siege_code_postal", "siege_ville"),
+            "representant_qualite"]})
         if not obj:
-            return [identite, notes]
+            return [type_personne, societe, identite, notes]
         documents = ("Documents", {"classes": ["encart-documents"], "fields": ["encart_documents"]})
-        return self.avec_onglets([identite, notes, documents], obj)
+        return self.avec_onglets([type_personne, societe, identite, notes, documents], obj)
 
     @admin.display(description="")
     def encart_documents(self, obj):
