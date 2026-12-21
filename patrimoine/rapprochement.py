@@ -1052,6 +1052,7 @@ FAMILLES_DEPENSE = {
     "rubrique": ("LMNP, société : rubrique comptable", _courantes_d_abord(
         list(PieceComptable.LIBELLES_RUBRIQUES.items()),
         {"copro": "Charges de copropriété", "pno": "Assurance PNO", "comptable": "Expertise comptable",
+         "gestion_loc": "Honoraires de gestion locative (agence, administrateur de biens)",
          "honoraires_jur": "Honoraires juridiques (avocat, commissaire de justice, conseil)",
          "diagnostics": "DPE / diagnostics (performance énergétique, électricité, gaz, amiante…)",
          "taxe_fonciere": "Taxe foncière", "commission": "Conciergerie, commissions (Airbnb, Booking)",

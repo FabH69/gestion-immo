@@ -1876,6 +1876,27 @@ class HonorairesJuridiquesTests(Base):
         self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["honoraires_jur"][10]["montant"], D("600.00"))
 
 
+    def test_honoraires_gestion_locative(self):
+        from . import compta, export_fec, fec, lecture_factures, plaquette
+
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["gestion_loc"], "Honoraires de gestion locative")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["gestion_loc"], "externes")
+        self.assertEqual(export_fec.COMPTES_RUBRIQUES["gestion_loc"][0], "622610")
+        self.assertIn("gestion_loc", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        lmnp = {"formulaire": "2031"}
+        self.assertEqual(fec.proposer("6226000", "Honoraires gestion locative", lmnp), "rubrique:gestion_loc")
+        self.assertEqual(fec.proposer("6226000", "Honoraires expert-comptable", lmnp), "rubrique:comptable")
+        self.assertEqual(lecture_factures.analyser("Facture honoraires de gestion locative, montant 84,00 euros TTC", True).get("rubrique"),
+                         "gestion_loc")
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        self.bien.refresh_from_db()
+        l = self.ligne("PRLV AGENCE GESTION LOCATIVE", "-84.00", date(2026, 10, 5))
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "gestion_loc"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("84.00"), "Honoraires de gestion locative"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["gestion_loc"][10]["montant"], D("84.00"))
+
 class BienDuPretTests(Base):
     """Échéance de prêt reconnue au montant : le bien financé est pré-rempli (plusieurs prêts le même jour)."""
 

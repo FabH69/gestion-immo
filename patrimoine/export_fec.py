@@ -49,6 +49,7 @@ COMPTES_RUBRIQUES = {
     "commission": ("622200", "Commissions (conciergerie, plateformes, gestion)"), "menage": ("611000", "Sous-traitance (ménage)"),
     "fibre": ("626000", "Télécommunications (internet)"), "pno": ("616000", "Primes d'assurance (PNO)"),
     "copro": ("614000", "Charges de copropriété"), "comptable": ("622600", "Honoraires comptables"),
+    "gestion_loc": ("622610", "Honoraires de gestion locative"),
     "honoraires_jur": ("622700", "Honoraires juridiques et frais d'actes"), "diagnostics": ("622800", "Honoraires divers (DPE, diagnostics)"),
     "entretien": ("615200", "Entretien et réparations sur biens immobiliers"), "frais_bancaires": ("627000", "Services bancaires"),
     "autre": ("628000", "Charges externes diverses"), "assurance_pret": ("616100", "Assurance emprunteur"),
