@@ -17,7 +17,7 @@ doit_etre_root
 export DEBIAN_FRONTEND=noninteractive
 
 echo "1/8 Mises à jour du système (quelques minutes)…"
-timedatectl set-timezone Europe/Paris
+timedatectl set-timezone Europe/Paris 2>/dev/null || ln -sf /usr/share/zoneinfo/Europe/Paris /etc/localtime
 apt-get update -q
 apt-get upgrade -y -q
 apt-get install -y -q sudo curl git python3 python3-venv python3-dev build-essential sqlite3 unzip rsync rclone \
@@ -39,15 +39,23 @@ APT
 systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
 
 echo "3/8 Pare-feu et protection SSH…"
-ufw allow OpenSSH >/dev/null
-ufw allow 80/tcp >/dev/null
-ufw allow 443/tcp >/dev/null
-ufw --force enable >/dev/null
+# (certains VPS « conteneurs », OpenVZ/Virtuozzo, refusent le pare-feu : on continue sans, l'hébergeur filtre déjà)
+if ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null && ufw --force enable >/dev/null; then
+  echo "  • Pare-feu : actif (SSH, http, https)"
+else
+  echo "  • Pare-feu : non disponible sur ce type de serveur, on continue sans"
+  ufw --force disable >/dev/null 2>&1 || true
+fi
 systemctl enable --now fail2ban >/dev/null 2>&1 || true
 # mémoire d'appoint (2 Go) : évite un arrêt brutal pendant une grosse installation
-if [ ! -f /swapfile ]; then
-  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
-  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+# (inutile si le serveur en a déjà, ex. « vSwap » des VPS conteneurs, où elle ne peut d'ailleurs pas être créée)
+if [ -z "$(swapon --show --noheadings 2>/dev/null)" ] && [ ! -f /swapfile ]; then
+  if fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile 2>/dev/null; then
+    grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  else
+    rm -f /swapfile
+    echo "  • Mémoire d'appoint : non disponible sur ce serveur, on continue sans"
+  fi
 fi
 
 echo "4/8 Utilisateur et code de l'appli…"
