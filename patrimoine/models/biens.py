@@ -53,6 +53,18 @@ class Proprietaire(models.Model):
         help_text="Part détenue personnellement : sert uniquement à calculer la part à reporter dans votre déclaration de revenus "
                   "(page Annexe 2072).")
     notes = models.TextField(blank=True)
+    # TVA (société soumise à la TVA : locaux professionnels ou commerciaux avec option, meublé avec services…)
+    tva_regime = models.CharField(
+        "régime de TVA", max_length=12, blank=True,
+        choices=[("", "Pas de TVA (non assujettie)"), ("mensuel", "Réel normal – CA3 chaque mois"),
+                 ("trimestriel", "Réel normal – CA3 chaque trimestre"), ("simplifie", "Réel simplifié – CA12 une fois par an")],
+        help_text="Société assujettie à la TVA : ses factures comptent hors taxe, la TVA payée va en TVA déductible (44566), "
+                  "celle des loyers soumis à la TVA en TVA collectée (44571), et la page Ma comptabilité › TVA prépare "
+                  "chaque déclaration. CA3 trimestrielle : possible si la TVA due sur l'année est inférieure à 4 000 €.")
+    tva_numero = models.CharField("n° de TVA intracommunautaire", max_length=20, blank=True, help_text="ex. FR12 123456789")
+    tva_depuis = models.DateField("assujettie depuis le", null=True, blank=True,
+                                  help_text="Date d'effet de l'option ou de l'assujettissement : avant cette date, rien n'est "
+                                            "compté en TVA (vide : depuis toujours)")
 
     ordre_galerie = models.PositiveIntegerField(
         "ordre dans la galerie des biens", default=0, editable=False,
@@ -459,6 +471,12 @@ class Lot(models.Model):
         choices=[("longue", "Location classique (bail)"), ("courte", "Location courte durée (Airbnb, Booking…)")],
         help_text="Courte durée : suivi dans Courte durée et bloc à compléter dans Finances › Suivi des encaissements",
     )
+    taux_tva = models.CharField(
+        "TVA sur les loyers", max_length=4, blank=True,
+        choices=[("", "Pas de TVA (loyers exonérés)"), ("20", "20 % (local professionnel ou commercial, option)"),
+                 ("10", "10 % (meublé avec services, para-hôtelier)"), ("5.5", "5,5 %")],
+        help_text="Seulement si le propriétaire est une société soumise à la TVA. Les montants encaissés sont TTC : "
+                  "l'appli en retire la TVA collectée (44571), le chiffre d'affaires compte hors taxe.")
     lmnp = models.BooleanField("exploité en LMNP", default=False, help_text="Location meublée non professionnelle : suivi dans Courte durée › Biens en LMNP")
     tourisme_classe = models.BooleanField(
         "meublé de tourisme classé", default=False,

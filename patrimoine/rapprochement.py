@@ -196,7 +196,7 @@ def proposer(ligne, ctx):
             p = _depuis_regle(ligne, regle, ctx)
             if p:
                 return p
-    p = (_virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx) or _assurance(ligne, ctx)
+    p = (_tva(ligne, ctx) or _virement_interne(ligne, ctx) or _associe(ligne, ctx) or _agence(ligne, ctx) or _depot(ligne, ctx) or _assurance(ligne, ctx)
          or _plateforme(ligne, ctx))
     if p:
         return p
@@ -204,6 +204,17 @@ def proposer(ligne, ctx):
         return _vente(ligne, ctx) or _conciergerie(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne, ctx) or Proposition()
     return (_rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _interets_debit(ligne, ctx) or _frais(ligne, ctx)
             or _pret_introuvable(ligne, ctx) or Proposition())
+
+
+def _tva(ligne, ctx):
+    """Prélèvement ou remboursement de TVA de la DGFiP sur le compte d'une société assujettie : ni charge ni recette,
+    il solde la TVA à payer (44551) ou le crédit de TVA (44567)."""
+    from .tva import assujetti
+
+    if "TVA" not in ligne.texte.split() or not assujetti(ctx.compte.proprietaire):
+        return None
+    quoi = "Paiement de TVA à l'État" if ligne.montant < 0 else "Remboursement de crédit de TVA"
+    return Proposition("tva", VERIFIER, quoi, "libellé « TVA » sur le compte d'une société assujettie")
 
 
 def _depuis_regle(ligne, regle, ctx):
@@ -1139,7 +1150,8 @@ NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("f
                  ("tresorerie", "un mouvement de trésorerie"), ("virement", "un virement depuis ou vers un autre compte de trésorerie"),
                  ("agence", "un acompte de l'agence"),
                  ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"),
-                 ("acompte_immo", "un acompte sur immobilisation"), ("ignore", "à ignorer")]
+                 ("acompte_immo", "un acompte sur immobilisation"), ("tva", "un paiement ou un remboursement de TVA"),
+                 ("ignore", "à ignorer")]
 
 
 def assurance_deja_dans_pret(bien, annee):
