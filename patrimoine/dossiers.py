@@ -167,9 +167,12 @@ def onglets(dossier, actif, annee):
     if reprise_fec_possible(dossier):
         liste.append(("fec", "Reprise FEC", reverse("reprise_fec", args=[dossier["code"]])))
     if dossier["formulaire"] in ("2031", "societe"):  # dossiers qui ont un bilan : reprise par saisie du bilan d'ouverture
+        if dossier["formulaire"] == "societe" and getattr(dossier["proprietaire"], "tva_regime", ""):
+            liste.append(("tva", "TVA", reverse("tva_dossier", args=[dossier["code"]]) + f"?annee={annee}"))
         liste.append(("fnp", "Factures non parvenues", reverse("factures_non_parvenues", args=[dossier["code"]]) + f"?annee={annee}"))
         liste.append(("ouverture", "Bilan d'ouverture", reverse("bilan_ouverture", args=[dossier["code"]])))
         liste.append(("plaquette", "Plaquette des comptes", reverse("plaquette", args=[dossier["code"]]) + f"?annee={annee}"))
+        liste.append(("export_fec", "Export FEC", reverse("export_fec", args=[dossier["code"]]) + f"?annee={annee}"))
     return [{"code": c, "libelle": l, "url": u, "compte": None, "actif": c == actif} for c, l, u in liste]
 
 

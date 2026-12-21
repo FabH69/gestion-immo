@@ -64,6 +64,48 @@ def juridique_concerne(dossier):
     return any(d["code"] == dossier["code"] for d in societes())
 
 
+def alertes_recettes(dossier, annee, aujourdhui=None, limite=8):
+    """Ce qui manque dans les recettes de l'année, montré avant de valider la revue (on peut valider quand même) :
+    [{texte, url}]. Mois d'un bail en cours sans loyer, puis loyers échus pas soldés (hors « Non recouvrable »)."""
+    from datetime import date
+
+    from django.db.models import Q
+
+    from .models import Bail, Echeance
+
+    aujourdhui = aujourdhui or timezone.localdate()
+    debut, fin = date(annee, 1, 1), min(date(annee, 12, 31), aujourdhui)
+    if fin < debut:
+        return []
+    ids = list(dossiers.biens(dossier, annee).values_list("pk", flat=True))
+    baux = (Bail.objects.filter(lot__bien_id__in=ids, date_debut__lte=fin).filter(Q(date_fin__isnull=True) | Q(date_fin__gte=debut))
+            .select_related("lot__bien").prefetch_related("locataires").order_by("lot__bien__nom", "date_debut"))
+    existants = set(Echeance.objects.filter(bail__in=baux, nature=Echeance.Nature.LOYER, periode__year=annee)
+                    .values_list("bail_id", "periode"))
+    mois_fr = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+    res = []
+    for b in baux:
+        dernier = min(b.date_fin or fin, fin)
+        manquants = [m for m in range(max(b.date_debut, debut).month, dernier.month + 1)
+                     if (b.pk, date(annee, m, 1)) not in existants]
+        if manquants:
+            qui = ", ".join(str(l) for l in b.locataires.all()) or "sans locataire"
+            res.append({"texte": f"{b.lot} ({qui}) : pas de loyer en {', '.join(mois_fr[m - 1] for m in manquants)}",
+                        "url": reverse("admin:patrimoine_bail_change", args=[b.pk])})
+    impayes = (Echeance.objects.filter(bail__lot__bien_id__in=ids, periode__year=annee, date_exigibilite__lt=aujourdhui,
+                                       non_recouvrable_le__isnull=True)
+               .exclude(statut=Echeance.Statut.PAYE).select_related("bail__lot").order_by("periode"))
+    for e in impayes:
+        reste = e.reste_du
+        if reste > 0:
+            res.append({"texte": f"{e.bail.lot} : loyer de {mois_fr[e.periode.month - 1]} pas soldé, reste {_fr(reste)}",
+                        "url": reverse("admin:patrimoine_echeance_change", args=[e.pk])})
+    if len(res) > limite:
+        n = len(res) - limite
+        res = res[:limite] + [{"texte": f"… et {n} autre{'s' if n > 1 else ''}", "url": ""}]
+    return res
+
+
 def etapes(dossier, annee, carte=None, banque=True, aujourdhui=None):
     """[{code, numero, titre, texte, etat (ok, todo, ko, vide), points, url, bouton, validable, validee_le, bloquant}].
     banque : l'utilisateur voit la banque (trésorerie, comptes courants) ; sinon ces étapes sont absentes."""
@@ -94,10 +136,16 @@ def etapes(dossier, annee, carte=None, banque=True, aujourdhui=None):
         res.append({"code": c, "numero": len(res) + 1, "titre": titre, "texte": texte, "etat": etat, "points": visibles,
                     "url": url, "bouton": bouton, "validable": validable, "validee_le": validee_le, "bloquant": bloquant})
 
-    # 1. Recettes
-    pts = [_point(cl["loyers"])] if "loyers" in cl else []
+    # 1. Recettes : loyers manquants ou impayés en alerte (on peut valider quand même, après confirmation)
+    alertes = alertes_recettes(dossier, annee, aujourdhui)
+    pts = [{"texte": a["texte"], "url": a["url"], "etat": "todo", "bloquant": False} for a in alertes]
+    if not pts and "loyers" in cl:
+        pts = [_point(cl["loyers"])]
     ajouter("recettes", "Revue des recettes", pts, revue_url, "Revue des comptes",
             cl["loyers"]["texte"] if "loyers" in cl else "Loyers, courte durée et autres recettes de l'année.")
+    if alertes:
+        res[-1]["confirmation"] = ("Attention, avant de valider les recettes " + str(annee) + " :\n- "
+                                   + "\n- ".join(a["texte"] for a in alertes) + "\n\nValider quand même ?")
     # 2. Dépenses : factures classées, justificatifs, attestations d'emprunt, écarts avec l'année d'avant
     pts = [_point(cl[k]) for k in ("factures", "justificatifs", "emprunts") if k in cl]
     if "revue" in cl and cl["revue"]["etat"] != "ok":

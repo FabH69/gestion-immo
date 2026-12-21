@@ -3,6 +3,7 @@ ou, sur le VPS, par le serveur SMTP du domaine (Brevo, réglages MAIL_SMTP_* dan
 import logging
 
 from django.core.mail import EmailMultiAlternatives, get_connection
+from django.utils import timezone
 from django.utils.html import escape
 
 journal = logging.getLogger(__name__)
@@ -21,8 +22,9 @@ def par_smtp_du_domaine():
     return bool(getattr(settings, "MAIL_SMTP_HOTE", "") and getattr(settings, "MAIL_ADRESSE_ENVOI", ""))
 
 
-def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None):
-    """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien."""
+def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=(), copie=()):
+    """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien.
+    copie : adresses en copie cachée (ex. le bailleur, pour garder une trace des envois automatiques)."""
     r = reglage_mail or reglage()
     if not r:
         return False
@@ -43,9 +45,11 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
         adresse_envoi = r.adresse
     expediteur = f"{r.nom_expediteur} <{adresse_envoi}>" if r.nom_expediteur else adresse_envoi
     message = EmailMultiAlternatives(sujet, texte, expediteur, [d for d in destinataires if d], reply_to=[r.adresse],
-                                     connection=connexion)
+                                     bcc=[c for c in copie if c], connection=connexion)
     if html:
         message.attach_alternative(html, "text/html")
+    for nom, contenu, type_mime in pieces_jointes:
+        message.attach(nom, contenu, type_mime)
     try:
         message.send()
         return True
@@ -231,6 +235,25 @@ def html_texte(texte):
         paragraphes.append(f"<p>{bloc.replace(chr(10), '<br>')}</p>")
     return ('<!doctype html><html lang="fr"><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#222;'
             f'line-height:1.5">{"".join(paragraphes)}</body></html>')
+
+
+def objet_edl(edl):
+    bien = edl.bail.lot.bien
+    quoi = "d'entrée" if edl.type == "entree" else "de sortie"
+    return f"État des lieux {quoi} du {edl.date:%d/%m/%Y} – {bien.adresse or edl.bail.lot}"
+
+
+def texte_edl(edl, locataires):
+    """Mail au locataire avec le PDF de l'état des lieux signé."""
+    bien = edl.bail.lot.bien
+    quoi = "d'entrée" if edl.type == "entree" else "de sortie"
+    adresse = ", ".join(x for x in (bien.adresse, f"{bien.code_postal or ''} {bien.ville or ''}".strip()) if x) or str(edl.bail.lot)
+    signature = _signature()
+    return (f"{_bonjour_locataires(locataires)}\n\n"
+            f"Veuillez trouver ci-joint l'état des lieux {quoi} du logement situé {adresse}, établi le {edl.date:%d/%m/%Y} "
+            f"et signé par les deux parties le {timezone.localtime(edl.signe_le):%d/%m/%Y}.\n\n"
+            "Je vous invite à le conserver avec votre bail.\n\n"
+            f"Bien cordialement,\n\n{signature}").rstrip()
 
 
 def _bonjour_locataires(locataires):

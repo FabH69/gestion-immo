@@ -476,9 +476,9 @@ def agenda_flux(request, jeton):
 @staff_member_required
 def personnaliser_accueil(request):
     """Accueil › Personnaliser : chacun range ses blocs (ordre, place), les affiche ou non et choisit les données montrées."""
-    from .. import accueil, droits
+    from .. import accueil, droits, mode_simple
 
-    acces = {**droits.niveaux(request.user), "admin": request.user.is_superuser}
+    acces = {**droits.niveaux(request.user), "admin": request.user.is_superuser, "mode_simple": mode_simple.actif(request.user)}
     if request.method == "POST":
         if request.POST.get("action") == "origine":
             accueil.enregistrer(request.user, accueil.reglages_d_origine())
@@ -491,3 +491,19 @@ def personnaliser_accueil(request):
         **admin.site.each_context(request), "title": "Personnaliser l'accueil",
         "blocs": accueil.pour_l_ecran(request.user, acces), "places": accueil.PLACES,
     })
+
+
+@staff_member_required
+@require_POST
+def basculer_mode_simple(request):
+    """Bas du menu : passe du mode complet au mode simplifié (écrans experts masqués) et inversement, puis revient à la page."""
+    from .. import mode_simple
+
+    simplifie = not mode_simple.actif(request.user)
+    mode_simple.regler(request.user, simplifie)
+    messages.success(request, "Mode simplifié : les écrans experts sont masqués. Vous pouvez revenir au mode complet en bas du menu."
+                     if simplifie else "Mode complet : tous les écrans sont de nouveau visibles.")
+    suite = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        suite = reverse("admin:index")
+    return redirect(suite)

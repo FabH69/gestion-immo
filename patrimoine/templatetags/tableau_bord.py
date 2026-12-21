@@ -121,6 +121,12 @@ def nb_filtres_actifs(filtres):
 
 
 @register.filter
+def filtres_menu(filtres, menu=True):
+    """Filtres regroupés sous le bouton « Filtre » (menu=True) ou affichés à part (menu=False)."""
+    return [f for f in filtres or () if bool(f.get("menu")) == bool(menu)]
+
+
+@register.filter
 def get_item(conteneur, cle):
     """Accès à un élément de dictionnaire ou de liste depuis un gabarit."""
     try:
@@ -244,8 +250,8 @@ def _menu():
             ("cles", "Changements de locataire", a("changementlocataire"), [a("changementlocataire")], []),
         ]),
         ("Courte durée", [
-            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd"), a("facturesejour")],
-             [("Calendrier", r("lcd_calendrier")), ("Suivi mensuel", r("suivi_lcd")), ("Réservations", a("reservationlcd")),
+            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd"), a("facturesejour"), r("comparatif_lcd"), r("lcd_versements")],
+             [("Calendrier", r("lcd_calendrier")), ("Suivi mensuel", r("suivi_lcd")), ("Versements par mois", r("lcd_versements")), ("Réservations", a("reservationlcd")),
               ("Factures de séjour", a("facturesejour")),
               ("Charges mensuelles", a("chargelcd")), ("Frais de gestion", a("parametreslcd")), ("Comparatif location nue", r("comparatif_lcd"))]),
         ]),
@@ -269,14 +275,16 @@ def _menu():
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
              [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
-              r("toutes_les_tables")],
+              r("sauvegardes"), a("parametresmail"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
+              r("toutes_les_tables"), "/admin/blog/"],
              [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
               ("Modèles d'annonces", a("modeleannonce"), "outils"),
               ("Liste des champs", r("liste_champs"), "outils"), ("Sites utiles", a("siteutile"), "outils"),
               ("Import Excel", r("import_excel"), "biens"), ("Contrôles", r("controles"), "outils"),
               ("Balles", r("balles:accueil"), "balles"),
+              ("Articles du blog", r("admin:blog_article_changelist"), ADMIN),
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
+              ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),
               ("Mot de passe", r("admin:password_change"), ADMIN), ("Toutes les tables", r("toutes_les_tables"))]),
         ]),
@@ -402,12 +410,27 @@ def menu_lateral(context):
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
                       "dossiers": "compta", "a_traiter": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
                       "rappels": "outils"}
+    from patrimoine import mode_simple
+
+    simple = mode_simple.actif(user)
     groupes, actif_trouve = [], False
     for titre, liens in _menu():
         lignes = []
         for ico, libelle, url, prefixes, sous in liens:
             if ico in module_du_lien and not acces.get(module_du_lien[ico]):
                 continue
+            if simple and ico in mode_simple.ENTREES_EXPERTES:
+                continue
+            if simple and ico == "encaissements":
+                # le suivi des encaissements fait doublon avec Loyers : on garde l'état des loyers encaissés, en entrée directe
+                if not acces.get("etats"):
+                    continue
+                from django.urls import reverse
+
+                libelle, url, sous = "État des loyers encaissés", reverse("etat_loyers_encaisses"), []
+            if simple:
+                sous = [s for s in sous if s[0] not in mode_simple.SOUS_LIENS_EXPERTS
+                        or (len(s) >= 3 and s[2] == ADMIN)]
             actif = any(_correspond(p, chemin, params) for p in prefixes)
             pastille = pastilles.get(libelle)
             if ico == "dossiers":
@@ -440,8 +463,10 @@ def menu_lateral(context):
             actif_trouve |= actif
         if lignes:
             groupes.append({"titre": titre, "liens": lignes})
-    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if acces.get("outils") else [], "sites_visibles": bool(acces.get("outils")),
-            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test")}
+    sites = bool(acces.get("outils")) and not simple
+    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if sites else [], "sites_visibles": sites,
+            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test"), "mode_simple": simple,
+            "chemin": request.get_full_path() if request else ""}
 
 
 # --- Tableau de bord : chiffres clés ------------------------------------------------------------------------------
@@ -540,6 +565,7 @@ TYPES_A_FAIRE = {
     "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
     "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
+    "Envoi": ("envoi automatique à valider", "envois automatiques à valider", "Valider"),
 }
 
 
@@ -582,6 +608,8 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("relances_impayes")
             # le locataire a peut-être payé : « Encaisser » ouvre le formulaire prérempli (un loyer) ou la liste à encaisser
             encaisser = liste[0].get("encaisser") if n == 1 else reverse("admin:patrimoine_echeance_changelist") + "?retard=oui"
+        elif categorie == "Envoi":
+            url = reverse("envois_a_valider")
         elif n == 1:
             url, bouton = liste[0]["url"], bouton if categorie in TYPES_A_FAIRE else "Ouvrir"
         else:
@@ -622,6 +650,8 @@ def filtres_haut(cl):
     ceux de `filtres_par_cartes` non plus (on les choisit en cliquant sur les cartes de totaux), mais « Effacer » les retire."""
     caches = set(getattr(cl.model_admin, "filtres_caches", ())) | set(getattr(cl.model_admin, "filtres_par_cartes", ()))
     en_liste = set(getattr(cl.model_admin, "filtres_en_liste", ()))
+    dans_menu = set(getattr(cl.model_admin, "filtres_dans_menu", ()))
+    a_droite = set(getattr(cl.model_admin, "filtres_a_droite", ()))
     filtres = []
     for spec in cl.filter_specs:
         if caches & set(spec.expected_parameters()):
@@ -644,8 +674,18 @@ def filtres_haut(cl):
             from urllib.parse import parse_qsl, urlencode
             for c in choix:
                 c["url"] = "?" + urlencode([(k, v) for k, v in parse_qsl(c["url"].lstrip("?")) if k != "bien"])
+        menu = bool(dans_menu & set(spec.expected_parameters())) or chemin in dans_menu
+        if menu:
+            # libellés courts dans le menu : « SCI à l'IR (revenus fonciers, déclaration 2072) » → « SCI à l'IR »
+            import re
+            for c in choix:
+                c["libelle"] = re.sub(r"\s*\(.*\)$", "", c["libelle"]) or c["libelle"]
         filtres.append({"titre": titre[:1].upper() + titre[1:], "choix": choix, "boutons": len(choix) <= 5 and chemin not in en_liste and getattr(spec, "parameter_name", None) not in en_liste,
-                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix), "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False)})
+                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix),
+                        "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False) or chemin in a_droite,
+                        # regroupé sous le bouton « Filtre » (sous la recherche) au lieu d'une barre de boutons à part
+                        "menu": menu,
+                        "actif_libelle": next((c["libelle"] for c in choix[1:] if c["actif"]), "")})
     return filtres
 
 

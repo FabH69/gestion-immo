@@ -285,6 +285,10 @@ body:not(.login) #user-tools { margin-left: auto; padding: 0; }
 .menu-sous a { color: var(--lateral-quiet) !important; padding: 5px 10px; font-size: 13px; }
 .menu-sous a:hover, .menu-sous a.actif { color: #fff !important; }
 .menu-sites { margin-top: -2px; }
+.menu-mode-simple { margin: 12px 8px 0; }
+.menu-mode-simple button { width: 100%; font: 500 12px var(--font-family-primary); padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--lateral-quiet); border: 1px solid rgba(255,255,255,.18); }
+.menu-mode-simple button:hover { color: #fff; background: rgba(255,255,255,.08); }
 .menu-mode-test { margin: 12px 8px 0; }
 .menu-mode-test button { width: 100%; font: 600 13px var(--font-family-primary); padding: 8px 10px; border-radius: 8px; cursor: pointer;
   background: transparent; color: #fdba74; border: 1px dashed #fdba74; }
@@ -919,3 +923,48 @@ input.champ-heure { width: 9em; }
 .alerte-visale li a:not(.button) { color: inherit; }
 .alerte-visale-actions { display: flex; gap: 8px; align-items: center; }
 .alerte-visale-actions form { margin: 0; }
+
+/* ============================================================================================================
+   Couleurs Kozilou (décembre 2026) : mêmes couleurs que le site public kozilou.fr.
+   Encre #13293D, ambre #F0A23A (jamais en texte sur fond clair), fond crème #F6F4EF, titres en Manrope.
+   Seules les couleurs et les polices changent ; la mise en page reste la même.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --encre: #13293D; --encre-fonce: #0A1724; --ambre: #F0A23A; --ambre-texte: #A7651A; --creme: #FBFAF7; --craie: #F6F4EF; --ardoise: #5B6B78;
+  --primary: #13293D; --secondary: #0A1724; --accent: #F0A23A; --primary-fg: #fff;
+  --body-fg: #1C2B38; --body-bg: #ffffff; --body-quiet-color: #5B6B78; --body-loud-color: #13293D;
+  --link-fg: #1F4A6E; --link-hover-color: #13293D; --link-selected-fg: #13293D;
+  --breadcrumbs-fg: #5B6B78; --breadcrumbs-link-fg: #1F4A6E; --breadcrumbs-bg: #F6F4EF;
+  --hairline-color: #E9E5DC; --border-color: #DCD7CC; --darkened-bg: #F6F4EF; --selected-bg: #ECEFF3; --selected-row: #FDF3E1;
+  --button-bg: #13293D; --button-hover-bg: #0A1724; --default-button-bg: #13293D; --default-button-hover-bg: #0A1724;
+  --object-tools-bg: #ECEFF3; --object-tools-fg: #13293D; --object-tools-hover-bg: #13293D;
+  --lateral-bg: #13293D; --lateral-fg: #DCE3EA; --lateral-quiet: #8C9DAD;
+  --font-titre: "Manrope", "Inter", -apple-system, "Segoe UI", sans-serif;
+}
+#content h1, #content h2, .module h2, .module caption, .logo-lateral, #site-name { font-family: var(--font-titre); letter-spacing: -.02em; }
+#content h1 { font-weight: 800; }
+/* logo : maison sur carré ambre, texte encre */
+.logo-lateral .logo, #site-name .logo { background: var(--ambre); color: var(--encre); }
+.menu-pastille.douce, .onglets-page .compte { background: var(--ambre); color: var(--encre); }
+.menu-entree.actif { background: rgba(240, 162, 58, .16); }
+.menu-entree.actif .icone { color: var(--ambre); }
+#changelist table thead th { background: var(--creme); }
+.login #header { background: var(--encre); }
+.doc-bail .doc-titre { color: var(--encre); }
+.doc-type { background: #ECEFF3; color: var(--encre); }
+input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .45); border-color: var(--encre); }
+
+/* Bouton « Filtre » sous la recherche : filtres regroupés dans un menu (Biens : propriétaire, régime fiscal) */
+.menu-filtres { position: relative; }
+.menu-filtres summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+.menu-filtres summary::-webkit-details-marker { display: none; }
+.panneau-filtres { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-width: min(420px, 90vw); padding: 12px 14px;
+  background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; gap: 12px; }
+.section-filtre .titre-section { display: block; font-size: .78rem; font-weight: 600; color: var(--body-quiet-color); margin-bottom: 6px; }
+.choix-filtre { display: flex; flex-wrap: wrap; gap: 4px; }
+.choix-filtre .chip { padding: 4px 12px; font-size: .85rem; }
+.filtres-choisis { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.filtres-choisis .chip { padding: 3px 10px; font-size: .8rem; }
+@media (max-width: 767px) { .panneau-filtres { right: auto; left: 0; } .filtres-choisis { justify-content: flex-start; } }
+/* liste avec bouton « Filtre » : pas de second bouton « Filtres » sur téléphone, la barre reste affichée */
+@media (max-width: 767px) { body.change-list:not(.filtres-ouverts) .barre-liste.toujours-visible { display: flex; } }

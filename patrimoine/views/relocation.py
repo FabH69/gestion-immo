@@ -15,7 +15,9 @@ from ..models import PieceCandidature, Candidature, Lot
 from .communs import _pdf
 
 
-PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "visale", "caf", "autre"]
+PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "kbis", "bilans", "visale", "caf", "autre"]
+PIECES_PARTICULIER = {"domicile", "activite", "salaires", "impots", "caf"}  # une société joint son Kbis et ses bilans
+PIECES_SOCIETE = {"kbis", "bilans"}
 PIECES_BAIL = ["visa", "assurance"]  # pas de RIB : c'est le bailleur qui transmet le sien
 DOUBLE_CLIC = 120  # secondes : un second envoi aussi rapproché ne redéclenche pas de mail
 
@@ -46,7 +48,8 @@ def _remplacer_pieces(request, candidature, types):
 
 def _types_pieces(candidature, types, erreurs):
     libelles = dict(PieceCandidature.Type.choices)
-    return [{"code": c, "libelle": libelles[c], "erreur": erreurs.get(c), "deja": candidature.pieces.filter(type=c).count()}
+    return [{"code": c, "libelle": libelles[c], "erreur": erreurs.get(c), "deja": candidature.pieces.filter(type=c).count(),
+             "pour": "particulier" if c in PIECES_PARTICULIER else "societe" if c in PIECES_SOCIETE else ""}
             for c in types]
 
 
@@ -158,6 +161,11 @@ def candidature_publique(request, jeton):
         "form": form, "types_pieces": [p for p in types_pieces if p["code"] != "visale"], "piece_visale": piece_visale,
         "candidature": candidature,
         "lot": lot, "bien": lot.bien, "ferme": ferme, "deja": deja, "loyer_indicatif": candidature.loyer_affiche,
+        "champs_societe": ["denomination", "forme_juridique", "siren", "representant_qualite"],
+        "champs_vous": ["civilite", "prenom", "nom", "email", "telephone"],
+        "champs_situation": ["situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement", "nb_occupants",
+                             "date_entree_souhaitee"],
+        "champs_particulier": ["situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement"],
     })
 
 
@@ -218,6 +226,7 @@ def candidature_bail(request, jeton):
         "form": form, "garants": garants, "cotitulaires": cotitulaires, "avec_garant": avec_garant, "fichiers_garants": fichiers_garants,
         "types_pieces": _types_pieces(candidature, PIECES_BAIL, erreurs_pieces), "candidature": candidature, "lot": lot,
         "bien": lot.bien, "ferme": ferme, "deja": deja, "cotitulaire_attendu": bool(candidature.cotitulaire_revenus),
+        "champs_societe": ["denomination", "forme_juridique", "siren", "rcs", "siege_rue", "siege_code_postal", "siege_ville"],
     })
 
 

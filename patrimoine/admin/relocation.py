@@ -297,12 +297,14 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         if obj is None:
-            return [(None, {"fields": ["lot", ("prenom", "nom"), "email", "loyer_cc", "type_garantie"],
+            return [(None, {"fields": ["lot", "type_personne", ("prenom", "nom"), "denomination", "email", "loyer_cc", "type_garantie"],
                             "description": "Choisissez le logement, indiquez le nom du candidat pour le retrouver dans la liste, "
                                            "et le type de caution : un lien personnel sera créé pour le candidat. "
                                            "Avec « Garant », le formulaire lui demandera l'identité du ou des garants (adresse, date et lieu "
                                            "de naissance, n° de pièce d'identité et copie)."})]
         anciens = {"adresse_actuelle"} if not obj.adresse_actuelle else set()
+        if not obj.est_societe:
+            anciens |= set(Candidature.CHAMPS_SOCIETE)
         # garant résumé de la 1re étape (lien, revenus, profession) : seulement les champs remplis
         anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
@@ -329,7 +331,10 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     @admin.display(description="candidat", ordering="nom")
     def candidat(self, obj):
-        return f"{obj.prenom} {obj.nom}".strip() or "(non remplie)"
+        personne = f"{obj.prenom} {obj.nom}".strip()
+        if obj.est_societe and obj.denomination.strip():
+            return f"{obj.denomination.strip()} ({personne})" if personne else obj.denomination.strip()
+        return personne or "(non remplie)"
 
     @admin.display(description="bien", ordering="lot__bien__nom")
     def bien(self, obj):
@@ -342,7 +347,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     def revenus(self, obj):
         total = obj.revenus_foyer
         if total is None:
-            return "–"
+            return "Société (Kbis, bilans)" if obj.est_societe else "–"
         if obj.cotitulaire_revenus:
             return format_html('{} € <span style="color:#666">({} + {})</span>', f"{total:.0f}",
                                f"{obj.revenus_mensuels or 0:.0f}", f"{obj.cotitulaire_revenus:.0f}")

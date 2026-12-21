@@ -222,7 +222,7 @@ def fiche_bail(bail):
     from .models import ModeleDocument
 
     # le bail se fait d'abord avec le modèle Word de l'utilisateur (bail complet) ; le PDF de l'appli n'est qu'un résumé
-    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble", "bail_garage"]) if m.convient(bail)]
+    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble", "bail_garage", "bail_societe"]) if m.convient(bail)]
     baux_word = []
     for m in modeles_bail:
         url = reverse("remplir_modele", args=[m.pk, bail.pk])
@@ -311,6 +311,9 @@ def fiche_locataire(locataire):
     if dernier:
         f.sous_titre.append(f"{nom_lot(dernier.lot)} depuis le {dernier.date_debut:%d/%m/%Y}" if bail else
                             f"Parti de {nom_lot(dernier.lot)}" + (f" le {dernier.date_fin:%d/%m/%Y}" if dernier.date_fin else ""))
+    if locataire.est_societe:
+        f.badge("Société", "bleu")
+        f.sous_titre += [x for x in (locataire.rcs_texte, locataire.representant and f"représentée par {locataire.representant}") if x]
     if locataire.email:
         f.sous_titre.append(locataire.email)
     if locataire.telephone:

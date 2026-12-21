@@ -80,6 +80,28 @@ class BadgeDossierTests(Base):
         self.assertEqual(e["etat"], "todo")
         self.assertEqual(self.client.post(url, {"etape": "cloture"}).status_code, 404)  # pas une revue
 
+    def test_alerte_loyer_manquant_ou_impaye_avant_de_valider_les_recettes(self):
+        from . import parcours_dossier, dossiers
+
+        d = dossiers.trouver(self.code)
+        alertes = [a["texte"] for a in parcours_dossier.alertes_recettes(d, 2026, aujourdhui=date(2026, 11, 20), limite=20)]
+        # baux du 1er janvier, loyers créés seulement pour octobre et novembre
+        self.assertTrue(any("pas de loyer en janvier, février" in a and "septembre" in a for a in alertes), alertes)
+        self.assertTrue(any("octobre pas soldé, reste 840,00 €" in a for a in alertes), alertes)
+        Paiement.recu(self.echeance(self.bail, 10), date(2026, 10, 5), D("840"))
+        self.echeance(self.garage, 10).declarer_non_recouvrable("parti")
+        alertes = [a["texte"] for a in parcours_dossier.alertes_recettes(d, 2026, aujourdhui=date(2026, 11, 20), limite=20)]
+        self.assertFalse(any("octobre pas soldé" in a for a in alertes), alertes)  # payé, ou abandonné
+        page = self.dossier(2026)
+        etape = page[page.index('id="etape-recettes"'):page.index('id="etape-depenses"')]
+        self.assertIn("pas de loyer en janvier", etape)
+        self.assertIn('data-confirmation="Attention, avant de valider les recettes 2026', etape)
+        self.assertIn("Valider quand même ?", etape)
+        # on peut valider en connaissance de cause
+        self.client.post(f"/comptabilite/dossier/{self.code}/?annee=2026", {"etape": "recettes", "action": "valider"})
+        e = next(x for x in parcours_dossier.etapes(d, 2026) if x["code"] == "recettes")
+        self.assertEqual(e["etat"], "ok")
+
     def test_etapes_selon_le_regime(self):
         from . import parcours_dossier, dossiers
 

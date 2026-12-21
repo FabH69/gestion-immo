@@ -221,6 +221,20 @@ class LocataireForm(forms.ModelForm):
     class Meta:
         model = Locataire
         exclude = ["garant"]
+        widgets = {"type_personne": forms.RadioSelect}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "type_personne" in self.fields:
+            self.fields["type_personne"].required = False  # rien de coché : particulier
+
+    def clean(self):
+        donnees = super().clean()
+        donnees["type_personne"] = donnees.get("type_personne") or "particulier"
+        essai = Locataire(**{c: donnees.get(c) or "" for c in ["type_personne", *Locataire.CHAMPS_SOCIETE]})
+        for champ, message in essai.erreurs_societe().items():
+            self.add_error(champ, message)
+        return donnees
 
 
 class DocumentLocataireInline(admin.TabularInline):
@@ -234,17 +248,20 @@ class DocumentLocataireInline(admin.TabularInline):
 class LocataireAdmin(FicheMixin, admin.ModelAdmin):
     form = LocataireForm
     onglets = [
-        ("general", "Général", ["Identité", "Notes"], []),
+        ("general", "Général", ["Particulier ou société", "Société", "Identité", "Notes"], []),
         ("documents", "Documents", ["Documents"], ["DocumentLocataireInline"]),
         ("garants", "Garants", [], ["GarantInline"]),
     ]
+
+    class Media:
+        js = ["patrimoine/type_locataire.js"]
 
     def contenu_fiche(self, request, obj):
         return fiches.fiche_locataire(obj)
     list_display = ["fiche", "statut_present", "contact", "bouton_contacter"]
     list_display_links = ["fiche"]
     list_filter = [PresentFilter, BienLocataireFilter]
-    search_fields = ["nom", "prenom", "email"]
+    search_fields = ["nom", "prenom", "email", "denomination", "siren"]
     inlines = [DocumentLocataireInline, GarantInline]
     readonly_fields = ["encart_documents"]
 
@@ -261,10 +278,15 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         identite = ("Identité", {"classes": ["fiche-compacte"], "fields": [
             ("civilite", "prenom", "nom"), ("email", "telephone"), ("date_naissance", "lieu_naissance", "nationalite"), "adresse_actuelle"]})
         notes = ("Notes", {"classes": ["fiche-compacte"], "fields": ["notes"]})
+        # société : la dénomination, le SIREN, le RCS et le siège ; « Identité » devient le représentant légal (type_locataire.js)
+        type_personne = ("Particulier ou société", {"classes": ["fiche-compacte", "bloc-type-personne"], "fields": ["type_personne"]})
+        societe = ("Société", {"classes": ["fiche-compacte", "bloc-societe"], "fields": [
+            ("denomination", "forme_juridique"), ("siren", "rcs"), "siege_rue", ("siege_code_postal", "siege_ville"),
+            "representant_qualite"]})
         if not obj:
-            return [identite, notes]
+            return [type_personne, societe, identite, notes]
         documents = ("Documents", {"classes": ["encart-documents"], "fields": ["encart_documents"]})
-        return self.avec_onglets([identite, notes, documents], obj)
+        return self.avec_onglets([type_personne, societe, identite, notes, documents], obj)
 
     @admin.display(description="")
     def encart_documents(self, obj):
@@ -426,6 +448,12 @@ class BailForm(forms.ModelForm):
     confirmer_occupation = forms.BooleanField(
         label="Enregistrer quand même", required=False,
         help_text="Le logement est déjà loué sur ces dates : cochez pour confirmer.")
+    # électricité en heures pleines / creuses : deux cases, enregistrées dans l'index du bail sous la forme « HP … / HC … »
+    # (format repris par les états des lieux et par le Word du bail)
+    elec_hp_entree = forms.CharField(label="heures pleines (HP) à l'entrée", max_length=40, required=False)
+    elec_hp_sortie = forms.CharField(label="heures pleines (HP) à la sortie", max_length=40, required=False)
+    elec_hc_entree = forms.CharField(label="heures creuses (HC) à l'entrée", max_length=40, required=False)
+    elec_hc_sortie = forms.CharField(label="heures creuses (HC) à la sortie", max_length=40, required=False)
 
     class Meta:
         model = Bail
@@ -449,6 +477,15 @@ class BailForm(forms.ModelForm):
             champ.label_from_instance = lambda a: a.nom + {"nu": " (location nue)", "meuble": " (meublé)"}.get(a.types_bail, "") + (" 📎" if a.a_un_fichier else "")
             if not self.instance.pk and not self.initial.get("annexes"):
                 self.initial["annexes"] = [a.pk for a in DocumentAnnexe.objects.filter(actif=True, coche_par_defaut=True)]
+        from ..edl import separer_hp_hc
+
+        for moment in ("entree", "sortie"):
+            champ = f"index_elec_{moment}"
+            if champ in self.fields:
+                self.fields[champ].label = f"ou index unique à {'l’entrée' if moment == 'entree' else 'la sortie'}"
+                self.fields[champ].help_text = "Compteur sans heures creuses"
+                hp, hc, base = separer_hp_hc(self.initial.get(champ, ""))
+                self.initial.update({f"elec_hp_{moment}": hp, f"elec_hc_{moment}": hc, champ: base})
         if "depot_garantie" in self.fields:
             self.fields["depot_garantie"].help_text = ("Maximum légal : 1 mois de loyer hors charges en location nue, 2 mois en meublé, "
                                                        "aucun en bail mobilité, pas de plafond pour un garage loué seul. "
@@ -456,6 +493,12 @@ class BailForm(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
+        from ..edl import assembler_hp_hc
+
+        for moment in ("entree", "sortie"):
+            champ = f"index_elec_{moment}"
+            if champ in self.fields:
+                donnees[champ] = assembler_hp_hc(donnees.get(f"elec_hp_{moment}"), donnees.get(f"elec_hc_{moment}"), donnees.get(champ))[:50]
         r_montant, r_debut, r_fin = donnees.get("reduction_montant"), donnees.get("reduction_debut"), donnees.get("reduction_fin")
         if r_montant and not r_debut:
             self.add_error("reduction_debut", "Indiquez à partir de quand la réduction s'applique.")
@@ -735,8 +778,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if "_continue" not in request.POST:  # sinon la fiche rouverte le signale déjà
             _signaler_chevauchement(request, form.instance)
     onglets = [
-        ("general", "Général", [None, "Clauses particulières"], []),
-        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
+        ("general", "Général", [None, "Clauses particulières", "Envois automatiques"], []),
+        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Locataire société", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
         ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
@@ -760,15 +803,35 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = super().get_fieldsets(request, obj)
+        if obj is not None and obj.pk and any(l.est_societe for l in obj.locataires.all()):
+            # locataire société (Code civil) : occupant logé et délais de congé écrits dans le bail société
+            fieldsets = [("Locataire société" if t == "Préavis (garage / parking)" else t, {**o, "classes": [c for c in o.get("classes", []) if c != "bail-garage"] + ["bail-societe"],
+                              "fields": ["occupant", *o["fields"]],
+                              "description": "Locataire société : le bail relève du Code civil (pas de la loi de 1989). Indiquez la personne "
+                                             "logée et les délais de congé de chaque partie, écrits dans le modèle « Bail d'habitation à une société »."})
+                         if t == "Préavis (garage / parking)" else (t, o) for t, o in fieldsets]
         if obj is not None:
             return [(t, {**o, "description": "Les garants se saisissent dans l'onglet « Garants et documents »."} if t == "Garantie" else o)
                     for t, o in fieldsets]
-        return [(t, _replie(o, request.GET) if t in self.REPLIES_A_LA_CREATION else o) for t, o in fieldsets]
+        # création : « Garants » (bouton d'import) ne sert qu'une fois le bail enregistré
+        return [(t, _replie(o, request.GET) if t in self.REPLIES_A_LA_CREATION else o) for t, o in fieldsets if t != "Garants"]
+
+    def get_inline_instances(self, request, obj=None):
+        inlines = super().get_inline_instances(request, obj)
+        if obj is not None:
+            return inlines
+        # création : pas encore de mouvement du dépôt ; « Garants (cautions) » replié sauf garant repris d'une candidature
+        inlines = [i for i in inlines if not isinstance(i, MouvementDepotInline)]
+        for i in inlines:
+            if isinstance(i, GarantBailInline) and not garants_a_reprendre(request):
+                i.classes = [*(i.classes or []), "collapse"]
+        return inlines
 
     # « Ajouter un bail » : rubriques secondaires repliées (clic pour déplier). Django les rouvre seul si un champ a une erreur ;
     # elles restent ouvertes si un de leurs champs arrive prérempli dans l'adresse (ex. bail créé depuis une candidature).
-    REPLIES_A_LA_CREATION = {"Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
-                             "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis"}
+    REPLIES_A_LA_CREATION = {"Garantie", "Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
+                             "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis",
+                             "Envois automatiques"}
 
     class Media:
         js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js",
@@ -877,8 +940,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
                                                  "commence ou finit en cours de mois). Les loyers non encore réglés sont recalculés à l'enregistrement."}),
         ("Garantie", {"fields": [("type_garantie", "detail_garantie")], "description": "Les garants se saisissent en bas de page."}),
-        ("Relevés des compteurs", {"fields": [("pdl_electricite", "index_elec_entree", "index_elec_sortie"),
-                                              ("heures_creuses", "plages_heures_creuses"),
+        ("Relevés des compteurs", {"fields": [("pdl_electricite", "elec_hp_entree", "elec_hp_sortie"),
+                                              ("heures_creuses", "elec_hc_entree", "elec_hc_sortie"),
+                                              ("plages_heures_creuses", "index_elec_entree", "index_elec_sortie"),
                                               ("pce_gaz", "index_gaz_entree", "index_gaz_sortie"),
                                               ("compteur_eau", "index_eau_froide_entree", "index_eau_froide_sortie"),
                                               ("compteur_eau_chaude", "index_eau_chaude_entree", "index_eau_chaude_sortie")],
@@ -896,6 +960,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                               "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
+        ("Envois automatiques", {"fields": ["envois_auto"],
+                                 "description": "Quittances, avis d'échéance, relances et demande d'attestation d'assurance "
+                                                "envoyés par l'appli : réglages communs dans Paramètres › Envois automatiques."}),
         ("Garants", {"fields": ["importer_garant"]}),
         ("Pièces annexées", {"fields": ["annexes"],
                              "description": "Cochez les pièces jointes à ce bail : seules leurs lignes restent dans le tableau « Annexes » du bail Word "

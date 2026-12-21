@@ -1,0 +1,7 @@
+<form method="post" action="{% url 'edl_notes' edl.pk %}" class="notes-prochaine" id="notes">{% csrf_token %}<input type="hidden" name="etape" value="{{ etape }}">
+  <h3>📝 À faire avant la prochaine entrée</h3>
+  <p class="note">Notes pour vous seulement : elles ne figurent pas dans le document signé ni dans le PDF. Enregistrées, elles créent une tâche dans « À faire » sur l'accueil{% if edl.rappel_notes %} (<a href="{% url 'admin:patrimoine_rappel_change' edl.rappel_notes.pk %}">voir la tâche</a>){% endif %}.</p>
+  <label class="visuellement-cache" for="notes_prochaine_entree">À faire avant la prochaine entrée</label>
+  <textarea id="notes_prochaine_entree" name="notes_prochaine_entree" rows="4" placeholder="ex. Repeindre la chambre, changer le joint de la douche, remplacer l'ampoule de l'entrée…">{{ edl.notes_prochaine_entree }}</textarea>
+  <div class="edl-nav"><button type="submit" class="button">Enregistrer les notes</button></div>
+</form>

@@ -85,3 +85,10 @@
 .edl .depart-edl legend { font-weight: 600; padding: 0 6px; }
 .edl .depart-edl label { display: block; padding: 8px 0; cursor: pointer; }
 .edl .depart-edl label + label { border-top: 1px solid var(--hairline-color); }
+/* compteurs : index + photo ; notes hors document ; envoi au locataire */
+.edl .carte.compteur .champ { margin-bottom: 8px; }
+.edl .notes-prochaine { margin-top: 28px; padding: 12px 14px; border: 1px dashed var(--hairline-color, #bbb); border-radius: 8px; background: var(--darkened-bg, #f8f8f8); }
+.edl .notes-prochaine h3 { margin-top: 0; }
+.edl .notes-prochaine textarea { width: 100%; box-sizing: border-box; }
+.edl .envoi-locataire { margin: 10px 0 18px; }
+.edl .envoi-locataire label { font-weight: 600; }

@@ -4,6 +4,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 from django.views.generic import RedirectView
 
+from blog import views as blog_views
 from patrimoine import views
 
 urlpatterns = [
@@ -23,6 +24,8 @@ urlpatterns = [
     path("baux/<int:pk>/etat-des-lieux/<str:type_edl>/", views.edl_commencer, name="edl_commencer"),
     path("etats-des-lieux/<int:pk>/saisie/", views.edl_saisie, name="edl_saisie"),
     path("etats-des-lieux/<int:pk>/", views.edl_resume, name="edl_resume"),
+    path("etats-des-lieux/<int:pk>/notes/", views.edl_notes, name="edl_notes"),
+    path("etats-des-lieux/<int:pk>/envoyer/", views.edl_envoyer, name="edl_envoyer"),
     path("etats/endettement/", views.etat_endettement, name="etat_endettement"),
     path("prets/<int:pk>/amortissement.pdf", views.document_amortissement, name="document_amortissement"),
     path("baux/<int:pk>/revision/", views.revision_loyer, name="revision_loyer"),
@@ -42,6 +45,8 @@ urlpatterns = [
     path("candidature/<str:jeton>/", views.candidature_publique, name="candidature_publique"),
     path("candidature/<str:jeton>/bail/", views.candidature_bail, name="candidature_bail"),
     path("prive/<path:chemin>", views.fichier_prive, name="fichier_prive"),
+    path("reglages/envois/", views.envois_automatiques, name="envois_automatiques"),
+    path("envois-a-valider/", views.envois_a_valider, name="envois_a_valider"),
     path("reglages/sauvegardes/", views.sauvegardes, name="sauvegardes"),
     path("reglages/tables/", views.toutes_les_tables, name="toutes_les_tables"),
     path("modeles/champs/", views.liste_champs, name="liste_champs"),
@@ -77,6 +82,7 @@ urlpatterns = [
     path("candidatures/<int:pk>/visale-faite/", views.visale_faite, name="visale_faite"),
     path("notes/enregistrer/", views.enregistrer_note, name="enregistrer_note"),
     path("accueil/personnaliser/", views.personnaliser_accueil, name="personnaliser_accueil"),
+    path("affichage/mode-simplifie/", views.basculer_mode_simple, name="basculer_mode_simple"),
     path("annonces/<int:pk>/annonce.pdf", views.annonce_pdf, name="annonce_pdf"),
     path("comptabilite/", views.compta_accueil, name="compta_accueil"),
     path("comptabilite/a-traiter/", views.a_traiter, name="a_traiter"),
@@ -86,6 +92,7 @@ urlpatterns = [
     path("comptabilite/dossier/<str:code>/", views.dossier_compta, name="dossier_compta"),
     path("comptabilite/dossier/<str:code>/cloture/", views.dossier_cloture, name="dossier_cloture"),
     path("comptabilite/dossier/<str:code>/factures-non-parvenues/", views.factures_non_parvenues, name="factures_non_parvenues"),
+    path("comptabilite/dossier/<str:code>/tva/", views.tva_dossier, name="tva_dossier"),
     path("comptabilite/dossier/<str:code>/declaration/", views.dossier_declaration, name="dossier_declaration"),
     path("comptabilite/dossier/<str:code>/archive/", views.dossier_archive, name="dossier_archive"),
     path("comptabilite/dossier/<str:code>/plaquette/", views.plaquette, name="plaquette"),
@@ -98,6 +105,7 @@ urlpatterns = [
     path("comptabilite/dossier/<str:code>/immobilisations/decomposer/", views.decomposer_bien, name="decomposer_bien"),
     path("comptabilite/dossier/<str:code>/immobilisations/en-cours/", views.immos_en_cours, name="immos_en_cours"),
     path("comptabilite/dossier/<str:code>/reprise-fec/", views.reprise_fec, name="reprise_fec"),
+    path("comptabilite/dossier/<str:code>/export-fec/", views.export_fec, name="export_fec"),
     path("comptabilite/dossier/<str:code>/reprise-fec/<int:pk>/", views.reprise_fec_detail, name="reprise_fec_detail"),
     path("comptabilite/dossier/<str:code>/reprise-fec/<int:pk>/annuler/", views.reprise_fec_annuler, name="reprise_fec_annuler"),
     path("comptabilite/declarations/", views.declarations, name="declarations"),
@@ -126,6 +134,7 @@ urlpatterns = [
     path("courte-duree/calendrier/", views.lcd_calendrier, name="lcd_calendrier"),
     path("courte-duree/calendriers/", views.lcd_calendriers, name="lcd_calendriers"),
     path("location-courte-duree/comparatif/", views.comparatif_lcd, name="comparatif_lcd"),
+    path("location-courte-duree/versements/", views.lcd_versements, name="lcd_versements"),
     path("location-courte-duree/facture/<int:pk>/", views.facture_sejour_pdf, name="facture_sejour_pdf"),
     path("simulations/plus-value/", views.plus_value, name="plus_value"),
     path("recherche/", views.recherche, name="recherche"),
@@ -137,7 +146,15 @@ urlpatterns = [
     path("mode-test/donnees-demo/", views.essai_demo, name="essai_demo"),
     path("balles/", include("commandes.urls")),
     path("simulateurs/", include("simulateurs.urls")),
-    path("", RedirectView.as_view(url="/admin/")),
+    path("blog/", include("blog.urls")),
+    path("guide-investisseur-debutant/", blog_views.guide_investisseur, name="guide_investisseur"),
+    path("guide-investisseur-debutant/merci/", blog_views.guide_investisseur_merci, name="guide_investisseur_merci"),
+    path("guide-investisseur-debutant/telecharger/", blog_views.guide_investisseur_pdf, name="guide_investisseur_pdf"),
+    path("mentions-legales/", blog_views.mentions_legales, name="mentions_legales"),
+    path("confidentialite/", blog_views.confidentialite, name="confidentialite"),
+    path("sitemap.xml", blog_views.sitemap, name="sitemap"),
+    path("robots.txt", blog_views.robots, name="robots"),
+    path("", blog_views.accueil, name="accueil_public"),  # page publique ; l'appli reste derrière la connexion (/admin/)
 ]
 
 # Photos des logements, servies par Django aussi en ligne (volume faible, usage personnel).

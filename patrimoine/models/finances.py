@@ -670,6 +670,7 @@ class PieceComptable(models.Model):
                           ("petit_materiel", "Petit matériel")]),
         ("Charges du logement", [("electricite", "Électricité"), ("eau", "Eau"), ("fibre", "Fibre"), ("pno", "PNO"),
                                  ("copro", "Charges copro"), ("comptable", "Comptable"),
+                                 ("gestion_loc", "Honoraires de gestion locative"),
                                  ("honoraires_jur", "Honoraires juridiques"),
                                  ("diagnostics", "DPE / diagnostics"), ("entretien", "Réparation / entretien")]),
         ("Impôts et taxes", [("taxe_fonciere", "Taxe foncière"), ("impots_taxes", "CFE")]),
@@ -1054,3 +1055,28 @@ class FactureNonParvenue(models.Model):
         f = self.facture
         jour = f and (f.mois_concerne or f.date or f.date_paiement)
         return bool(jour and jour.year <= self.annee)
+
+
+class DeclarationTVA(models.Model):
+    """Déclaration de TVA d'une période (CA3 du mois ou du trimestre, CA12 de l'année) d'une société assujettie : les
+    montants sont recalculés par l'appli (page Ma comptabilité › TVA) ; on garde ici ce qui ne se calcule pas : la date
+    de dépôt, le remboursement de crédit demandé et, pour la CA12, les acomptes payés."""
+    proprietaire = models.ForeignKey(Proprietaire, on_delete=models.CASCADE, related_name="declarations_tva")
+    debut = models.DateField("début de la période")
+    fin = models.DateField("fin de la période")
+    deposee_le = models.DateField("déposée le", null=True, blank=True)
+    remboursement = models.DecimalField("remboursement de crédit demandé (€)", max_digits=12, decimal_places=2, default=0,
+                                        help_text="CA3 ligne 26 : la part du crédit dont vous demandez le remboursement ; "
+                                                  "le reste est reporté sur la déclaration suivante (ligne 22)")
+    acomptes = models.DecimalField("acomptes payés (CA12)", max_digits=12, decimal_places=2, default=0,
+                                   help_text="Réel simplifié : acomptes de juillet et de décembre déjà payés pour cette année")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "déclaration de TVA"
+        verbose_name_plural = "déclarations de TVA"
+        ordering = ["proprietaire", "debut"]
+        constraints = [models.UniqueConstraint(fields=["proprietaire", "debut", "fin"], name="declaration_tva_unique")]
+
+    def __str__(self):
+        return f"TVA {self.proprietaire} du {self.debut:%d/%m/%Y} au {self.fin:%d/%m/%Y}"

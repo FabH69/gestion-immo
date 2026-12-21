@@ -118,8 +118,16 @@ class AssocieInline(admin.TabularInline):
 class ProprietaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "type", "siret", "ville", "nb_biens"]
     list_filter = ["type"]
+    filtres_a_droite = ("type",)
     inlines = [AssocieInline, BienInline]
-    fields = ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse", ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]
+    fieldsets = [
+        (None, {"fields": ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse",
+                           ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]}),
+        ("TVA", {"fields": ["tva_regime", ("tva_numero", "tva_depuis")],
+                 "description": "Société soumise à la TVA (locaux professionnels ou commerciaux avec option, meublé avec services…) : "
+                                "les factures comptent hors taxe, la TVA va dans les comptes 44566 / 44571 / 44551 et la page "
+                                "Ma comptabilité › TVA prépare les déclarations. Le taux des loyers se règle sur chaque lot."}),
+    ]
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         champ = super().formfield_for_dbfield(db_field, request, **kwargs)
@@ -326,6 +334,8 @@ class BienAdmin(admin.ModelAdmin):
     form = BienForm
     list_display = ["nom_bien", "ville", "proprietaire", "regime", "syndic", "nb_lots", "loyers_mois", "rendement"]
     list_filter = [VenduFilter, "proprietaire", "regime_fiscal"]
+    # sous le bouton « Filtre » (en dessous de la recherche) plutôt qu'en barres de boutons séparées
+    filtres_dans_menu = ("proprietaire", "regime_fiscal")
 
     class Media:
         js = ["patrimoine/regime_impose.js", "patrimoine/vente.js"]
@@ -656,6 +666,9 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
             "description": "Cochez les équipements présents : ils s'ajoutent aux éléments classiques de la pièce dans l'état des lieux "
                            "(ex. « Plaques de cuisson (gaz, 4 feux) »). Le réglage vaut pour toutes les pièces du même type."}),
         ("Compteurs", {"fields": ["pdl"]}),
+        ("TVA (société soumise à la TVA)", {"fields": ["taux_tva"],
+                                            "description": "Seulement si le propriétaire a un régime de TVA (fiche du propriétaire). "
+                                                           "Logement nu : exonéré ; local professionnel ou commercial avec option : 20 %."}),
         ("Vente", {"fields": [("vendu", "date_vente")]}),
         ("Notes", {"fields": ["notes"]}),
     ]

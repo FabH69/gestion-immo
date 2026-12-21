@@ -267,6 +267,13 @@ def _choix_manuel(request, ligne, ctx):
         return P("agence", rapprochement.VERIFIER, f"Acompte de l'agence {agence}", agence=agence), None
     if nature == "ignore":
         return P("ignore", rapprochement.VERIFIER, "Ignorer"), None
+    if nature == "tva":
+        from ..tva import assujetti
+
+        if not assujetti(ligne.compte.proprietaire):
+            return None, (f"TVA : {ligne.compte.proprietaire} n'est pas soumise à la TVA (régime de TVA à choisir sur la fiche "
+                          "du propriétaire).")
+        return P("tva", rapprochement.VERIFIER, "Paiement de TVA à l'État" if debit else "Remboursement de crédit de TVA"), None
     return None, "Choisissez ce qu'est cette ligne."
 
 

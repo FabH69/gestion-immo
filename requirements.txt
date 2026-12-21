@@ -7,3 +7,4 @@ pypdf==5.1.0
 PyJWT[crypto]==2.10.1
 requests==2.32.3
 mammoth==1.13.1
+Markdown==3.7

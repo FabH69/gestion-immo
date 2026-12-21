@@ -16,7 +16,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 CODE = "quotidienne"
-ETAPES = [("rappels_par_mail", "Mails des rappels"), ("synchroniser_calendriers", "Calendriers .ics (courte durée)"),
+ETAPES = [("envois_automatiques", "Envois automatiques (quittances, relances…)"), ("rappels_par_mail", "Mails des rappels"), ("synchroniser_calendriers", "Calendriers .ics (courte durée)"),
           ("synchroniser_banques", "Synchro des comptes bancaires")]
 journal = logging.getLogger(__name__)
 

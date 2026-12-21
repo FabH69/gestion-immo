@@ -1,0 +1,76 @@
+{% extends "blog/base.html" %}
+{% block titre %}Le petit guide de l'investisseur débutant (PDF offert) | Kozilou{% endblock %}
+{% block description %}Vous voulez investir dans l'immobilier sans savoir par où commencer ? Téléchargez gratuitement notre guide en 7 étapes, avec check-lists et les 12 erreurs à éviter.{% endblock %}
+{% block og_titre %}Le petit guide de l'investisseur débutant (PDF offert){% endblock %}
+{% block og_description %}7 étapes, des check-lists à cocher et les 12 erreurs à éviter pour réussir son premier investissement locatif.{% endblock %}
+{% block style %}
+  .guide { display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: start; padding: 36px 0 10px; }
+  .guide h1 { font-size: 2.7rem; line-height: 1.08; margin: 10px 0 16px; font-weight: 800; }
+  .guide h1 em { font-style: normal; color: #A7651A; }
+  .guide .chapeau { font-size: 1.15rem; color: var(--gris); margin: 0 0 22px; }
+  .questions { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 8px; }
+  .questions li { background: #fff; border: 1px solid var(--ligne); border-radius: 14px; padding: 10px 14px; font-style: italic; color: var(--gris); }
+  .contenu-guide { margin: 0; padding-left: 20px; color: var(--gris); }
+  .contenu-guide li { margin-bottom: 6px; }
+  .contenu-guide b { color: var(--encre); }
+  .formulaire { background: #fff; border: 1px solid var(--ligne); border-radius: 24px; padding: 28px; position: sticky; top: 20px; box-shadow: 0 14px 30px #13293D10; }
+  .couv { background: var(--encre); color: #fff; border-radius: 16px; padding: 22px; margin-bottom: 22px; }
+  .couv strong { display: block; font-family: Manrope, Inter, sans-serif; font-size: 1.5rem; line-height: 1.1; font-weight: 800; letter-spacing: -.03em; }
+  .couv strong span { color: var(--ambre); }
+  .couv small { display: block; margin-top: 10px; color: #C9D3DB; }
+  .formulaire h2 { margin: 0 0 4px; font-size: 1.3rem; font-weight: 800; }
+  .formulaire p.aide { margin: 0 0 16px; color: var(--ardoise); font-size: .92rem; }
+  .champ { margin-bottom: 14px; }
+  .champ label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 5px; }
+  .champ input[type=text], .champ input[type=email] { width: 100%; padding: 12px 14px; border: 1px solid #C9CFD5; border-radius: 12px; font: inherit; background: var(--fond); }
+  .champ input:focus { outline: 2px solid var(--ambre); border-color: var(--ambre); }
+  .case { display: flex; gap: 10px; align-items: flex-start; font-size: .88rem; color: var(--gris); margin-bottom: 16px; }
+  .case input { margin-top: 3px; }
+  .erreur { color: #B03A2E; font-size: .88rem; margin-top: 4px; }
+  .formulaire .btn { width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 700; padding: 14px; }
+  .rgpd { font-size: .78rem; color: var(--ardoise); margin: 14px 0 0; }
+  .piege { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  @media (max-width: 860px) { .guide { grid-template-columns: 1fr; } .formulaire { position: static; } .guide h1 { font-size: 2rem; } }
+{% endblock %}
+{% block contenu %}
+<section class="guide">
+  <div>
+    <span class="lab ambre">Guide offert · PDF de 14 pages</span>
+    <h1>Vous voulez investir dans l'immobilier, mais vous ne savez pas <em>par où commencer&nbsp;?</em></h1>
+    <p class="chapeau">C'est normal : les informations sont partout, en vrac, et se contredisent souvent. Ce petit guide remet les bonnes questions dans le bon ordre, pour vous aider à franchir le pas sereinement et à éviter les embûches.</p>
+    <ul class="questions">
+      <li>« Est-ce que j'ai assez d'apport ? Est-ce que la banque va me suivre ? »</li>
+      <li>« Et si j'achète au mauvais prix ? Et si les travaux explosent ? »</li>
+      <li>« Comment savoir si un appartement est une bonne affaire, ou un piège ? »</li>
+      <li>« Est-ce que j'aurai le temps, avec mon travail et ma famille ? »</li>
+    </ul>
+    <h2 style="font-size:1.3rem;margin:0 0 10px">Ce que vous trouverez dedans</h2>
+    <ul class="contenu-guide">
+      <li><b>Une feuille de route en 7 étapes</b>, de « pourquoi j'investis » jusqu'à l'offre d'achat.</li>
+      <li><b>Les chiffres à comprendre</b> (rendement, charges, cash-flow), expliqués sur un exemple simple.</li>
+      <li><b>Les questions à poser par téléphone</b> avant de vous déplacer pour une visite.</li>
+      <li><b>La copropriété décryptée</b> : repérer les gros travaux dans les PV d'assemblée générale, lire le règlement.</li>
+      <li><b>Les 12 erreurs à ne pas commettre</b>, et <b>des check-lists à cocher</b> pour chaque étape.</li>
+    </ul>
+  </div>
+
+  <form class="formulaire" method="post" novalidate>
+    {% csrf_token %}
+    <div class="couv"><strong>Le petit guide<br>de l'investisseur <span>débutant.</span></strong><small>7 étapes · check-lists · 12 erreurs à éviter</small></div>
+    <h2>Recevez le guide gratuitement</h2>
+    <p class="aide">Laissez votre e-mail : vous accédez tout de suite au téléchargement.</p>
+    {% if form.non_field_errors %}<p class="erreur">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+    <div class="champ">
+      <label for="{{ form.prenom.id_for_label }}">{{ form.prenom.label }}</label>{{ form.prenom }}
+    </div>
+    <div class="champ">
+      <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>{{ form.email }}
+      {% for e in form.email.errors %}<p class="erreur">{{ e }}</p>{% endfor %}
+    </div>
+    <div class="piege" aria-hidden="true"><label for="{{ form.site_web.id_for_label }}">Ne pas remplir</label>{{ form.site_web }}</div>
+    <label class="case">{{ form.accepte_nouvelles }}<span>{{ form.accepte_nouvelles.label }}</span></label>
+    <button class="btn btn-ambre" type="submit">Télécharger le guide</button>
+    <p class="rgpd">Votre e-mail sert à vous donner accès au guide et, seulement si vous cochez la case, à vous envoyer nos nouveaux conseils. Il n'est ni vendu ni cédé. Vous pouvez demander à tout moment qu'il soit supprimé. <a href="{% url 'confidentialite' %}" style="text-decoration:underline">Politique de confidentialité</a></p>
+  </form>
+</section>
+{% endblock %}

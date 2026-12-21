@@ -25,7 +25,7 @@ R = LigneBilanOuverture.Rubrique
 POSTES = OrderedDict([
     ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
-                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "gestion_loc", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
                    "assurance_pret"])),  # assurance emprunteur : 616 assurances (charges externes), pas une charge financière
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
     ("financieres", ("Intérêts des emprunts", ["interets_pret"])),
@@ -64,7 +64,8 @@ def est_sarl(dossier):
 
 # --- compte de résultat ------------------------------------------------------------------------------------------------
 def _recettes_bien(bien, annee):
-    from . import lmnp
+    """Chiffre d'affaires du bien ; société assujettie à la TVA : hors taxe pour les lots dont les loyers y sont soumis."""
+    from . import lmnp, tva
 
     total = ZERO
     for lot in bien.lots.all():
@@ -74,7 +75,8 @@ def _recettes_bien(bien, annee):
                 recettes = lmnp._recettes_baux(lot, annee) + recettes
         else:
             recettes = lmnp._recettes_baux(lot, annee)
-        total += sum((Decimal(r["montant"]) for r in recettes), ZERO)
+        ttc = sum((Decimal(r["montant"]) for r in recettes), ZERO)
+        total += tva.hors_taxe(ttc, tva.taux_du_lot(lot, date(annee, 12, 31)))
     return total
 
 
@@ -357,6 +359,15 @@ def bilan(dossier, annee, _cache=None):
         # créances : celles du bilan d'avant sont encaissées dans l'année ; restent les loyers et le reversement de décembre
         b["creances"], dettes_lcd = _creances(dossier, fin_annee)
         b["dettes"] += dettes_lcd
+        # société assujettie à la TVA : TVA à payer (44551) ou crédit de TVA (44567) au 31/12, à partir de celle du bilan
+        # d'avant (ses lignes de TVA sont remplacées)
+        from . import tva
+
+        position_tva = tva.lignes_bilan(dossier, annee, prec["postes"] if prec is not None else {})
+        if position_tva is not None:
+            dettes_tva, actif_tva = position_tva
+            b["dettes"] += dettes_tva
+            b["autre_actif"] = [x for x in b["autre_actif"] if not tva.est_ligne_tva(x["libelle"])] + actif_tva
         depots = _depots_detenus(dossier, fin_annee)
         if depots is not None:
             b["depots"] = [{"libelle": "Dépôts de garantie reçus des locataires", "montant": depots}] if depots else []

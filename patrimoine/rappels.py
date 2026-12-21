@@ -80,7 +80,7 @@ def _anniversaire_recent(depart, aujourdhui):
 # filtres de la page « À faire » : (code, libellé)
 GENRES = [("loyers", "Loyers"), ("revisions", "Révisions"), ("assurances", "Assurances"), ("chaudieres", "Chaudières"),
           ("dpe", "DPE"), ("entrees", "Entrées et sorties"),
-          ("conges", "Congés pour vente"), ("tresorerie", "Trésorerie"), ("rappels", "Mes rappels")]
+          ("conges", "Congés pour vente"), ("envois", "Envois à valider"), ("rappels", "Mes rappels")]
 
 
 def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
@@ -96,13 +96,17 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 "ne_pas_reviser": ne_pas_reviser,
             })
 
+    from .models import ReglagesEnvois
+
+    reglages_envois = ReglagesEnvois.objects.filter(pk=1).first()
+    irl_actif = reglages_envois.irl_actif if reglages_envois else True
     baux = Bail.objects.filter(actif=True).select_related("lot__bien__proprietaire").prefetch_related("locataires", "revisions_reportees")
     for bail in baux:
         noms = ", ".join(str(l) for l in bail.locataires.all())
         lieu = f"{bail.lot} – {noms}" if noms else str(bail.lot)
 
         revision = bail.prochaine_revision(aujourdhui)
-        if revision and bail.rappel_revision:
+        if revision and bail.rappel_revision and irl_actif:
             ajouter(revision, "Réviser le loyer (IRL)", lieu, "Révision", reverse("revision_loyer", args=[bail.pk]),
                     action=reverse("rappel_fait", args=["revision", bail.pk]),
                     stop=reverse("ne_plus_rappeler", args=["revision", bail.pk]), genre="revisions",
@@ -185,19 +189,15 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                 f"{reverse('releve_banque')}?compte={synchro.compte_id}#synchro", important=True,
                 limite_propre=aujourdhui + timedelta(days=ACCORD_BANQUE_JOURS))
 
-    # trésorerie : compte à découvert à la date des dernières lignes remontées, ou solde prévu qui passe sous zéro
-    from . import tresorerie
+    # envois automatiques « Me demander » (et mises en demeure) : prêts, à relire puis envoyer
+    from . import envois_auto
 
-    for a in tresorerie.alertes(aujourdhui):
-        compte, montant = a["compte"], f"{a['solde']:,.2f} €".replace(",", " ").replace(".", ",").replace("-", "−")
-        if a["genre"] == "negatif":
-            titre, detail = (f"Solde négatif : {montant} au {a['date']:%d/%m/%Y}",
-                             f"{compte.nom} · {compte.proprietaire} · à la date des dernières lignes du relevé")
-        else:
-            titre, detail = (f"Solde prévu négatif le {a['date']:%d/%m/%Y} : {montant}",
-                             f"{compte.nom} · {compte.proprietaire} · d'après les loyers attendus et les décaissements connus")
-        ajouter(a["date"], titre, detail, "Banque", f"{reverse('tresorerie_prevision')}?compte={compte.pk}", important=True,
-                limite_propre=aujourdhui + timedelta(days=tresorerie.ALERTE_JOURS), genre="tresorerie")
+    for envoi in envois_auto.a_valider().prefetch_related("bail__locataires"):
+        prepare = timezone.localtime(envoi.cree_le).date()
+        ajouter(prepare, f"{envoi.get_type_display()} à valider : {envoi.objet}", f"{envoi.bail.lot} · à {envoi.destinataires}",
+                "Envoi", reverse("envois_a_valider"), genre="envois", limite_propre=max(limite, prepare))
+
+    # soldes négatifs (actuels ou prévus) : plus dans « À faire », seulement dans le bloc Trésorerie de l'accueil
 
     if avec_taches:
         # dossier de bail (2e étape) renvoyé par le candidat retenu : le bail est à créer

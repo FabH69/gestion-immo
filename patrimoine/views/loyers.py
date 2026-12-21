@@ -32,6 +32,8 @@ def pdf_echeance(echeance):
             "bien": echeance.bail.lot.bien,
             "proprietaire": echeance.bail.lot.bien.proprietaire,
             "locataires": echeance.bail.locataires.all(),
+            "societe": any(l.est_societe for l in echeance.bail.locataires.all()),
+            "habitation": echeance.bail.type in (Bail.Type.NU, Bail.Type.MEUBLE, Bail.Type.ETUDIANT, Bail.Type.MOBILITE),
             "est_quittance": est_quittance,
             "est_recu": code == "recu-partiel",
             "titre": libelle,

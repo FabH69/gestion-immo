@@ -37,15 +37,28 @@
 
   {% elif etape == rang_compteurs %}
     <h2 class="piece">Compteurs et clés</h2>
-    <div class="grille2">
-      <div class="champ"><label for="ce">Électricité{% if bail.pdl_electricite %} <span class="note">PDL {{ bail.pdl_electricite }}</span>{% endif %}</label><input type="text" inputmode="decimal" id="ce" name="compteur_electricite" value="{{ edl.compteur_electricite }}"></div>
-      <div class="champ"><label for="cg">Gaz{% if bail.pce_gaz %} <span class="note">PCE {{ bail.pce_gaz }}</span>{% endif %}</label><input type="text" inputmode="decimal" id="cg" name="compteur_gaz" value="{{ edl.compteur_gaz }}"></div>
-      <div class="champ"><label for="cef">Eau froide</label><input type="text" inputmode="decimal" id="cef" name="compteur_eau_froide" value="{{ edl.compteur_eau_froide }}"></div>
-      <div class="champ"><label for="cec">Eau chaude</label><input type="text" inputmode="decimal" id="cec" name="compteur_eau_chaude" value="{{ edl.compteur_eau_chaude }}"></div>
+    {% for c in compteurs %}
+    <div class="carte compteur" id="compteur-{{ c.code }}">
+      <div class="titre"><span>{{ c.libelle }}{% if c.code == "electricite" and bail.pdl_electricite %} <span class="note">PDL {{ bail.pdl_electricite }}</span>{% elif c.code == "gaz" and bail.pce_gaz %} <span class="note">PCE {{ bail.pce_gaz }}</span>{% elif c.code == "eau_froide" and bail.compteur_eau %} <span class="note">N° {{ bail.compteur_eau }}</span>{% elif c.code == "eau_chaude" and bail.compteur_eau_chaude %} <span class="note">N° {{ bail.compteur_eau_chaude }}</span>{% endif %}</span></div>
+      {% if c.code == "electricite" %}
+      <div class="grille2">
+        <div class="champ"><label for="hp">Heures pleines (HP)</label><input type="text" inputmode="decimal" id="hp" name="elec_hp" value="{{ elec_hp }}"></div>
+        <div class="champ"><label for="hc">Heures creuses (HC)</label><input type="text" inputmode="decimal" id="hc" name="elec_hc" value="{{ elec_hc }}"></div>
+      </div>
+      <div class="champ"><label for="ce">Ou index unique <span class="note">(compteur sans heures creuses)</span></label><input type="text" inputmode="decimal" id="ce" name="elec_base" value="{{ elec_base }}"></div>
+      {% if bail.liste_heures_creuses %}<p class="note">Heures creuses : {{ bail.liste_heures_creuses|join:", " }}</p>{% endif %}
+      {% else %}
+      <div class="champ"><label class="visuellement-cache" for="cpt-{{ c.code }}">Index {{ c.libelle|lower }}</label><input type="text" inputmode="decimal" id="cpt-{{ c.code }}" name="{{ c.champ }}" value="{{ c.valeur }}" placeholder="Index"></div>
+      {% endif %}
+      <div class="photos">
+        {% for p in c.photos %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}" alt="Photo du compteur {{ c.libelle|lower }}" loading="lazy"></a><figcaption>{{ p.recue_le|date:"d/m H:i:s" }}</figcaption><button type="submit" name="action" value="photo_supprimer:{{ p.pk }}" title="Supprimer la photo" aria-label="Supprimer la photo" data-confirm="Supprimer cette photo ?">×</button></figure>{% endfor %}
+        <label class="bouton-photo camera" title="Ouvre l'appareil photo du téléphone"><span class="icone" aria-hidden="true">📷</span>Photo du compteur<input type="file" name="photos-compteur-{{ c.code }}" accept="image/*" capture="environment" data-element="{{ c.code }}"></label>
+        <label class="bouton-photo importer" title="Choisir une photo déjà prise"><span class="icone" aria-hidden="true">🖼️</span><span class="texte-tel">Importer</span><span class="texte-pc">Importer une photo</span><small class="texte-pc">ou glissez-la ici</small><input type="file" name="photos-compteur-{{ c.code }}" accept="image/*" multiple data-element="{{ c.code }}"></label>
+      </div>
     </div>
+    {% endfor %}
     <div class="champ"><label for="cles">Clés, badges et télécommandes remis</label><input type="text" id="cles" name="nb_cles" value="{{ edl.nb_cles }}" placeholder="ex. 3 clés porte, 1 badge, 1 bip garage"></div>
     <div class="champ"><label for="obs">Observations générales</label><textarea id="obs" name="observations" rows="4">{{ edl.observations }}</textarea></div>
-    <p class="note">Pensez à photographier les compteurs : ajoutez un élément « Compteurs » dans la pièce où ils se trouvent.</p>
 
   {% elif etape == rang_signature %}
     <h2 class="piece">Signatures</h2>
@@ -101,6 +114,7 @@
     </form>
     {% endif %}
     <p><a href="?etape={{ rang_compteurs }}">← Revenir aux compteurs</a></p>
+    {% include "patrimoine/_edl_notes.html" %}
   {% endif %}
 </div>
 {% endblock %}

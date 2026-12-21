@@ -175,7 +175,17 @@ CHAMPS = [
         ("Civilité_Loc", "Monsieur / Madame (1er locataire)"), ("Nom_Loc", "Nom du 1er locataire"), ("Prénom_Loc", "Prénom"),
         ("Date_naissance_loc", "Date de naissance"), ("lieu_naissance_loc", "Lieu de naissance"), ("Nationalité_Loc", "Nationalité"),
         ("Email_Loc", "E-mail"), ("Tel_Loc", "Téléphone"), ("Adresse_actuelle_Loc", "Adresse avant l'entrée ou après le départ"),
-        ("Nom_Loc2", "Nom du 2e locataire (colocation) ; idem Prénom_Loc2, Civilité_Loc2, Date_naissance_loc2…"),
+        ("Nom_Loc2", "Nom du 2e locataire (colocation) ; idem Prénom_Loc2, Civilité_Loc2, Date_naissance_loc2… et Nom_Loc3, Nom_Loc4, Nom_Loc5 jusqu'à 5 colocataires"),
+        ("Nb_colocataires", "Colocation : nombre de colocataires du bail (vide s'il n'y a qu'un locataire)"),
+        ("Part_loyer_coloc", "Colocation : part indicative de chacun, loyer charges comprises ÷ nombre de colocataires"),
+        ("SI Colocation3", "Paragraphe gardé s'il y a au moins 3 colocataires ; idem {SI Colocation4}, {SI Colocation5}"),
+        ("SI Locataire_société", "Paragraphe gardé seulement si le locataire est une société ; {SI Locataire_particulier} pour l'inverse"),
+        ("Dénomination_Loc", "Locataire société : dénomination (vide pour un particulier)"),
+        ("Forme_juridique_Loc", "Société : forme juridique (SARL, SAS…)"), ("SIREN_Loc", "Société : SIREN (123 456 789)"),
+        ("RCS_Loc", "Société : n° RCS (ex. RCS Lyon 123 456 789)"), ("Siège_Loc", "Société : adresse du siège social"),
+        ("Représentant_Loc", "Société : représentant légal avec sa qualité (Monsieur Jean DUPONT, gérant)"),
+        ("Qualité_représentant_Loc", "Société : qualité du représentant (gérant, président…)"),
+        ("Occupant", "Société : personne logée (salarié, dirigeant), saisie sur le bail ; {SI Occupant} pour la clause"),
     ]),
     ("Garants", [
         ("Garants", "Tous les garants : « Monsieur Paul DURAND et Madame Marie DURAND »"),
@@ -297,6 +307,9 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "Zone_tendue": "Oui" if bien.zone_tendue or bien.encadrement_loyers else "",
         "Meublé": "Oui" if bail.type in ("meuble", "etudiant", "mobilite") else "",
         "Colocation": "Oui" if len(locataires) > 1 else "",
+        **{f"Colocation{n}": "Oui" if len(locataires) >= n else "" for n in (3, 4, 5)},
+        "Nb_colocataires": len(locataires) if len(locataires) > 1 else "",
+        "Part_loyer_coloc": montant(bail.loyer_cc / len(locataires)) if len(locataires) > 1 and bail.loyer_cc else "",
         "Révision": "Oui" if bail.revision_annuelle else "",
         "Dépôt": "Oui" if bail.depot_garantie else "", "Avec_charges": "Oui" if bail.charges else "",
         "Dépôt_mois": mois_en_lettres(depot_en_mois(bail)),
@@ -317,10 +330,21 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     except Exception:
         v["Durée_bail"] = ""
 
-    v["Locataires"] = " et ".join(" ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
-    v["Locataires_identite"] = " et ".join(_personne(l) for l in locataires)
-    for i, l in enumerate(locataires[:4], start=1):
+    v["Locataires"] = " et ".join(f"la société {l.nom_societe}" if l.est_societe else
+                                  " ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
+    v["Locataires_identite"] = " et ".join(l.identite_societe if l.est_societe else _personne(l) for l in locataires)
+    societe = next((l for l in locataires if l.est_societe), None)
+    v.update({"Locataire_société": "Oui" if societe else "", "Locataire_particulier": "" if societe else "Oui", "Dénomination_Loc": societe.nom_societe if societe else "",
+              "Forme_juridique_Loc": societe.forme_juridique if societe else "", "SIREN_Loc": societe.siren_formate if societe else "",
+              "RCS_Loc": societe.rcs_texte if societe else "", "Siège_Loc": societe.siege_complet if societe else "",
+              "Représentant_Loc": societe.representant if societe else "",
+              "Qualité_représentant_Loc": societe.representant_qualite if societe else "",
+              "Occupant": bail.occupant if societe else ""})
+    from .models import Locataire
+
+    for i in range(1, 6):  # jusqu'à 5 colocataires dans le bail ; champs vides au-delà du nombre de locataires
         s = "" if i == 1 else str(i)
+        l = locataires[i - 1] if len(locataires) >= i else Locataire()
         v.update({f"Civilité_Loc{s}": CIVILITES.get(l.civilite, ""), f"Nom_Loc{s}": l.nom, f"Prénom_Loc{s}": l.prenom,
                   f"Date_naissance_loc{s}": date_fr(l.date_naissance), f"lieu_naissance_loc{s}": l.lieu_naissance,
                   f"Nationalité_Loc{s}": l.nationalite, f"Email_Loc{s}": l.email, f"Tel_Loc{s}": l.telephone,
