@@ -222,7 +222,7 @@ def fiche_bail(bail):
     from .models import ModeleDocument
 
     # le bail se fait d'abord avec le modèle Word de l'utilisateur (bail complet) ; le PDF de l'appli n'est qu'un résumé
-    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble", "bail_garage"]) if m.convient(bail)]
+    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble", "bail_garage", "bail_societe"]) if m.convient(bail)]
     baux_word = []
     for m in modeles_bail:
         url = reverse("remplir_modele", args=[m.pk, bail.pk])

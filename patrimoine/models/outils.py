@@ -197,6 +197,7 @@ class ModeleDocument(models.Model):
         BAIL_NU = "bail_nu", "Bail de location nue"
         BAIL_MEUBLE = "bail_meuble", "Bail de location meublée"
         BAIL_GARAGE = "bail_garage", "Bail de garage / parking"
+        BAIL_SOCIETE = "bail_societe", "Bail d'habitation à une société (Code civil)"
         CAUTION = "caution", "Acte de cautionnement"
         EDL = "edl", "État des lieux (entrée / sortie)"
         INVENTAIRE = "inventaire", "Inventaire du mobilier"
@@ -223,7 +224,16 @@ class ModeleDocument(models.Model):
     def __str__(self):
         return self.nom
 
+    HABITATION = ["nu", "meuble", "etudiant", "mobilite"]
+
     def convient(self, bail):
+        # locataire société : son bail relève du Code civil, pas de la loi de 1989 (bail société au lieu des baux nu / meublé)
+        if self.type in ("bail_nu", "bail_meuble", "bail_societe"):
+            societe = bool(bail.pk) and any(l.est_societe for l in bail.locataires.all())
+            if self.type == "bail_societe":
+                return societe and bail.type in self.HABITATION
+            if societe:
+                return False
         types = self.TYPES_BAIL.get(self.type)
         return types is None or bail.type in types
 

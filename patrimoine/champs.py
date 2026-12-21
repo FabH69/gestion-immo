@@ -185,6 +185,7 @@ CHAMPS = [
         ("RCS_Loc", "Société : n° RCS (ex. RCS Lyon 123 456 789)"), ("Siège_Loc", "Société : adresse du siège social"),
         ("Représentant_Loc", "Société : représentant légal avec sa qualité (Monsieur Jean DUPONT, gérant)"),
         ("Qualité_représentant_Loc", "Société : qualité du représentant (gérant, président…)"),
+        ("Occupant", "Société : personne logée (salarié, dirigeant), saisie sur le bail ; {SI Occupant} pour la clause"),
     ]),
     ("Garants", [
         ("Garants", "Tous les garants : « Monsieur Paul DURAND et Madame Marie DURAND »"),
@@ -337,7 +338,8 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
               "Forme_juridique_Loc": societe.forme_juridique if societe else "", "SIREN_Loc": societe.siren_formate if societe else "",
               "RCS_Loc": societe.rcs_texte if societe else "", "Siège_Loc": societe.siege_complet if societe else "",
               "Représentant_Loc": societe.representant if societe else "",
-              "Qualité_représentant_Loc": societe.representant_qualite if societe else ""})
+              "Qualité_représentant_Loc": societe.representant_qualite if societe else "",
+              "Occupant": bail.occupant if societe else ""})
     from .models import Locataire
 
     for i in range(1, 6):  # jusqu'à 5 colocataires dans le bail ; champs vides au-delà du nombre de locataires
