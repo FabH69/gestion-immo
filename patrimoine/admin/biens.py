@@ -118,6 +118,7 @@ class AssocieInline(admin.TabularInline):
 class ProprietaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "type", "siret", "ville", "nb_biens"]
     list_filter = ["type"]
+    filtres_a_droite = ("type",)
     inlines = [AssocieInline, BienInline]
     fieldsets = [
         (None, {"fields": ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse",
@@ -333,6 +334,8 @@ class BienAdmin(admin.ModelAdmin):
     form = BienForm
     list_display = ["nom_bien", "ville", "proprietaire", "regime", "syndic", "nb_lots", "loyers_mois", "rendement"]
     list_filter = [VenduFilter, "proprietaire", "regime_fiscal"]
+    # sous le bouton « Filtre » (en dessous de la recherche) plutôt qu'en barres de boutons séparées
+    filtres_dans_menu = ("proprietaire", "regime_fiscal")
 
     class Media:
         js = ["patrimoine/regime_impose.js", "patrimoine/vente.js"]
