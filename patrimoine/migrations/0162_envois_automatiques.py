@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0160_preferences_affichage"),
+        ("patrimoine", "0161_tva_societes"),
     ]
 
     operations = [
