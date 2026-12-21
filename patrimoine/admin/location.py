@@ -813,11 +813,23 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if obj is not None:
             return [(t, {**o, "description": "Les garants se saisissent dans l'onglet « Garants et documents »."} if t == "Garantie" else o)
                     for t, o in fieldsets]
-        return [(t, _replie(o, request.GET) if t in self.REPLIES_A_LA_CREATION else o) for t, o in fieldsets]
+        # création : « Garants » (bouton d'import) ne sert qu'une fois le bail enregistré
+        return [(t, _replie(o, request.GET) if t in self.REPLIES_A_LA_CREATION else o) for t, o in fieldsets if t != "Garants"]
+
+    def get_inline_instances(self, request, obj=None):
+        inlines = super().get_inline_instances(request, obj)
+        if obj is not None:
+            return inlines
+        # création : pas encore de mouvement du dépôt ; « Garants (cautions) » replié sauf garant repris d'une candidature
+        inlines = [i for i in inlines if not isinstance(i, MouvementDepotInline)]
+        for i in inlines:
+            if isinstance(i, GarantBailInline) and not garants_a_reprendre(request):
+                i.classes = [*(i.classes or []), "collapse"]
+        return inlines
 
     # « Ajouter un bail » : rubriques secondaires repliées (clic pour déplier). Django les rouvre seul si un champ a une erreur ;
     # elles restent ouvertes si un de leurs champs arrive prérempli dans l'adresse (ex. bail créé depuis une candidature).
-    REPLIES_A_LA_CREATION = {"Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
+    REPLIES_A_LA_CREATION = {"Garantie", "Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
                              "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis",
                              "Envois automatiques"}
 

@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from .models import Bail, Bien, Lot, Proprietaire
 
-REPLIEES = ["Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
+REPLIEES = ["Garantie", "Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
             "Clauses particulières", "Pièces annexées"]
 
 
@@ -24,12 +24,16 @@ class RubriquesRepliesTests(TestCase):
         for titre in REPLIEES:
             self.assertTrue(repliee(page, titre), titre)
         self.assertFalse(repliee(page, "Conditions financières"))
-        self.assertFalse(repliee(page, "Garantie"))
+        self.assertIn('<details><summary>', page.split('id="garants-group"')[1][:400])  # inline « Garants (cautions) » replié
+        self.assertNotIn("mouvements_depot-group", page)  # aucun mouvement de dépôt avant l'enregistrement
+        self.assertNotIn("Enregistrez le bail pour importer un garant", page)  # bouton d'import : bail enregistré seulement
 
     def test_champ_prerempli_ouvre_la_rubrique(self):
         page = self.client.get("/admin/patrimoine/bail/add/?notes=Animaux+interdits").content.decode()
         self.assertFalse(repliee(page, "Clauses particulières"))
         self.assertTrue(repliee(page, "Réduction temporaire"))
+        page = self.client.get("/admin/patrimoine/bail/add/?type_garantie=visale").content.decode()
+        self.assertFalse(repliee(page, "Garantie"))
 
     def test_erreur_depliee_par_le_script(self):
         """Django ne déplie pas une rubrique dont le champ en erreur est sur une ligne multiple : etapes.js le fait."""
