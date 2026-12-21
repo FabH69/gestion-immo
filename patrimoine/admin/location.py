@@ -970,7 +970,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                               "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
-        ("Envois automatiques", {"fields": [("quittance_auto", "avis_auto"), ("relance_auto", "assurance_auto")],
+        ("Envois automatiques", {"fields": ["quittance_auto", "avis_auto", "relance_auto", "assurance_auto"],
                                  "classes": ["envois-auto-bail"],
                                  "description": mark_safe(
                                      "Ce que l'appli envoie au locataire pour ce bail : « Envoyer seul », « Me demander » (prêt, à "
