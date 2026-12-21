@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-labelledby="t d" font-family="Manrope, 'Segoe UI', Arial, sans-serif">
+  <title id="t">DPE : le coefficient de l'électricité passe de 1,9 à 1,7 au 1er janvier 2027</title>
+  <desc id="d">1 kWh d'électricité consommé compte pour 1,9 kWh d'énergie primaire jusqu'au 31 décembre 2026, puis pour 1,7 kWh à partir du 1er janvier 2027. La consommation réelle ne change pas.</desc>
+  <rect width="1200" height="630" rx="28" fill="#FBF6EC"/>
+  <text x="60" y="88" font-size="40" font-weight="800" fill="#13293D">DPE : l'électricité compte moins au 1er janvier 2027</text>
+  <text x="60" y="132" font-size="24" fill="#4A5A6A">Coefficient de conversion en énergie primaire, pour 1 kWh consommé au compteur</text>
+
+  <!-- compteur -->
+  <rect x="60" y="210" width="250" height="250" rx="22" fill="#13293D"/>
+  <path d="M185 250 l-38 78 h32 l-14 62 l50 -86 h-34 l20 -54z" fill="#F0A23A"/>
+  <text x="185" y="420" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">1 kWh</text>
+  <text x="185" y="495" font-size="20" fill="#4A5A6A" text-anchor="middle">consommé (énergie finale)</text>
+  <text x="185" y="522" font-size="20" fill="#4A5A6A" text-anchor="middle">ne change pas</text>
+
+  <!-- flèches -->
+  <path d="M325 290 H440" stroke="#13293D" stroke-width="6" fill="none"/><path d="M440 276 l22 14 l-22 14z" fill="#13293D"/>
+  <path d="M325 400 H440" stroke="#13293D" stroke-width="6" fill="none"/><path d="M440 386 l22 14 l-22 14z" fill="#13293D"/>
+
+  <!-- 2026 -->
+  <text x="480" y="262" font-size="22" font-weight="700" fill="#4A5A6A">Jusqu'au 31/12/2026</text>
+  <rect x="480" y="274" width="608" height="40" rx="10" fill="#C9CED4"/>
+  <text x="500" y="303" font-size="24" font-weight="800" fill="#13293D">× 1,9  =  1,9 kWh d'énergie primaire</text>
+
+  <!-- 2027 -->
+  <text x="480" y="372" font-size="22" font-weight="700" fill="#4A5A6A">À partir du 1/1/2027</text>
+  <rect x="480" y="384" width="544" height="40" rx="10" fill="#F0A23A"/>
+  <text x="500" y="413" font-size="24" font-weight="800" fill="#13293D">× 1,7  =  1,7 kWh d'énergie primaire</text>
+
+  <text x="480" y="480" font-size="22" fill="#13293D">Moins d'énergie primaire retenue → l'étiquette d'un logement</text>
+  <text x="480" y="510" font-size="22" fill="#13293D">chauffé à l'électricité peut s'améliorer, sans travaux.</text>
+
+  <rect x="60" y="560" width="1080" height="2" fill="#E3D9C6"/>
+  <text x="60" y="600" font-size="20" fill="#4A5A6A">DPE du 1/7/2021 au 31/12/2026 : attestation corrective gratuite sur l'Observatoire DPE-AUDIT</text>
+  <text x="1140" y="600" font-size="20" font-weight="800" fill="#13293D" text-anchor="end">kozilou</text>
+</svg>
