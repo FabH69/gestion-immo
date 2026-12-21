@@ -3,7 +3,7 @@
 # ouverte dans la journée (patrimoine/tache_quotidienne.py). Compte payant : on peut aussi la planifier
 # (onglet Tasks › Daily, par exemple à 05:00 UTC) ; elle ne tourne alors pas une 2e fois le même jour.
 #     bash ~/gestion-immo/deploiement/tache_quotidienne.sh
-# Envoie le mail des rappels (le jour choisi sur chaque rappel), relit les calendriers .ics et synchronise les comptes bancaires connectés.
+# Envois automatiques (quittances, relances…), mail des rappels (le jour choisi sur chaque rappel), relit les calendriers .ics et synchronise les comptes bancaires connectés.
 APPLI="$HOME/gestion-immo"
 VENV="$HOME/.virtualenvs/gestion-immo"
 DOMAINE="$(echo "$USER" | tr 'A-Z' 'a-z').pythonanywhere.com"

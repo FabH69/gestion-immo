@@ -275,7 +275,7 @@ def _menu():
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
              [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
+              r("sauvegardes"), a("parametresmail"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
               r("toutes_les_tables"), "/admin/blog/"],
              [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
               ("Modèles d'annonces", a("modeleannonce"), "outils"),
@@ -284,6 +284,7 @@ def _menu():
               ("Balles", r("balles:accueil"), "balles"),
               ("Articles du blog", r("admin:blog_article_changelist"), ADMIN),
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
+              ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),
               ("Mot de passe", r("admin:password_change"), ADMIN), ("Toutes les tables", r("toutes_les_tables"))]),
         ]),
@@ -564,6 +565,7 @@ TYPES_A_FAIRE = {
     "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
     "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
+    "Envoi": ("envoi automatique à valider", "envois automatiques à valider", "Valider"),
 }
 
 
@@ -606,6 +608,8 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("relances_impayes")
             # le locataire a peut-être payé : « Encaisser » ouvre le formulaire prérempli (un loyer) ou la liste à encaisser
             encaisser = liste[0].get("encaisser") if n == 1 else reverse("admin:patrimoine_echeance_changelist") + "?retard=oui"
+        elif categorie == "Envoi":
+            url = reverse("envois_a_valider")
         elif n == 1:
             url, bouton = liste[0]["url"], bouton if categorie in TYPES_A_FAIRE else "Ouvrir"
         else:

@@ -14,8 +14,9 @@ def reglage():
     return ParametresMail.objects.filter(pk=1).first()
 
 
-def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=()):
-    """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien."""
+def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=(), copie=()):
+    """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien.
+    copie : adresses en copie cachée (ex. le bailleur, pour garder une trace des envois automatiques)."""
     r = reglage_mail or reglage()
     if not r:
         return False
@@ -30,7 +31,7 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
                                username=r.adresse, password=r.mot_de_passe, timeout=20)
     expediteur = f"{r.nom_expediteur} <{r.adresse}>" if r.nom_expediteur else r.adresse
     message = EmailMultiAlternatives(sujet, texte, expediteur, [d for d in destinataires if d], reply_to=[r.adresse],
-                                     connection=connexion)
+                                     bcc=[c for c in copie if c], connection=connexion)
     if html:
         message.attach_alternative(html, "text/html")
     for nom, contenu, type_mime in pieces_jointes:

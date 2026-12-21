@@ -48,7 +48,7 @@ COMPTA = [
 ]
 # données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
 # (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
-AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges"}, "actions": {"releve"}}
+AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges", "envois"}, "actions": {"releve"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 TRESORERIE = [
     ("lignes", "Nouvelles lignes du relevé à classer", None),

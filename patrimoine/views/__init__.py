@@ -2,6 +2,7 @@
 
 Rangé par métier : communs.py, loyers.py, documents.py, relocation.py, courte_duree.py, finances.py, compta.py, outils.py."""
 from .communs import _contexte_bail, _etat_csv, _pdf, _reponse_docx, annees_disponibles  # noqa: F401
+from .envois import envois_a_valider, envois_automatiques  # noqa: F401
 from .loyers import (  # noqa: F401
     _dernier_irl_publie,
     _mail_revision,

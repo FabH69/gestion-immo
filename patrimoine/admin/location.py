@@ -756,7 +756,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if "_continue" not in request.POST:  # sinon la fiche rouverte le signale déjà
             _signaler_chevauchement(request, form.instance)
     onglets = [
-        ("general", "Général", [None, "Clauses particulières"], []),
+        ("general", "Général", [None, "Clauses particulières", "Envois automatiques"], []),
         ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
         ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
         ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
@@ -789,7 +789,8 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
     # « Ajouter un bail » : rubriques secondaires repliées (clic pour déplier). Django les rouvre seul si un champ a une erreur ;
     # elles restent ouvertes si un de leurs champs arrive prérempli dans l'adresse (ex. bail créé depuis une candidature).
     REPLIES_A_LA_CREATION = {"Réduction temporaire", "Relevés des compteurs", "Zone tendue", "Révision annuelle et rappels",
-                             "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis"}
+                             "Historique des révisions", "Clauses particulières", "Pièces annexées", "Documents pré-remplis",
+                             "Envois automatiques"}
 
     class Media:
         js = ["patrimoine/depot_garantie.js", "patrimoine/heures_creuses.js", "patrimoine/occupation_lot.js",
@@ -918,6 +919,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                               "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
+        ("Envois automatiques", {"fields": ["envois_auto"],
+                                 "description": "Quittances, avis d'échéance, relances et demande d'attestation d'assurance "
+                                                "envoyés par l'appli : réglages communs dans Paramètres › Envois automatiques."}),
         ("Garants", {"fields": ["importer_garant"]}),
         ("Pièces annexées", {"fields": ["annexes"],
                              "description": "Cochez les pièces jointes à ce bail : seules leurs lignes restent dans le tableau « Annexes » du bail Word "

@@ -2772,7 +2772,7 @@ class DroitsTests(TestCase):
         menu = r.content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
         parametres = menu.split("<span>Paramètres</span>")[1]  # visible : l'import Excel suit le droit « Biens »
         self.assertIn("Import Excel", parametres)
-        for reserve in ("Sauvegardes", "Mails (Gmail)", "Utilisateurs", "Modèles location", "Balles"):
+        for reserve in ("Sauvegardes", "Mails (Gmail)", "Envois automatiques", "Utilisateurs", "Modèles location", "Balles"):
             self.assertNotIn(reserve, parametres)
 
     def test_menu_parametres_vide_masque(self):

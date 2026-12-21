@@ -382,3 +382,103 @@ class ExecutionTache(models.Model):
 
     def __str__(self):
         return f"{self.code} ({self.jour or 'jamais'})"
+
+
+MODES_ENVOI = [("seul", "Envoyer seul"), ("demander", "Me demander"), ("eteint", "Éteint")]
+
+
+class ReglagesEnvois(models.Model):
+    """Paramètres › Envois et automatisations › Envois automatiques (un seul réglage) : pour chaque envoi au locataire,
+    « Envoyer seul », « Me demander » (préparé, à valider dans À faire) ou « Éteint ». Les mails partent du compte Gmail
+    réglé dans Paramètres › Mails, une fois par jour (tâche quotidienne). La date « depuis » de chaque envoi est prise à
+    son activation : rien de plus ancien n'est envoyé (pas de quittances de l'an dernier au premier passage)."""
+
+    copie_a_moi = models.BooleanField("m'envoyer une copie de chaque mail", default=True)
+    quittance_mode = models.CharField("quittance de loyer", max_length=10, choices=MODES_ENVOI, default="eteint")
+    quittance_quand = models.CharField("quand", max_length=10, default="encaisse", choices=[
+        ("encaisse", "dès que le loyer est entièrement encaissé"), ("jour", "le jour choisi du mois suivant")])
+    quittance_jour = models.PositiveSmallIntegerField("jour du mois suivant", default=5)
+    quittance_depuis = models.DateField(null=True, blank=True, editable=False)
+    texte_quittance = models.TextField("texte du mail de quittance", blank=True)
+    avis_mode = models.CharField("avis d'échéance", max_length=10, choices=MODES_ENVOI, default="eteint")
+    avis_jours = models.PositiveSmallIntegerField("jours avant la date de paiement", default=5)
+    avis_depuis = models.DateField(null=True, blank=True, editable=False)
+    texte_avis = models.TextField("texte du mail d'avis d'échéance", blank=True)
+    relance_mode = models.CharField("relances de loyer impayé", max_length=10, choices=MODES_ENVOI, default="eteint")
+    relance_j1 = models.PositiveSmallIntegerField("rappel courtois à (jours de retard)", default=5)
+    relance_j2 = models.PositiveSmallIntegerField("relance ferme à (jours de retard)", default=15)
+    relance_garant = models.BooleanField("garant informé avec la relance ferme", default=True)
+    relance_j3 = models.PositiveSmallIntegerField("mise en demeure à (jours de retard)", default=30)
+    relance_depuis = models.DateField(null=True, blank=True, editable=False)
+    texte_rappel = models.TextField("texte du rappel courtois", blank=True)
+    assurance_mode = models.CharField("attestation d'assurance", max_length=10, choices=MODES_ENVOI, default="eteint")
+    assurance_intervalle = models.PositiveSmallIntegerField("relancer tous les (jours)", default=15)
+    assurance_max = models.PositiveSmallIntegerField("relances au plus", default=2)
+    assurance_depuis = models.DateField(null=True, blank=True, editable=False)
+    texte_assurance = models.TextField("texte de la demande d'attestation", blank=True)
+    irl_actif = models.BooleanField("révision annuelle : me prévenir dans À faire", default=True)
+
+    class Meta:
+        verbose_name = "réglage des envois automatiques"
+        verbose_name_plural = "réglages des envois automatiques"
+
+    def __str__(self):
+        return "Envois automatiques"
+
+    @classmethod
+    def charger(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+    def save(self, *args, **kwargs):
+        from django.utils import timezone
+
+        self.pk = 1
+        aujourdhui = timezone.localdate()
+        for code in ("quittance", "avis", "relance", "assurance"):  # date d'activation : rien d'antérieur n'est envoyé
+            actif = getattr(self, f"{code}_mode") != "eteint"
+            if actif and not getattr(self, f"{code}_depuis"):
+                setattr(self, f"{code}_depuis", aujourdhui)
+            elif not actif:
+                setattr(self, f"{code}_depuis", None)
+        super().save(*args, **kwargs)
+
+
+class EnvoiAutomatique(models.Model):
+    """Journal des envois automatiques (et file des envois « Me demander » à valider). La clé évite d'envoyer deux fois la
+    même chose (une quittance par loyer, un palier de relance par impayé…)."""
+
+    class Type(models.TextChoices):
+        QUITTANCE = "quittance", "Quittance"
+        AVIS = "avis", "Avis d'échéance"
+        RAPPEL = "rappel", "Rappel courtois (impayé)"
+        RELANCE = "relance", "Relance ferme (impayé)"
+        GARANT = "garant", "Information du garant"
+        MISE_EN_DEMEURE = "mise_en_demeure", "Mise en demeure"
+        ASSURANCE = "assurance", "Attestation d'assurance"
+
+    class Statut(models.TextChoices):
+        A_VALIDER = "a_valider", "À valider"
+        ENVOYE = "envoye", "Envoyé"
+        IGNORE = "ignore", "Pas envoyé (ignoré)"
+        SANS_OBJET = "sans_objet", "Plus utile (réglé entre-temps)"
+        SANS_ADRESSE = "sans_adresse", "Pas d'adresse mail"
+        ERREUR = "erreur", "Erreur d'envoi"
+
+    cle = models.CharField(max_length=120, unique=True)
+    type = models.CharField(max_length=20, choices=Type.choices)
+    bail = models.ForeignKey("Bail", on_delete=models.CASCADE, related_name="envois_automatiques")
+    echeance = models.ForeignKey("Echeance", on_delete=models.CASCADE, null=True, blank=True, related_name="envois_automatiques")
+    statut = models.CharField(max_length=15, choices=Statut.choices)
+    destinataires = models.CharField(max_length=500, blank=True)
+    objet = models.CharField(max_length=255)
+    texte = models.TextField(blank=True)
+    cree_le = models.DateTimeField("préparé le", auto_now_add=True)
+    envoye_le = models.DateTimeField("envoyé le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "envoi automatique"
+        verbose_name_plural = "envois automatiques"
+        ordering = ["-cree_le", "-pk"]
+
+    def __str__(self):
+        return f"{self.get_type_display()} – {self.bail.lot}"
