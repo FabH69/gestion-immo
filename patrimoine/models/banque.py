@@ -202,6 +202,7 @@ class LigneReleve(models.Model):
         CONCIERGERIE = "conciergerie", "Reversement de la conciergerie"
         VIREMENT = "virement", "Mouvement interne de trésorerie"
         ACOMPTE_IMMO = "acompte_immo", "Acompte sur immobilisation"
+        TVA = "tva", "Paiement ou remboursement de TVA"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")

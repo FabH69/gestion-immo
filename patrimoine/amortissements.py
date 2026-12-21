@@ -184,7 +184,9 @@ def depuis_facture(piece, categorie=None, duree=None, mise_en_service=None):
     immo.bien = piece.bien
     immo.fournisseur = piece.fournisseur
     immo.date_achat = piece.date
-    immo.valeur = piece.montant
+    from .tva import montant_comptable
+
+    immo.valeur = montant_comptable(piece)  # société assujettie à la TVA : valeur hors taxe
     if categorie:
         immo.categorie = categorie
     if duree is not None:

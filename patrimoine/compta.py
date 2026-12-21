@@ -142,10 +142,14 @@ def detail_bien(bien, annee, jusqua=12):
     # décembre : c'est une « facture non parvenue » / à payer au bilan)
     factures = defaultdict(set)
     engagement = bien.comptabilite in ("lmnp", "societe")
+    from .tva import bien_assujetti, montant_comptable
+
+    tva_possible = bien_assujetti(bien)
     for p in PieceComptable.objects.filter(bien=bien, preremplie=False).exclude(rubrique="").exclude(montant=None):
         jour = p.mois_concerne or ((p.date or p.date_paiement) if engagement else (p.date_paiement or p.date))
         if jour and jour.year == annee and jour.month <= jusqua:
-            ajouter(p.rubrique, jour.month, -p.montant if p.rubrique in PieceComptable.PRODUITS else p.montant, "F")
+            montant = montant_comptable(p, jour) if tva_possible else p.montant  # société assujettie : hors taxe
+            ajouter(p.rubrique, jour.month, -montant if p.rubrique in PieceComptable.PRODUITS else montant, "F")
             factures[p.rubrique].add(jour.month)
 
     # 1 bis. factures non parvenues (408) saisies à la clôture : charge de l'année, extourne de celles de l'année d'avant

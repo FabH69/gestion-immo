@@ -8,6 +8,9 @@ rien estimer de plus que la plaquette des comptes :
 - AC  achats : une écriture par facture (charge / fournisseur 401), factures non parvenues (408) ;
 - VT  ventes : loyers dus non encore payés, courte durée (conciergerie, plateformes), produits saisis en facture ;
 - BQ  banque : loyers encaissés, règlements des factures, échéances des prêts, dépôts de garantie, achats d'immobilisations ;
+- TVA (société assujettie) : factures hors taxe + TVA déductible (44566, 44562 pour les immobilisations), loyers soumis à
+      la TVA hors taxe + TVA collectée (44571), liquidation de chaque déclaration en OD (TVA à décaisser 44551 ou crédit
+      44567) et paiements à l'État en BQ ;
 - OD  opérations diverses : dotations aux amortissements, ajustements selon le comptable, et en dernier la
       régularisation au bilan de clôture : ce que l'appli ne détaille pas (apports et retraits de l'exploitant ou des
       associés, lignes du relevé non rattachées…) passe au compte de l'exploitant (108) ou aux comptes courants (455).
@@ -25,7 +28,7 @@ from decimal import Decimal
 from django.db.models import Q
 from django.utils import timezone
 
-from . import amortissements, dossiers, plaquette
+from . import amortissements, dossiers, plaquette, tva
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -79,6 +82,7 @@ ICNE = ("168800", "Intérêts courus sur emprunts")
 DEPOTS = ("165000", "Dépôts et cautionnements reçus")
 DEPOTS_VERSES = ("275000", "Dépôts et cautionnements versés")
 CCA = ("486000", "Charges constatées d'avance")
+TVA_A_ENCAISSER = ("445740", "TVA collectée sur loyers à encaisser")
 EN_COURS = ("238000", "Avances et acomptes sur immobilisations")
 BANQUE = ("512000", "Banque")
 ATTENTE = ("471000", "Compte d'attente")
@@ -230,7 +234,8 @@ class Export:
             t = x["libelle"].lower()
             ajouter(CONCIERGERIE if "concierg" in t else CLIENTS if "loyer" in t else DEBITEURS_DIVERS, x["montant"])
         for x in p["autre_actif"]:
-            ajouter(CCA if "constat" in x["libelle"].lower() else DEBITEURS_DIVERS, x["montant"])
+            t = x["libelle"].lower()
+            ajouter(CCA if "constat" in t else tva.CREDIT if tva.est_ligne_tva(t) else DEBITEURS_DIVERS, x["montant"])
         for i, x in enumerate(p["tresorerie"]):
             ajouter(self.nom_banques.get(x["libelle"]) or (self.banque_defaut if i == 0 else (f"5129{i:02d}", f"Banque – {x['libelle']}"[:100])),
                     x["montant"])
@@ -257,7 +262,8 @@ class Export:
             ajouter(DEPOTS, -x["montant"])
         for x in p["dettes"]:
             t = x["libelle"].lower()
-            ajouter(CONCIERGERIE if "concierg" in t else FNP if ("408" in t or "non parvenu" in t) else FOURNISSEURS, -x["montant"])
+            ajouter(CONCIERGERIE if "concierg" in t else FNP if ("408" in t or "non parvenu" in t)
+                    else tva.A_PAYER if tva.est_ligne_tva(t) else FOURNISSEURS, -x["montant"])
         return OrderedDict((k, v) for k, v in out.items() if v[1])
 
     def a_nouveaux(self):
@@ -382,8 +388,10 @@ class Export:
                 self.ecrire("BQ", p.date_paiement, f"Encaissement {objet} – {bien.nom}", self._ref(p),
                             [(self.banque_de(p.lignes_releve.all()), p.montant), (CLIENTS, -p.montant, *aux)], piece_date=p.date)
             return
+        t = tva.tva_de_la_piece(p, jour)  # société assujettie : charge hors taxe, TVA déductible
         self.ecrire("AC", jour, f"{aux[1]} – {objet} – {bien.nom}", self._ref(p),
-                    [(self.charge(p.rubrique), p.montant), (FOURNISSEURS, -p.montant, *aux)], piece_date=p.date)
+                    [(self.charge(p.rubrique), p.montant - t), (tva.DEDUCTIBLE_ABS, t), (FOURNISSEURS, -p.montant, *aux)],
+                    piece_date=p.date)
         if p.date_paiement and p.date_paiement.year == self.annee:
             self._reglement(p, bien)
 
@@ -465,6 +473,13 @@ class Export:
         historiques = list(EncaissementHistorique.objects.filter(lot=lot, mois__year=self.annee).order_by("mois"))
         total = ZERO
         loyers = self.produit_ca(LOYERS)
+        taux = tva.taux_du_lot(lot, self.fin)
+
+        def ca(montant, compte=loyers, collectee=tva.COLLECTEE):
+            """Crédit du chiffre d'affaires : hors taxe + TVA collectée pour un lot soumis à la TVA."""
+            t = tva.tva_dans(montant, taux)
+            return [(compte, -(montant - t)), (collectee, -t)]
+
         if paiements:
             payes = set()
             for p in paiements:
@@ -475,22 +490,23 @@ class Export:
                 lib = f"Loyer {periode:%m/%Y} – {lot}"
                 if self.debut <= p.date <= self.fin:
                     banque = self.banque_de(p.versement.lignes_releve.all()) if p.versement_id else self.banque_defaut
-                    self.ecrire("BQ", p.date, lib, f"LOY{p.pk}", [(banque, p.montant), (loyers, -p.montant)])
-                else:  # loyer de l'année payé après le 31/12 : créance
+                    self.ecrire("BQ", p.date, lib, f"LOY{p.pk}", [(banque, p.montant)] + ca(p.montant))
+                else:  # loyer de l'année payé après le 31/12 : créance (TVA exigible à l'encaissement : en attente)
                     self.ecrire("VT", fin_de_mois(periode.year, periode.month), f"{lib} (payé le {p.date:%d/%m/%Y})", f"LOY{p.pk}",
-                                [(CLIENTS, p.montant, *aux), (loyers, -p.montant)])
+                                [(CLIENTS, p.montant, *aux)] + ca(p.montant, collectee=TVA_A_ENCAISSER))
                 total += p.montant
             historiques = [h for h in historiques if h.mois.month not in payes]
         for h in historiques:
             jour = fin_de_mois(self.annee, h.mois.month)
             self.ecrire("BQ", jour, f"Loyers encaissés {jour:%m/%Y} (suivi repris) – {lot}", f"HIS{h.pk}",
-                        [(self.banque_defaut, h.montant), (loyers, -h.montant)])
+                        [(self.banque_defaut, h.montant)] + ca(h.montant))
             total += h.montant
         if not paiements:
             dus, provisions = loyers_dus_lot(lot, self.annee, exclure_mois={h.mois.month for h in historiques})
             aux = (f"L{lot.pk}", f"{lot}"[:100])
             self.ecrire("VT", self.fin, f"Loyers {self.annee} selon les baux (aucun paiement enregistré) – {lot}", f"BAU{self.annee}-{lot.pk}",
-                        [(CLIENTS, dus + provisions, *aux), (loyers, -dus), (self.produit_ca(CHARGES_REFACTUREES), -provisions)])
+                        [(CLIENTS, dus + provisions, *aux)] + ca(dus, collectee=TVA_A_ENCAISSER)
+                        + ca(provisions, self.produit_ca(CHARGES_REFACTUREES), TVA_A_ENCAISSER))
             total += dus + provisions
             if dus or provisions:
                 self.alertes.append(f"{lot} : aucun paiement enregistré, les loyers {self.annee} sont comptés selon les baux "
@@ -504,11 +520,13 @@ class Export:
         saisies = {e.mois.month: e for e in EncaissementLCD.objects.filter(lot=lot, mois__year=self.annee)}
         total = ZERO
         ca = self.produit_ca(COURTE_DUREE)
+        taux = tva.taux_du_lot(lot, self.fin)
+        hors_taxe = lambda montant: [(ca, -(montant - tva.tva_dans(montant, taux))), (tva.COLLECTEE, -tva.tva_dans(montant, taux))]
         for m, e in sorted(saisies.items()):
             jour = fin_de_mois(self.annee, m)
             montant = e.ca + e.aircover + e.regul
             self.ecrire("VT", jour, f"Conciergerie {jour:%m/%Y} – chiffre d'affaires – {lot}", f"LCD{lot.pk}-{jour:%Y%m}",
-                        [(CONCIERGERIE, montant), (ca, -montant)])
+                        [(CONCIERGERIE, montant)] + hors_taxe(montant))
             total += montant
         for m in suivi_annuel(lot, self.annee):
             if m["mois"] in saisies:
@@ -516,7 +534,7 @@ class Export:
             montant = m["brut"] - m["taxe"]
             jour = fin_de_mois(self.annee, m["mois"])
             self.ecrire("VT", jour, f"Réservations Airbnb / Booking {jour:%m/%Y} (hors taxe de séjour) – {lot}", f"RES{lot.pk}-{jour:%Y%m}",
-                        [(CONCIERGERIE, montant), (ca, -montant)])
+                        [(CONCIERGERIE, montant)] + hors_taxe(montant))
             total += montant
         return total
 
@@ -618,13 +636,15 @@ class Export:
             if jour.year != self.annee:
                 continue
             acomptes = sum((a.montant or ZERO for a in i.acomptes.all()), ZERO)
-            reste = i.valeur - acomptes
+            t = tva.tva_de_la_piece(i.piece) if i.piece_id else ZERO  # société assujettie : TVA sur immobilisation
+            reste = i.valeur + t - acomptes
             if i.piece_id and i.piece.date_paiement and i.piece.date_paiement.year == self.annee:
                 contre = self.banque_de(i.piece.lignes_releve.all())
             else:
                 contre = FOURNISSEURS_IMMOS
             self.ecrire("BQ" if contre != FOURNISSEURS_IMMOS else "OD", jour, f"Acquisition {i.designation} – {i.bien.nom}",
-                        i.numero or f"IMM{i.pk}", [(compte_immo(i.categorie), i.valeur), (EN_COURS, -acomptes), (contre, -reste)])
+                        i.numero or f"IMM{i.pk}", [(compte_immo(i.categorie), i.valeur), (tva.DEDUCTIBLE_IMMOS, t), (EN_COURS, -acomptes),
+                                                   (contre, -reste)])
         for i in amortissements.immobilisations_dossier(self.dossier):
             if i.date_sortie and i.date_sortie.year == self.annee:
                 self.alertes.append(f"{i.designation} sortie le {i.date_sortie:%d/%m/%Y} : la cession n'est pas passée en résultat "
@@ -665,6 +685,21 @@ class Export:
             else:  # retenue : gardée sur le dépôt, en face du loyer impayé ou de l'indemnité (facture « retenue »)
                 self.ecrire("OD", m.date, f"Retenue sur dépôt de garantie – {lot}", f"DG{m.pk}",
                             [(DEPOTS, m.montant), (CLIENTS, -m.montant, f"L{lot.pk}", f"{lot}"[:100])])
+
+    def tva(self):
+        """Société assujettie : liquidation de chaque déclaration de l'année (OD à la fin de la période) et paiements ou
+        remboursements de TVA du relevé (BQ)."""
+        p = self.dossier.get("proprietaire")
+        if self.dossier["formulaire"] != "societe" or not tva.assujetti(p):
+            return
+        for d in tva.declarations_de(p, self.annee):
+            lignes = [(tva.COLLECTEE, d["brute"]), (tva.DEDUCTIBLE_ABS, -d["abs"]), (tva.DEDUCTIBLE_IMMOS, -d["immos"]),
+                      (tva.CREDIT, -d["credit_reporte"]), (tva.A_PAYER, -d["due"]), (tva.CREDIT, d["credit"])]
+            self.ecrire("OD", d["fin"], f"Déclaration de TVA – {d['libelle']}", f"TVA{d['fin']:%Y%m}", lignes)
+        for l in tva.paiements(p, self.debut, self.fin):
+            compte = tva.A_PAYER if l.montant < 0 else tva.CREDIT
+            self.ecrire("BQ", l.date, f"{'Paiement' if l.montant < 0 else 'Remboursement'} de TVA – {l.libelle}", f"BQ{l.pk}",
+                        [(self.banque(l.compte_id), l.montant), (compte, -l.montant)])
 
     # 6. produits et charges d'ajustement de la plaquette ----------------------------------------------------------------
     def ajustements(self):
@@ -721,6 +756,7 @@ class Export:
         self.immobilisations()
         self.dotations()
         self.depots()
+        self.tva()
         self.cloture()
         self.ecritures.sort(key=lambda e: (ORDRE_JOURNAL.get(e.ordre, 5) if e.ordre in ("AN", "OD0", "ODZ") else 5,
                                            e.jour, ORDRE_JOURNAL.get(e.ordre, 5), e.rang, e.piece_ref))
