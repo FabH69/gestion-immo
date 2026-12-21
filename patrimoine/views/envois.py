@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from ..models import Bail, EnvoiAutomatique, ParametresMail, ReglagesEnvois
+from ..models.location import ENVOIS_BAIL, MODES_ENVOI
 
 CHAMPS_MAIL = [("alerte_rappels", "🔔 Mes rappels par mail",
                 "Le jour choisi sur chaque rappel ; pour un rappel ★, aussi le jour même s'il n'est pas fait."),
@@ -15,10 +16,9 @@ CHAMPS_MAIL = [("alerte_rappels", "🔔 Mes rappels par mail",
 class ReglagesEnvoisForm(forms.ModelForm):
     class Meta:
         model = ReglagesEnvois
-        fields = ["copie_a_moi", "quittance_mode", "quittance_quand", "quittance_jour", "texte_quittance", "avis_mode",
-                  "avis_jours", "texte_avis", "relance_mode", "relance_j1", "relance_j2", "relance_garant", "relance_j3",
-                  "texte_rappel", "assurance_mode", "assurance_intervalle", "assurance_max", "texte_assurance", "irl_actif"]
-        widgets = {c: forms.RadioSelect for c in ("quittance_mode", "avis_mode", "relance_mode", "assurance_mode")}
+        fields = ["copie_a_moi", "quittance_quand", "quittance_jour", "texte_quittance", "avis_jours", "texte_avis", "relance_j1",
+                  "relance_j2", "relance_garant", "relance_j3", "texte_rappel", "assurance_intervalle", "assurance_max",
+                  "texte_assurance", "irl_actif"]
 
     def __init__(self, *args, **kwargs):
         from .. import envois_auto
@@ -53,6 +53,8 @@ def envois_automatiques(request):
     reglages = ReglagesEnvois.charger()
     mail = ParametresMail.objects.filter(pk=1).first()
     form = ReglagesEnvoisForm(request.POST or None, instance=reglages)
+    baux = list(Bail.objects.filter(actif=True).select_related("lot__bien__agence").prefetch_related("locataires")
+                .order_by("lot__bien__nom", "lot__designation"))
     if request.method == "POST" and form.is_valid():
         form.save()
         if mail:
@@ -60,27 +62,37 @@ def envois_automatiques(request):
             for champ, *_ in CHAMPS_MAIL:
                 setattr(mail, champ, request.POST.get(champ) == "on")
             mail.save()
+        modes = dict(MODES_ENVOI)
+        for bail in baux:  # tableau « Bail par bail » : même réglage que sur la fiche du bail
+            avant = {c: getattr(bail, f"{c}_auto") for c in ENVOIS_BAIL}
+            for c in ENVOIS_BAIL:
+                valeur = request.POST.get(f"{c}_auto_{bail.pk}")
+                if valeur in modes:
+                    setattr(bail, f"{c}_auto", valeur)
+            if avant != {c: getattr(bail, f"{c}_auto") for c in ENVOIS_BAIL}:
+                bail.save()
         messages.success(request, "Envois automatiques enregistrés. Ils partent une fois par jour, à la première page "
                                   "ouverte dans l'appli (ou à l'heure de la tâche planifiée).")
         return redirect("envois_automatiques")
-    exceptions = list(Bail.objects.filter(actif=True).exclude(envois_auto="").select_related("lot__bien"))
-    agence = list(Bail.objects.filter(actif=True, lot__bien__agence__isnull=False).select_related("lot__bien", "lot__bien__agence"))
+    lignes = [{"bail": b, "agence": b.lot.bien.agence, "locataires": ", ".join(str(l) for l in b.locataires.all()),
+               "modes": [{"code": c, "valeur": getattr(b, f"{c}_auto")} for c in ENVOIS_BAIL]} for b in baux]
     cartes = [
-        {"code": "quittance", "titre": "🧾 Quittance de loyer", "mode": form["quittance_mode"],
+        {"code": "quittance", "titre": "🧾 Quittance de loyer",
          "phrase": "La quittance PDF est jointe au mail. Un loyer payé en partie ou soldé par une remise n'a pas de quittance."},
-        {"code": "avis", "titre": "📅 Avis d'échéance", "mode": form["avis_mode"],
+        {"code": "avis", "titre": "📅 Avis d'échéance",
          "phrase": "Rappel du montant et de la date du loyer, quelques jours avant la date de paiement du bail."},
-        {"code": "relance", "titre": "⏰ Relances de loyer impayé", "mode": form["relance_mode"],
+        {"code": "relance", "titre": "⏰ Relances de loyer impayé",
          "phrase": "Le retard se compte à partir de la date de paiement du bail. Dès que le loyer est encaissé, les relances "
-                   "s'arrêtent. Un impayé plus ancien que l'activation reste à relancer à la main."},
-        {"code": "assurance", "titre": "🛡️ Attestation d'assurance habitation", "mode": form["assurance_mode"],
+                   "s'arrêtent. Un impayé plus ancien que l'activation sur le bail reste à relancer à la main."},
+        {"code": "assurance", "titre": "🛡️ Attestation d'assurance habitation",
          "phrase": "Demandée à la date anniversaire, puis relancée tant qu'elle n'est pas notée reçue sur le bail "
                    "(« Fait » dans À faire, ou date sur la fiche du bail)."},
     ]
     return render(request, "patrimoine/envois_automatiques.html", {
         **admin.site.each_context(request), "title": "Envois automatiques", "form": form, "cartes": cartes, "mail": mail,
         "champs_mail": [{"champ": c, "titre": t, "phrase": p, "actif": getattr(mail, c, False)} for c, t, p in CHAMPS_MAIL],
-        "variables": envois_auto.VARIABLES, "exceptions": exceptions, "agence": agence,
+        "variables": envois_auto.VARIABLES, "lignes": lignes, "modes": MODES_ENVOI,
+        "titres_envois": [("quittance", "Quittance"), ("avis", "Avis d'échéance"), ("relance", "Relances"), ("assurance", "Assurance")],
         "derniers": EnvoiAutomatique.objects.select_related("bail__lot__bien").prefetch_related("bail__locataires")[:8],
         "nb_a_valider": envois_auto.a_valider().count(),
     })

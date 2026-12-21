@@ -9,9 +9,12 @@ choisissez ce qui part seul, ce que l'appli prépare pour vous (« Me demander �
   attend que le précédent soit parti (ou ignoré) et respecte l'écart de jours entre les deux paliers.
 - Attestation d'assurance : à la date anniversaire, puis relancée tant qu'elle n'est pas notée reçue sur le bail.
 
+Chaque envoi se règle bail par bail (fiche du bail, bloc « Envois automatiques », tout éteint par défaut) ; Paramètres ›
+Envois automatiques garde les délais, les textes et la copie, communs à tous les baux.
+
 Garde-fous : une clé par envoi (jamais deux fois la même quittance ou le même palier), rien d'antérieur à l'activation
-de l'envoi (pas de quittances de l'an dernier, pas de relance automatique d'un vieil impayé suivi à la main), aucun envoi
-pour un bien géré par une agence ni pour un bail mis en exception. Tout passe par la tâche quotidienne."""
+de l'envoi sur le bail (pas de quittances de l'an dernier, pas de relance automatique d'un vieil impayé suivi à la main),
+aucun envoi pour un bien géré par une agence. Tout passe par la tâche quotidienne."""
 import logging
 from datetime import timedelta
 from decimal import Decimal
@@ -101,15 +104,15 @@ def _emails(personnes):
     return ", ".join(dict.fromkeys(p.email for p in personnes if p.email))
 
 
-def bail_concerne(bail, type_envoi):
-    """Exceptions : bien géré par une agence (elle s'en occupe) et choix « Envois automatiques » de la fiche du bail."""
-    if bail.lot.bien.agence_id or bail.envois_auto == "aucun":
-        return False
-    if bail.envois_auto == "sans_quittance" and type_envoi == T.QUITTANCE:
-        return False
-    if bail.envois_auto == "sans_relance" and type_envoi in (T.RAPPEL, T.RELANCE, T.GARANT, T.MISE_EN_DEMEURE):
-        return False
-    return True
+CHAMP_BAIL = {T.QUITTANCE: "quittance", T.AVIS: "avis", T.RAPPEL: "relance", T.RELANCE: "relance", T.GARANT: "relance",
+              T.MISE_EN_DEMEURE: "relance", T.ASSURANCE: "assurance"}
+
+
+def mode_du_bail(bail, type_envoi):
+    """« seul », « demander » ou « eteint », réglé sur la fiche du bail. Un bien géré par une agence ne reçoit rien."""
+    if bail.lot.bien.agence_id:
+        return "eteint"
+    return getattr(bail, f"{CHAMP_BAIL[type_envoi]}_auto")
 
 
 def _preparer(reglages, mode, type_envoi, cle, bail, objet, texte, destinataires, echeance=None, toujours_valider=False):
@@ -207,15 +210,14 @@ def expedier(envoi, reglages=None):
 # --- ce qui est à envoyer aujourd'hui -------------------------------------------------------------------------------
 
 def quittances(reglages, aujourdhui):
-    if reglages.quittance_mode == "eteint" or not reglages.quittance_depuis:
-        return 0
     deja = set(EnvoiAutomatique.objects.filter(type=T.QUITTANCE).exclude(statut=S.ERREUR).values_list("cle", flat=True))
     n = 0
     for e in (Echeance.objects.filter(nature=Echeance.Nature.LOYER, statut=Echeance.Statut.PAYE, non_recouvrable_le__isnull=True,
-                                      periode__gte=reglages.quittance_depuis.replace(day=1))
+                                      bail__quittance_auto_depuis__isnull=False).exclude(bail__quittance_auto="eteint")
               .select_related("bail__lot__bien").prefetch_related("bail__locataires", "paiements").order_by("periode")):
         cle = f"quittance:{e.pk}"
-        if cle in deja or not bail_concerne(e.bail, T.QUITTANCE) or e.montant_paye < e.total:
+        mode = mode_du_bail(e.bail, T.QUITTANCE)
+        if cle in deja or mode == "eteint" or e.periode < e.bail.quittance_auto_depuis.replace(day=1) or e.montant_paye < e.total:
             continue  # loyer soldé en partie par une remise : c'est un reçu, pas une quittance
         if reglages.quittance_quand == "jour":
             suivant = (e.periode.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -225,7 +227,7 @@ def quittances(reglages, aujourdhui):
         texte = remplir(texte_modele(reglages, "quittance"), **_valeurs(e.bail, locataires), du_mois=_du_mois(e.periode),
                         montant=_euros(e.total))
         mois = f"{MOIS[e.periode.month - 1]} {e.periode.year}"
-        if _preparer(reglages, reglages.quittance_mode, T.QUITTANCE, cle, e.bail, f"Quittance de loyer – {mois}", texte,
+        if _preparer(reglages, mode, T.QUITTANCE, cle, e.bail, f"Quittance de loyer – {mois}", texte,
                      _emails(locataires), echeance=e):
             n += 1
     return n
@@ -234,18 +236,18 @@ def quittances(reglages, aujourdhui):
 def avis(reglages, aujourdhui):
     """Avis d'échéance pour le mois en cours ou le suivant : le loyer du mois suivant n'existe pas encore dans l'appli
     (créé le 1er), le montant est donc calculé sur le bail."""
-    if reglages.avis_mode == "eteint" or not reglages.avis_depuis:
-        return 0
     n = 0
     courant = aujourdhui.replace(day=1)
     suivant = (courant.replace(day=28) + timedelta(days=4)).replace(day=1)
     limite = aujourdhui + timedelta(days=reglages.avis_jours)
-    for bail in Bail.objects.filter(actif=True).select_related("lot__bien").prefetch_related("locataires"):
-        if not bail_concerne(bail, T.AVIS):
+    for bail in (Bail.objects.filter(actif=True, avis_auto_depuis__isnull=False).exclude(avis_auto="eteint")
+                 .select_related("lot__bien").prefetch_related("locataires")):
+        mode = mode_du_bail(bail, T.AVIS)
+        if mode == "eteint":
             continue
         for periode in (courant, suivant):
             fin_mois = (periode.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-            if periode < reglages.avis_depuis.replace(day=1) or bail.date_debut > fin_mois or (bail.date_fin and bail.date_fin < periode):
+            if periode < bail.avis_auto_depuis.replace(day=1) or bail.date_debut > fin_mois or (bail.date_fin and bail.date_fin < periode):
                 continue
             date_paiement = bail.date_exigibilite_du_mois(periode)
             if not (aujourdhui <= date_paiement <= limite):
@@ -258,7 +260,7 @@ def avis(reglages, aujourdhui):
             texte = remplir(texte_modele(reglages, "avis"), **_valeurs(bail, locataires), du_mois=_du_mois(periode),
                             montant=_euros(montant), date_paiement=f"{date_paiement:%d/%m/%Y}")
             mois = f"{MOIS[periode.month - 1]} {periode.year}"
-            if _preparer(reglages, reglages.avis_mode, T.AVIS, f"avis:{bail.pk}:{periode:%Y-%m}", bail,
+            if _preparer(reglages, mode, T.AVIS, f"avis:{bail.pk}:{periode:%Y-%m}", bail,
                          f"Avis d'échéance – {mois}", texte, _emails(locataires),
                          echeance=e):
                 n += 1
@@ -299,13 +301,12 @@ def _palier_a_envoyer(reglages, bail, lignes, aujourdhui):
 def relances_impayes(reglages, aujourdhui):
     from . import relances
 
-    if reglages.relance_mode == "eteint" or not reglages.relance_depuis:
-        return 0
-    seuil = reglages.relance_depuis - timedelta(days=ATTENTE_ANCIENS_JOURS)
     n = 0
     for b in relances.baux_en_impaye():
         bail, lignes = b["bail"], b["lignes"]
-        if not bail_concerne(bail, T.RAPPEL) or lignes[0][0].date_exigibilite < seuil:
+        mode = mode_du_bail(bail, T.RAPPEL)
+        if mode == "eteint" or not bail.relance_auto_depuis or \
+                lignes[0][0].date_exigibilite < bail.relance_auto_depuis - timedelta(days=ATTENTE_ANCIENS_JOURS):
             continue  # impayé antérieur à l'activation : il reste suivi à la main (Relancer un impayé)
         palier = _palier_a_envoyer(reglages, bail, lignes, aujourdhui)
         if not palier:
@@ -320,14 +321,14 @@ def relances_impayes(reglages, aujourdhui):
         else:
             texte = f"{relances.texte_mail(bail, NIVEAUX[type_envoi], lignes)}\n{_signature()}".rstrip()
         objet = relances.OBJETS[NIVEAUX[type_envoi]]
-        if _preparer(reglages, reglages.relance_mode, type_envoi, f"{type_envoi}:{bail.pk}:{premier.pk}", bail, objet, texte,
+        if _preparer(reglages, mode, type_envoi, f"{type_envoi}:{bail.pk}:{premier.pk}", bail, objet, texte,
                      _emails(locataires), echeance=premier, toujours_valider=type_envoi == T.MISE_EN_DEMEURE):
             n += 1
         if type_envoi == T.RELANCE and reglages.relance_garant:
             garants = list(bail.garants.all())
             if garants:
                 texte = f"{relances.texte_mail(bail, Relance.Niveau.GARANT, lignes)}\n{_signature()}".rstrip()
-                if _preparer(reglages, reglages.relance_mode, T.GARANT, f"garant:{bail.pk}:{premier.pk}", bail,
+                if _preparer(reglages, mode, T.GARANT, f"garant:{bail.pk}:{premier.pk}", bail,
                              relances.OBJETS[Relance.Niveau.GARANT], texte, _emails(garants), echeance=premier):
                     n += 1
     return n
@@ -336,13 +337,13 @@ def relances_impayes(reglages, aujourdhui):
 def assurances(reglages, aujourdhui):
     from .rappels import _anniversaire_recent
 
-    if reglages.assurance_mode == "eteint" or not reglages.assurance_depuis:
-        return 0
-    seuil = reglages.assurance_depuis - timedelta(days=ATTENTE_ANCIENS_JOURS)
     n = 0
-    for bail in Bail.objects.filter(actif=True, rappel_assurance=True).select_related("lot__bien").prefetch_related("locataires"):
-        if not bail_concerne(bail, T.ASSURANCE):
+    for bail in (Bail.objects.filter(actif=True, rappel_assurance=True, assurance_auto_depuis__isnull=False)
+                 .exclude(assurance_auto="eteint").select_related("lot__bien").prefetch_related("locataires")):
+        mode = mode_du_bail(bail, T.ASSURANCE)
+        if mode == "eteint":
             continue
+        seuil = bail.assurance_auto_depuis - timedelta(days=ATTENTE_ANCIENS_JOURS)
         recue = bail.date_attestation_assurance
         anniversaire = _anniversaire_recent(recue or bail.date_debut, aujourdhui)
         if anniversaire > aujourdhui or anniversaire < seuil or (recue and recue >= anniversaire):
@@ -360,7 +361,7 @@ def assurances(reglages, aujourdhui):
         locataires = list(bail.locataires.all())
         texte = remplir(texte_modele(reglages, "assurance"), **_valeurs(bail, locataires))
         objet = ("Relance : " if faits else "") + "Attestation d'assurance habitation"
-        if _preparer(reglages, reglages.assurance_mode, T.ASSURANCE, f"{prefixe}{len(faits)}", bail, objet, texte,
+        if _preparer(reglages, mode, T.ASSURANCE, f"{prefixe}{len(faits)}", bail, objet, texte,
                      _emails(locataires)):
             n += 1
     return n

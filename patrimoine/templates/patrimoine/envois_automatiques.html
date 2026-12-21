@@ -33,6 +33,11 @@
 .ea-gris { color: var(--body-quiet-color); font-size: 12.5px; }
 .ea-journal { width: 100%; }
 .ea-journal td, .ea-journal th { padding: 8px 12px; }
+.ea-baux { padding: 6px 8px; overflow-x: auto; }
+.ea-baux table { border: 0; }
+.ea-mode { padding: 4px 6px; border-radius: 8px; font-weight: 600; }
+.ea-mode-seul { background: var(--encre, #13293D); color: #fff; }
+.ea-mode-demander { background: var(--ambre, #F0A23A); color: var(--encre, #13293D); }
 .ea-actions { margin: 20px 0 6px; display: flex; gap: 12px; align-items: center; }
 @media (max-width: 767px) {
   .ea-regl label { flex-wrap: wrap; font-size: 13.5px; } .ea-regl select { width: 100%; min-width: 0; font-size: 13.5px; }
@@ -40,12 +45,16 @@
   .ea-paliers { grid-template-columns: auto 1fr; } .ea-paliers .pill { grid-column: 2; justify-self: start; margin-top: -4px; }
   .ea-journal .col-bien { display: none; }
   .ea-journal td, .ea-journal th { white-space: normal; padding: 8px 6px; }
+  .ea-baux thead { display: none; }
+  .ea-baux tr { display: block; border-top: 1px solid #EEE9E0; padding: 8px 0; }
+  .ea-baux td { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 0; padding: 3px 4px; }
+  .ea-baux td[data-libelle]::before { content: attr(data-libelle); color: var(--body-quiet-color); font-size: 13px; }
 }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Envois automatiques</div>{% endblock %}
 {% block content %}
 <div id="content-main" class="page-envois">
-<p class="sous-titre">Vous choisissez ce qui part seul, ce que l'appli prépare pour vous (à valider dans À faire), et ce qui reste éteint.</p>
+<p class="sous-titre">Pour chaque bail, vous choisissez ce qui part seul, ce que l'appli prépare pour vous (à valider dans À faire) et ce qui reste éteint. Tout est éteint par défaut. Le même réglage est sur la fiche de chaque bail.</p>
 <form method="post">{% csrf_token %}
 {% if form.non_field_errors %}<p class="errornote">{{ form.non_field_errors|join:" " }}</p>{% endif %}
 
@@ -61,11 +70,19 @@
 {% if nb_a_valider %}<div class="ea-bandeau"><span><b>{{ nb_a_valider }}</b> envoi{{ nb_a_valider|pluralize }} en attente de votre validation.</span>
   <a class="button" href="{% url 'envois_a_valider' %}">Voir et valider</a></div>{% endif %}
 
-<h2 class="ea-groupe">Au locataire</h2>
+<h2 class="ea-groupe">Bail par bail</h2>
+<div class="ea-carte ea-baux">
+{% if lignes %}<table class="ea-journal"><thead><tr><th>Bail</th>{% for code, titre in titres_envois %}<th>{{ titre }}</th>{% endfor %}</tr></thead><tbody>
+{% for l in lignes %}<tr><td><a href="{% url 'admin:patrimoine_bail_change' l.bail.pk %}">{{ l.bail.lot }}</a><div class="ea-gris">{{ l.locataires|default:"sans locataire" }}</div></td>
+  {% if l.agence %}<td colspan="4" class="ea-gris">Géré par {{ l.agence }} : l'agence s'occupe des envois.</td>
+  {% else %}{% for m in l.modes %}<td data-libelle="{% cycle 'Quittance' 'Avis' 'Relances' 'Assurance' %}"><select name="{{ m.code }}_auto_{{ l.bail.pk }}" class="ea-mode ea-mode-{{ m.valeur }}">{% for v, t in modes %}<option value="{{ v }}"{% if v == m.valeur %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>{% endfor %}{% endif %}</tr>{% endfor %}
+</tbody></table>{% else %}<p class="ea-gris">Aucun bail en cours.</p>{% endif %}
+</div>
+
+<h2 class="ea-groupe">Délais et textes, communs à tous les baux</h2>
 {% for c in cartes %}
-<section class="ea-carte{% if c.mode.value == 'eteint' %} eteinte{% endif %}" data-carte="{{ c.code }}">
-  <div class="ea-tete"><div><h3>{{ c.titre }}</h3><p>{{ c.phrase }}</p></div>
-    <div class="ea-seg" role="radiogroup">{% for r in c.mode %}<label class="{{ r.data.value }}">{{ r.tag }}{{ r.choice_label }}</label>{% endfor %}</div></div>
+<section class="ea-carte">
+  <div class="ea-tete"><div><h3>{{ c.titre }}</h3><p>{{ c.phrase }}</p></div></div>
   <div class="ea-regl">
   {% if c.code == "quittance" %}
     <label>Quand ? {{ form.quittance_quand }}</label>
@@ -74,8 +91,8 @@
     <label>{{ form.avis_jours }} jours avant la date de paiement du bail</label>
   {% elif c.code == "relance" %}
     <div class="ea-paliers">
-      <span class="n">1</span><label>Rappel courtois à {{ form.relance_j1 }} jours de retard</label><span class="pill ok">part seul si « Envoyer seul »</span>
-      <span class="n">2</span><label>Relance ferme à {{ form.relance_j2 }} jours · {{ form.relance_garant }} garant informé</label><span class="pill ok">part seul si « Envoyer seul »</span>
+      <span class="n">1</span><label>Rappel courtois à {{ form.relance_j1 }} jours de retard</label><span class="pill ok">part seul si « Envoyer seul » sur le bail</span>
+      <span class="n">2</span><label>Relance ferme à {{ form.relance_j2 }} jours · {{ form.relance_garant }} garant informé</label><span class="pill ok">part seul si « Envoyer seul » sur le bail</span>
       <span class="n">3</span><label>Mise en demeure (lettre jointe) à {{ form.relance_j3 }} jours</label><span class="pill orange">toujours à valider</span>
     </div>
     <span class="ea-gris">La relance ferme et la mise en demeure reprennent les textes de « Relancer un impayé ». À envoyer aussi en recommandé : la lettre PDF est dans l'historique des relances du bail.</span>
@@ -112,15 +129,6 @@
 {% endfor %}
 {% endif %}
 
-<h2 class="ea-groupe">Exceptions par bail</h2>
-<section class="ea-carte">
-  <p style="margin:0 0 8px">Ces réglages s'appliquent à tous les baux. Sur la fiche d'un bail, onglet Général, « Envois automatiques » permet de faire autrement pour ce bail-là. Les biens gérés par une agence ne reçoivent rien : l'agence s'en charge.</p>
-  {% if exceptions or agence %}<span class="ea-gris">
-    {% for b in exceptions %}<a href="{% url 'admin:patrimoine_bail_change' b.pk %}">{{ b.lot }}</a> ({{ b.get_envois_auto_display|lower }}){% if not forloop.last or agence %}, {% endif %}{% endfor %}
-    {% for b in agence %}<a href="{% url 'admin:patrimoine_bail_change' b.pk %}">{{ b.lot }}</a> (géré par {{ b.lot.bien.agence }}){% if not forloop.last %}, {% endif %}{% endfor %}
-  </span>{% else %}<span class="ea-gris">Aucune exception pour l'instant.</span>{% endif %}
-</section>
-
 <div class="ea-actions"><input type="submit" class="default" value="Enregistrer"></div>
 </form>
 
@@ -134,11 +142,9 @@
 {% else %}<p class="ea-gris">Rien n'est encore parti.</p>{% endif %}
 </div>
 <script>
-// carte grisée dès qu'on choisit « Éteint » (sans attendre l'enregistrement)
-document.querySelectorAll(".ea-carte[data-carte]").forEach(function (carte) {
-  carte.querySelectorAll(".ea-seg input").forEach(function (r) {
-    r.addEventListener("change", function () { carte.classList.toggle("eteinte", r.checked && r.value === "eteint"); });
-  });
+// couleur du choix dès qu'on le change (avant l'enregistrement)
+document.querySelectorAll("select.ea-mode").forEach(function (s) {
+  s.addEventListener("change", function () { s.className = "ea-mode ea-mode-" + s.value; });
 });
 </script>
 {% endblock %}
