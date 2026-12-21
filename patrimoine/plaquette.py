@@ -25,7 +25,7 @@ R = LigneBilanOuverture.Rubrique
 POSTES = OrderedDict([
     ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
-                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "gestion_loc", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
                    "assurance_pret"])),  # assurance emprunteur : 616 assurances (charges externes), pas une charge financière
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
     ("financieres", ("Intérêts des emprunts", ["interets_pret"])),

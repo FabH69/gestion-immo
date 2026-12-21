@@ -215,6 +215,7 @@ MOTS_RUBRIQUES = [  # (mots du libell√© du compte, rubrique) : le premier trouv√
     (("taxe fonciere", "taxes foncieres", "fonciere"), "taxe_fonciere"),
     (("copro", "syndic"), "copro"),
     (("avocat", "juridique", "huissier", "commissaire de justice", "contentieux"), "honoraires_jur"),
+    (("gestion locative", "administrateur de biens", "honoraires de gestion", "frais de gestion locative"), "gestion_loc"),
     (("diagnostic", "dpe", "performance energetique"), "diagnostics"),
     (("comptab", "expert"), "comptable"),
     (("conciergerie", "commission", "airbnb", "booking"), "commission"),

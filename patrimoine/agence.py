@@ -176,7 +176,7 @@ def echeances_du_recap(agence, proprietaire, annee):
 
 def code_par_defaut(bien, nature):
     if bien.comptabilite in ("lmnp", "societe"):
-        return "commission" if nature == ChargeRecapAgence.Nature.HONORAIRES else "autre"
+        return "gestion_loc" if nature == ChargeRecapAgence.Nature.HONORAIRES else "autre"
     return "6"
 
 

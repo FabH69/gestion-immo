@@ -670,6 +670,7 @@ class PieceComptable(models.Model):
                           ("petit_materiel", "Petit matériel")]),
         ("Charges du logement", [("electricite", "Électricité"), ("eau", "Eau"), ("fibre", "Fibre"), ("pno", "PNO"),
                                  ("copro", "Charges copro"), ("comptable", "Comptable"),
+                                 ("gestion_loc", "Honoraires de gestion locative"),
                                  ("honoraires_jur", "Honoraires juridiques"),
                                  ("diagnostics", "DPE / diagnostics"), ("entretien", "Réparation / entretien")]),
         ("Impôts et taxes", [("taxe_fonciere", "Taxe foncière"), ("impots_taxes", "CFE")]),

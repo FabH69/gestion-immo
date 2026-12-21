@@ -333,7 +333,7 @@ class RecapAgenceTests(Base):
         self.bien.save()
         self.bien.refresh_from_db()
         self.poster(charges=[("honoraires", "Gestion", "", "720")])
-        self.assertEqual(PieceComptable.objects.get(bien=self.bien).rubrique, "commission")
+        self.assertEqual(PieceComptable.objects.get(bien=self.bien).rubrique, "gestion_loc")
 
     def test_declaration_faite_refuse(self):
         DeclarationFaite.objects.create(annee=2025, formulaire=DeclarationFaite.Formulaire.F2044, date_declaration=date(2026, 5, 20))

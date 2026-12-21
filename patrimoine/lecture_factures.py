@@ -105,6 +105,8 @@ RUBRIQUES = [
                         "assurance des emprunteurs", "emprunteur", "assurance décès", "assurance deces", "adis"]),
     ("pno", ["propriétaire non occupant", "proprietaire non occupant", "pno", "prime d'assurance", "cotisation d'assurance"]),
     ("honoraires_jur", ["avocat", "honoraires juridiques", "commissaire de justice", "huissier de justice", "conseil juridique"]),
+    ("gestion_loc", ["gestion locative", "honoraires de gestion", "frais de gestion", "administrateur de biens", "agence immobilière",
+                     "agence immobiliere"]),
     ("diagnostics", ["diagnostic de performance énergétique", "diagnostic de performance energetique", "dpe", "diagnostiqueur",
                      "diagnostics immobiliers", "dossier de diagnostic technique", "ddt"]),
     ("comptable", ["expert-comptable", "expert comptable", "comptabilité", "comptabilite", "cga", "centre de gestion"]),
@@ -116,7 +118,7 @@ RUBRIQUES = [
     ("consommables", ["consommables", "papier toilette", "café", "cafe", "produits d'entretien"]),
     ("entretien", ["réparation", "reparation", "dépannage", "depannage", "plombier", "plomberie", "serrurier", "serrurerie",
                    "électricien", "electricien", "chauffagiste", "entretien de la chaudière", "entretien chaudière", "ramonage"]),
-    ("commission", ["conciergerie", "commission", "honoraires de gestion"]),
+    ("commission", ["conciergerie", "commission"]),
 ]
 
 
