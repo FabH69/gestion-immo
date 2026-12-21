@@ -9,10 +9,11 @@ Masquer n'est pas interdire : les pages restent accessibles par leur adresse, et
 d'un clic (bas du menu). Toute nouvelle entrée de menu est « simple » par défaut : l'ajouter ici si elle est experte.
 """
 
-# Liens masqués, par libellé : sous-liens du menu en 6 rubriques et liens de la page Paramètres. Ceux réservés aux
-# administrateurs restent visibles pour eux.
+# entrées du menu latéral masquées (code d'icône de l'entrée)
+ENTREES_EXPERTES = {"lcd", "maison", "etats"}
+# sous-liens masqués (libellé) ; ceux réservés aux administrateurs restent visibles pour eux
 SOUS_LIENS_EXPERTS = {
-    "Courte durée", "Ma maison", "Plus-value", "Suivi des encaissements", "Syndics", "Toutes les déclarations", "Revue des comptes", "Juridique", "Contrôle conciergerie", "Trésorerie",
+    "Syndics", "Toutes les déclarations", "Revue des comptes", "Juridique", "Contrôle conciergerie", "Trésorerie",
     "Connexion à la banque", "Règles de rapprochement", "Modèles location", "Documents annexes", "Modèles d'annonces",
     "Liste des champs", "Sites utiles", "Contrôles", "Balles", "Toutes les tables",
 }

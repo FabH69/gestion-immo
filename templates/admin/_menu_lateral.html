@@ -2,14 +2,15 @@
   <a class="logo-lateral" href="{% url 'admin:index' %}"><span class="logo">⌂</span>Gestion immobilière</a>
   <nav class="menu-lateral">
     {% for g in groupes %}
-      {% if g.bas %}<div class="menu-espace"></div>{% endif %}
+      {% if g.titre %}<div class="menu-groupe">{{ g.titre }}</div>{% endif %}
       {% for l in g.liens %}
         <div class="menu-bloc{% if l.actif %} ouvert{% endif %}">
         <a href="{{ l.url }}" class="menu-entree{% if l.actif %} actif{% endif %}">{{ l.icone }}<span>{{ l.libelle }}</span>{% if l.pastille %}<span class="menu-pastille{% if l.pastille_douce %} douce{% endif %}"{% if l.pastille_titre %} title="{{ l.pastille_titre }}"{% endif %}>{{ l.pastille }}</span>{% endif %}</a>
-        {% if l.sous %}<div class="menu-sous menu-sous-survol">{% for s in l.sous %}{% if s.intertitre %}<span class="menu-intertitre">{{ s.intertitre }}</span>{% endif %}<a href="{{ s.url }}"{% if s.actif %} class="actif"{% endif %}{% if s.externe %} target="_blank" rel="noopener"{% endif %}>{{ s.libelle }}{% if s.pastille %}<span class="menu-pastille petite{% if s.douce %} douce{% endif %}">{{ s.pastille }}</span>{% endif %}{% if s.aide %}<span class="menu-aide" role="button" tabindex="0" aria-label="Aide : {{ s.libelle }}" data-aide="{{ s.aide }}">?</span>{% endif %}</a>{% endfor %}</div>{% endif %}
+        {% if l.sous %}<div class="menu-sous menu-sous-survol">{% for s in l.sous %}<a href="{{ s.url }}"{% if s.actif %} class="actif"{% endif %}>{{ s.libelle }}{% if s.aide %}<span class="menu-aide" role="button" tabindex="0" aria-label="Aide : {{ s.libelle }}" data-aide="{{ s.aide }}">?</span>{% endif %}</a>{% endfor %}</div>{% endif %}
         </div>
       {% endfor %}
     {% endfor %}
+    {% if sites_visibles %}<div class="menu-groupe">Sites utiles</div><div class="menu-sous menu-sites">{% for site in liens_utiles %}<a href="{{ site.url }}" target="_blank" rel="noopener">{{ site.nom }} ↗</a>{% endfor %}<a href="{% url 'admin:patrimoine_siteutile_add' %}" class="menu-ajout">+ Ajouter un site</a></div>{% endif %}
   </nav>
   <form method="post" action="{% url 'basculer_mode_simple' %}" class="menu-mode-simple">{% csrf_token %}<input type="hidden" name="next" value="{{ chemin }}"><button type="submit" title="{% if mode_simple %}Afficher de nouveau tous les écrans (LMNP, société, courte durée, clôture, outils){% else %}Masquer les écrans experts pour ne garder que l'essentiel de la location nue{% endif %}">{% if mode_simple %}Passer au mode complet{% else %}Passer au mode simplifié{% endif %}</button></form>
   {% if user.is_superuser and not mode_test %}<form method="post" action="{% url 'essai_entrer' %}" class="menu-mode-test">{% csrf_token %}<button type="submit" title="Ouvrir une base de test séparée, vierge, pour essayer sans toucher tes données">Mode test</button></form>{% endif %}

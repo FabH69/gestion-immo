@@ -17,25 +17,19 @@ class ModeSimpleTests(TestCase):
     def test_mode_complet_par_defaut(self):
         self.assertFalse(mode_simple.actif(self.admin))
         html = self.menu()
-        for texte in (">Courte durée<", ">Ma maison<", ">Plus-value<", "Juridique", "Revue des comptes", "Passer au mode simplifié"):
+        for texte in ("Gérer mon bien", "Ma maison", "Plus-value", "Juridique", "Revue des comptes", "Passer au mode simplifié"):
             self.assertIn(texte, html)
 
     def test_menu_simplifie(self):
         mode_simple.regler(self.admin, True)
         html = self.menu()
-        for texte in (">Courte durée<", ">Ma maison<", ">Plus-value<", ">Juridique", ">Revue des comptes", ">Syndics",
-                      ">Règles de rapprochement", ">Connexion à la banque", ">Suivi des encaissements<", "Sites utiles"):
+        for texte in ("Gérer mon bien", "Ma maison", "Plus-value", ">Juridique", ">Revue des comptes", ">Syndics",
+                      ">Règles de rapprochement", ">Connexion à la banque", ">Liste des champs", "Sites utiles"):
             self.assertNotIn(texte, html, texte)
         for texte in ("Biens et lots", "Encaisser le mois", "Candidatures", "Mes dossiers", "Ma déclaration de revenus",
                       "Relevé de banque", "Agences de gestion", "Simulations", "État des loyers encaissés",
-                      "<span>Paramètres</span>", "Passer au mode complet"):
+                      "Utilisateurs", "Passer au mode complet"):
             self.assertIn(texte, html, texte)
-        # Paramètres : les liens experts sont masqués, ceux des administrateurs restent
-        page = self.client.get("/reglages/").content.decode().split('id="content-main"')[1]
-        for texte in ("Liste des champs", "Modèles location", "Sites utiles", "Balles"):
-            self.assertNotIn(texte, page, texte)
-        for texte in ("Utilisateurs et droits", "Sauvegardes", "Import Excel", "Passer au mode complet"):
-            self.assertIn(texte, page, texte)
 
     def test_pages_expertes_toujours_accessibles(self):
         mode_simple.regler(self.admin, True)
