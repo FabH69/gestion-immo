@@ -89,10 +89,10 @@ class EncaisserLeMoisTests(Base):
     def test_banque_rangee_avec_la_comptabilite(self):
         from .templatetags.tableau_bord import _menu
 
-        argent = next(l for titre, liens in _menu() for l in liens if l[1] == "Argent")
-        sous = [s[0] for s in argent[4]]
-        self.assertEqual(sous[:3], ["Loyers", "Encaisser le mois", "Paiements reçus"])
-        self.assertLess(sous.index("Banque"), sous.index("Banque et trésorerie"))  # intertitre Banque dans Argent
+        groupes = {titre: [l[1] for l in liens] for titre, liens in _menu()}
+        self.assertIn("Banque et trésorerie", groupes["Ma comptabilité"])
+        loyers = next(l for titre, liens in _menu() for l in liens if l[1] == "Loyers")
+        self.assertEqual([s[0] for s in loyers[4]][:2], ["Encaisser le mois", "Paiements reçus"])
         r = self.client.get("/loyers/releve-de-banque/")
         self.assertContains(r, "Banque et trésorerie</a> › Relevé de banque")
 
@@ -856,7 +856,9 @@ class ModesSurAccueilCompta(Base):
     def test_menu_et_titre_ma_comptabilite(self):
         from .templatetags.tableau_bord import _menu
 
-        self.assertIn("Compta", [l[1] for titre, liens in _menu() for l in liens])
+        groupes = dict(_menu())
+        self.assertIn("Ma comptabilité", groupes)
+        self.assertNotIn("Comptabilité", groupes)
         r = self.client.get("/comptabilite/")
         self.assertContains(r, "<h1>Ma comptabilité</h1>", html=True)
         self.assertContains(r, "› Ma comptabilité</div>")
@@ -866,10 +868,9 @@ class ModesSurAccueilCompta(Base):
     def test_plus_de_sous_menu_par_dossier(self):
         from .templatetags.tableau_bord import _menu
 
-        compta = next(l for titre, liens in _menu() for l in liens if l[0] == "compta")
-        sous = [s[0] for s in compta[4]]
-        self.assertEqual(sous[:4], ["À traiter", "Mes dossiers", "Toutes les déclarations", "Ma déclaration de revenus"])
-        self.assertFalse(any("2072" in s or "2044" in s for s in sous))  # pas un sous-lien par dossier
+        dossiers_menu = next(l for l in dict(_menu())["Ma comptabilité"] if l[0] == "dossiers")
+        self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus",
+                                                          "Revue des comptes", "Juridique"])
 
     def page(self):
         return f"/comptabilite/dossier/{self.code}/"

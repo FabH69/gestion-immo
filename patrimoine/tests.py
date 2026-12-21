@@ -1067,10 +1067,9 @@ class CandidatureEtGarantTests(TestCase):
         accueil = self.client.get("/admin/").content.decode()
         self.assertIn("Dossier de bail reçu : Sonia ILEKTI", accueil)
         # rond rouge sur « Candidatures » dans le menu tant que le bail n'est pas créé
-        self.assertIn('>Candidatures<span class="menu-pastille petite">1</span>', accueil)
-        self.assertIn('<span>Locataires</span><span class="menu-pastille" title="dossiers à étudier et dossiers de bail reçus">1</span>', accueil)
+        self.assertIn('<span>Candidatures</span><span class="menu-pastille" title="dossiers à étudier et dossiers de bail reçus">1</span>', accueil)
         Candidature.objects.filter(pk=c.pk).update(statut="refusee")
-        self.assertNotIn('>Candidatures<span class="menu-pastille', self.client.get("/admin/").content.decode())
+        self.assertNotIn('<span>Candidatures</span><span class="menu-pastille"', self.client.get("/admin/").content.decode())
 
     def test_relance_sans_rib(self):
         from . import mails
@@ -1846,45 +1845,38 @@ class MenusNovembreTests(TestCase):
         self.assertEqual(self.bien.syndic, s)
         self.assertIn("MERCIER", self.client.get("/admin/patrimoine/syndic/").content.decode())
 
-    def test_sites_utiles_sous_aide(self):
-        menu = self.client.get("/admin/").content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
-        aide = menu.split("<span>Aide</span>")[1]
-        self.assertIn("Sites utiles", aide)
-        self.assertIn("anil.org", aide)  # créé par la migration, s'ouvre au survol d'Aide
-        self.assertIn("anil.org", self.client.get("/aide/").content.decode())
-        self.assertIn("Sites utiles", self.client.get("/reglages/").content.decode())  # gérés dans Paramètres
+    def test_sites_utiles_dans_le_menu(self):
+        page = self.client.get("/admin/").content.decode()
+        self.assertIn("Sites utiles", page)
+        self.assertIn("anil.org", page)  # créé par la migration
+        self.assertNotIn("Ajouter un site utile", page)  # bouton retiré de l'accueil, reste dans le menu
+        self.assertIn("+ Ajouter un site", page)
 
     def test_relocation_annonces_avant_candidatures(self):
-        menu = self.client.get("/admin/").content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
-        relocation = menu.split('menu-intertitre">Relocation</span>')[1]
-        self.assertLess(relocation.index(">Annonces<"), relocation.index(">Candidatures<"))
+        page = self.client.get("/admin/").content.decode()
+        relocation = page.split("Location</div>")[1]
+        self.assertLess(relocation.index("<span>Annonces</span>"), relocation.index("<span>Candidatures</span>"))
+
+    def test_section_location_renommee(self):
+        page = self.client.get("/admin/").content.decode()
+        self.assertIn(">Location</div>", page)
+        self.assertNotIn("Relocation</div>", page)
         lot = self.client.get(reverse("admin:patrimoine_lot_add")).content.decode()
         self.assertNotIn("Relocation et", lot)
 
-    def test_menu_en_six_rubriques(self):
+    def test_menu_refondu(self):
         menu = self.client.get("/admin/").content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
-        entrees = [b.split("</span>")[0] for b in menu.split('class="menu-entree')[1:]]
-        rubriques = [e.rsplit("<span>", 1)[1] for e in entrees]
-        self.assertEqual(rubriques, ["Accueil", "Biens", "Locataires", "Argent", "Compta", "Investir", "Paramètres", "Aide"])
-        self.assertNotIn("menu-groupe", menu)
-        # les écrans rares sont des sous-liens de leur rubrique
-        biens = menu.split("<span>Biens</span>")[1].split("menu-entree")[0]
-        self.assertIn(">Courte durée<", biens)
-        argent = menu.split("<span>Argent</span>")[1].split("menu-entree")[0]
-        for lien in ("Encaisser le mois", "Relevé de banque", "Prêts et endettement", "Ma maison"):
-            self.assertIn(lien, argent)
-        investir = menu.split("<span>Investir</span>")[1].split("menu-entree")[0]
-        self.assertIn(">Plus-value<", investir)
-        # Paramètres : plus de sous-menu, une page en cartes ; Balles et le blog n'y sont plus qu'en « Avancé »
-        self.assertNotIn("Balles", menu)
-        self.assertNotIn("Articles du blog", menu)
-        page = self.client.get("/reglages/").content.decode()
-        for lien in ("Mon compte", "Mes documents", "Envois et automatisations", "Mes données", "Modèles location", "Import Excel",
-                     "Sauvegardes", "Mails (Gmail)", "Utilisateurs et droits", "Sites utiles"):
-            self.assertIn(lien, page)
-        avance = page.split('class="carte-avance"')[1]
-        for lien in ("Liste des champs", "Toutes les tables", "Contrôles", "Balles", "Articles du blog"):
-            self.assertIn(lien, avance)
+        for groupe in ("Argent</div>", "Investir</div>", "Sites utiles</div>"):
+            self.assertIn(groupe, menu)
+        for ancien in ("Finances</div>", "Outils</div>", "<span>États</span>", "<span>Modèles</span>", "<span>Import Excel</span>"):
+            self.assertNotIn(ancien, menu)
+        self.assertIn("<span>Simulations</span>", menu)
+        self.assertIn("<span>Plus-value</span>", menu)
+        parametres = menu.split("<span>Paramètres</span>")[1].split("Sites utiles</div>")[0]
+        for lien in ("Modèles location", "Sites utiles", "Import Excel", "Contrôles", "Balles", "Sauvegardes", "Mails (Gmail)",
+                     "Utilisateurs", "Toutes les tables"):
+            self.assertIn(lien, parametres)
+        self.assertLess(menu.index("Investir</div>"), menu.index("<span>Paramètres</span>"))  # Paramètres tout en bas
 
     def test_menu_parametres_reste_allume(self):
         for url in ("/reglages/tables/", "/admin/patrimoine/modeledocument/", "/controles/", "/outils/import-excel/"):
@@ -1900,7 +1892,7 @@ class MenusNovembreTests(TestCase):
         menu = lambda url: self.client.get(url).content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
         self.assertNotIn("<span>À faire</span>", menu("/admin/"))
         actif = menu("/a-faire/").split('menu-entree actif')[1]
-        self.assertIn("<span>Accueil</span>", actif.split("</a>")[0])  # on sait où on est
+        self.assertIn("<span>Tableau de bord</span>", actif.split("</a>")[0])  # on sait où on est
 
 
 class SuiviEncaissementsTests(TestCase):
@@ -2769,9 +2761,9 @@ class DroitsTests(TestCase):
         self.assertContains(r, "Créer une quittance")
         self.assertNotContains(r, "Revenus fonciers")  # pas d'accès à la comptabilité
         self.assertNotContains(r, "Capital restant dû")
-        self.assertIn("<span>Paramètres</span>", r.content.decode())
-        parametres = self.client.get("/reglages/").content.decode().split('id="content-main"')[1]
-        self.assertIn("Import Excel", parametres)  # l'import Excel suit le droit « Biens »
+        menu = r.content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
+        parametres = menu.split("<span>Paramètres</span>")[1]  # visible : l'import Excel suit le droit « Biens »
+        self.assertIn("Import Excel", parametres)
         for reserve in ("Sauvegardes", "Mails (Gmail)", "Utilisateurs", "Modèles location", "Balles"):
             self.assertNotIn(reserve, parametres)
 
@@ -2780,11 +2772,8 @@ class DroitsTests(TestCase):
 
         droits.appliquer(self.user, {"loyers": droits.MODIFICATION})
         menu = self.client.get("/admin/").content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
-        self.assertIn("<span>Paramètres</span>", menu)  # reste visible : Mot de passe, Toutes les tables (la liste suit les droits)
+        self.assertIn("Toutes les tables", menu)  # seul lien sans droit particulier : la liste suit les droits
         self.assertNotIn("Sites utiles", menu)
-        page = self.client.get("/reglages/").content.decode().split('id="content-main"')[1]
-        self.assertIn("Toutes les tables", page)
-        self.assertNotIn("Sites utiles", page)
 
     def test_toutes_les_tables_suit_les_droits(self):
         page = self.client.get("/reglages/tables/").content.decode()
@@ -3422,8 +3411,7 @@ class ComptaEtConciergerieTests(TestCase):
         PieceComptable.objects.create(bien=self.bien, libelle="Sans rubrique", montant=Decimal("10"), date=date(2026, 1, 1))
         page = self.client.get("/comptabilite/lmnp/?annee=2026").content.decode()
         self.assertIn("Comptabilité LMNP", page)
-        self.assertIn('class="menu-entree actif"', page.split("<span>Compta</span>")[0].rsplit("<a", 1)[1])
-        self.assertIn('class="actif">Mes dossiers', page)
+        self.assertIn('class="menu-entree actif"', page.split("Mes dossiers</span>")[0].rsplit("<a", 1)[1])
         self.assertIn("Réglages fiscaux", page)
         self.assertIn("Commission", page)
         self.assertIn("1 facture à classer", page)
@@ -3655,7 +3643,8 @@ class ControlesTests(TestCase):
         self.assertIn("Bloquent un document", page)
         self.assertIn(f"/admin/patrimoine/bail/{self.bail.pk}/change/", page)
         self.assertIn("✓ DPE", page)  # dans « Tout est bon »
-        self.assertIn("/controles/", self.client.get("/reglages/").content.decode())  # Paramètres › Avancé
+        accueil = self.client.get("/admin/").content.decode()
+        self.assertIn("/controles/", accueil)  # entrée du menu
 
     def test_ne_pas_controler_puis_retablir(self):
         from . import controles
@@ -5067,18 +5056,17 @@ class DeclarationsTests(TestCase):
 
     def test_menu_en_trois_entrees(self):
         page = self.client.get("/admin/").content.decode()
-        for texte in (">Mes dossiers<", ">Toutes les factures<", ">Réglages fiscaux<", "<span>Compta</span>"):
+        for texte in ("Mes dossiers</span>", "Factures</span>", "Réglages compta</span>"):
             self.assertIn(texte, page)
-        self.assertLess(page.index(">Mes dossiers<"), page.index(">Toutes les factures<"))
+        self.assertLess(page.index("Mes dossiers</span>"), page.index(">Factures</span>"))
         for ancien in ("Revenus fonciers</span>", "Régimes fiscaux</span>", "Déclarations</span>", "Saisie</span>"):
             self.assertNotIn(ancien, page)
         factures = self.client.get("/admin/patrimoine/piececomptable/").content.decode()
-        self.assertIn('class="menu-entree actif"', factures.split("<span>Compta</span>")[0].rsplit("<a", 1)[1])
-        self.assertIn('class="actif">Toutes les factures', factures)
+        self.assertIn('class="menu-entree actif"', factures.split(">Factures</span>")[0].rsplit("<a", 1)[1])
         for url in ("/comptabilite/2044/", "/comptabilite/", f"/comptabilite/dossier/2072-{self.sci.pk}/",
                     f"/admin/patrimoine/piececomptable/?dossier=2072-{self.sci.pk}"):
             page = self.client.get(url).content.decode()
-            self.assertIn('class="actif">Mes dossiers', page, url)
+            self.assertIn('class="menu-entree actif"', page.split("Mes dossiers</span>")[0].rsplit("<a", 1)[1], url)
 
     def test_annee_choisie_une_fois(self):
         self.client.get("/comptabilite/declarations/?annee=2024")
@@ -5484,8 +5472,8 @@ class BlocComptaAccueilTests(TestCase):
 
     def test_a_jour_quand_rien_a_faire(self):
         page = self._accueil(timezone.localdate().year)
-        self.assertNotIn("Comptabilité à faire", page)
-        self.assertIn("Compta à jour", page)  # une seule ligne verte
+        self.assertIn("Comptabilité à faire", page)
+        self.assertIn("Rien à faire", page)
 
     def test_factures_a_saisir_renvoient_au_dossier(self):
         from .models import PieceComptable
@@ -5559,10 +5547,9 @@ class PersonnaliserAccueilTests(TestCase):
 
     def test_accueil_d_origine_et_lien(self):
         page = self._accueil()
-        for texte in ("Personnaliser l'accueil", "Encaissé en", "Compta à jour", "Actions rapides", "Notes rapides", "À faire"):
+        for texte in ("Personnaliser l'accueil", "Encaissé en", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire"):
             self.assertIn(texte, page)
-        self.assertLess(page.index("Encaissé en"), page.index("Compta à jour"))
-        self.assertEqual(page.count('href="/accueil/personnaliser/'), 1)  # une seule entrée de personnalisation
+        self.assertLess(page.index("Encaissé en"), page.index("Comptabilité à faire"))
         ecran = self.client.get(reverse("personnaliser_accueil")).content.decode()
         self.assertIn("Chiffres clés", ecran)
         self.assertIn("Revenir à la présentation d'origine", ecran)
