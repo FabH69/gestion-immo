@@ -7,7 +7,7 @@ from django.db import models
 
 from .communs import _ajouter_mois, _chemin_piece, stockage_prive
 from .biens import Lot
-from .location import Bail, DocumentLocataire, Garant, Locataire, TYPES_GARANTIE
+from .location import Bail, DocumentLocataire, Garant, InfosSociete, Locataire, TYPES_GARANTIE
 
 
 CLOTURER_BAIL = "cloturer_bail"
@@ -232,7 +232,7 @@ class TacheParDefaut(models.Model):
         return self.libelle
 
 
-class Candidature(models.Model):
+class Candidature(InfosSociete):
     """Dossier rempli par un candidat locataire via un lien personnel (sans compte)."""
 
     class Statut(models.TextChoices):
@@ -314,7 +314,7 @@ class Candidature(models.Model):
             .select_related("lot__bien").order_by("cree_le")
 
     def __str__(self):
-        qui = f"{self.prenom} {self.nom}".strip() or "(non remplie)"
+        qui = (self.denomination.strip() if self.est_societe else "") or f"{self.prenom} {self.nom}".strip() or "(non remplie)"
         return f"{qui} – {self.lot}"
 
     def save(self, *args, **kwargs):
@@ -422,7 +422,9 @@ class Candidature(models.Model):
             return self.locataire
         locataire = Locataire.objects.create(
             civilite=self.civilite, nom=self.nom, prenom=self.prenom, email=self.email, telephone=self.telephone,
-            date_naissance=self.date_naissance, lieu_naissance=self.lieu_naissance, adresse_actuelle=self.adresse_complete,
+            date_naissance=self.date_naissance, lieu_naissance=self.lieu_naissance,
+            adresse_actuelle="" if self.est_societe else self.adresse_complete,
+            type_personne=self.type_personne, **{c: getattr(self, c) for c in self.CHAMPS_SOCIETE},
         )
         for g in self.garants.all():
             Garant.objects.create(
@@ -646,6 +648,8 @@ class PieceCandidature(models.Model):
         ACTIVITE = "activite", "Situation professionnelle (contrat de travail, attestation employeur, carte d'étudiant…)"
         SALAIRES = "salaires", "3 derniers bulletins de salaire (ou justificatifs de ressources)"
         IMPOTS = "impots", "Dernier avis d'imposition"
+        KBIS = "kbis", "Extrait Kbis de moins de 3 mois (société)"
+        BILANS = "bilans", "Derniers bilans ou liasse fiscale (société)"
         VISALE = "visale", "Attestation Visale (si le candidat a la garantie Visale)"
         CAF = "caf", "Attestation ou simulation CAF (aide au logement)"
         VISA = "visa", "Visa certifié Visale (à demander sur visale.fr pour ce logement)"

@@ -179,6 +179,12 @@ CHAMPS = [
         ("Nb_colocataires", "Colocation : nombre de colocataires du bail (vide s'il n'y a qu'un locataire)"),
         ("Part_loyer_coloc", "Colocation : part indicative de chacun, loyer charges comprises ÷ nombre de colocataires"),
         ("SI Colocation3", "Paragraphe gardé s'il y a au moins 3 colocataires ; idem {SI Colocation4}, {SI Colocation5}"),
+        ("SI Locataire_société", "Paragraphe gardé seulement si le locataire est une société ; {SI Locataire_particulier} pour l'inverse"),
+        ("Dénomination_Loc", "Locataire société : dénomination (vide pour un particulier)"),
+        ("Forme_juridique_Loc", "Société : forme juridique (SARL, SAS…)"), ("SIREN_Loc", "Société : SIREN (123 456 789)"),
+        ("RCS_Loc", "Société : n° RCS (ex. RCS Lyon 123 456 789)"), ("Siège_Loc", "Société : adresse du siège social"),
+        ("Représentant_Loc", "Société : représentant légal avec sa qualité (Monsieur Jean DUPONT, gérant)"),
+        ("Qualité_représentant_Loc", "Société : qualité du représentant (gérant, président…)"),
     ]),
     ("Garants", [
         ("Garants", "Tous les garants : « Monsieur Paul DURAND et Madame Marie DURAND »"),
@@ -323,8 +329,15 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     except Exception:
         v["Durée_bail"] = ""
 
-    v["Locataires"] = " et ".join(" ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
-    v["Locataires_identite"] = " et ".join(_personne(l) for l in locataires)
+    v["Locataires"] = " et ".join(f"la société {l.nom_societe}" if l.est_societe else
+                                  " ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
+    v["Locataires_identite"] = " et ".join(l.identite_societe if l.est_societe else _personne(l) for l in locataires)
+    societe = next((l for l in locataires if l.est_societe), None)
+    v.update({"Locataire_société": "Oui" if societe else "", "Locataire_particulier": "" if societe else "Oui", "Dénomination_Loc": societe.nom_societe if societe else "",
+              "Forme_juridique_Loc": societe.forme_juridique if societe else "", "SIREN_Loc": societe.siren_formate if societe else "",
+              "RCS_Loc": societe.rcs_texte if societe else "", "Siège_Loc": societe.siege_complet if societe else "",
+              "Représentant_Loc": societe.representant if societe else "",
+              "Qualité_représentant_Loc": societe.representant_qualite if societe else ""})
     from .models import Locataire
 
     for i in range(1, 6):  # jusqu'à 5 colocataires dans le bail ; champs vides au-delà du nombre de locataires
