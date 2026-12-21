@@ -2442,6 +2442,14 @@ class ModelesWordTests(TestCase):
             page = self.client.get(f"/admin/patrimoine/modeledocument/{modeles['edl'].pk}/change/").content.decode()
             self.assertIn("{Index_HP_Entrée}", page)
             self.assertContains(self.client.get(f"/modeles/champs/?bail={bail.pk}"), "six-cent-cinquante euros")
+            # liste : « Actifs » par défaut, l'ancienne version désactivée part dans « Archivés » ; pastille d'état du modèle
+            ModeleDocument.objects.filter(pk=modeles["bail_nu"].pk).update(actif=False)
+            liste = self.client.get("/admin/patrimoine/modeledocument/").content.decode()
+            self.assertIn("Actifs · 3", liste)
+            self.assertIn("Archivés · 1", liste)
+            self.assertNotIn(">Bail nu<", liste)
+            self.assertIn("Prêt", liste)
+            self.assertIn(">Bail nu<", self.client.get("/admin/patrimoine/modeledocument/?etat=archives").content.decode())
 
 
 class ZoneTendueEtConditionsTests(TestCase):
