@@ -121,6 +121,12 @@ def nb_filtres_actifs(filtres):
 
 
 @register.filter
+def filtres_menu(filtres, menu=True):
+    """Filtres regroupés sous le bouton « Filtre » (menu=True) ou affichés à part (menu=False)."""
+    return [f for f in filtres or () if bool(f.get("menu")) == bool(menu)]
+
+
+@register.filter
 def get_item(conteneur, cle):
     """Accès à un élément de dictionnaire ou de liste depuis un gabarit."""
     try:
@@ -640,6 +646,8 @@ def filtres_haut(cl):
     ceux de `filtres_par_cartes` non plus (on les choisit en cliquant sur les cartes de totaux), mais « Effacer » les retire."""
     caches = set(getattr(cl.model_admin, "filtres_caches", ())) | set(getattr(cl.model_admin, "filtres_par_cartes", ()))
     en_liste = set(getattr(cl.model_admin, "filtres_en_liste", ()))
+    dans_menu = set(getattr(cl.model_admin, "filtres_dans_menu", ()))
+    a_droite = set(getattr(cl.model_admin, "filtres_a_droite", ()))
     filtres = []
     for spec in cl.filter_specs:
         if caches & set(spec.expected_parameters()):
@@ -662,8 +670,18 @@ def filtres_haut(cl):
             from urllib.parse import parse_qsl, urlencode
             for c in choix:
                 c["url"] = "?" + urlencode([(k, v) for k, v in parse_qsl(c["url"].lstrip("?")) if k != "bien"])
+        menu = bool(dans_menu & set(spec.expected_parameters())) or chemin in dans_menu
+        if menu:
+            # libellés courts dans le menu : « SCI à l'IR (revenus fonciers, déclaration 2072) » → « SCI à l'IR »
+            import re
+            for c in choix:
+                c["libelle"] = re.sub(r"\s*\(.*\)$", "", c["libelle"]) or c["libelle"]
         filtres.append({"titre": titre[:1].upper() + titre[1:], "choix": choix, "boutons": len(choix) <= 5 and chemin not in en_liste and getattr(spec, "parameter_name", None) not in en_liste,
-                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix), "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False)})
+                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix),
+                        "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False) or chemin in a_droite,
+                        # regroupé sous le bouton « Filtre » (sous la recherche) au lieu d'une barre de boutons à part
+                        "menu": menu,
+                        "actif_libelle": next((c["libelle"] for c in choix[1:] if c["actif"]), "")})
     return filtres
 
 

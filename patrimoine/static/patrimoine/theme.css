@@ -953,3 +953,18 @@ input.champ-heure { width: 9em; }
 .doc-bail .doc-titre { color: var(--encre); }
 .doc-type { background: #ECEFF3; color: var(--encre); }
 input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .45); border-color: var(--encre); }
+
+/* Bouton « Filtre » sous la recherche : filtres regroupés dans un menu (Biens : propriétaire, régime fiscal) */
+.menu-filtres { position: relative; }
+.menu-filtres summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+.menu-filtres summary::-webkit-details-marker { display: none; }
+.panneau-filtres { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-width: min(420px, 90vw); padding: 12px 14px;
+  background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; gap: 12px; }
+.section-filtre .titre-section { display: block; font-size: .78rem; font-weight: 600; color: var(--body-quiet-color); margin-bottom: 6px; }
+.choix-filtre { display: flex; flex-wrap: wrap; gap: 4px; }
+.choix-filtre .chip { padding: 4px 12px; font-size: .85rem; }
+.filtres-choisis { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.filtres-choisis .chip { padding: 3px 10px; font-size: .8rem; }
+@media (max-width: 767px) { .panneau-filtres { right: auto; left: 0; } .filtres-choisis { justify-content: flex-start; } }
+/* liste avec bouton « Filtre » : pas de second bouton « Filtres » sur téléphone, la barre reste affichée */
+@media (max-width: 767px) { body.change-list:not(.filtres-ouverts) .barre-liste.toujours-visible { display: flex; } }
