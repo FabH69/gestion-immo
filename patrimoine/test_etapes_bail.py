@@ -42,3 +42,21 @@ class EtapesBailTests(TestCase):
         for c in cites:
             if c.startswith("#"):
                 self.assertIn(f'id="{c[1:]}"', page)
+
+
+class CartesResumeesBailTests(TestCase):
+    """« Ajouter un bail » en cartes résumées : chaque étape a un résumé, et le panneau « Prêt à enregistrer ? »."""
+
+    def test_chaque_etape_a_icone_et_resume(self):
+        source = ETAPES_JS.read_text()
+        etapes = re.findall(r'\{ titre: "([^"]+)", icone:', source)
+        self.assertEqual(len(etapes), 7, etapes)
+        self.assertEqual(source.count("resume: f =>"), 7)
+        self.assertIn("Prêt à enregistrer ?", source)
+        self.assertIn("bloc-principal", source)  # titre du premier bloc masqué : plus de « Zone tendue » en double
+
+    def test_texte_garantie_sans_bas_de_page(self):
+        self.client.force_login(User.objects.create_superuser("admin2", "b@x.fr", "x"))
+        page = self.client.get("/admin/patrimoine/bail/add/").content.decode()
+        self.assertNotIn("en bas de page", page)
+        self.assertIn("Garants (cautions)", page)
