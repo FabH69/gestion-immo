@@ -520,3 +520,37 @@ def basculer_mode_simple(request):
     if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
         suite = reverse("admin:index")
     return redirect(suite)
+
+
+@staff_member_required
+@require_POST
+def guide_premiers_pas(request):
+    """Guide de première connexion (patrimoine/premiers_pas.py) : boutons de la fenêtre de bienvenue, de la carte
+    « Vos premiers pas » et du lien « Aide · revoir le guide » du menu."""
+    from .. import mode_simple, premiers_pas
+
+    actions = request.POST.getlist("action")
+    action = "passer" if "passer" in actions else request.POST.get("action")
+    user = request.user
+    if action == "commencer":  # dernier écran de la fenêtre : profil choisi, plan de démarrage affiché sur l'accueil
+        profil = request.POST.get("profil", "")
+        profils = {code: simple for code, _, _, simple in premiers_pas.PROFILS}
+        logements = request.POST.get("logements", "")
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS, profil=profil if profil in profils else "",
+                                 logements=logements if logements in dict(premiers_pas.LOGEMENTS) else "")
+        if profil in profils:
+            mode_simple.regler(user, profils[profil])
+        suite = request.POST.get("suite")
+        if suite == "bien" and request.user.has_perm("patrimoine.add_bien"):
+            return redirect("admin:patrimoine_bien_add")
+        if suite == "visite":
+            return redirect(reverse("admin:index") + "?visite=1")
+        return redirect("admin:index")
+    if action in ("passer", "masquer"):
+        premiers_pas.enregistrer(user, etat=premiers_pas.MASQUE)
+        messages.info(request, "Guide masqué. Vous le retrouvez à tout moment par « Aide · revoir le guide », en bas du menu.")
+        return redirect("admin:index")
+    if action == "revoir":
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS)
+        return redirect(reverse("admin:index") + "?bienvenue=1")
+    return redirect("admin:index")

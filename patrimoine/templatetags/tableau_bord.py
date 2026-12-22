@@ -73,6 +73,26 @@ def alerte_visale(context):
             "modifiable": droit == "modification", "ici": request.get_full_path() if request else ""}
 
 
+@register.inclusion_tag("patrimoine/_premiers_pas.html", takes_context=True)
+def premiers_pas(context):
+    """Accueil : guide de première connexion (fenêtre de bienvenue, carte « Vos premiers pas », visite en bulles)."""
+    from patrimoine import premiers_pas as guide
+
+    request, user = context.get("request"), context.get("user")
+    droits = context.get("droits") or {}
+    params = request.GET if request else {}
+    etat = guide.etat(user)
+    return {
+        "bienvenue": params.get("bienvenue") == "1" or guide.ouvrir_bienvenue(user),
+        "visite": params.get("visite") == "1", "etapes_visite": guide.visite(droits),
+        "carte": guide.carte(user, droits), "plan": guide.etapes(user, droits),
+        "profils": guide.PROFILS, "logements": guide.LOGEMENTS,
+        "profil": etat.get("profil") or "direct", "nb_logements": etat.get("logements") or "1",
+        "prenom": (user.first_name if user is not None else "") or "", "csrf_token": context.get("csrf_token"),
+        "droits": droits,
+    }
+
+
 @register.inclusion_tag("patrimoine/_taches_changement.html", takes_context=True)
 def bloc_taches_changement(context, par_changement=6):
     """Accueil : tâches restant à faire pour les sorties et entrées de locataires en cours."""
