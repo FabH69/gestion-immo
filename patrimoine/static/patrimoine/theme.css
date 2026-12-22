@@ -982,3 +982,32 @@ input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .4
   .envois-auto-bail div.radiolist, .boutons-envoi { display: flex !important; width: 100% !important; }
   .envois-auto-bail div.radiolist > *, .boutons-envoi > span { flex: 1; } .envois-auto-bail div.radiolist label, .boutons-envoi label { text-align: center; padding: 8px 4px !important; font-size: 12px !important; }
 }
+
+/* ============================================================================================================
+   Version plus claire (décembre 2026, choix de Fabien « 2 · Bandeaux + boutons clairs ») :
+   bandeaux de propriétaire des états en sable avec un filet ambre, boutons pleins bleu-gris clair,
+   bouton principal (Enregistrer, Ajouter…) en ambre. Le menu de gauche reste foncé.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --clair-bouton: #E9EEF4; --clair-bouton-survol: #DCE4EE; --clair-bouton-bord: #D3DCE6; --sable: #F3EEE4; --sable-bord: #E2DACB;
+  --button-fg: #13293D; --button-bg: var(--clair-bouton); --button-hover-bg: var(--clair-bouton-survol);
+  --default-button-bg: #F0A23A; --default-button-hover-bg: #E3922A;
+}
+table.etat tr.proprio td { background: var(--sable) !important; color: var(--encre) !important; border-top: 1px solid var(--sable-bord) !important; }
+table.etat tr.proprio td:first-child { box-shadow: inset 3px 0 0 var(--ambre); }
+table.etat tr.proprio td * { color: var(--encre) !important; }
+table.etat tr.bien td { background: var(--creme) !important; color: var(--encre) !important; }
+.button, input[type=submit], input[type=button], .submit-row input, a.button, #content .button, #content a.button {
+  background: var(--clair-bouton); color: var(--encre) !important; border: 1px solid var(--clair-bouton-bord); }
+.button:hover, input[type=submit]:hover, input[type=button]:hover, a.button:hover { background: var(--clair-bouton-survol); color: var(--encre) !important; }
+.button.default, input[type=submit].default, .submit-row input.default, #content .submit-row input[type=submit].default {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.button.default:hover, input[type=submit].default:hover { background: #E3922A !important; }
+.object-tools a.addlink, .object-tools li:last-child a.addlink, a.bouton-action.principale, #changelist-form .actions .actions-boutons .button.principal,
+#fenetre-selection .button.principal, .panneau-enregistrer {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.object-tools a:hover, a.bouton-action.principale:hover { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; border-color: var(--clair-bouton-bord) !important; }
+.object-tools a.addlink:hover, .object-tools li:last-child a.addlink:hover { background: #E3922A !important; border-color: #E3922A !important; }
+.chip.actif { background: #FFF1DB !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.bouton-encaisser:hover, .bq-onglet.actif, .droits-modules .choix-droit label:has(input:checked) { background: var(--clair-bouton-survol); color: var(--encre); border-color: var(--clair-bouton-bord); }
+.object-tools li.bascule-vue a.actif { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; }
