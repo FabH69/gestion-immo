@@ -138,7 +138,7 @@ def mois_depot_maximum(type_bail):
 TYPES_GARANTIE = [("garant", "Garant (caution d'une personne)"), ("visale", "Garantie Visale"), ("autre", "Autre garantie"), ("aucune", "Aucune")]
 
 
-MODES_ENVOI = [("eteint", "Éteint"), ("seul", "Envoyer seul"), ("demander", "Me demander")]
+MODES_ENVOI = [("eteint", "Éteint"), ("demander", "Me demander"), ("seul", "Envoyer seul")]
 ENVOIS_BAIL = ("quittance", "avis", "relance", "assurance")
 
 

@@ -35,9 +35,15 @@
 .ea-journal td, .ea-journal th { padding: 8px 12px; }
 .ea-baux { padding: 6px 8px; overflow-x: auto; }
 .ea-baux table { border: 0; }
-.ea-mode { padding: 4px 6px; border-radius: 8px; font-weight: 600; }
-.ea-mode-seul { background: var(--encre, #13293D); color: #fff; }
-.ea-mode-demander { background: var(--ambre, #F0A23A); color: var(--encre, #13293D); }
+.ea-baux table, .ea-baux tbody { display: block; width: 100%; }
+.ea-baux thead { display: none; }
+.ea-baux tr { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; padding: 12px 8px; border-top: 1px solid #EEE9E0; }
+.ea-baux tr:first-child { border-top: 0; }
+.ea-baux td { border: 0; padding: 0; background: none !important; }
+.ea-baux td:first-child { grid-column: 1 / -1; }
+.ea-baux td[colspan] { grid-column: 1 / -1; }
+.ea-baux td[data-libelle]::before { content: attr(data-libelle); display: block; color: var(--body-quiet-color); font-size: 12.5px; }
+@media (min-width: 1500px) { .ea-baux tr { grid-template-columns: 220px repeat(4, max-content); } .ea-baux td:first-child { grid-column: auto; } }
 .ea-actions { margin: 20px 0 6px; display: flex; gap: 12px; align-items: center; }
 @media (max-width: 767px) {
   .ea-regl label { flex-wrap: wrap; font-size: 13.5px; } .ea-regl select { width: 100%; min-width: 0; font-size: 13.5px; }
@@ -45,10 +51,7 @@
   .ea-paliers { grid-template-columns: auto 1fr; } .ea-paliers .pill { grid-column: 2; justify-self: start; margin-top: -4px; }
   .ea-journal .col-bien { display: none; }
   .ea-journal td, .ea-journal th { white-space: normal; padding: 8px 6px; }
-  .ea-baux thead { display: none; }
-  .ea-baux tr { display: block; border-top: 1px solid #EEE9E0; padding: 8px 0; }
-  .ea-baux td { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 0; padding: 3px 4px; }
-  .ea-baux td[data-libelle]::before { content: attr(data-libelle); color: var(--body-quiet-color); font-size: 13px; }
+  .ea-baux tr { grid-template-columns: 1fr; }
 }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Envois automatiques</div>{% endblock %}
@@ -75,7 +78,7 @@
 {% if lignes %}<table class="ea-journal"><thead><tr><th>Bail</th>{% for code, titre in titres_envois %}<th>{{ titre }}</th>{% endfor %}</tr></thead><tbody>
 {% for l in lignes %}<tr><td><a href="{% url 'admin:patrimoine_bail_change' l.bail.pk %}">{{ l.bail.lot }}</a><div class="ea-gris">{{ l.locataires|default:"sans locataire" }}</div></td>
   {% if l.agence %}<td colspan="4" class="ea-gris">Géré par {{ l.agence }} : l'agence s'occupe des envois.</td>
-  {% else %}{% for m in l.modes %}<td data-libelle="{% cycle 'Quittance' 'Avis' 'Relances' 'Assurance' %}"><select name="{{ m.code }}_auto_{{ l.bail.pk }}" class="ea-mode ea-mode-{{ m.valeur }}">{% for v, t in modes %}<option value="{{ v }}"{% if v == m.valeur %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>{% endfor %}{% endif %}</tr>{% endfor %}
+  {% else %}{% for m in l.modes %}<td data-libelle="{% cycle 'Quittance' 'Avis d’échéance' 'Relances d’impayé' 'Attestation d’assurance' %}"><span class="boutons-envoi" role="radiogroup">{% for v, t in modes %}<span><label><input type="radio" name="{{ m.code }}_auto_{{ l.bail.pk }}" value="{{ v }}"{% if v == m.valeur %} checked{% endif %}>{{ t }}</label></span>{% endfor %}</span></td>{% endfor %}{% endif %}</tr>{% endfor %}
 </tbody></table>{% else %}<p class="ea-gris">Aucun bail en cours.</p>{% endif %}
 </div>
 
@@ -141,10 +144,5 @@
 <p><a href="{% url 'admin:patrimoine_envoiautomatique_changelist' %}">Tout l'historique</a></p>
 {% else %}<p class="ea-gris">Rien n'est encore parti.</p>{% endif %}
 </div>
-<script>
-// couleur du choix dès qu'on le change (avant l'enregistrement)
-document.querySelectorAll("select.ea-mode").forEach(function (s) {
-  s.addEventListener("change", function () { s.className = "ea-mode ea-mode-" + s.value; });
-});
-</script>
+
 {% endblock %}
