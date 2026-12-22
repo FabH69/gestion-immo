@@ -78,9 +78,10 @@ def _enregistrer_piece(request, edl, elements):
         if quantite is not None:
             e.quantite = int(quantite) if quantite.strip().isdigit() else None
         e.save()
-        for fichier in request.FILES.getlist(f"photos-{e.pk}")[:10]:
+        dates = request.POST.getlist(f"prise_le-photos-{e.pk}")
+        for i, fichier in enumerate(request.FILES.getlist(f"photos-{e.pk}")[:10]):
             try:
-                logique.enregistrer_photo(e, fichier)
+                logique.enregistrer_photo(e, fichier, prise_le_appareil=dates[i] if i < len(dates) else "")
             except Exception:
                 messages.error(request, f"La photo « {fichier.name} » n'a pas pu être lue (format non reconnu).")
 
@@ -140,9 +141,10 @@ def edl_saisie(request, pk):
                                                                    request.POST.get("elec_base", "")[:50])[:50]
             edl.save()
             for code in PhotoEDL.Compteur.values:
-                for fichier in request.FILES.getlist(f"photos-compteur-{code}")[:5]:
+                dates = request.POST.getlist(f"prise_le-photos-compteur-{code}")
+                for i, fichier in enumerate(request.FILES.getlist(f"photos-compteur-{code}")[:5]):
                     try:
-                        logique.enregistrer_photo(None, fichier, edl=edl, compteur=code)
+                        logique.enregistrer_photo(None, fichier, edl=edl, compteur=code, prise_le_appareil=dates[i] if i < len(dates) else "")
                     except Exception:
                         messages.error(request, f"La photo « {fichier.name} » n'a pas pu être lue (format non reconnu).")
             if action.startswith("photo_supprimer:"):

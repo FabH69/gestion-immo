@@ -98,13 +98,39 @@ def _date_prise_de_vue(image):
         return None
 
 
-def enregistrer_photo(element, fichier, edl=None, compteur=""):
+def _date_texte_exif(texte):
+    """« 2026:12:22 19:54:00 » lu par le téléphone dans la photo d'origine avant de la réduire (la photo réduite n'a plus d'EXIF)."""
+    try:
+        return timezone.make_aware(datetime.strptime((texte or "").strip("\x00 ")[:19], "%Y:%m:%d %H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+TAILLE_VIGNETTE = 480
+
+
+def vignette(stockage, chemin):
+    """Petite version d'une photo pour l'écran (JPEG). Décodage réduit (draft) : rapide même pour une photo de 1600 px."""
+    from PIL import Image
+
+    with stockage.open(chemin, "rb") as f:
+        image = Image.open(f)
+        image.draft("RGB", (TAILLE_VIGNETTE, TAILLE_VIGNETTE))
+        image = image.convert("RGB")
+        image.thumbnail((TAILLE_VIGNETTE, TAILLE_VIGNETTE))
+        tampon = io.BytesIO()
+        image.save(tampon, "JPEG", quality=75)
+    return tampon.getvalue()
+
+
+def enregistrer_photo(element, fichier, edl=None, compteur="", prise_le_appareil=""):
     """Redresse et réduit la photo, la range hors du dossier public, et note l'heure de réception et l'empreinte du fichier gardé.
-    Photo d'un compteur : element=None, edl et compteur (« electricite », « eau_froide »…) donnés."""
+    Photo d'un compteur : element=None, edl et compteur (« electricite », « eau_froide »…) donnés.
+    Le téléphone réduit la photo avant l'envoi (edl.js) et transmet à part la date de prise de vue lue dans l'original (prise_le_appareil)."""
     from PIL import Image, ImageOps
 
     image = Image.open(fichier)
-    prise_le = _date_prise_de_vue(image)
+    prise_le = _date_prise_de_vue(image) or _date_texte_exif(prise_le_appareil)
     image = ImageOps.exif_transpose(image).convert("RGB")
     image.thumbnail((TAILLE_PHOTO, TAILLE_PHOTO))
     tampon = io.BytesIO()
