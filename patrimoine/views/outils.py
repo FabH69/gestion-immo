@@ -202,6 +202,19 @@ def fichier_prive(request, chemin):
             raise Http404
     except SuspiciousFileOperation:
         raise Http404
+    if chemin.startswith("etats-des-lieux/"):
+        # Photos d'état des lieux : nom tiré au hasard et jamais réécrit, le téléphone peut les garder en cache ;
+        # ?vignette = petite image pour l'écran de saisie (la photo gardée, qui porte l'empreinte, n'est pas touchée)
+        if request.GET.get("vignette"):
+            from django.http import HttpResponse
+
+            from ..edl import vignette
+
+            reponse = HttpResponse(vignette(stockage, chemin), content_type="image/jpeg")
+        else:
+            reponse = FileResponse(stockage.open(chemin, "rb"), filename=chemin.rsplit("/", 1)[-1])
+        reponse["Cache-Control"] = "private, max-age=2592000, immutable"
+        return reponse
     return FileResponse(stockage.open(chemin, "rb"), filename=chemin.rsplit("/", 1)[-1])
 
 
