@@ -7,6 +7,6 @@ class PatrimoineConfig(AppConfig):
     verbose_name = "Patrimoine"
 
     def ready(self):
-        from . import base_essai
+        from . import base_essai, connexion_protegee  # noqa: F401 — signaux de connexion
 
         base_essai.brancher_signaux()

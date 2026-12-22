@@ -163,6 +163,10 @@ class ParametresMailAdmin(admin.ModelAdmin):
     def tache_quotidienne(self, obj):
         from django.utils.safestring import mark_safe
 
+        from django.conf import settings
+
+        if getattr(settings, "HEBERGEMENT", "") == "vps":
+            return "Les mails des rappels partent chaque nuit vers 3 h, avec la sauvegarde et la synchro des banques : rien à régler."
         return mark_safe(
             "Pour recevoir les rappels ★ par mail, créez une fois une tâche dans PythonAnywhere › onglet <b>Tasks</b> › "
             "« Daily », à 07:00, avec cette commande :<br><code>bash ~/gestion-immo/deploiement/tache_quotidienne.sh</code>")
@@ -170,6 +174,17 @@ class ParametresMailAdmin(admin.ModelAdmin):
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
         form.base_fields["mot_de_passe"].widget = forms.PasswordInput(render_value=True)
+        from django.conf import settings
+
+        from .. import mails
+
+        if mails.par_smtp_du_domaine():  # VPS : envoi par le serveur du domaine (Brevo), plus de mot de passe Gmail
+            form.base_fields["adresse"].label = "adresse de réponse"
+            form.base_fields["adresse"].help_text = (
+                f"Les mails partent de {settings.MAIL_ADRESSE_ENVOI} ; les réponses et vos alertes arrivent à cette adresse.")
+            form.base_fields["mot_de_passe"].required = False
+            form.base_fields["mot_de_passe"].label = "mot de passe d'application (plus utilisé)"
+            form.base_fields["mot_de_passe"].help_text = "Inutile sur ce serveur : les mails partent par le domaine."
         # Libellés courts : chaque case tient sur une seule ligne, même sur téléphone.
         for champ, libelle in (("alerte_nouveau_dossier", "Alerte à chaque candidature reçue"),
                                ("accuse_au_candidat", "Accusé de réception au candidat"),

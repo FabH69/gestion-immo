@@ -1,4 +1,5 @@
-"""Envoi des mails par le compte Gmail réglé dans Paramètres › Mails (smtp.gmail.com, autorisé par PythonAnywhere)."""
+"""Envoi des mails : par le compte Gmail réglé dans Paramètres › Mails (smtp.gmail.com, autorisé par PythonAnywhere),
+ou, sur le VPS, par le serveur SMTP du domaine (Brevo, réglages MAIL_SMTP_* dans /etc/kozilou/env)."""
 import logging
 
 from django.core.mail import EmailMultiAlternatives, get_connection
@@ -14,6 +15,13 @@ def reglage():
     return ParametresMail.objects.filter(pk=1).first()
 
 
+def par_smtp_du_domaine():
+    """True quand les mails partent par le serveur SMTP du domaine (Brevo) et non par Gmail."""
+    from django.conf import settings
+
+    return bool(getattr(settings, "MAIL_SMTP_HOTE", "") and getattr(settings, "MAIL_ADRESSE_ENVOI", ""))
+
+
 def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=(), copie=()):
     """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien.
     copie : adresses en copie cachée (ex. le bailleur, pour garder une trace des envois automatiques)."""
@@ -27,9 +35,15 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
     backend = getattr(settings, "ENVOI_MAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
     if base_essai.en_essai():  # mode test : aucun mail ne part vraiment
         backend = "django.core.mail.backends.locmem.EmailBackend"
-    connexion = get_connection(backend, host="smtp.gmail.com", port=587, use_tls=True,
-                               username=r.adresse, password=r.mot_de_passe, timeout=20)
-    expediteur = f"{r.nom_expediteur} <{r.adresse}>" if r.nom_expediteur else r.adresse
+    if par_smtp_du_domaine():
+        connexion = get_connection(backend, host=settings.MAIL_SMTP_HOTE, port=settings.MAIL_SMTP_PORT, use_tls=True,
+                                   username=settings.MAIL_SMTP_IDENTIFIANT, password=settings.MAIL_SMTP_MOT_DE_PASSE, timeout=20)
+        adresse_envoi = settings.MAIL_ADRESSE_ENVOI
+    else:
+        connexion = get_connection(backend, host="smtp.gmail.com", port=587, use_tls=True,
+                                   username=r.adresse, password=r.mot_de_passe, timeout=20)
+        adresse_envoi = r.adresse
+    expediteur = f"{r.nom_expediteur} <{adresse_envoi}>" if r.nom_expediteur else adresse_envoi
     message = EmailMultiAlternatives(sujet, texte, expediteur, [d for d in destinataires if d], reply_to=[r.adresse],
                                      bcc=[c for c in copie if c], connection=connexion)
     if html:

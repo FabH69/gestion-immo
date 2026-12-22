@@ -244,7 +244,11 @@ def tester_mail(request):
         mails.envoyer([r.adresse], "Test – Gestion immobilière", "Ce mail confirme que l'application peut envoyer des mails.", r, lever=True)
         messages.success(request, f"Mail de test envoyé à {r.adresse} : vérifiez votre boîte.")
     except Exception as erreur:
-        messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez l'adresse et le mot de passe d'application (16 lettres).")
+        if mails.par_smtp_du_domaine():
+            messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez la clé SMTP Brevo "
+                                    "(sudo bash deploiement/vps/configurer_mails.sh sur le serveur).")
+        else:
+            messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez l'adresse et le mot de passe d'application (16 lettres).")
     return redirect("admin:patrimoine_parametresmail_change", 1)
 
 
