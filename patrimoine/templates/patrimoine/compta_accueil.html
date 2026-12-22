@@ -1,12 +1,20 @@
 {% extends "admin/base_site.html" %}
 {% load tableau_bord %}
-{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}</style>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.bandeau-traiter { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 14px; padding: 10px 16px; border-radius: 12px;
+  background: var(--darkened-bg); border: 1px solid var(--hairline-color); color: inherit; text-decoration: none; }
+.bandeau-traiter:hover { border-color: var(--link-fg); }
+.bandeau-traiter b { font-size: 1.05rem; }
+.tuile-traiter { display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 999px; background: var(--darkened-bg); font-size: .82rem; }
+</style>{% endblock %}
 {% block content_title %}{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Ma comptabilité</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Ma comptabilité</h1>
   <ul class="object-tools"><li><a href="{% url 'declaration_revenus' %}">Ma déclaration de revenus</a></li><li><a href="{% url 'evolution_depenses' %}">Revue des comptes</a></li>{% if lien_releve %}<li><a href="{{ lien_releve }}" title="Importer le relevé de la banque et rapprocher loyers, factures et prêts">Relevé de banque{% if releve_a_traiter %} ({{ releve_a_traiter }} à traiter){% endif %}</a></li>{% endif %}<li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul></div>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% if tout_traiter %}<a class="bandeau-traiter" href="{% url 'a_traiter' %}" title="Lignes de relevé et factures à classer, tous dossiers sur une seule page">
+  <span>Tout traiter · <b>{{ tout_traiter }}</b></span><span class="petit-d">lignes de relevé et factures à classer, tous dossiers sur une page →</span></a>{% endif %}
 {% if cartes %}
 <div class="cartes-dossiers">
   {% for c in cartes %}
@@ -17,6 +25,7 @@
     </div>
     <div class="tuile-progres"><div class="cl-barre"><i style="width:{{ c.pct }}%"></i></div><span class="petit-d">{{ c.faites }} étape{{ c.faites|pluralize }} sur {{ c.total }}</span></div>
     {% if c.prochaine %}<div class="tuile-suite petit-d">Prochaine étape : <b>{{ c.prochaine.titre }}</b></div>{% endif %}
+    {% if c.nb_a_traiter %}<span class="tuile-traiter" title="Lignes de relevé et factures à classer : onglet « À traiter » du dossier">À traiter · <b>{{ c.nb_a_traiter }}</b></span>{% endif %}
   </a>
   {% endfor %}
 </div>

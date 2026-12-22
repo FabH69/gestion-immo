@@ -163,7 +163,7 @@ def etapes(dossier, annee, carte=None):
     if sans or comptes:
         ajouter("justificatifs", "Justificatifs des dépenses", "todo" if sans else "ok",
                 f"{len(sans)} sortie{'s' if len(sans) > 1 else ''} sans facture jointe" if sans else "Toutes les sorties ont leur facture.",
-                reverse("a_traiter") + f"?dossier={dossier['code']}#justificatifs" if sans else "")
+                reverse("dossier_a_traiter", args=[dossier["code"]]) + "#justificatifs" if sans else "")
     # 6. Emprunts
     emprunts = e.get("Emprunts")
     if emprunts:

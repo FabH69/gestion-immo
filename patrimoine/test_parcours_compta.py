@@ -204,22 +204,50 @@ class ATraiterTests(Base):
         sure.refresh_from_db()
         self.assertEqual(sure.statut, sure.Statut.RAPPROCHEE)
 
-    def test_menu_et_pastille(self):
-        self.ligne("CB TRUC", "-17.00")
-        page = self.client.get("/comptabilite/").content.decode()
-        self.assertIn('href="/comptabilite/a-traiter/"', page)
-        self.assertIn("lignes de relevé et factures à classer", page)
-
-    def test_filtre_par_dossier(self):
+    def test_plus_dans_le_menu_bandeau_et_pastille_sur_mes_dossiers(self):
         self.bien.regime_fiscal = "sci_ir"
         self.bien.save()
         self.ligne("CB TRUC", "-17.00")
         from . import dossiers
 
         code = dossiers.tous()[0]["code"]
-        r = self.client.get(f"{self.URL}?dossier={code}")
+        r = self.client.get("/comptabilite/")
+        page = r.content.decode()
+        self.assertNotIn(">À traiter</span>", page.split('id="content"')[0])  # plus d'entrée « À traiter » dans le menu
+        self.assertIn("lignes de relevé et factures à classer", page)  # pastille sur « Mes dossiers »
+        self.assertIn('class="bandeau-traiter" href="/comptabilite/a-traiter/"', page)
+        self.assertContains(r, "Tout traiter · <b>1</b>")
+        carte = next(c for c in r.context["cartes"] if c["code"] == code)
+        self.assertEqual(carte["nb_a_traiter"], 1)
+        self.assertContains(r, "À traiter · <b>1</b>")
+
+    def test_onglet_a_traiter_du_dossier(self):
+        self.bien.regime_fiscal = "sci_ir"
+        self.bien.save()
+        l = self.ligne("CB TRUC", "-17.00")
+        from . import dossiers
+
+        code = dossiers.tous()[0]["code"]
+        url = f"/comptabilite/dossier/{code}/a-traiter/"
+        self.assertContains(self.client.get(f"/comptabilite/dossier/{code}/"), f'href="{url}"')  # onglet du dossier
+        r = self.client.get(url)
         self.assertEqual(len(r.context["aucune"]), 1)
         self.assertEqual(r.context["dossier"]["code"], code)
+        self.assertTrue(next(o for o in r.context["onglets"] if o["code"] == "a_traiter")["actif"])
+        self.assertNotContains(r, "Tous les dossiers")
+        # ancien lien ?dossier= : renvoie sur l'onglet du dossier
+        self.assertRedirects(self.client.get(f"{self.URL}?dossier={code}"), url, fetch_redirect_response=False)
+        # un geste depuis l'onglet revient sur l'onglet
+        self.assertRedirects(self.client.post(url, {"action": "pas_de_facture", "ligne": l.pk}), url, fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/comptabilite/dossier/inconnu/a-traiter/").status_code, 404)
+
+    def test_facture_d_un_bien_hors_dossier_reste_sur_tout_traiter(self):
+        PieceComptable.objects.create(bien=self.bien, date=date(2026, 4, 1), libelle="Importée", montant=D("10"))
+        type(self.bien).objects.filter(pk=self.bien.pk).update(regime_fiscal="nu", option_fiscale="micro", comptabilite="")  # micro-foncier : aucun cerfa
+        r = self.client.get(self.URL)
+        self.assertEqual(r.context["nb_hors_dossier"], 1)
+        self.assertContains(r, "dans aucun dossier")
+        self.assertEqual(r.context["nb_factures"], 1)
 
     def test_pas_de_facture(self):
         l = self.ligne("CB BRICO", "-30.00")
@@ -490,9 +518,9 @@ class Lot5Tests(Base):
     """Lot 5 : menu en 5 entrées, photo de facture depuis À traiter, loyers pas vus sur le relevé, page Banque et
     trésorerie, opérations prévues cochées toutes seules quand la ligne arrive."""
 
-    def test_menu_en_cinq_entrees(self):
+    def test_menu_en_quatre_entrees(self):
         page = self.client.get("/comptabilite/").content.decode()
-        for libelle in ("À traiter", "Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
+        for libelle in ("Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
             self.assertIn(libelle, page)
         self.assertIn("/comptabilite/banque/", page)
         self.assertIn("Revue des comptes", page)  # rangée sous Mes dossiers
