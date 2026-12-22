@@ -26,7 +26,7 @@ MODULES = [
                                                           "patrimoine.recapagence", "patrimoine.lignerecapagence",
                                                           "patrimoine.chargerecapagence", "patrimoine.operationprevue", "patrimoine.envoiautomatique"],
      ["document_echeance", "envoyer_quittance", "preparer_mail_quittance", "recu_depot_mouvement", "recu_depot_bail",
-      "document_recu_depot", "revision_loyer", "lettre_revision", "admin:patrimoine_echeance_generer",
+      "document_recu_depot", "envoyer_recu_depot", "revision_loyer", "lettre_revision", "admin:patrimoine_echeance_generer",
       "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "relances_impayes", "lettre_relance", "solder_impayes", "loyer_non_recouvrable", "preparer_mail_relance", "depot_bail",
       "encaisser_mois", "releve_banque", "recap_agence", "modes_comptes", "synchro_compte", "retour_banque", "tresorerie_prevision",
       "envois_a_valider"],

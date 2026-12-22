@@ -133,7 +133,67 @@ def _recu_depot_word(bail, montant):
     valeurs.update({"Dépôt_Gar": _montant_fr(montant), "Dépôt_Gar_lettres": champs.euros_en_lettres(montant)})
     modele = ModeleDocument.objects.filter(type="recu_depot", actif=True).order_by("-modifie_le").first()
     contenu = remplir_docx(modele.fichier.open("rb") if modele else "recu_depot_garantie.docx", valeurs)
-    return _reponse_docx(contenu, f"Reçu dépôt de garantie {bail.lot} {valeurs['Nom_Loc']}")
+    return contenu, f"Reçu dépôt de garantie {bail.lot} {valeurs['Nom_Loc']}"
+
+
+def _recu_depot_reponse(request, bail, montant):
+    contenu, nom = _recu_depot_word(bail, montant)
+    return _reponse_word_ou_pdf(request, contenu, nom)
+
+
+def _bail_et_montant_du_recu(request, pk):
+    """Bail du reçu et montant : celui d'un encaissement précis (?mouvement=) ou, à défaut, le dépôt prévu au bail."""
+    bail = get_object_or_404(Bail.objects.select_related("lot__bien__proprietaire"), pk=pk)
+    mouvement = request.GET.get("mouvement") or request.POST.get("mouvement")
+    if mouvement:
+        m = get_object_or_404(MouvementDepot, pk=mouvement, bail=bail, type=MouvementDepot.Type.ENCAISSEMENT)
+        return bail, m.montant, m
+    return bail, bail.depot_garantie, None
+
+
+@staff_member_required
+def envoyer_recu_depot(request, pk):
+    """Envoie le reçu du dépôt de garantie en PDF au(x) locataire(s), depuis l'appli (Paramètres › Mails) :
+    destinataires, objet et message pré-remplis, modifiables avant l'envoi."""
+    from django.urls import reverse
+    from django.utils.text import slugify
+
+    from .. import mails
+    from ..pdf_word import docx_en_pdf
+
+    bail, montant, mouvement = _bail_et_montant_du_recu(request, pk)
+    retour = reverse("admin:patrimoine_bail_change", args=[bail.pk])
+    if not montant:
+        messages.warning(request, "Indiquez d'abord le montant du dépôt de garantie sur le bail.")
+        return redirect(retour)
+    locataires = list(bail.locataires.all())
+    reglage = mails.reglage()
+    emails = request.POST.get("emails", ", ".join(l.email for l in locataires if l.email)).strip()
+    objet = request.POST.get("objet", mails.objet_recu_depot(bail))
+    texte = request.POST.get("texte") or mails.texte_recu_depot(bail, locataires, montant)
+    copie = request.POST.get("copie") == "1" if request.method == "POST" else True
+    suffixe = f"?mouvement={mouvement.pk}" if mouvement else ""
+    if request.method == "POST":
+        adresses = [a.strip() for a in emails.replace(";", ",").split(",") if "@" in a][:5]
+        if not adresses:
+            messages.error(request, "Indiquez l'adresse e-mail du locataire (ou renseignez-la sur sa fiche).")
+        elif not reglage:
+            messages.error(request, "Remplissez d'abord les Paramètres › Mails pour envoyer depuis l'appli.")
+        else:
+            contenu, _ = _recu_depot_word(bail, montant)
+            joint = f"recu-depot-de-garantie-{slugify(bail.lot.bien.ville or 'logement')}.pdf"
+            if mails.envoyer(adresses, objet, texte, reglage, html=mails.html_texte(texte),
+                             pieces_jointes=[(joint, docx_en_pdf(contenu), "application/pdf")],
+                             copie=[reglage.adresse] if copie else ()):
+                messages.success(request, f"Reçu du dépôt de garantie envoyé à {', '.join(adresses)}"
+                                          + (" (copie dans votre boîte)." if copie else "."))
+                return redirect(retour)
+            messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails.")
+    return render(request, "patrimoine/envoyer_recu_depot.html", {
+        **admin.site.each_context(request), "title": "Envoyer le reçu du dépôt de garantie", "bail": bail, "montant": montant,
+        "mouvement": mouvement, "emails": emails, "objet": objet, "texte": texte, "copie": copie, "envoi_possible": bool(reglage),
+        "adresse_copie": reglage.adresse if reglage else "", "retour": retour,
+        "apercu": reverse("recu_depot_bail", args=[bail.pk]) + (suffixe + "&" if suffixe else "?") + "format=pdf"})
 
 
 @staff_member_required
@@ -194,13 +254,13 @@ def liste_champs(request):
 @staff_member_required
 def recu_depot_mouvement(request, pk):
     m = get_object_or_404(MouvementDepot.objects.select_related("bail__lot__bien__proprietaire"), pk=pk, type=MouvementDepot.Type.ENCAISSEMENT)
-    return _recu_depot_word(m.bail, m.montant)
+    return _recu_depot_reponse(request, m.bail, m.montant)
 
 
 @staff_member_required
 def recu_depot_bail(request, pk):
-    bail = get_object_or_404(Bail.objects.select_related("lot__bien__proprietaire"), pk=pk)
-    return _recu_depot_word(bail, bail.depot_garantie)
+    bail, montant, _ = _bail_et_montant_du_recu(request, pk)
+    return _recu_depot_reponse(request, bail, montant)
 
 
 @staff_member_required

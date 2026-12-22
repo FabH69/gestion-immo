@@ -23,7 +23,7 @@ apt-get upgrade -y -q
 apt-get install -y -q sudo curl git python3 python3-venv python3-dev build-essential sqlite3 unzip rsync rclone \
   caddy ufw fail2ban unattended-upgrades \
   libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 libjpeg-turbo8 libopenjp2-7 libffi-dev \
-  fonts-dejavu-core fonts-liberation
+  fonts-dejavu-core fonts-liberation libreoffice-writer-nogui
 
 echo "2/8 Mises à jour de sécurité automatiques…"
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'APT'

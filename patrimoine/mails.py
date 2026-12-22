@@ -256,6 +256,23 @@ def texte_edl(edl, locataires):
             f"Bien cordialement,\n\n{signature}").rstrip()
 
 
+def objet_recu_depot(bail):
+    bien = bail.lot.bien
+    return f"Reçu de votre dépôt de garantie – {bien.adresse or bail.lot}"
+
+
+def texte_recu_depot(bail, locataires, montant):
+    """Mail au locataire avec le reçu du dépôt de garantie en PDF."""
+    bien = bail.lot.bien
+    adresse = ", ".join(x for x in (bien.adresse, f"{bien.code_postal or ''} {bien.ville or ''}".strip()) if x) or str(bail.lot)
+    somme = f"{montant:,.2f}".replace(",", " ").replace(".", ",").removesuffix(",00")
+    return (f"{_bonjour_locataires(locataires)}\n\n"
+            f"Veuillez trouver ci-joint le reçu du dépôt de garantie de {somme} € versé pour le logement situé {adresse}.\n\n"
+            "Je vous invite à le conserver avec votre bail : ce dépôt vous sera restitué à votre départ, "
+            "déduction faite des sommes éventuellement dues.\n\n"
+            f"Bien cordialement,\n\n{_signature()}").rstrip()
+
+
 def _bonjour_locataires(locataires):
     if len(locataires) == 1 and locataires[0].civilite:
         return f"Bonjour {locataires[0].civilite} {locataires[0].nom.title()},"

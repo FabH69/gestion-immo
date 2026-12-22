@@ -7,6 +7,10 @@ source "$(dirname "$(readlink -f "$0")")/commun.sh"
 doit_etre_root
 echo "1/3 Récupération du nouveau code…"
 sudo -u "$KOZ_UTILISATEUR" -H git -C "$KOZ_APPLI" pull --ff-only
+if ! command -v soffice >/dev/null; then  # versions PDF des documents Word (bail, reçu de dépôt…) avec la mise en page du modèle
+  echo "   Installation de LibreOffice (une seule fois, 1 à 2 minutes)…"
+  apt-get install -y -q --no-install-recommends libreoffice-writer-nogui >/dev/null || echo "   (LibreOffice non installé : PDF simplifiés)"
+fi
 echo "2/3 Mise à jour de l'appli…"
 sudo -u "$KOZ_UTILISATEUR" -H bash "$KOZ_APPLI/deploiement/vps/etapes_appli.sh" "$@"
 echo "3/3 Redémarrage…"

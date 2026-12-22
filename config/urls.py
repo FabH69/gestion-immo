@@ -19,6 +19,7 @@ urlpatterns = [
     path("baux/<int:pk>/inventaire-<str:type_edl>.pdf", views.document_inventaire, name="document_inventaire"),
     path("depots/<int:pk>/recu.docx", views.recu_depot_mouvement, name="recu_depot_mouvement"),
     path("baux/<int:pk>/recu-depot-garantie.docx", views.recu_depot_bail, name="recu_depot_bail"),
+    path("baux/<int:pk>/envoyer-recu-depot/", views.envoyer_recu_depot, name="envoyer_recu_depot"),
     path("depots/<int:pk>/recu.pdf", views.document_recu_depot, name="document_recu_depot"),
     path("etats-des-lieux/<int:pk>/document.pdf", views.document_etat_des_lieux, name="document_edl"),
     path("baux/<int:pk>/etat-des-lieux/<str:type_edl>/", views.edl_commencer, name="edl_commencer"),
