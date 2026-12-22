@@ -10,14 +10,55 @@ register = template.Library()
 def bloc_a_faire(context):
     """Accueil : le résumé de la page À faire, une ligne par type (le détail est sur la page À faire)."""
     aujourdhui = timezone.localdate()
-    relocation = bool((context.get("droits") or {}).get("relocation"))
-    items = a_faire(aujourdhui, avec_taches=relocation)
-    genres = (context.get("choix_accueil") or {}).get("a_faire")
-    if genres is not None:  # types choisis dans « Personnaliser l'accueil » ; un rappel important reste toujours affiché
-        items = [i for i in items if i.get("genre", "rappels") in genres or i.get("important")]
+    items = _items_a_faire(context, aujourdhui)
     return {"nb_a_faire": len(items), "nb_retard": sum(i["en_retard"] for i in items), "csrf_token": context.get("csrf_token"),
             "groupes": a_faire_groupes(items, aujourdhui), "modifiable": (context.get("droits") or {}).get("outils") == "modification",
             "request": context.get("request")}
+
+
+def _items_a_faire(context, aujourdhui):
+    """Lignes « À faire » de l'utilisateur, avec les types choisis dans « Personnaliser l'accueil »."""
+    relocation = bool((context.get("droits") or {}).get("relocation"))
+    items = a_faire(aujourdhui, avec_taches=relocation)
+    genres = (context.get("choix_accueil") or {}).get("a_faire")
+    if genres is not None:  # un rappel important reste toujours affiché
+        items = [i for i in items if i.get("genre", "rappels") in genres or i.get("important")]
+    return items
+
+
+@register.inclusion_tag("admin/_bandeau_accueil.html", takes_context=True)
+def bandeau_accueil(context, tb, bandeau):
+    """Haut de l'accueil, façon « le point du mois » : anneau des loyers reçus, phrase « N choses demandent votre attention »,
+    chiffres clés choisis et boutons des actions rapides."""
+    droits = context.get("droits") or {}
+    attention = None
+    if droits.get("outils") or droits.get("relocation"):
+        aujourdhui = timezone.localdate()
+        attention = sum(1 for g in a_faire_groupes(_items_a_faire(context, aujourdhui), aujourdhui) if g["retard"])
+    user = context.get("user")
+    choix = (context.get("choix_accueil") or {}).get("chiffres") or []
+    return {"tb": tb, "droits": droits, "user": user, "attention": attention, "choix": choix,
+            "chiffres": "chiffres" in bandeau, "actions": "actions" in bandeau,
+            "anneau": "chiffres" in bandeau and droits.get("loyers") and tb["nb_echeances"],
+            "angle": int(tb["nb_payes"] * 360 / tb["nb_echeances"]) if tb["nb_echeances"] else 0,
+            "choix_accueil": context.get("choix_accueil"), "libelles_accueil": context.get("libelles_accueil")}
+
+
+@register.inclusion_tag("patrimoine/_bloc_semaine.html", takes_context=True)
+def bloc_semaine(context, nombre=6):
+    """Accueil, bloc « Cette semaine » : ce qui tombe dans les 7 prochains jours (rappels, visites, tâches d'entrée et de sortie,
+    révisions…), jour par jour, sans les retards (ils sont dans « À faire »)."""
+    from datetime import time, timedelta
+
+    aujourdhui = timezone.localdate()
+    fin = aujourdhui + timedelta(days=6)
+    items = sorted((i for i in _items_a_faire(context, aujourdhui) if aujourdhui <= i["date"] <= fin),
+                   key=lambda i: (i["date"], i.get("heure") is None, i.get("heure") or time.min))
+    jours = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+    lignes = [{"jour": "Aujourd'hui" if i["date"] == aujourdhui else f"{jours[i['date'].weekday()]} {i['date'].day}",
+               "titre": i["titre"], "categorie": i["categorie"], "detail": i.get("detail") or "", "url": i["url"],
+               "heure": i.get("heure_texte") if i.get("heure") else ""} for i in items]
+    return {"lignes": lignes[:nombre], "autres": max(0, len(lignes) - nombre)}
 
 
 @register.inclusion_tag("patrimoine/_alerte_visale.html", takes_context=True)
@@ -569,6 +610,13 @@ TYPES_A_FAIRE = {
 }
 
 
+# Accueil, « À faire » : petite icône de couleur devant chaque ligne (type → icône, teinte)
+ICONES_A_FAIRE = {
+    "Loyer": ("€", "rouge"), "Révision": ("↗", "orange"), "Assurance": ("✉", "bleu"), "Chaudière": ("🔥", "orange"),
+    "Congé": ("✎", "orange"), "Entrée et sortie": ("⇄", "bleu"), "Envoi": ("✈", "bleu"),
+}
+
+
 def a_faire_groupes(items, aujourdhui):
     """Regroupe la liste « À faire » par type : nombre, retard, précision et l'action la plus utile."""
     from datetime import time
@@ -618,6 +666,8 @@ def a_faire_groupes(items, aujourdhui):
                        "retard": sum(1 for i in liste if i["en_retard"]), "date": plus_ancien, "encaisser": encaisser,
                        "ne_pas_reviser": ne_pas_reviser,
                        "detail_url": reverse("a_faire") + f"?type={liste[0].get('genre', '')}"})
+    for l in lignes:
+        l["icone"], l["teinte"] = ICONES_A_FAIRE.get(l["categorie"], ("🔔", "bleu"))
     return sorted(lignes, key=lambda l: (not l.get("important"), not l["retard"], l["date"],
                                          l.get("heure") is not None, l.get("heure") or time.min))
 

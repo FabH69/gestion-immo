@@ -1,61 +1,71 @@
-/* Fil d'étapes des formulaires de création (patrimoine/etapes.js) */
-.etapes-grille { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; }
-.etapes-grille > * { min-width: 0; }
-.etapes-rail { position: sticky; top: 16px; background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 12px;
-  padding: 16px 14px 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .05); }
-.etapes-entete { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; font-size: 14px; }
-.etapes-compte { font-size: 12px; color: var(--body-quiet-color); font-variant-numeric: tabular-nums; }
-.etapes-barre { height: 4px; border-radius: 4px; background: var(--darkened-bg); overflow: hidden; margin-bottom: 10px; }
-.etapes-barre span { display: block; height: 100%; width: 0; background: #16a34a; transition: width .3s; }
-.etapes-rail ol { list-style: none; margin: 0; padding: 0; }
-.etapes-rail li { position: relative; padding: 0; margin: 0; list-style: none; }
-.etapes-rail li a { display: grid; grid-template-columns: 14px 1fr 22px; gap: 10px; align-items: center; padding: 8px 6px;
-  border-radius: 8px; color: var(--body-fg); text-decoration: none; }
-.etapes-rail li a:hover { background: var(--darkened-bg); }
-/* ligne qui relie les points */
-.etapes-rail li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 26px; bottom: -10px; width: 2px;
-  background: var(--border-color); }
-.etapes-rail li.faite:not(:last-child)::after { background: #f59e0b; }
-.etape-point { width: 10px; height: 10px; border-radius: 50%; background: var(--border-color); justify-self: center; position: relative; z-index: 1;
-  box-shadow: 0 0 0 3px var(--body-bg); }
-.faite .etape-point { background: #f59e0b; }
-.etape-texte b { display: block; font-size: 13px; font-weight: 600; }
-.etape-texte small { display: block; font-size: 11.5px; color: var(--body-quiet-color); margin-top: 1px; }
-.etape-coche { width: 20px; height: 20px; border-radius: 50%; background: #eef2ff; justify-self: end; font-size: 0; display: grid; place-items: center; }
-.faite .etape-coche { background: #16a34a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat; }
-.facultative .etape-texte small::after { content: " · facultatif"; }
-.etapes-rail li.courante a { background: var(--selected-bg); }
-.etapes-rail li.courante .etape-texte b { color: var(--secondary); }
+/* « Ajouter un bail » en cartes résumées (patrimoine/etapes.js) */
+.cartes-grille { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 20px; align-items: start; }
+.cartes-grille > * { min-width: 0; }
 
-.etape-section { scroll-margin-top: 16px; margin-bottom: 8px; }
-.etape-titre { display: flex; align-items: center; gap: 10px; font-size: 16px; margin: 8px 0 10px; padding: 0; background: none; color: var(--body-loud-color); }
-.etape-titre small { font-weight: 400; font-size: 12px; color: var(--body-quiet-color); }
-.etape-num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; font-weight: 700;
-  background: var(--darkened-bg); color: var(--body-quiet-color); border: 1px solid var(--border-color); }
-.etape-section.faite .etape-num { background: #16a34a; border-color: #16a34a; color: #fff; }
+.carte-etape { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 16px; margin-bottom: 12px; overflow: hidden;
+  scroll-margin-top: 16px; }
+.carte-tete { all: unset; box-sizing: border-box; display: flex; gap: 14px; align-items: center; width: 100%; padding: 14px 18px; cursor: pointer; }
+.carte-tete:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 16px; }
+.carte-icone { width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 17px;
+  background: #FFEBCC; color: var(--body-loud-color); }
+.carte-etape.faite:not(.vide) .carte-icone { background: #D9EFE2; }
+.carte-etape.vide .carte-icone { background: var(--darkened-bg); filter: grayscale(1); opacity: .8; }
+.carte-texte { flex: 1; min-width: 0; }
+.carte-titre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-titre, inherit); font-weight: 700; font-size: 15px;
+  color: var(--body-loud-color); }
+.carte-resume { display: block; font-size: 12.5px; color: var(--body-quiet-color); margin-top: 2px; line-height: 1.45; }
+.carte-resume b { color: var(--body-fg); font-weight: 600; }
+.carte-pastille { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--darkened-bg);
+  color: var(--body-quiet-color); font-family: inherit; }
+.carte-pastille.orange { background: #FDF1DE; color: #A7651A; }
+.carte-pastille.vert { background: #E6F3EC; color: #2E7D4F; }
+.carte-action { flex: none; font-size: 13px; }
+.carte-lien { color: var(--body-quiet-color); }
+.carte-bouton { display: inline-block; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--body-loud-color);
+  font-weight: 600; background: var(--body-bg); }
+.carte-chevron { color: var(--body-quiet-color); font-size: 15px; }
+.carte-tete:hover .carte-lien, .carte-tete:hover .carte-bouton { color: var(--link-fg); border-color: var(--link-fg); }
 
-@media (prefers-color-scheme: dark) {
-  .etape-coche { background: rgba(255, 255, 255, .08); }
-}
+/* corps de la carte : fermé tant que la carte est repliée */
+.carte-corps { display: none; border-top: 1px solid var(--hairline-color); padding: 6px 12px 12px; background: #FCFBF8; }
+.carte-etape.ouverte .carte-corps { display: block; }
+/* blocs Django dans une carte : plus de cadre ni d'ombre (fini le double cadre des garants) */
+.carte-corps fieldset.module, .carte-corps .inline-group, .carte-corps .inline-group fieldset.module { border: 0 !important; box-shadow: none !important;
+  background: transparent !important; margin: 0 !important; border-radius: 0 !important; }
+.carte-corps .inline-group { padding: 0 !important; }
+/* premier bloc : même nom que la carte, titre masqué, toujours ouvert */
+.carte-corps .bloc-principal > h2, .carte-corps .bloc-principal > details > summary { display: none !important; }
+/* blocs secondaires : une ligne claire qui se déplie (Réduction temporaire, Garants, Pièces annexées…) */
+.carte-corps > :not(.bloc-principal) { margin-top: 10px !important; background: var(--body-bg) !important; border: 1px solid var(--hairline-color) !important;
+  border-radius: 12px !important; }
+.carte-corps > :not(.bloc-principal) h2 { background: transparent !important; color: var(--body-loud-color) !important; font-size: 13.5px !important;
+  text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important; }
 
-/* téléphone : le fil passe en bandeau horizontal collé en haut */
+/* panneau « Prêt à enregistrer ? » */
+.panneau-bail { position: sticky; top: 16px; background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 16px; padding: 16px 18px; }
+.panneau-sur { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--body-quiet-color); }
+.panneau-barres { display: flex; gap: 4px; margin-bottom: 8px; }
+.panneau-barres i { flex: 1; height: 6px; border-radius: 4px; background: var(--darkened-bg); }
+.panneau-barres i.ok { background: #2E8B57; }
+.panneau-manque { margin: 0 0 6px; font-size: 12.5px; color: var(--body-quiet-color); line-height: 1.45; }
+.panneau-recap { margin: 0; }
+.panneau-recap div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--hairline-color); font-size: 13px; }
+.panneau-recap dt { color: var(--body-quiet-color); font-weight: 400; margin: 0; }
+.panneau-recap dd { margin: 0; font-weight: 600; color: var(--body-loud-color); }
+.panneau-recap .a-saisir { font-weight: 400; color: var(--body-quiet-color); }
+.panneau-enregistrer { display: block; width: 100%; margin-top: 12px; padding: 9px 14px; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--primary); color: var(--primary-fg, #fff); font-weight: 600; font-size: 13.5px; }
+
+/* téléphone : le panneau passe au-dessus des cartes, sans récapitulatif */
 @media (max-width: 767px) {
-  .etapes-grille { display: block; }
-  .etapes-rail { top: 0; z-index: 40; border-radius: 0 0 12px 12px; margin: 0 0 10px; padding: 10px 12px 6px; border-top: 0; }
-  .etapes-rail ol { position: relative; }
-  .etapes-entete { margin-bottom: 6px; }
-  .etapes-barre { margin-bottom: 4px; }
-  .etapes-rail ol { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
-  .etapes-rail ol::-webkit-scrollbar { display: none; }
-  .etapes-rail li { flex: 0 0 auto; scroll-snap-align: center; }
-  .etapes-rail li:not(:last-child)::after { display: none; }
-  .etapes-rail li a { grid-template-columns: 20px auto; gap: 6px; padding: 6px 10px 6px 6px; border: 1px solid var(--border-color); border-radius: 999px; }
-  .etapes-rail li .etape-point { display: none; }
-  .etapes-rail li .etape-coche { grid-column: 1; grid-row: 1; justify-self: start; width: 20px; height: 20px; }
-  .etapes-rail li .etape-coche { font-size: 11px; font-weight: 700; color: var(--body-quiet-color); }
-  .etapes-rail li.faite .etape-coche { color: transparent; }
-  .etape-texte small { display: none; }
-  .etape-texte b { font-size: 12.5px; white-space: nowrap; }
-  .etapes-rail li.courante a { border-color: var(--primary); }
-  .etape-section { scroll-margin-top: 110px; }
+  .cartes-grille { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .panneau-bail { order: -1; }
+  .panneau-bail { position: static; padding: 12px 14px; }
+  .panneau-recap, .panneau-enregistrer { display: none; }
+  .carte-tete { padding: 12px 14px; gap: 12px; }
+  .carte-icone { width: 34px; height: 34px; }
+  .carte-action .carte-lien { display: none; }
+  .carte-bouton { padding: 5px 10px; font-size: 12px; }
+  .carte-corps { padding: 4px 6px 10px; }
 }
+.carte-tete:focus:not(:focus-visible) { outline: none; box-shadow: none; }

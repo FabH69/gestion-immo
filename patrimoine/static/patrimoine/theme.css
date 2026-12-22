@@ -982,3 +982,86 @@ input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .4
   .envois-auto-bail div.radiolist, .boutons-envoi { display: flex !important; width: 100% !important; }
   .envois-auto-bail div.radiolist > *, .boutons-envoi > span { flex: 1; } .envois-auto-bail div.radiolist label, .boutons-envoi label { text-align: center; padding: 8px 4px !important; font-size: 12px !important; }
 }
+
+/* ============================================================================================================
+   Version plus claire (décembre 2026, choix de Fabien « 2 · Bandeaux + boutons clairs ») :
+   bandeaux de propriétaire des états en sable avec un filet ambre, boutons pleins bleu-gris clair,
+   bouton principal (Enregistrer, Ajouter…) en ambre. Le menu de gauche reste foncé.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --clair-bouton: #E9EEF4; --clair-bouton-survol: #DCE4EE; --clair-bouton-bord: #D3DCE6; --sable: #F3EEE4; --sable-bord: #E2DACB;
+  --button-fg: #13293D; --button-bg: var(--clair-bouton); --button-hover-bg: var(--clair-bouton-survol);
+  --default-button-bg: #F0A23A; --default-button-hover-bg: #E3922A;
+}
+table.etat tr.proprio td { background: var(--sable) !important; color: var(--encre) !important; border-top: 1px solid var(--sable-bord) !important; }
+table.etat tr.proprio td:first-child { box-shadow: inset 3px 0 0 var(--ambre); }
+table.etat tr.proprio td * { color: var(--encre) !important; }
+table.etat tr.bien td { background: var(--creme) !important; color: var(--encre) !important; }
+.button, input[type=submit], input[type=button], .submit-row input, a.button, #content .button, #content a.button {
+  background: var(--clair-bouton); color: var(--encre) !important; border: 1px solid var(--clair-bouton-bord); }
+.button:hover, input[type=submit]:hover, input[type=button]:hover, a.button:hover { background: var(--clair-bouton-survol); color: var(--encre) !important; }
+.button.default, input[type=submit].default, .submit-row input.default, #content .submit-row input[type=submit].default {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.button.default:hover, input[type=submit].default:hover { background: #E3922A !important; }
+.object-tools a.addlink, .object-tools li:last-child a.addlink, a.bouton-action.principale, #changelist-form .actions .actions-boutons .button.principal,
+#fenetre-selection .button.principal, .panneau-enregistrer {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.object-tools a:hover, a.bouton-action.principale:hover { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; border-color: var(--clair-bouton-bord) !important; }
+.object-tools a.addlink:hover, .object-tools li:last-child a.addlink:hover { background: #E3922A !important; border-color: #E3922A !important; }
+.chip.actif { background: #FFF1DB !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.bouton-encaisser:hover, .bq-onglet.actif, .droits-modules .choix-droit label:has(input:checked) { background: var(--clair-bouton-survol); color: var(--encre); border-color: var(--clair-bouton-bord); }
+.object-tools li.bascule-vue a.actif { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; }
+
+/* ============================================================================================================
+   Accueil en bandeau (décembre 2026, version A3) : en haut, « le point du mois » sur fond encre (anneau des loyers
+   reçus, phrase, chiffres clés) avec les actions rapides ; dessous, À faire et Comptabilité à gauche,
+   Trésorerie, Cette semaine et Notes à droite.
+   ============================================================================================================ */
+.bandeau-accueil { background: var(--encre); color: #fff; border-radius: 20px; padding: 22px 26px 18px; margin: 0 0 20px; }
+.bandeau-haut { display: flex; gap: 26px; align-items: center; }
+.anneau { --angle: 0deg; flex: none; width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; text-decoration: none;
+  background: conic-gradient(var(--ambre) 0 var(--angle), rgba(255,255,255,.14) var(--angle) 360deg); }
+.anneau span { width: 88px; height: 88px; border-radius: 50%; background: var(--encre); display: grid; place-content: center; text-align: center; color: #fff; }
+.anneau b { font: 800 22px var(--font-titre); }
+.anneau small { font-size: 11px; color: #9FB3C8; }
+.bandeau-texte { flex: 1; min-width: 0; }
+.bandeau-sur { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: #9FB3C8; }
+#content .bandeau-accueil h1 { color: #fff; font-size: 23px; margin: 4px 0 0; padding: 0; line-height: 1.25; }
+.bandeau-chiffres { display: flex; flex-wrap: wrap; gap: 8px 30px; margin-top: 14px; }
+.bandeau-chiffres a { color: #fff !important; text-decoration: none; }
+.bandeau-chiffres b { display: block; font: 800 20px var(--font-titre); }
+.bandeau-chiffres b.alerte { color: #F4B860; }
+.bandeau-chiffres span { display: block; font-size: 12px; color: #9FB3C8; }
+.bandeau-personnaliser { align-self: flex-start; color: #9FB3C8 !important; font-size: 12.5px; white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
+.bandeau-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); }
+.bandeau-actions a { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 13.5px;
+  color: #fff !important; text-decoration: none; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
+.bandeau-actions a:hover { background: rgba(255,255,255,.16); }
+.bandeau-actions a.principale { background: var(--ambre); border-color: var(--ambre); color: var(--encre) !important; }
+.bandeau-actions a.principale:hover { background: #E3922A; }
+.bandeau-actions a.bandeau-choisir { width: 38px; justify-content: center; padding: 8px 0; background: transparent; border-style: dashed; color: #9FB3C8 !important; }
+.bandeau-vide { color: #9FB3C8; font-size: 13px; align-self: center; }
+/* « À faire » : petite icône de couleur devant chaque ligne */
+.icone-a-faire { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; margin-right: 10px; vertical-align: middle;
+  font-size: 14px; font-weight: 700; background: #E8EEF5; color: var(--encre); float: left; }
+.icone-a-faire.rouge { background: #FBE9E7; color: #C0392B; }
+.icone-a-faire.orange { background: #FDF1DE; color: #A7651A; }
+.a-faire tr.groupe-a-faire th .detail { margin-left: 40px; }
+/* « Cette semaine » */
+.bloc-semaine .ligne-semaine { display: flex; gap: 10px; align-items: baseline; padding: 9px 16px; border-top: 1px solid var(--hairline-color);
+  color: var(--body-fg) !important; text-decoration: none; }
+.bloc-semaine .ligne-semaine:hover { background: var(--darkened-bg); }
+.bloc-semaine .jour { flex: none; width: 74px; font-weight: 700; color: var(--encre); font-size: 13px; }
+.bloc-semaine .quoi { flex: 1; min-width: 0; font-size: 13px; }
+.bloc-semaine .quoi small { display: block; color: var(--body-quiet-color); font-size: 12px; }
+.bloc-semaine .heure { flex: none; padding: 1px 8px; border-radius: 999px; background: #E8EEF5; color: var(--link-fg); font-size: 12px; font-weight: 600; }
+@media (max-width: 767px) {
+  .bandeau-accueil { padding: 18px 16px 14px; border-radius: 16px; }
+  .bandeau-haut { flex-direction: column; align-items: flex-start; gap: 14px; position: relative; }
+  .bandeau-personnaliser { position: absolute; top: 0; right: 0; }
+  #content .bandeau-accueil h1 { font-size: 20px; }
+  .bandeau-chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .bandeau-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .bandeau-actions a { justify-content: center; text-align: center; padding: 9px 10px; font-size: 13px; }
+  .bandeau-actions a.bandeau-choisir { width: auto; }
+}

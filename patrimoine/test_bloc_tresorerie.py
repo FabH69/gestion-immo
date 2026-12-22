@@ -82,8 +82,8 @@ class BlocTresorerieTests(Base):
 class OrdreAccueilTests(Base):
     def test_ordre_d_origine(self):
         blocs = accueil.reglages_d_origine()["blocs"]
-        self.assertEqual([b["code"] for b in blocs][:4], ["chiffres", "actions", "compta", "tresorerie"])
-        self.assertEqual([b["place"] for b in blocs][:4], ["largeur", "largeur", "gauche", "droite"])
+        self.assertEqual([b["code"] for b in blocs][:5], ["chiffres", "actions", "a_faire", "compta", "tresorerie"])
+        self.assertEqual([b["place"] for b in blocs][:5], ["largeur", "largeur", "gauche", "gauche", "droite"])
 
     def test_reglages_enregistres_ranges(self):
         anciens = [{"code": "chiffres", "visible": True, "place": "largeur"}, {"code": "compta", "visible": True, "place": "gauche"},

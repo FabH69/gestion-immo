@@ -950,7 +950,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         ("Réduction temporaire", {"classes": ["identite-lot"], "fields": [("reduction_montant", "reduction_debut", "reduction_fin")],
                                   "description": "Montant déduit du loyer hors charges chaque mois entre ces deux dates (au prorata des jours si la période "
                                                  "commence ou finit en cours de mois). Les loyers non encore réglés sont recalculés à l'enregistrement."}),
-        ("Garantie", {"fields": [("type_garantie", "detail_garantie")], "description": "Les garants se saisissent en bas de page."}),
+        ("Garantie", {"fields": [("type_garantie", "detail_garantie")], "description": "Les personnes qui se portent caution se saisissent dans « Garants (cautions) »."}),
         ("Relevés des compteurs", {"fields": [("pdl_electricite", "elec_hp_entree", "elec_hp_sortie"),
                                               ("heures_creuses", "elec_hc_entree", "elec_hc_sortie"),
                                               ("plages_heures_creuses", "index_elec_entree", "index_elec_sortie"),

@@ -1,0 +1,9 @@
+<div class="module carte bloc-semaine">
+  <h2>Cette semaine<a class="lien-carte" href="{% url 'a_faire' %}">Tout voir</a></h2>
+  {% for l in lignes %}<a class="ligne-semaine" href="{{ l.url }}">
+    <span class="jour">{{ l.jour }}</span>
+    <span class="quoi">{{ l.titre }}{% if l.detail %}<small>{{ l.detail }}</small>{% endif %}</span>
+    {% if l.heure %}<span class="heure">{{ l.heure }}</span>{% endif %}
+  </a>{% empty %}<p class="carte-vide">Rien de prévu dans les 7 prochains jours.</p>{% endfor %}
+  {% if autres %}<p class="aide-bloc">et {{ autres }} autre{{ autres|pluralize }} cette semaine.</p>{% endif %}
+</div>
