@@ -22,6 +22,7 @@ from ..models import (
     Lot,
     Garant,
     EtatDesLieux,
+    PhotoEDL,
     MouvementDepot,
     Locataire,
 )
@@ -1109,14 +1110,120 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         return obj.loyer_cc
 
 
+class EntreePhotosCompteur(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class ChampPhotosCompteur(forms.FileField):
+    widget = EntreePhotosCompteur
+
+    def clean(self, data, initial=None):
+        if isinstance(data, (list, tuple)):
+            return [super(ChampPhotosCompteur, self).clean(d, initial) for d in data if d]
+        fichier = super().clean(data, initial)
+        return [fichier] if fichier else []
+
+
+class EtatDesLieuxForm(forms.ModelForm):
+    """Formulaire de l'état des lieux (fiche papier) : électricité en heures pleines / creuses (stockée « HP … / HC … »,
+    comme dans la saisie pièce par pièce et sur le bail) et photos des compteurs (mêmes photos que la saisie sur téléphone)."""
+
+    elec_hp = forms.CharField(label="Électricité heures pleines (HP)", max_length=40, required=False)
+    elec_hc = forms.CharField(label="Électricité heures creuses (HC)", max_length=40, required=False)
+    photos_electricite = ChampPhotosCompteur(label="Photos compteur électricité", required=False)
+    photos_gaz = ChampPhotosCompteur(label="Photos compteur gaz", required=False)
+    photos_eau_froide = ChampPhotosCompteur(label="Photos compteur eau froide", required=False)
+    photos_eau_chaude = ChampPhotosCompteur(label="Photos compteur eau chaude", required=False)
+
+    class Meta:
+        model = EtatDesLieux
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from ..edl import COMPTEURS, photos_compteurs, separer_hp_hc
+
+        if "compteur_electricite" in self.fields:
+            self.fields["compteur_electricite"].label = "ou index électricité unique"
+            self.fields["compteur_electricite"].help_text = "Compteur sans heures creuses"
+            hp, hc, base = separer_hp_hc(self.initial.get("compteur_electricite", ""))
+            self.initial.update({"elec_hp": hp, "elec_hc": hc, "compteur_electricite": base})
+        existantes = photos_compteurs(self.instance) if self.instance.pk else {}
+        for code, _, _ in COMPTEURS:
+            champ = self.fields.get(f"photos_{code}")
+            if champ is None:
+                continue
+            champ.widget.attrs.update({"accept": "image/*", "multiple": True})
+            photos = existantes.get(code, [])
+            if photos:
+                champ.help_text = format_html_join(
+                    "", '<label class="photo-compteur" style="display:inline-block;margin:4px 8px 0 0;text-align:center">'
+                        '<a href="{}" target="_blank"><img src="{}" alt="Photo du compteur" style="height:70px;border-radius:4px;display:block"></a>'
+                        '<small>{}</small><br><input type="checkbox" name="supprimer_photo_compteur" value="{}"> supprimer</label>',
+                    ((reverse("fichier_prive", args=[p.image.name]), reverse("fichier_prive", args=[p.image.name]),
+                      f"{timezone.localtime(p.recue_le):%d/%m %H:%M}", p.pk) for p in photos))
+            else:
+                champ.help_text = "Une ou plusieurs photos de l'index (téléphone ou PC)."
+
+    def clean(self):
+        from ..edl import assembler_hp_hc
+
+        donnees = super().clean()
+        if "compteur_electricite" in self.fields:
+            donnees["compteur_electricite"] = assembler_hp_hc(donnees.get("elec_hp"), donnees.get("elec_hc"),
+                                                              donnees.get("compteur_electricite"))[:50]
+        return donnees
+
+
 @admin.register(EtatDesLieux)
 class EtatDesLieuxAdmin(admin.ModelAdmin):
+    form = EtatDesLieuxForm
     date_hierarchy = "date"
     navigation_par = "annee"
     list_display = ["date", "type", "bail", "statut", "document"]
     list_filter = ["type", "bail__lot__bien__proprietaire"]
-    readonly_fields = ["saisie", "document"]
-    fields = ["saisie", "bail", "type", "date", ("compteur_electricite", "compteur_gaz"), ("compteur_eau_froide", "compteur_eau_chaude"), "nb_cles", "nouvelle_adresse", "observations", "document"]
+    readonly_fields = ["saisie", "document", "photos_des_compteurs"]
+    fields = ["saisie", "bail", "type", "date", ("elec_hp", "elec_hc"), ("compteur_electricite", "photos_electricite"),
+              ("compteur_gaz", "photos_gaz"), ("compteur_eau_froide", "photos_eau_froide"), ("compteur_eau_chaude", "photos_eau_chaude"),
+              "nb_cles", "nouvelle_adresse", "observations", "document"]
+    fields_signe = ["saisie", "bail", "type", "date", ("compteur_electricite", "compteur_gaz"), ("compteur_eau_froide", "compteur_eau_chaude"),
+                    "photos_des_compteurs", "nb_cles", "nouvelle_adresse", "observations", "document"]
+
+    def get_fields(self, request, obj=None):
+        """Signé (ou consultation seule) : les index tels qu'enregistrés et les photos en lecture, sans champ d'envoi."""
+        if obj and not self.has_change_permission(request, obj):
+            return self.fields_signe
+        return self.fields
+
+    @admin.display(description="photos des compteurs")
+    def photos_des_compteurs(self, obj):
+        from ..edl import COMPTEURS, photos_compteurs
+
+        if not obj or not obj.pk:
+            return "–"
+        photos = photos_compteurs(obj)
+        blocs = [(libelle, photos.get(code, [])) for code, libelle, _ in COMPTEURS if photos.get(code)]
+        if not blocs:
+            return "Aucune photo"
+        return format_html_join(mark_safe("<br>"), "<strong>{}</strong> : {}", (
+            (libelle, format_html_join(" ", '<a href="{}" target="_blank"><img src="{}" alt="Photo du compteur" style="height:70px;border-radius:4px;vertical-align:middle"></a>',
+                                       ((reverse("fichier_prive", args=[p.image.name]),) * 2 for p in liste)))
+            for libelle, liste in blocs))
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from ..edl import COMPTEURS, enregistrer_photo
+
+        a_supprimer = [pk for pk in request.POST.getlist("supprimer_photo_compteur") if pk.isdigit()]
+        for photo in PhotoEDL.objects.filter(edl=obj, element__isnull=True, pk__in=a_supprimer):
+            photo.image.delete(save=False)
+            photo.delete()
+        for code, _, _ in COMPTEURS:
+            for fichier in (form.cleaned_data.get(f"photos_{code}") or [])[:5]:
+                try:
+                    enregistrer_photo(None, fichier, edl=obj, compteur=code)
+                except Exception:
+                    messages.error(request, f"La photo « {fichier.name} » n'a pas pu être lue (format non reconnu).")
 
     def has_change_permission(self, request, obj=None):
         """Signé : plus rien ne se modifie (la fiche reste consultable), sinon l'empreinte ne correspondrait plus."""
