@@ -12,6 +12,7 @@
     {% endfor %}
     {% if sites_visibles %}<div class="menu-groupe">Sites utiles</div><div class="menu-sous menu-sites">{% for site in liens_utiles %}<a href="{{ site.url }}" target="_blank" rel="noopener">{{ site.nom }} ↗</a>{% endfor %}<a href="{% url 'admin:patrimoine_siteutile_add' %}" class="menu-ajout">+ Ajouter un site</a></div>{% endif %}
   </nav>
+  <form method="post" action="{% url 'guide_premiers_pas' %}" class="menu-guide">{% csrf_token %}<input type="hidden" name="action" value="revoir"><button type="submit" title="Rouvrir la fenêtre de bienvenue et la carte « Vos premiers pas » sur l'accueil">? &nbsp;Aide · revoir le guide</button></form>
   <form method="post" action="{% url 'basculer_mode_simple' %}" class="menu-mode-simple">{% csrf_token %}<input type="hidden" name="next" value="{{ chemin }}"><button type="submit" title="{% if mode_simple %}Afficher de nouveau tous les écrans (LMNP, société, courte durée, clôture, outils){% else %}Masquer les écrans experts pour ne garder que l'essentiel de la location nue{% endif %}">{% if mode_simple %}Passer au mode complet{% else %}Passer au mode simplifié{% endif %}</button></form>
   {% if user.is_superuser and not mode_test %}<form method="post" action="{% url 'essai_entrer' %}" class="menu-mode-test">{% csrf_token %}<button type="submit" title="Ouvrir une base de test séparée, vierge, pour essayer sans toucher tes données">Mode test</button></form>{% endif %}
 <div class="menu-utilisateur">

@@ -1,0 +1,77 @@
+{% load static %}{% if bienvenue or carte or visite %}<link rel="stylesheet" href="{% static 'patrimoine/premiers_pas.css' %}">
+<script src="{% static 'patrimoine/premiers_pas.js' %}" defer></script>{% endif %}
+{% if carte %}
+<section class="pp-carte" aria-label="Vos premiers pas">
+  <div class="pp-hero">
+    <div class="pp-anneau" style="--pp-pct: {{ carte.pourcentage }}%"><div><b>{{ carte.faits }}/{{ carte.total }}</b><small>premiers pas</small></div></div>
+    <div class="pp-hero-texte">
+      <div class="pp-sur">Bienvenue sur Kozilou</div>
+      {% if carte.fini %}<h2>Bravo{% if prenom %} {{ prenom }}{% endif %}, votre espace est prêt</h2>
+      <p>Vos loyers, documents et rappels arrivent maintenant sur l'accueil. Vous pouvez masquer ce guide.</p>
+      {% else %}<h2>On installe votre espace ensemble</h2>
+      <p>Quelques petites étapes, une dizaine de minutes en tout. Vous pouvez vous arrêter à tout moment : on reprend là où vous en étiez.</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'guide_premiers_pas' %}" class="pp-masquer">{% csrf_token %}<button type="submit" name="action" value="masquer">Masquer ce guide</button></form>
+  </div>
+  <div class="pp-grille">
+    <div class="pp-etapes">
+      <div class="pp-sur">Vos premiers pas</div>
+      {% for e in carte.etapes %}
+      <div class="pp-etape{% if e.fait %} fait{% elif e.en_cours %} en-cours{% endif %}">
+        <span class="pp-num">{% if e.fait %}✓{% else %}{{ e.numero }}{% endif %}</span>
+        <div class="pp-quoi"><b>{{ e.titre }}</b>{% if e.facultatif and not e.fait %} <span class="pp-pastille">facultatif</span>{% endif %}<div>{{ e.texte }}</div></div>
+        {% if not e.fait %}{% if e.duree %}<span class="pp-duree">{{ e.duree }}</span>{% endif %}
+        <a class="pp-bouton{% if e.en_cours %} principal{% endif %}" href="{{ e.url }}">{{ e.bouton }}</a>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="pp-aide">
+      <div class="pp-sur">Besoin d'un coup de main ?</div>
+      <a href="?visite=1">▶ Faire la visite rapide <span>1 min</span></a>
+      <a href="?bienvenue=1">👋 Revoir la fenêtre de bienvenue <span>3 écrans</span></a>
+      {% if droits.investissement %}<a href="{% url 'simulateurs:accueil' %}">🧮 Simuler un investissement <span>outil</span></a>{% endif %}
+      <a href="/blog/" target="_blank" rel="noopener">📘 Les articles pour bien démarrer <span>blog ↗</span></a>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if bienvenue %}
+<div class="pp-voile" id="pp-bienvenue" role="dialog" aria-modal="true" aria-labelledby="pp-titre-1">
+  <form class="pp-fenetre" method="post" action="{% url 'guide_premiers_pas' %}">{% csrf_token %}
+    <input type="hidden" name="action" value="commencer">
+    <section class="pp-ecran actif" data-ecran="1">
+      <div class="pp-entete"><span class="pp-logo">⌂</span><div><div class="pp-sur">Étape 1 sur 3</div><h2 id="pp-titre-1">Bienvenue sur Kozilou{% if prenom %}, {{ prenom }}{% endif %}</h2></div></div>
+      <p>Kozilou vous aide à louer vos logements sans paperasse : on suit les loyers, on prépare les documents et on remplit votre déclaration avec vous.</p>
+      <div class="pp-atout"><span class="pp-ico orange">€</span><div><b>Vos loyers suivis tout seuls</b><div>Qui a payé, qui est en retard, quittances et relances prêtes à partir.</div></div></div>
+      <div class="pp-atout"><span class="pp-ico bleu">📄</span><div><b>Bail, état des lieux, révisions</b><div>Des modèles prêts à remplir, l'IRL calculé pour vous.</div></div></div>
+      <div class="pp-atout"><span class="pp-ico vert">✓</span><div><b>Votre déclaration préparée</b><div>Les cases de la 2044 ou de la 2072 remplies à partir de vos chiffres.</div></div></div>
+      <div class="pp-pied"><button type="submit" class="pp-lien" name="action" value="passer" formnovalidate>Passer, je découvrirai seul</button><span class="pp-points"><i class="on"></i><i></i><i></i></span><button type="button" class="pp-bouton principal" data-aller="2">C'est parti →</button></div>
+    </section>
+    <section class="pp-ecran" data-ecran="2" hidden>
+      <div class="pp-sur">Étape 2 sur 3</div><h2>Parlez-nous de vous</h2>
+      <p>On affiche seulement ce qui vous sert. Vous pourrez changer d'avis à tout moment en bas du menu (mode simplifié ou complet).</p>
+      <div class="pp-question">Vous louez…</div>
+      <div class="pp-choix">{% for code, titre, precision, simple in profils %}
+        <label><input type="radio" name="profil" value="{{ code }}"{% if code == profil %} checked{% endif %} data-simple="{{ simple|yesno:'1,0' }}"><b>{{ titre }}</b><span>{{ precision }}</span></label>{% endfor %}
+      </div>
+      <div class="pp-question">Combien de logements ?</div>
+      <div class="pp-puces">{% for code, libelle in logements %}<label><input type="radio" name="logements" value="{{ code }}"{% if code == nb_logements %} checked{% endif %}><span>{{ libelle }}</span></label>{% endfor %}</div>
+      <div class="pp-info" data-info-simple>💡 Kozilou démarre en <b>mode simplifié</b> : les menus experts (LMNP, sociétés, clôture…) restent cachés.</div>
+      <div class="pp-info" data-info-complet hidden>💡 Kozilou démarre en <b>mode complet</b> : le meublé (LMNP) et la courte durée restent dans le menu.</div>
+      <div class="pp-pied"><button type="button" class="pp-lien" data-aller="1">← Retour</button><span class="pp-points"><i></i><i class="on"></i><i></i></span><button type="button" class="pp-bouton principal" data-aller="3">Continuer →</button></div>
+    </section>
+    <section class="pp-ecran" data-ecran="3" hidden>
+      <div class="pp-sur">Étape 3 sur 3</div><h2>Votre plan de démarrage</h2>
+      <p>Une dizaine de minutes en tout. Ces étapes restent sur votre accueil tant qu'elles ne sont pas faites.</p>
+      {% for e in plan %}
+      <div class="pp-etape{% if e.fait %} fait{% endif %}"><span class="pp-num">{% if e.fait %}✓{% else %}{{ e.numero }}{% endif %}</span><div class="pp-quoi"><b>{{ e.titre }}</b>{% if e.facultatif and not e.fait %} <span class="pp-pastille">facultatif</span>{% endif %}</div>{% if e.duree and not e.fait %}<span class="pp-duree">{{ e.duree }}</span>{% endif %}</div>
+      {% endfor %}
+      <button type="submit" class="pp-lien pp-visite" name="suite" value="visite">▶ Faire d'abord la visite rapide (1 min)</button>
+      <div class="pp-pied"><button type="submit" class="pp-lien" name="suite" value="accueil">Plus tard, montrez-moi l'accueil</button><span class="pp-points"><i></i><i></i><i class="on"></i></span>{% if droits.biens == "modification" %}<button type="submit" class="pp-bouton principal" name="suite" value="bien">Ajouter mon bien →</button>{% else %}<button type="submit" class="pp-bouton principal" name="suite" value="accueil">C'est noté →</button>{% endif %}</div>
+    </section>
+  </form>
+</div>
+{% endif %}
+
+{% if visite %}{{ etapes_visite|json_script:"pp-visite" }}{% endif %}

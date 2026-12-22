@@ -153,7 +153,11 @@ def reglages(user):
 def enregistrer(user, valeurs):
     from patrimoine.models import PreferencesAccueil
 
-    PreferencesAccueil.objects.update_or_create(utilisateur=user, defaults={"reglages": normaliser(valeurs)})
+    nouveaux = normaliser(valeurs)
+    ancien = PreferencesAccueil.objects.filter(utilisateur=user).first()
+    if ancien and isinstance((ancien.reglages or {}).get("guide"), dict):
+        nouveaux["guide"] = ancien.reglages["guide"]  # avancement du guide de première connexion (patrimoine/premiers_pas.py)
+    PreferencesAccueil.objects.update_or_create(utilisateur=user, defaults={"reglages": nouveaux})
 
 
 def depuis_formulaire(post, reglages_actuels):

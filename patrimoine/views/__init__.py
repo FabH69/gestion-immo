@@ -74,6 +74,7 @@ from .outils import (  # noqa: F401
     enregistrer_note,
     personnaliser_accueil,
     basculer_mode_simple,
+    guide_premiers_pas,
     fichier_prive,
     ne_plus_rappeler,
     ne_pas_reviser,

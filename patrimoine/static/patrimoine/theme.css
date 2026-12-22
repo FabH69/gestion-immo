@@ -286,6 +286,10 @@ body:not(.login) #user-tools { margin-left: auto; padding: 0; }
 .menu-sous a:hover, .menu-sous a.actif { color: #fff !important; }
 .menu-sites { margin-top: -2px; }
 .menu-mode-simple { margin: 12px 8px 0; }
+.menu-guide { margin: 12px 8px 0; }
+.menu-guide button { width: 100%; text-align: left; font: 600 12.5px var(--font-family-primary); padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  background: none; border: 0; color: var(--ambre, #F0A23A); }
+.menu-guide button:hover { background: rgba(255,255,255,.08); }
 .menu-mode-simple button { width: 100%; font: 500 12px var(--font-family-primary); padding: 6px 10px; border-radius: 8px; cursor: pointer;
   background: transparent; color: var(--lateral-quiet); border: 1px solid rgba(255,255,255,.18); }
 .menu-mode-simple button:hover { color: #fff; background: rgba(255,255,255,.08); }

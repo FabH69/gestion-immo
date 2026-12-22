@@ -83,6 +83,7 @@ urlpatterns = [
     path("notes/enregistrer/", views.enregistrer_note, name="enregistrer_note"),
     path("accueil/personnaliser/", views.personnaliser_accueil, name="personnaliser_accueil"),
     path("affichage/mode-simplifie/", views.basculer_mode_simple, name="basculer_mode_simple"),
+    path("accueil/premiers-pas/", views.guide_premiers_pas, name="guide_premiers_pas"),
     path("annonces/<int:pk>/annonce.pdf", views.annonce_pdf, name="annonce_pdf"),
     path("comptabilite/", views.compta_accueil, name="compta_accueil"),
     path("comptabilite/a-traiter/", views.a_traiter, name="a_traiter"),
