@@ -2353,7 +2353,7 @@ class NouveauLookTests(TestCase):
                     "/admin/patrimoine/bail/", "/recherche/?q=dupont", "/admin/patrimoine/echeance/?retard=oui"]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
         self.assertContains(self.client.get("/recherche/?q=dup"), "DUPONT")
-        self.assertContains(self.client.get("/admin/"), "Encaissé en")
+        self.assertContains(self.client.get("/admin/"), "encaissés sur")
 
     def test_bouton_encaisser(self):
         Echeance.generer_pour_mois(date(2026, 10, 1))
@@ -5555,9 +5555,10 @@ class PersonnaliserAccueilTests(TestCase):
 
     def test_accueil_d_origine_et_lien(self):
         page = self._accueil()
-        for texte in ("Personnaliser l'accueil", "Encaissé en", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire"):
+        for texte in ("Personnaliser l'accueil", "encaissés sur", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire",
+                      "Cette semaine", 'class="bandeau-accueil"'):
             self.assertIn(texte, page)
-        self.assertLess(page.index("Encaissé en"), page.index("Comptabilité à faire"))
+        self.assertLess(page.index("encaissés sur"), page.index("Comptabilité à faire"))
         ecran = self.client.get(reverse("personnaliser_accueil")).content.decode()
         self.assertIn("Chiffres clés", ecran)
         self.assertIn("Revenir à la présentation d'origine", ecran)
@@ -5568,16 +5569,18 @@ class PersonnaliserAccueilTests(TestCase):
         self.assertRedirects(r, reverse("admin:index"))
         page = self._accueil()
         self.assertNotIn("Comptabilité à faire", page)
-        self.assertLess(page.index("Notes rapides"), page.index("Actions rapides"))
-        self.assertLess(page.index("Actions rapides"), page.index("Encaissé en"))
+        # chiffres clés et actions rapides restent dans le bandeau du haut, quel que soit leur rang
+        self.assertLess(page.index("encaissés sur"), page.index("Actions rapides"))
+        self.assertLess(page.index("Actions rapides"), page.index("Notes rapides"))
+        self.assertLess(page.index("Notes rapides"), page.index('module a-faire'))
 
     def test_donnees_choisies(self):
         self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"],
                           donnees={"chiffres": ["crd"], "actions": ["quittance"]})
         page = self._accueil()
-        self.assertIn("Capital restant dû locatif", page)
-        self.assertNotIn("Encaissé en", page)
-        self.assertNotIn("Cash-flow locatif", page)
+        self.assertIn("capital restant dû", page)
+        self.assertNotIn("encaissés sur", page)
+        self.assertNotIn("cash-flow locatif", page)
         self.assertIn("Créer une quittance", page)
         self.assertNotIn("Encaisser un loyer", page)
 
@@ -5611,8 +5614,8 @@ class PersonnaliserAccueilTests(TestCase):
         self.assertIn("Notes rapides", self._accueil())
 
     def test_tout_masque(self):
-        self._enregistrer(["chiffres", "compta", "a_faire", "tresorerie", "actions", "notes"],
-                          masques=["chiffres", "compta", "a_faire", "tresorerie", "actions", "notes"])
+        self._enregistrer(["chiffres", "compta", "a_faire", "tresorerie", "semaine", "actions", "notes"],
+                          masques=["chiffres", "compta", "a_faire", "tresorerie", "semaine", "actions", "notes"])
         self.assertIn("Tous les blocs sont masqués", self._accueil())
 
     def test_reglages_abimes_ou_incomplets(self):

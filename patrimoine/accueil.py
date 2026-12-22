@@ -59,9 +59,10 @@ TRESORERIE = [
 BLOCS = [
     ("chiffres", "Chiffres clés", LARGEUR, CHIFFRES),
     ("actions", "Actions rapides", LARGEUR, ACTIONS),
+    ("a_faire", "À faire", GAUCHE, A_FAIRE),
     ("compta", "Comptabilité à faire", GAUCHE, COMPTA),
     ("tresorerie", "Trésorerie", DROITE, TRESORERIE),
-    ("a_faire", "À faire", GAUCHE, A_FAIRE),
+    ("semaine", "Cette semaine", DROITE, None),
     ("notes", "Notes rapides", DROITE, None),
 ]
 _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS}
@@ -76,7 +77,7 @@ def _visible_pour(code, droits):
         return bool(d.get("loyers") or d.get("finances"))
     if code == "compta":
         return bool(d.get("compta"))
-    if code == "a_faire":
+    if code in ("a_faire", "semaine"):
         return bool(d.get("outils") or d.get("relocation"))
     if code == "tresorerie":
         return bool(d.get("loyers"))
@@ -199,16 +200,24 @@ def pour_l_ecran(user, droits):
     return lignes
 
 
+# blocs montrés dans le bandeau du haut de l'accueil (anneau des loyers, chiffres clés, boutons des actions rapides)
+DANS_LE_BANDEAU = ("chiffres", "actions")
+
+
 def disposition(user, droits):
     """Accueil : les sections à afficher dans l'ordre. Une section est soit un bloc en pleine largeur
-    {"largeur": code}, soit une grille {"gauche": [codes], "droite": [codes]} faite des blocs consécutifs en colonne."""
-    sections, donnees, libelles = [], {}, {}
+    {"largeur": code}, soit une grille {"gauche": [codes], "droite": [codes]} faite des blocs consécutifs en colonne.
+    Les chiffres clés et les actions rapides ne sont pas dans les sections : ils vont dans le bandeau du haut."""
+    sections, donnees, libelles, bandeau = [], {}, {}, set()
     for b in reglages(user)["blocs"]:
         if not b["visible"] or not _visible_pour(b["code"], droits):
             continue
         donnees[b["code"]] = [c for c in b["donnees"] or []
                               if not ((droits or {}).get("mode_simple") and c in mode_simple.DONNEES_EXPERTES)]
         libelles[b["code"]] = b.get("libelles") or {}
+        if b["code"] in DANS_LE_BANDEAU:  # chiffres clés et actions rapides : dans le bandeau du haut, où qu'ils soient rangés
+            bandeau.add(b["code"])
+            continue
         if b["place"] == LARGEUR:
             sections.append({"largeur": b["code"]})
             continue
@@ -218,7 +227,7 @@ def disposition(user, droits):
     for s in sections:
         if "largeur" not in s and not (s[GAUCHE] and s[DROITE]):
             s["seule"] = s[GAUCHE] + s[DROITE]  # une seule colonne remplie : elle prend toute la largeur
-    return {"sections": sections, "donnees": donnees, "libelles": libelles}
+    return {"sections": sections, "donnees": donnees, "libelles": libelles, "bandeau": bandeau}
 
 
 def actions_rapides(codes, libelles, droits):
