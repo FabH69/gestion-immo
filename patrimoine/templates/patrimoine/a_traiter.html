@@ -30,11 +30,21 @@
 }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › À traiter</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › {% if dans_dossier %}<a href="{% url 'dossier_compta' d.code %}?annee={{ annee }}">{{ d.titre }}</a> › À traiter{% else %}Tout traiter{% endif %}</div>{% endblock %}
 {% block content %}
-<div class="titre-liste titre-compta"><h1>À traiter</h1>
+{% if dans_dossier %}
+<div class="titre-liste titre-compta"><h1>{{ d.titre }}</h1>
+  <label class="petit-d">Changer de dossier
+    <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_a_traiter' x.code %}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label>
   {% if voir_factures %}<ul class="object-tools"><li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul>{% endif %}</div>
-<p class="at-sous">Tout ce qui attend un geste, banque et factures mélangées. Les lignes déjà rapprochées sont rangées, rien à refaire.</p>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }}</p>
+{% include "patrimoine/_onglets_compta.html" %}
+<p class="at-sous">Ce qui attend un geste dans ce dossier : lignes de relevé de ses comptes, factures de ses biens. Une ligne d'un compte partagé avec un autre dossier apparaît dans les deux ; validée ici, elle disparaît des deux. <a href="{% url 'a_traiter' %}">Tout traiter, tous dossiers</a></p>
+{% else %}
+<div class="titre-liste titre-compta"><h1>Tout traiter</h1>
+  {% if voir_factures %}<ul class="object-tools"><li><a href="{{ lien_import }}" class="addlink">Déposer des factures</a></li></ul>{% endif %}</div>
+<p class="at-sous">Tout ce qui attend un geste, tous dossiers confondus, banque et factures mélangées. Les lignes déjà rapprochées sont rangées, rien à refaire.</p>
+{% endif %}
 
 {% if auto %}
 <details class="a-faire-d vide" style="display:block">
@@ -47,10 +57,13 @@
 </details>
 {% endif %}
 
+{% if not dans_dossier %}
 <div class="at-filtres" role="group" aria-label="Dossier">
-  <a href="{% url 'a_traiter' %}" class="chip{% if not dossier %} actif{% endif %}">Tous les dossiers <b>{{ total_tous|default:"" }}</b></a>
-  {% for f in filtres %}<a href="?dossier={{ f.code }}" class="chip{% if f.actif %} actif{% endif %}">{{ f.titre }}{% if f.n %} <b>{{ f.n }}</b>{% endif %}</a>{% endfor %}
+  <a href="{% url 'a_traiter' %}" class="chip actif">Tous les dossiers <b>{{ total_tous|default:"" }}</b></a>
+  {% for f in filtres %}<a href="{% url 'dossier_a_traiter' f.code %}" class="chip" title="Ouvre l'onglet « À traiter » du dossier">{{ f.titre }}{% if f.n %} <b>{{ f.n }}</b>{% endif %}</a>{% endfor %}
 </div>
+{% if nb_hors_dossier %}<p class="a-faire-d">{{ nb_hors_dossier }} facture{{ nb_hors_dossier|pluralize }} sur un bien qui n'est dans aucun dossier : vérifiez son régime fiscal dans les <a href="{% url 'regimes_fiscaux' %}">Réglages fiscaux</a>. Elle{{ nb_hors_dossier|pluralize }} reste{{ nb_hors_dossier|pluralize:"nt" }} listée{{ nb_hors_dossier|pluralize }} ici en attendant.</p>{% endif %}
+{% endif %}
 
 <div class="at-grille"><div class="large">
 {% if not total %}<div class="at-vide">Rien à traiter{% if dossier %} pour {{ dossier.titre }}{% endif %} : tout est rangé.</div>{% endif %}

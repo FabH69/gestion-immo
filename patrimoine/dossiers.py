@@ -158,7 +158,8 @@ def reprise_fec_possible(dossier):
 
 def onglets(dossier, actif, annee):
     r = resume_liens(dossier, annee)
-    liste = [("accueil", "Vue d'ensemble", r["url"]), ("cloture", f"Clôture {annee}", reverse("dossier_cloture", args=[dossier["code"]]) + f"?annee={annee}"),
+    liste = [("accueil", "Vue d'ensemble", r["url"]), ("a_traiter", "À traiter", reverse("dossier_a_traiter", args=[dossier["code"]])),
+             ("cloture", f"Clôture {annee}", reverse("dossier_cloture", args=[dossier["code"]]) + f"?annee={annee}"),
              ("declaration", "Déclaration", reverse("dossier_declaration", args=[dossier["code"]]) + f"?annee={annee}"),
              ("factures", "Factures", r["lien_factures"]),
              ("a_saisir", "À classer", r["lien_a_saisir"])]  # ajout de factures : Actions rapides et menu Saisie

@@ -232,6 +232,10 @@ def compta_accueil(request):
     annee = annee_fiscale(request)
     acces = None if request.user.is_superuser else droits.niveaux(request.user)
     banque = acces is None or bool(acces.get("loyers"))
+    factures = acces is None or bool(acces.get("compta"))
+    from .. import a_traiter as at
+
+    a_traiter_par_dossier = at.nombres_par_dossier(banque=banque, factures=factures)
     cartes = []
     for d in dossiers.tous():
         c = dossiers.resume(d, annee, acces)
@@ -242,8 +246,11 @@ def compta_accueil(request):
         c["bloquant"] = any(e["etat"] == "ko" for e in etapes)
         c["cloture"] = next((e["cloture"] for e in etapes if e["code"] == "cloture"), None)
         c["url_annee"] = c["url"] + f"?annee={annee}"
+        c["nb_a_traiter"] = a_traiter_par_dossier.get(d["code"], 0)
+        c["url_a_traiter"] = reverse("dossier_a_traiter", args=[d["code"]])
         cartes.append(c)
-    contexte = {"annee": annee, "annees": _annees(), "cartes": cartes}
+    contexte = {"annee": annee, "annees": _annees(), "cartes": cartes,
+                "tout_traiter": at.nombre(banque=banque, factures=factures)}  # bandeau « Tout traiter · N »
     if banque:
         from ..models import LigneReleve
 
@@ -540,20 +547,29 @@ def declaration_revenus_detail(request):
 
 
 @staff_member_required
-def a_traiter(request):
-    """Ma comptabilité › À traiter : lignes de relevé de tous les comptes, factures déposées et justificatifs manquants,
-    au même endroit. Les gestes simples (valider, relier, annuler une validation automatique, « Pas de facture ») se
-    font ici ; un choix détaillé s'ouvre sur la ligne du relevé."""
-    from .. import a_traiter as at, droits, rapprochement, soldes
+def a_traiter(request, code=None):
+    """À traiter : lignes de relevé, factures déposées et justificatifs manquants, au même endroit. Onglet « À traiter »
+    d'un dossier (code : ceux de ses comptes et de ses biens) ou page complète « Tout traiter », ouverte depuis le
+    bandeau de Mes dossiers (tous les dossiers, plus les factures d'un bien hors dossier). Les gestes simples (valider,
+    relier, annuler une validation automatique, « Pas de facture ») se font ici ; un choix détaillé s'ouvre sur la ligne
+    du relevé."""
+    from .. import a_traiter as at, dossiers, droits, rapprochement, soldes
     from ..banque_tresorerie import JOURS_LOYER
     from ..models import LigneReleve
     from .banque import _ignorer_justificatif
 
+    if code is None and request.GET.get("dossier") and request.method == "GET":  # ancien lien ?dossier= : onglet du dossier
+        return redirect(reverse("dossier_a_traiter", args=[request.GET["dossier"]]))
+    dossier = None
+    if code is not None:
+        dossier = dossiers.trouver(code)
+        if dossier is None:
+            raise Http404
+    code = code or request.GET.get("dossier", "")
     banque = droits.niveau(request.user, "loyers") != droits.AUCUN
     factures = droits.niveau(request.user, "compta") != droits.AUCUN
     peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
-    code = request.GET.get("dossier", "")
-    ici = reverse("a_traiter") + (f"?dossier={code}" if code else "")
+    ici = reverse("dossier_a_traiter", args=[code]) if dossier else reverse("a_traiter") + (f"?dossier={code}" if code else "")
     if request.method == "POST":
         if not peut_modifier:
             raise Http404
@@ -603,7 +619,13 @@ def a_traiter(request):
                      + (f"&dossier={code}" if code else ""),
                      "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
                      "jours_auto": at.JOURS_AUTO, "jours_loyer": JOURS_LOYER})
-    return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "À traiter"})
+    if dossier:  # onglet du dossier : en-tête et onglets du dossier, pas de filtre par dossier
+        annee = annee_fiscale(request)
+        contexte.update({"dans_dossier": True, "d": dossier, "annee": annee, "dossiers": dossiers.tous(),
+                         "onglets": dossiers.onglets(dossier, "a_traiter", annee), "libelle_regime": dossier["titre"]})
+        return render(request, "patrimoine/a_traiter.html",
+                      {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · à traiter"})
+    return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "Tout traiter"})
 
 
 @staff_member_required

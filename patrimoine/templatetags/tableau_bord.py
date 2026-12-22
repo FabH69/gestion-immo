@@ -334,14 +334,14 @@ def _menu_compta():
 
     if lots_conciergerie().exists():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
-    # Ma comptabilité en 5 entrées : À traiter, Mes dossiers (déclarations, évolution, juridique), Factures,
+    # Ma comptabilité en 4 entrées : Mes dossiers (onglet « À traiter » dans chaque dossier, déclarations, évolution,
+    # juridique), Factures,
     # Banque et trésorerie (une carte par compte, relevé, prévision), Réglages compta
     banque = [r("banque_tresorerie"), r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
               r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
               r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")]
     regles = r("admin:patrimoine_reglerapprochement_changelist")
-    return [("a_traiter", "À traiter", r("a_traiter"), [r("a_traiter")], []),
-            ("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("evolution_depenses"), r("juridique")],
+    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("a_traiter"), r("evolution_depenses"), r("juridique")],
              [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
               ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
             ("saisie", "Factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
@@ -433,9 +433,7 @@ def menu_lateral(context):
                         or (len(s) >= 3 and s[2] == ADMIN)]
             actif = any(_correspond(p, chemin, params) for p in prefixes)
             pastille = pastilles.get(libelle)
-            if ico == "dossiers":
-                pastille = None  # le compte de ce qui reste est sur « À traiter »
-            if ico == "a_traiter":
+            if ico == "dossiers":  # « À traiter » est dans chaque dossier : le compte de ce qui reste est sur Mes dossiers
                 from patrimoine import a_traiter
 
                 pastille = a_traiter.nombre(banque=bool(acces.get("loyers")), factures=bool(acces.get("compta")))
@@ -456,8 +454,8 @@ def menu_lateral(context):
 
                     pastille = controles.nombre_a_traiter(user)  # contrôles qui ont au moins une ligne
             lignes.append({"icone": icone(ico), "libelle": libelle, "url": url, "actif": actif and not actif_trouve,
-                           "pastille": pastille, "pastille_douce": ico in ("a_traiter", "reglages"),
-                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "a_traiter" else "contrôles à regarder" if ico == "reglages"
+                           "pastille": pastille, "pastille_douce": ico in ("dossiers", "reglages"),
+                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages"
                            else "dossiers à étudier et dossiers de bail reçus" if ico == "candidatures" else "",
                            "sous": sous_liens})
             actif_trouve |= actif

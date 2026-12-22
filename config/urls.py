@@ -90,6 +90,7 @@ urlpatterns = [
     path("comptabilite/compte/<int:pk>/<int:annee>/", views.controle_solde, name="controle_solde"),
     path("comptabilite/dossier/<str:code>/bilan-d-ouverture/", views.bilan_ouverture, name="bilan_ouverture"),
     path("comptabilite/dossier/<str:code>/", views.dossier_compta, name="dossier_compta"),
+    path("comptabilite/dossier/<str:code>/a-traiter/", views.a_traiter, name="dossier_a_traiter"),
     path("comptabilite/dossier/<str:code>/cloture/", views.dossier_cloture, name="dossier_cloture"),
     path("comptabilite/dossier/<str:code>/factures-non-parvenues/", views.factures_non_parvenues, name="factures_non_parvenues"),
     path("comptabilite/dossier/<str:code>/tva/", views.tva_dossier, name="tva_dossier"),
