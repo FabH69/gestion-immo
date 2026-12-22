@@ -247,7 +247,9 @@ def fiche_bail(bail):
     if retard:
         f.action("mail", "Relancer", reverse("relances_impayes") + f"?bail={bail.pk}")
     if bail.depot_garantie:
-        f.action("depot", "Reçu de dépôt", reverse("recu_depot_bail", args=[bail.pk]))
+        recu = reverse("recu_depot_bail", args=[bail.pk])
+        f.action("depot", "Reçu de dépôt", sous=[("Envoyer au locataire (PDF)", reverse("envoyer_recu_depot", args=[bail.pk]), False),
+                                                 ("Reçu en Word", recu, False), ("Reçu en PDF", recu + "?format=pdf", True)])
     if word:
         f.action("word", "Modèles Word", sous=word)
     if bail.actif:

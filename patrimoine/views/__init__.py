@@ -35,6 +35,7 @@ from .documents import (  # noqa: F401
     document_etat_des_lieux_vierge,
     document_inventaire,
     document_recu_depot,
+    envoyer_recu_depot,
     liste_champs,
     recu_depot_bail,
     recu_depot_mouvement,

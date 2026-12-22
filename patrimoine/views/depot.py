@@ -116,8 +116,10 @@ def depot_bail(request, pk, sens):
             if sens == "encaisser":
                 m = MouvementDepot.objects.create(bail=bail, type=MouvementDepot.Type.ENCAISSEMENT, date=d["date"], montant=d["montant"],
                                                   mode=d["mode"])
-                messages.success(request, format_html('Dépôt de garantie de {} encaissé le {}. <a href="{}">Créer le reçu (Word)</a>',
-                                                      eur(m.montant), f"{m.date:%d/%m/%Y}", reverse("recu_depot_mouvement", args=[m.pk])))
+                messages.success(request, format_html('Dépôt de garantie de {} encaissé le {}. <a href="{}">Créer le reçu (Word)</a> · '
+                                                      '<a href="{}">Envoyer le reçu au locataire</a>',
+                                                      eur(m.montant), f"{m.date:%d/%m/%Y}", reverse("recu_depot_mouvement", args=[m.pk]),
+                                                      reverse("envoyer_recu_depot", args=[bail.pk]) + f"?mouvement={m.pk}"))
             else:
                 rendre = form.trop_percu_rendu()
                 if c and d.get("arreter_loyer"):

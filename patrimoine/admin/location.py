@@ -998,6 +998,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
             boutons.append((reverse("depot_bail", args=[obj.pk, "restituer"]), "button annuler", "Restituer"))
         if obj.depot_garantie:
             boutons.append((reverse("recu_depot_bail", args=[obj.pk]), "lien-recu", "Créer le reçu (Word)"))
+            boutons.append((reverse("envoyer_recu_depot", args=[obj.pk]), "lien-recu", "Envoyer le reçu au locataire"))
         return format_html('<span class="depot-detenu">{}</span>{}', fiches.eur(detenu),
                            format_html_join("", ' <a class="{1}" href="{0}">{2}</a>', boutons))
 
