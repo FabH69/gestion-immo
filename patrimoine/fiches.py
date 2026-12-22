@@ -163,21 +163,30 @@ def _documents_bail(bail):
     """Menus « État des lieux » et « Modèles Word »."""
     from .models import ModeleDocument
 
-    edl = [("Fiche d'état des lieux d'entrée (PDF)", reverse("document_edl_vierge", args=[bail.pk, "entree"]), True),
-           ("Fiche d'état des lieux de sortie (PDF)", reverse("document_edl_vierge", args=[bail.pk, "sortie"]), True)]
+    tous = list(bail.etats_des_lieux.order_by("date", "pk"))
+    signes = {t for t in ("entree", "sortie") if any(e.type == t and e.signe_le for e in tous)}
+    edl = []
+    # en tête du menu : les états des lieux signés (terminés), avec ✓
+    for e in tous:
+        if e.signe_le:
+            edl.append((f"✓ État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
+    # puis la saisie sur téléphone ou PC, avec les photos, tant que l'état des lieux n'est pas signé
+    for type_edl, libelle in (("entree", "d'entrée"), ("sortie", "de sortie")):
+        en_cours = max((e for e in tous if e.type == type_edl and e.signe_le is None), key=lambda e: e.pk, default=None)
+        if en_cours and en_cours.date:
+            edl.append((f"Reprendre l'état des lieux {libelle} du {en_cours.date:%d/%m/%Y}", reverse("edl_commencer", args=[bail.pk, type_edl]), False))
+        elif en_cours or type_edl not in signes:
+            edl.append((f"Faire l'état des lieux {libelle} (pièce par pièce, photos)", reverse("edl_commencer", args=[bail.pk, type_edl]), False))
+    # fiches vierges : inutiles une fois l'état des lieux signé
+    for type_edl, libelle in (("entree", "d'entrée"), ("sortie", "de sortie")):
+        if type_edl not in signes:
+            edl.append((f"Fiche d'état des lieux {libelle} (PDF)", reverse("document_edl_vierge", args=[bail.pk, type_edl]), True))
     if bail.lot.meuble or bail.type in TYPES_MEUBLES:
         edl += [("Inventaire du mobilier – entrée (PDF)", reverse("document_inventaire", args=[bail.pk, "entree"]), True),
                 ("Inventaire du mobilier – sortie (PDF)", reverse("document_inventaire", args=[bail.pk, "sortie"]), True)]
-    tous = list(bail.etats_des_lieux.order_by("date", "pk"))
     for e in tous:
-        edl.append((f"État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
-    saisie = []  # en tête du menu : la saisie sur téléphone ou PC, avec les photos
-    for type_edl, libelle in (("entree", "d'entrée"), ("sortie", "de sortie")):
-        en_cours = max((e for e in tous if e.type == type_edl and e.signe_le is None), key=lambda e: e.pk, default=None)
-        texte = (f"Reprendre l'état des lieux {libelle} du {en_cours.date:%d/%m/%Y}" if en_cours and en_cours.date
-                 else f"Faire l'état des lieux {libelle} (pièce par pièce, photos)")
-        saisie.append((texte, reverse("edl_commencer", args=[bail.pk, type_edl]), False))
-    edl = saisie + edl
+        if not e.signe_le:
+            edl.append((f"État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
     word = []
     for m in ModeleDocument.objects.filter(actif=True):
         if not m.convient(bail) or (m.type == ModeleDocument.Type.CAUTION and not bail.garants.exists()):
