@@ -100,9 +100,13 @@ def confidentialite(request):
 
 
 def sitemap(request):
+    from simulateurs.registre import disponibles as simulateurs_publics
+
     base = request.build_absolute_uri("/").rstrip("/")
     lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None),
               (base + reverse("mentions_legales"), None), (base + reverse("confidentialite"), None)]
+    lignes += [(base + reverse("simulateurs:accueil"), None)]
+    lignes += [(base + reverse(s.nom_url), None) for s in simulateurs_publics() if not s.vedette and not s.reserve_admin]
     lignes += [(base + a.get_absolute_url(), a.mis_a_jour.date().isoformat()) for a in Article.en_ligne()]
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for url, modif in lignes:

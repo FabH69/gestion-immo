@@ -1,0 +1,75 @@
+{% extends "simulateurs/base.html" %}
+{% block titre %}Capacité d'emprunt 2026 : combien pouvez-vous emprunter ?{% endblock %}
+{% block description %}Calculez gratuitement votre capacité d'emprunt selon la règle des 35 % d'endettement (HCSF), loyers compris, et le prix d'achat accessible frais de notaire déduits.{% endblock %}
+{% block contenu %}
+<h1>Capacité d'emprunt</h1>
+<p class="chapeau">Combien la banque peut vous prêter avec vos revenus, et quel prix d'achat viser une fois les frais de notaire payés.</p>
+<div class="deux-colonnes">
+  <form method="get" class="carte" novalidate>
+    {% for e in form.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
+    {% include "simulateurs/_champ.html" with champ=form.revenus %}
+    {% include "simulateurs/_champ.html" with champ=form.autres_credits %}
+    <details{% if form.loyers_actuels.value or form.loyer_futur.value or form.loyers_actuels.errors or form.loyer_futur.errors %} open{% endif %}><summary>Revenus locatifs</summary>
+      {% include "simulateurs/_champ.html" with champ=form.loyers_actuels %}
+      {% include "simulateurs/_champ.html" with champ=form.loyer_futur %}
+    </details>
+    <div class="paire">
+      {% include "simulateurs/_champ.html" with champ=form.taux %}
+      {% include "simulateurs/_champ.html" with champ=form.duree_annees %}
+    </div>
+    {% include "simulateurs/_champ.html" with champ=form.taux_assurance %}
+    {% include "simulateurs/_champ.html" with champ=form.apport %}
+    <details{% if form.departement.errors or form.taux_endettement.errors or form.ponderation.errors %} open{% endif %}><summary>Le bien et les réglages de la banque</summary>
+      {% include "simulateurs/_champ.html" with champ=form.type_bien %}
+      {% include "simulateurs/_champ.html" with champ=form.departement %}
+      {% include "simulateurs/_champ.html" with champ=form.primo_accedant %}
+      <div class="paire">
+        {% include "simulateurs/_champ.html" with champ=form.taux_endettement %}
+        {% include "simulateurs/_champ.html" with champ=form.ponderation %}
+      </div>
+    </details>
+    <button type="submit" style="width:100%;margin-top:8px">Calculer</button>
+  </form>
+
+  <div>
+  {% if r %}
+    <div class="carte">
+    {% if r.capital %}
+      <div class="aide">Vous pouvez emprunter environ</div>
+      <div class="gros">{{ r.capital|floatformat:"0g" }} €</div>
+      <div>sur {{ r.duree_mois }} mois, pour une mensualité de <strong>{{ r.mensualite|floatformat:"2g" }} €</strong>{% if r.simulation.assurance_mensuelle %} assurance comprise{% endif %}.</div>
+      <div class="tuiles">
+        <div class="tuile"><div class="l">Budget total{% if r.apport %} (apport compris){% endif %}</div><div class="v">{{ r.budget|floatformat:"0g" }} €</div></div>
+        <div class="tuile"><div class="l">Prix d'achat accessible</div><div class="v">{{ r.prix|floatformat:"0g" }} €</div></div>
+        <div class="tuile"><div class="l">Frais de notaire estimés</div><div class="v">{{ r.frais_notaire|floatformat:"0g" }} €</div></div>
+        <div class="tuile"><div class="l">Reste à vivre</div><div class="v">{{ r.reste_a_vivre|floatformat:"0g" }} € / mois</div></div>
+      </div>
+      <table>
+        <tr><td>Revenus du foyer</td><td class="m">{{ r.revenus|floatformat:"0g" }} €</td></tr>
+        {% if r.loyers_retenus %}<tr><td>Loyers retenus par la banque</td><td class="m">+ {{ r.loyers_retenus|floatformat:"0g" }} €</td></tr>{% endif %}
+        <tr><td>{{ r.taux_endettement|floatformat:"-2" }} % des revenus retenus</td><td class="m">{{ r.revenus_retenus|floatformat:"0g" }} € × {{ r.taux_endettement|floatformat:"-2" }} %</td></tr>
+        {% if r.autres_credits %}<tr><td>Crédits en cours</td><td class="m">− {{ r.autres_credits|floatformat:"0g" }} €</td></tr>{% endif %}
+        <tr class="total"><td>Mensualité disponible pour ce prêt</td><td class="m">{{ r.mensualite_max|floatformat:"0g" }} €</td></tr>
+      </table>
+      {% if r.duree_hors_norme %}<div class="alerte">Au-delà de {{ duree_max }} ans, la banque doit déroger à la règle du HCSF ({{ duree_max_differee }} ans seulement si l'entrée dans les lieux est différée : achat dans le neuf ou gros travaux). Ces dérogations restent rares.</div>{% endif %}
+      {% if r.taux_endettement > 35 %}<div class="alerte">Vous avez choisi un taux d'endettement au-dessus de 35 % : la banque devra utiliser sa marge de dérogation, réservée en priorité aux résidences principales.</div>{% endif %}
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:0">
+        <a class="bouton secondaire" href="{% url 'simulateurs:pret-immobilier' %}?capital={{ r.capital|floatformat:'0' }}&amp;taux={{ form.taux.value|urlencode }}&amp;duree_annees={{ form.duree_annees.value|urlencode }}&amp;taux_assurance={{ form.taux_assurance.value|default_if_none:''|urlencode }}&amp;mode_assurance=initial">Voir le tableau d'amortissement</a>
+        <a class="bouton secondaire" href="{% url 'simulateurs:frais-de-notaire' %}?prix={{ r.prix|floatformat:'0' }}&amp;type_bien={{ form.type_bien.value|urlencode }}&amp;departement={{ form.departement.value|urlencode }}{% if form.primo_accedant.value %}&amp;primo_accedant=on{% endif %}">Détail des frais de notaire</a>
+      </p>
+    {% else %}
+      <h2>Pas de capacité d'emprunt pour l'instant</h2>
+      <p>Avec {{ r.revenus_retenus|floatformat:"0g" }} € de revenus retenus, vos crédits en cours ({{ r.autres_credits|floatformat:"0g" }} € par mois) atteignent déjà {{ r.endettement_actuel|floatformat:"1" }} % d'endettement, au-delà des {{ r.taux_endettement|floatformat:"-2" }} % retenus.</p>
+      <p>Pistes : solder ou regrouper un crédit, augmenter l'apport, attendre la fin d'un prêt.</p>
+    {% endif %}
+    </div>
+  {% else %}
+    <div class="carte"><h2>Comment ça marche ?</h2>
+      <p>Depuis 2022, les banques suivent la règle du Haut Conseil de stabilité financière : vos crédits, assurance comprise, ne doivent pas dépasser <strong>35 % de vos revenus</strong>, sur <strong>25 ans</strong> au plus.</p>
+      <p>Indiquez vos revenus, vos crédits en cours et les conditions du prêt. Pour un investissement locatif, ajoutez le loyer attendu : la banque en retient en général 70 %.</p>
+    </div>
+  {% endif %}
+    <p class="note">Estimation selon la règle du HCSF (35 % d'endettement assurance comprise, 25 ans maximum), avec une assurance calculée sur le capital emprunté et des frais de notaire selon les taux départementaux 2026. Chaque banque applique sa propre méthode (prise en compte des loyers, reste à vivre, épargne restante) : seule une offre de prêt vous engage.</p>
+  </div>
+</div>
+{% endblock %}

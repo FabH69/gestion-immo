@@ -2,17 +2,20 @@
 
 Les formulaires sont en GET : un résultat se partage par son adresse et se recalcule à chaque chargement.
 """
+from decimal import Decimal
+
 from django.shortcuts import render
 
+from .calculs import capacite as calcul_capacite
 from .calculs import notaire
 from .calculs import pret as calcul_pret
-from .forms import FraisNotaireForm, PretForm
-from .registre import SIMULATEURS
+from .forms import CapaciteForm, FraisNotaireForm, PlusValueForm, PretForm
+from .registre import SIMULATEURS, visibles
 
 
 def _page(request, gabarit, slug, **contexte):
     simulateur = next(s for s in SIMULATEURS if s.slug == slug)
-    return render(request, gabarit, {"simulateur": simulateur, "simulateurs": SIMULATEURS, **contexte})
+    return render(request, gabarit, {"simulateur": simulateur, "simulateurs": visibles(request.user), **contexte})
 
 
 def _formulaire(request, classe, champ_declencheur):
@@ -23,7 +26,30 @@ def _formulaire(request, classe, champ_declencheur):
 
 
 def accueil(request):
-    return render(request, "simulateurs/accueil.html", {"simulateurs": SIMULATEURS})
+    return render(request, "simulateurs/accueil.html", {"simulateurs": visibles(request.user)})
+
+
+def reserve_admin(vue):
+    """Simulateur en test : réservé aux administrateurs. Les autres (et le public) voient une page « en préparation »,
+    les appels de la page (calcul, prix du marché, DPE) sont refusés."""
+    from functools import wraps
+
+    from django.http import JsonResponse
+
+    from django.conf import settings
+
+    @wraps(vue)
+    def enveloppe(request, *args, **kwargs):
+        if not settings.SIMULATEUR_INVEST_RESERVE_ADMIN or (request.user.is_authenticated and request.user.is_superuser):
+            return vue(request, *args, **kwargs)
+        if request.headers.get("x-requested-with") == "XMLHttpRequest" or request.path.endswith(
+                ("/calcul/", "/prix-du-marche/", "/verifier-dpe/")):
+            return JsonResponse({"erreur": "Ce simulateur est en préparation."}, status=403)
+        reponse = render(request, "simulateurs/en_preparation.html",
+                         {"simulateurs": visibles(request.user), "simulateur": None}, status=403)
+        reponse["X-Robots-Tag"] = "noindex"
+        return reponse
+    return enveloppe
 
 
 def frais_notaire(request):
@@ -48,6 +74,39 @@ def pret(request):
         endettement = resultat.taux_endettement(d.get("revenus"), d.get("autres_credits"))
     return _page(request, "simulateurs/pret.html", "pret-immobilier", form=form, r=resultat, endettement=endettement,
                  endettement_max=calcul_pret.TAUX_ENDETTEMENT_MAX)
+
+
+def capacite_emprunt(request):
+    form = _formulaire(request, CapaciteForm, "revenus")
+    resultat = None
+    if form.is_bound and form.is_valid():
+        d = form.cleaned_data
+        resultat = calcul_capacite.calculer(
+            d["revenus"], d["taux"], d["duree_annees"], d.get("taux_assurance") or 0, d.get("autres_credits") or 0,
+            d.get("loyers_actuels") or 0, d.get("loyer_futur") or 0, d.get("apport") or 0,
+            d.get("taux_endettement") or calcul_capacite.TAUX_ENDETTEMENT_MAX,
+            calcul_capacite.PONDERATION_LOYERS if d.get("ponderation") is None else d["ponderation"],
+            d["type_bien"], d["departement"], d["primo_accedant"])
+    return _page(request, "simulateurs/capacite_emprunt.html", "capacite-emprunt", form=form, r=resultat,
+                 duree_max=calcul_capacite.DUREE_MAX_ANNEES, duree_max_differee=calcul_capacite.DUREE_MAX_DIFFEREE_ANNEES)
+
+
+def plus_value(request):
+    """Plus-value à la revente (particuliers, SCI à l'IR, LMNP) : même calcul que l'écran de l'appli."""
+    from patrimoine.plus_value import Simulation
+
+    form = _formulaire(request, PlusValueForm, "prix_cession")
+    resultat = None
+    if form.is_bound and form.is_valid():
+        d = form.cleaned_data
+        resultat = Simulation(
+            date_acquisition=d["date_acquisition"], prix_acquisition=d["prix_acquisition"],
+            date_cession=d["date_cession"], prix_cession=d["prix_cession"],
+            frais_cession=d.get("frais_cession") or Decimal(0), frais_acquisition_reels=d.get("frais_acquisition"),
+            travaux_reels=d.get("travaux"), amortissements_lmnp=d.get("amortissements") or Decimal(0),
+            quote_part=d.get("quote_part") or Decimal(100),
+        ).calculer()
+    return _page(request, "simulateurs/plus_value.html", "plus-value", form=form, r=resultat)
 
 
 

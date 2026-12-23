@@ -1,11 +1,11 @@
 from decimal import Decimal as D
 
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils.html import escape
 
-from .calculs import notaire, pret
+from .calculs import capacite, notaire, pret
 from .forms import FraisNotaireForm, PretForm
 from .registre import SIMULATEURS, disponibles
 
@@ -127,6 +127,7 @@ class FormulairesTests(SimpleTestCase):
         self.assertIn("frais", f.errors)
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class PagesPubliquesTests(TestCase):
     """Les simulateurs s'ouvrent sans compte : ils servent de vitrine."""
 
@@ -135,8 +136,11 @@ class PagesPubliquesTests(TestCase):
         self.assertEqual(rep.status_code, 200)
         for s in SIMULATEURS:
             self.assertContains(rep, escape(s.titre))
-        self.assertContains(rep, "Bientôt")
+        for s in SIMULATEURS:
+            if not s.disponible:
+                self.assertContains(rep, "Bientôt")
         self.assertContains(rep, "Se connecter")
+        self.assertContains(rep, "<b>Kozi</b>lou")
 
     def test_chaque_simulateur_disponible_a_sa_page(self):
         for s in disponibles():
@@ -182,9 +186,107 @@ class PagesPubliquesTests(TestCase):
 
     def test_mon_espace_avant_les_simulateurs(self):
         self.client.force_login(User.objects.create_superuser("fabien", "f@example.com", "x"))
-        nav = self.client.get(reverse("simulateurs:accueil")).content.decode().split("<nav>")[1].split("</nav>")[0]
-        self.assertLess(nav.index("Mon espace"), nav.index("Investissement locatif"))
+        page = self.client.get(reverse("simulateurs:accueil")).content.decode()
+        haut, nav = page.split("<nav>")[0], page.split("<nav>")[1].split("</nav>")[0]
+        self.assertIn("Mon espace", haut.split("<header>")[1])  # en tête du bandeau, avant les simulateurs
         self.assertLess(nav.index("Investissement locatif"), nav.index("Mes simulations"))
+
+
+class CapaciteEmpruntTests(SimpleTestCase):
+    def test_regle_des_35_pourcent(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"))
+        self.assertEqual(r.mensualite_max, D("1400.00"))
+        self.assertEqual(r.capital, D(271800))  # arrondi à la centaine inférieure
+        self.assertEqual(r.mensualite, D("1399.67"))
+        self.assertLessEqual(r.mensualite, r.mensualite_max)
+        self.assertEqual(r.endettement, D("34.99"))
+        self.assertEqual(r.reste_a_vivre, D("2600.33"))
+
+    def test_prix_accessible_frais_de_notaire_deduits(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"))
+        self.assertEqual(r.prix, D(251564))
+        self.assertEqual(r.frais_notaire, notaire.calculer(r.prix, notaire.ANCIEN, "69").total)
+        self.assertLessEqual(r.prix + r.frais_notaire, r.budget)
+        self.assertGreater(r.prix + 1 + notaire.calculer(r.prix + 1, notaire.ANCIEN, "69").total, r.budget)
+
+    def test_loyers_a_70_pourcent_credits_et_apport(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"), autres_credits=D(300), loyer_futur=D(800), apport=D(30000))
+        self.assertEqual(r.loyers_retenus, D("560.00"))
+        self.assertEqual(r.mensualite_max, D("1296.00"))  # 4 560 × 35 % − 300
+        self.assertEqual(r.capital, D(251600))
+        self.assertEqual(r.budget, D(281600))
+
+    def test_deja_trop_endette(self):
+        r = capacite.calculer(D(2000), D("3.3"), 25, autres_credits=D(800))
+        self.assertEqual(r.capital, 0)
+        self.assertEqual(r.prix, 0)
+        self.assertEqual(r.endettement_actuel, D("40.00"))
+
+    def test_taux_zero_et_duree_hors_norme(self):
+        r = capacite.calculer(D(3000), D(0), 30)
+        self.assertEqual(r.capital, D(378000))  # 1 050 € × 360 mois
+        self.assertTrue(r.duree_hors_norme)
+
+
+class PagesCapacitePlusValueTests(TestCase):
+    def test_capacite_page(self):
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"),
+                              {"revenus": "4 000", "taux": "3,3", "duree_annees": "25", "taux_assurance": "0,30",
+                               "type_bien": "ancien", "departement": "69"})
+        self.assertEqual(rep.status_code, 200)
+        self.assertEqual(rep.context["r"].capital, D(271800))
+        self.assertContains(rep, "?capital=271800")  # lien vers le tableau d'amortissement
+        self.assertContains(rep, "?prix=251564")  # lien vers le détail des frais de notaire
+
+    def test_capacite_trop_endette_et_erreur(self):
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"),
+                              {"revenus": "2000", "autres_credits": "800", "taux": "3,3", "duree_annees": "25",
+                               "type_bien": "ancien", "departement": "69"})
+        self.assertContains(rep, "Pas de capacité d'emprunt")
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"), {"revenus": "", "taux": "3"})
+        self.assertIsNone(rep.context["r"])
+        self.assertContains(rep, 'class="erreur"')
+
+    def test_plus_value(self):
+        rep = self.client.get(reverse("simulateurs:plus-value"),
+                              {"date_acquisition": "2015-03-01", "prix_acquisition": "180 000",
+                               "date_cession": "2026-06-01", "prix_cession": "250 000"})
+        self.assertEqual(rep.status_code, 200)
+        r = rep.context["r"]
+        self.assertEqual(r["annees"], 11)
+        self.assertEqual(r["pv_brute_part"], D(29500))  # 250 000 − 180 000 − 7,5 % − 15 %
+        self.assertEqual(r["impot_ir"], D(3587))
+        self.assertEqual(r["impot_ps"], D(4572))
+        self.assertEqual(r["total"], D(8159))
+        self.assertContains(rep, "8\xa0159 €")
+
+    def test_plus_value_lmnp_part_et_moins_value(self):
+        base = {"date_acquisition": "2020-01-15", "prix_acquisition": "200000", "date_cession": "2026-06-01"}
+        r = self.client.get(reverse("simulateurs:plus-value"),
+                            {**base, "prix_cession": "230000", "amortissements": "20000", "quote_part": "50"}).context["r"]
+        self.assertEqual(r["amortissements"], D(20000))
+        self.assertEqual(r["quote_part"], D(50))
+        rep = self.client.get(reverse("simulateurs:plus-value"), {**base, "prix_cession": "190000"})
+        self.assertTrue(rep.context["r"]["moins_value"])
+        self.assertContains(rep, "Aucun impôt")
+
+    def test_plus_value_dates_inversees(self):
+        rep = self.client.get(reverse("simulateurs:plus-value"),
+                              {"date_acquisition": "2026-01-01", "prix_acquisition": "1000",
+                               "date_cession": "2020-01-01", "prix_cession": "2000"})
+        self.assertIsNone(rep.context["r"])
+        self.assertContains(rep, "doit suivre")
+
+    def test_simulateur_en_test_cache_au_public(self):
+        for url in (reverse("simulateurs:accueil"), reverse("simulateurs:capacite-emprunt"), reverse("simulateurs:plus-value")):
+            rep = self.client.get(url)
+            self.assertNotContains(rep, reverse("simulateurs:rentabilite"))
+        self.assertNotContains(self.client.get("/sitemap.xml"), reverse("simulateurs:rentabilite"))
+
+    def test_sitemap_liste_les_simulateurs(self):
+        r = self.client.get("/sitemap.xml")
+        self.assertContains(r, reverse("simulateurs:capacite-emprunt") + "</loc>")
+        self.assertContains(r, reverse("simulateurs:plus-value") + "</loc>")
 
 
 # =====================================================================================================================
@@ -451,6 +553,7 @@ class DvfTests(SimpleTestCase):
                 dvf.prix_du_marche("12 rue X, 69600 Oullins")
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class InvestissementPagesTests(TestCase):
     DONNEES = {"nom": "Projet test", "adresse": "12 Grande Rue, 69600 Oullins", "nb_lots": "2",
                "lot-0-type": "t1", "lot-0-surface": "25", "lot-0-meuble": "1", "lot-0-loyer_cible": "600",
@@ -550,6 +653,7 @@ class InvestissementPagesTests(TestCase):
         self.assertEqual(r.json(), {"erreur": "Adresse introuvable"})
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class ChiffrageTravauxPagesTests(TestCase):
     """Devis joints au chiffrage des travaux : envoi, droits, purge, copie."""
 
@@ -656,6 +760,7 @@ class LectureChiffrageTests(SimpleTestCase):
         self.assertEqual((l["mode"], l["prix"], l["piece"], l["piece_url"]), ("forfait", 0, None, ""))
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class JeanbrunTests(SimpleTestCase):
     """Dispositif Jeanbrun : amortissement plafonné, conditions et alertes."""
 
@@ -726,6 +831,7 @@ class JeanbrunTests(SimpleTestCase):
         self.assertContains(r, "Travaux d&#x27;au moins 30 %")
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class DossierBanqueTests(TestCase):
     """Dossier de financement : calculs, réglages, photos, page imprimable, droits."""
 
@@ -862,3 +968,58 @@ class DossierBanqueTests(TestCase):
         self.assertEqual(self.client.post(url, {"presente_par": "X"}).status_code, 403)
         self.assertEqual(self.client.post(reverse("simulateurs:simulation_dossier_photo", args=[self.s.pk]),
                                           {"action": "ajouter"}).status_code, 403)
+
+
+class SimulateurInvestEnTestTests(TestCase):
+    """Simulateur d'investissement + Dossier banque en test (2026-12-23) : administrateurs seulement, cachés aux autres."""
+
+    def setUp(self):
+        from patrimoine import droits
+
+        self.admin = User.objects.create_superuser("admin", "a@x.fr", "pw")
+        self.lecteur = User.objects.create_user("lecteur", password="pw", is_staff=True)
+        droits.appliquer(self.lecteur, {"investissement": droits.MODIFICATION, "biens": droits.CONSULTATION})
+        self.s = SimulationInvestissement.objects.create(
+            nom="Projet", donnees=lire_parametres(InvestissementPagesTests.DONNEES).en_dict())
+
+    def urls(self):
+        pk = [self.s.pk]
+        return [reverse("simulateurs:rentabilite"), reverse("simulateurs:mes_simulations"), self.s.get_absolute_url(),
+                reverse("simulateurs:simulation_dossier", args=pk), reverse("simulateurs:simulation_dossier_imprimer", args=pk),
+                reverse("simulateurs:simulation_creer_bien", args=pk), reverse("simulateurs:rentabilite_dvf") + "?adresse=x",
+                reverse("simulateurs:rentabilite_dpe") + "?numero=x"]
+
+    def test_public_voit_en_preparation(self):
+        r = self.client.get(reverse("simulateurs:accueil"))
+        self.assertNotContains(r, "Investissement locatif")
+        self.assertNotContains(r, "/simulateurs/rentabilite/")
+        self.assertContains(r, "Frais de notaire")
+        for url in self.urls():
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        r = self.client.get(reverse("simulateurs:rentabilite"))
+        self.assertContains(r, "en préparation", status_code=403)
+        self.assertEqual(r["X-Robots-Tag"], "noindex")
+        self.assertEqual(self.client.post(reverse("simulateurs:rentabilite_calcul"), InvestissementPagesTests.DONNEES).status_code, 403)
+        self.assertEqual(self.client.post(reverse("simulateurs:simulation_enregistrer"), InvestissementPagesTests.DONNEES).status_code, 403)
+        self.assertEqual(SimulationInvestissement.objects.count(), 1)
+
+    def test_autre_compte_refuse_meme_avec_le_droit(self):
+        from patrimoine import droits
+
+        self.assertEqual(droits.niveau(self.lecteur, "investissement"), droits.AUCUN)
+        self.client.force_login(self.lecteur)
+        for url in self.urls():
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        self.assertEqual(self.client.post(reverse("simulateurs:simulation_supprimer", args=[self.s.pk])).status_code, 403)
+        self.assertTrue(SimulationInvestissement.objects.exists())
+        r = self.client.get(reverse("admin:index"))
+        self.assertNotContains(r, reverse("simulateurs:mes_simulations"))
+        self.assertNotContains(r, reverse("simulateurs:rentabilite"))
+
+    def test_administrateur_garde_tout(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("simulateurs:accueil")), "Investissement locatif")
+        self.assertContains(self.client.get(reverse("simulateurs:rentabilite")), "Nombre de lots")
+        self.assertContains(self.client.get(reverse("simulateurs:mes_simulations")), "Projet")
+        self.assertContains(self.client.get(reverse("simulateurs:simulation_dossier", args=[self.s.pk])), "Dossier banque")
+        self.assertContains(self.client.get(reverse("admin:index")), reverse("simulateurs:mes_simulations"))

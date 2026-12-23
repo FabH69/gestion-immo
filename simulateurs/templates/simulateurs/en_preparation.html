@@ -1,0 +1,12 @@
+{% extends "simulateurs/base.html" %}
+{% block titre %}Simulateur en préparation{% endblock %}
+{% block contenu %}
+<h1>Ce simulateur est en préparation</h1>
+<p class="chapeau">Le simulateur d'investissement locatif revient bientôt, avec de nouvelles fonctions. En attendant, les autres simulateurs restent ouverts à tous, sans compte.</p>
+<div class="carte">
+  <ul>
+    {% for s in simulateurs %}{% if s.disponible %}<li><a href="{% url s.nom_url %}">{{ s.emoji }} {{ s.titre }}</a> : {{ s.accroche }}</li>{% endif %}{% endfor %}
+  </ul>
+  <p><a class="bouton" href="{% url 'simulateurs:accueil' %}">Voir les simulateurs</a></p>
+</div>
+{% endblock %}

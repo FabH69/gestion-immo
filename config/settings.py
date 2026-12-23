@@ -200,6 +200,9 @@ if not DEBUG:
 # alors que le nouveau est déjà entré. Contraire à l'art. 15 de la loi de 1989 : à mettre à False (ou retirer) dans la
 # version commercialisable de l'appli. Voir VERSION_COMMERCIALE.md.
 OPTION_CONSERVER_LOYER_PREAVIS = os.environ.get("OPTION_CONSERVER_LOYER_PREAVIS", "1") == "1"
+# Simulateur d'investissement + Dossier banque en test (2026-12-23) : réservés aux administrateurs, cachés au public et aux
+# autres comptes. Mettre à 0 (variable d'environnement SIMULATEUR_INVEST_RESERVE_ADMIN=0) pour le rouvrir.
+SIMULATEUR_INVEST_RESERVE_ADMIN = os.environ.get("SIMULATEUR_INVEST_RESERVE_ADMIN", "1") == "1"
 
 
 # Site public : mentions légales (kozilou.fr/mentions-legales/) et politique de confidentialité (kozilou.fr/confidentialite/).

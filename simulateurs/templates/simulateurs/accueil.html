@@ -8,7 +8,7 @@
   .liste p { margin: 0; color: var(--doux); font-size: .9rem; }
   .liste .bientot { opacity: .6; }
   .vedette { grid-column: 1 / -1; display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; gap: 18px; align-items: center;
-             background: linear-gradient(135deg, var(--fonce), var(--primaire)) !important; color: #fff !important; border: 0 !important; padding: 26px !important; }
+             background: linear-gradient(135deg, var(--fonce), #2A4A66) !important; color: #fff !important; border: 0 !important; padding: 26px !important; }
   .vedette h2 { font-size: 1.35rem; margin: 0 0 6px; color: #fff; }
   .vedette p { color: rgba(255,255,255,.88) !important; font-size: .98rem !important; }
   .vedette .emoji { font-size: 2.6rem; }
@@ -19,6 +19,7 @@
   @media (max-width: 640px) { .vedette { grid-template-columns: 1fr; } .vedette .go { justify-self: start; } }
   .etiquette { display: inline-block; font-size: .72rem; font-weight: 600; background: var(--teinte); color: var(--fonce); border-radius: 999px; padding: 2px 8px; margin-top: 10px; }
 </style>{% endblock %}
+{% block titre %}Simulateurs immobiliers gratuits{% endblock %}
 {% block contenu %}
 <h1>Simulateurs immobiliers gratuits</h1>
 <p class="chapeau">Préparez votre achat ou votre investissement locatif en quelques secondes, sans créer de compte.</p>
