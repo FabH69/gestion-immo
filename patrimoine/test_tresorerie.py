@@ -79,6 +79,47 @@ class PrevisionTests(TresorerieBase):
         p = tresorerie.prevision(self.compte, JOUR, 30)
         self.assertEqual([m["montant"] for m in p.mouvements if m["nature"] == "loyer"], [D("840")])
 
+    def _payer(self, bail, periode, jour, montant):
+        from .models import Echeance, Paiement, Versement
+
+        Echeance.generer_pour_mois(periode)
+        e = Echeance.objects.get(bail=bail, periode=periode)
+        v = Versement.objects.create(bail=bail, date=jour, montant=D(montant))
+        Paiement.objects.create(echeance=e, versement=v, date=jour, montant=D(montant))
+        return e, v
+
+    def test_loyer_paye_d_avance_montre_deja_dans_le_solde(self):
+        # le locataire a payé décembre le 18/11, avant le solde du 20/11 : l'argent y est déjà
+        self._payer(self.bail, date(2026, 12, 1), date(2026, 11, 18), "840")
+        p = tresorerie.prevision(self.compte, JOUR, 30)
+        apt = [m for m in p.mouvements if "Apt 1er" in m["libelle"]]
+        self.assertEqual([(m["date"], m["nature"], m["montant"]) for m in apt], [(date(2026, 12, 5), "deja", D("0"))])
+        self.assertIn("déjà reçus le 18/11/2026", apt[0]["detail"])
+        self.assertEqual(p.entrees, D("65"))  # seulement le garage
+
+    def test_paiement_saisi_apres_le_solde_pas_encore_sur_le_releve_compte(self):
+        # loyer de décembre encaissé à la main le 22/11, la banque n'a remonté les lignes que jusqu'au 20/11
+        self._payer(self.bail, date(2026, 12, 1), date(2026, 11, 22), "840")
+        p = tresorerie.prevision(self.compte, JOUR, 30)
+        apt = [(m["date"], m["nature"], m["montant"]) for m in p.mouvements if "Apt 1er" in m["libelle"]]
+        self.assertEqual(apt, [(date(2026, 11, 22), "loyer", D("840"))])
+
+    def test_paiement_deja_rapproche_du_releve_pas_compte_deux_fois(self):
+        e, v = self._payer(self.bail, date(2026, 12, 1), date(2026, 11, 22), "840")
+        ligne = self.ligne("VIR DURAND", "840", date(2026, 11, 19))
+        ligne.versement = v
+        ligne.save()
+        p = tresorerie.prevision(self.compte, JOUR, 30)
+        self.assertEqual([m["nature"] for m in p.mouvements if "Apt 1er" in m["libelle"]], ["deja"])
+
+    def test_page_montre_loyer_deja_paye_et_biens_du_compte(self):
+        self._payer(self.bail, date(2026, 12, 1), date(2026, 11, 18), "840")
+        with mock.patch("django.utils.timezone.localdate", return_value=JOUR):
+            r = self.client.get(f"/loyers/tresorerie/?compte={self.compte.pk}&jours=30")
+        self.assertContains(r, "Loyer déjà payé")
+        self.assertContains(r, "déjà dans le solde")
+        self.assertContains(r, "Biens de ce compte : tous ceux de SCI Lilas")
+
     def test_bien_gere_par_une_agence_sans_loyers(self):
         self.bien.agence = AgenceGestion.objects.create(nom="Agence fictive")
         self.bien.save()
