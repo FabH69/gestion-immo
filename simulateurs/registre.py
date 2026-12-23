@@ -18,6 +18,16 @@ class Simulateur:
     emoji: str
     vue: str | None = None  # nom de la fonction dans simulateurs/views.py
     vedette: bool = False   # mis en avant (grande carte en tête de la page d'accueil)
+    en_test: bool = False   # en test : réservé aux administrateurs tant que SIMULATEUR_INVEST_RESERVE_ADMIN est actif
+
+    @property
+    def reserve_admin(self):
+        from django.conf import settings
+
+        return self.en_test and settings.SIMULATEUR_INVEST_RESERVE_ADMIN
+
+    def visible_pour(self, user):
+        return not self.reserve_admin or bool(user and user.is_authenticated and user.is_superuser)
 
     @property
     def disponible(self):
@@ -31,7 +41,7 @@ class Simulateur:
 SIMULATEURS = [
     Simulateur("rentabilite", "Investissement locatif",
                "Immeuble ou appartement : rentabilité, cash-flow, 6 régimes fiscaux et prix à négocier.", "📈", "rentabilite",
-               vedette=True),
+               vedette=True, en_test=True),  # Fabien le teste avant d'en faire une option payante (2026-12-23)
     Simulateur("frais-de-notaire", "Frais de notaire",
                "Ancien ou neuf, avec les droits de mutation 2026 de votre département.", "🏛️", "frais_notaire"),
     Simulateur("pret-immobilier", "Mensualités d'un prêt",
@@ -43,3 +53,8 @@ SIMULATEURS = [
 
 def disponibles():
     return [s for s in SIMULATEURS if s.disponible]
+
+
+def visibles(user):
+    """Simulateurs à montrer à cette personne (les simulateurs en test sont cachés aux autres qu'aux administrateurs)."""
+    return [s for s in SIMULATEURS if s.visible_pour(user)]
