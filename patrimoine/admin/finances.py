@@ -841,6 +841,28 @@ class PieceComptableAdmin(admin.ModelAdmin):
         self.list_editable = self._liste_codifier(request)[2:] if self._codifier(request) else ()
         return forms.modelformset_factory(self.model, form=PieceComptableForm, fields=self.list_editable, extra=0)
 
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        form = super().get_form(request, obj, change=change, **kwargs)
+        dossier = _dossier(request)
+        if obj is None and dossier:
+            # nouvelle facture depuis un dossier (« Saisir sans justificatif ») : seulement les biens de ce dossier
+            from .. import dossiers
+
+            biens = dossiers.biens(dossier, timezone.localdate().year - 1)
+
+            class FormDossier(form):
+                def __init__(self, *args, **kw):
+                    super().__init__(*args, **kw)
+                    if "bien" in self.fields:
+                        self.fields["bien"].queryset = biens
+                        if not self.is_bound and not self.initial.get("bien"):
+                            ids = list(biens.values_list("pk", flat=True)[:2])
+                            if len(ids) == 1:
+                                self.initial["bien"] = ids[0]
+
+            return FormDossier
+        return form
+
     def get_fieldsets(self, request, obj=None):
         # la fiche ne montre que la codification du bien (les deux pour une nouvelle pièce, le choix du bien les départage)
         regime = (obj.bien.comptabilite if obj and obj.bien_id else "") or _regime(request)
@@ -1368,7 +1390,16 @@ class PieceComptableAdmin(admin.ModelAdmin):
         regime = _regime(request)
         if object_id and not regime:
             regime = PieceComptable.objects.filter(pk=object_id).values_list("bien__comptabilite", flat=True).first() or ""
+        # associés de chaque propriétaire : la liste « payée par un associé » suit le bien choisi dans la fiche
+        from ..models import Associe
+
+        associes, titres = {}, {}
+        for p_id, p_nom, nom in Associe.objects.order_by("proprietaire__nom", "nom").values_list("proprietaire_id", "proprietaire__nom", "nom"):
+            associes.setdefault(str(p_id), []).append(nom)
+            titres[str(p_id)] = p_nom
+        proprietaires = {str(pk): str(p) for pk, p in Bien.objects.values_list("pk", "proprietaire_id")}
         extra_context = {**(extra_context or {}), "regimes_des_biens": biens, "regime": regime,
+                         "associes_des_biens": {"biens": proprietaires, "associes": associes, "titres": titres, "ordre": list(titres)},
                          "seuil_immobilisation": int(amortissements.SEUIL), "durees_immo": amortissements.DUREES,
                          "rubriques_a_verifier": list(amortissements.RUBRIQUES_A_VERIFIER),
                          "libelle_regime": compta.libelle(regime) if regime else "",
