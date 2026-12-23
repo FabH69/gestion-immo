@@ -162,7 +162,11 @@ def envoyer_recu_depot(request, pk):
     from ..pdf_word import docx_en_pdf
 
     bail, montant, mouvement = _bail_et_montant_du_recu(request, pk)
-    retour = reverse("admin:patrimoine_bail_change", args=[bail.pk])
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    suivant = request.POST.get("next") or request.GET.get("next") or ""
+    retour = suivant if url_has_allowed_host_and_scheme(suivant, allowed_hosts={request.get_host()}) \
+        else reverse("admin:patrimoine_bail_change", args=[bail.pk])
     if not montant:
         messages.warning(request, "Indiquez d'abord le montant du dépôt de garantie sur le bail.")
         return redirect(retour)
@@ -192,7 +196,7 @@ def envoyer_recu_depot(request, pk):
     return render(request, "patrimoine/envoyer_recu_depot.html", {
         **admin.site.each_context(request), "title": "Envoyer le reçu du dépôt de garantie", "bail": bail, "montant": montant,
         "mouvement": mouvement, "emails": emails, "objet": objet, "texte": texte, "copie": copie, "envoi_possible": bool(reglage),
-        "adresse_copie": reglage.adresse if reglage else "", "retour": retour,
+        "adresse_copie": reglage.adresse if reglage else "", "retour": retour, "suivant": retour if suivant else "",
         "apercu": reverse("recu_depot_bail", args=[bail.pk]) + (suffixe + "&" if suffixe else "?") + "format=pdf"})
 
 

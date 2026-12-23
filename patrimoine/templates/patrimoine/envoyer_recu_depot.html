@@ -13,6 +13,7 @@
 {% block content %}
 <form method="post" class="envoi-unique">{% csrf_token %}
 {% if mouvement %}<input type="hidden" name="mouvement" value="{{ mouvement.pk }}">{% endif %}
+{% if suivant %}<input type="hidden" name="next" value="{{ suivant }}">{% endif %}
 <div class="carte">
   <p class="aide" style="margin-top:0">Le reçu est fait avec votre modèle Word « Reçu du dépôt de garantie » (Paramètres › Modèles location), pour {{ montant|floatformat:"-2g" }} €, puis envoyé en PDF depuis l'appli. Relisez le message et modifiez-le librement avant l'envoi.</p>
   <label for="emails">À</label>
@@ -27,7 +28,7 @@
   {% if envoi_possible %}<label class="case"><input type="checkbox" name="copie" value="1"{% if copie %} checked{% endif %}> M'envoyer une copie ({{ adresse_copie }})</label>{% endif %}
   <div class="actions-conf">
     {% if envoi_possible %}<button type="submit" class="button default">Envoyer le reçu</button>{% endif %}
-    <a class="button annuler" href="{{ retour }}">Retour au bail</a>
+    <a class="button annuler" href="{{ retour }}">{% if suivant %}Retour{% else %}Retour au bail{% endif %}</a>
   </div>
   {% if not envoi_possible %}<p class="aide">Pour envoyer directement depuis l'appli, remplissez d'abord les Paramètres › Mails.</p>{% endif %}
 </div>
