@@ -119,10 +119,10 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     items = []
 
     def ajouter(date, titre, detail, categorie, url, action=None, stop=None, important=False, limite_propre=None, genre="rappels",
-                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None):
+                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None, etiquette=None):
         if date <= (limite_propre or limite):
             items.append({
-                "date": date, "heure": heure, "heure_texte": heure_courte(heure), "agenda": agenda, "titre": titre, "detail": detail, "categorie": categorie, "genre": genre,
+                "date": date, "heure": heure, "heure_texte": heure_courte(heure), "agenda": agenda, "titre": titre, "detail": detail, "categorie": categorie, "etiquette": etiquette or categorie, "genre": genre,
                 "url": url, "action": action, "stop": stop, "en_retard": date < aujourdhui, "important": important, "encaisser": encaisser,
                 "ne_pas_reviser": ne_pas_reviser,
             })
@@ -240,14 +240,14 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
             recu = timezone.localtime(c.complete_le)
             ajouter(recu.date(), f"Dossier de bail reçu : {c.prenom} {c.nom}".strip() + " – créer le bail",
                     f"{c.lot} · complété le {recu:%d/%m/%Y à %H:%M}", "Entrée et sortie",
-                    reverse("admin:patrimoine_candidature_change", args=[c.pk]), genre="entrees", important=True)
+                    reverse("admin:patrimoine_candidature_change", args=[c.pk]), genre="entrees", important=True, etiquette="Entrée")
         taches = (Tache.objects.filter(faite=False, changement__termine=False, echeance__isnull=False)
                   .select_related("changement__lot__bien"))
         for t in taches:
             sens = "Sortie" if t.phase == Tache.Phase.DEPART else "Entrée"
             ajouter(t.echeance, t.libelle, f"{t.changement.lot} · {sens.lower()}", "Entrée et sortie",
                     reverse("admin:patrimoine_changementlocataire_change", args=[t.changement_id]),
-                    action=reverse("tache_faite", args=[t.pk]), genre="entrees")
+                    action=reverse("tache_faite", args=[t.pk]), genre="entrees", etiquette=sens)
 
     # même jour : d'abord ce qui n'a pas d'heure (toute la journée), puis les rendez-vous dans l'ordre des heures
     return sorted(items, key=lambda i: (not i["important"], i["date"], i["heure"] is not None, i["heure"] or time.min))
