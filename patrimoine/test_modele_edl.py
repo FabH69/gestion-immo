@@ -94,6 +94,20 @@ class ModeleEtatDesLieuxTests(TestCase):
         edl, _ = _documents_bail(self.bail)
         self.assertEqual(edl[0][0], "Reprendre l'état des lieux d'entrée du 28/11/2026")
 
+    def test_menu_etat_des_lieux_une_fois_signe(self):
+        from django.utils import timezone
+        from .fiches import _documents_bail
+        EtatDesLieux.objects.create(bail=self.bail, type="entree", date=date(2026, 12, 22), signe_le=timezone.now())
+        edl, _ = _documents_bail(self.bail)
+        libelles = [l for l, _, _ in edl]
+        self.assertEqual(libelles[0], "✓ État des lieux d'entrée du 22/12/2026")
+        self.assertNotIn("Faire l'état des lieux d'entrée (pièce par pièce, photos)", libelles)
+        self.assertNotIn("Fiche d'état des lieux d'entrée (PDF)", libelles)
+        self.assertIn("Faire l'état des lieux de sortie (pièce par pièce, photos)", libelles)
+        self.assertIn("Fiche d'état des lieux de sortie (PDF)", libelles)
+        page = self.client.get(f"/baux/{self.bail.pk}/etat-des-lieux/entree/").content.decode()
+        self.assertIn("a déjà été signé le", page)
+
     def test_boutons_prendre_une_photo_et_importer(self):
         self.client.post(f"/baux/{self.bail.pk}/etat-des-lieux/entree/", {"signataire_bailleur": "SCI Config"})
         edl = EtatDesLieux.objects.get()

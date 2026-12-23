@@ -46,6 +46,10 @@ def edl_commencer(request, pk, type_edl):
         else:
             logique.preparer(edl)
         return redirect(reverse("edl_saisie", args=[edl.pk]) + "?etape=1")
+    deja_signe = bail.etats_des_lieux.filter(type=type_edl, signe_le__isnull=False).order_by("-date", "-pk").first()
+    if deja_signe:
+        messages.warning(request, f"Un état des lieux {'d’entrée' if type_edl == 'entree' else 'de sortie'} a déjà été signé le "
+                                  f"{timezone.localtime(deja_signe.signe_le):%d/%m/%Y} pour ce bail. En valider un autre en créerait un deuxième.")
     proprietaire = bail.lot.bien.proprietaire
     entree = EtatDesLieux(bail=bail, type=type_edl).edl_entree()
     sortie_precedente = EtatDesLieux(bail=bail, type=type_edl).sortie_precedente()
