@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils.html import escape
 
-from .calculs import notaire, pret
+from .calculs import capacite, notaire, pret
 from .forms import FraisNotaireForm, PretForm
 from .registre import SIMULATEURS, disponibles
 
@@ -135,8 +135,11 @@ class PagesPubliquesTests(TestCase):
         self.assertEqual(rep.status_code, 200)
         for s in SIMULATEURS:
             self.assertContains(rep, escape(s.titre))
-        self.assertContains(rep, "Bientôt")
+        for s in SIMULATEURS:
+            if not s.disponible:
+                self.assertContains(rep, "Bientôt")
         self.assertContains(rep, "Se connecter")
+        self.assertContains(rep, "<b>Kozi</b>lou")
 
     def test_chaque_simulateur_disponible_a_sa_page(self):
         for s in disponibles():
@@ -182,9 +185,101 @@ class PagesPubliquesTests(TestCase):
 
     def test_mon_espace_avant_les_simulateurs(self):
         self.client.force_login(User.objects.create_superuser("fabien", "f@example.com", "x"))
-        nav = self.client.get(reverse("simulateurs:accueil")).content.decode().split("<nav>")[1].split("</nav>")[0]
-        self.assertLess(nav.index("Mon espace"), nav.index("Investissement locatif"))
+        page = self.client.get(reverse("simulateurs:accueil")).content.decode()
+        haut, nav = page.split("<nav>")[0], page.split("<nav>")[1].split("</nav>")[0]
+        self.assertIn("Mon espace", haut.split("<header>")[1])  # en tête du bandeau, avant les simulateurs
         self.assertLess(nav.index("Investissement locatif"), nav.index("Mes simulations"))
+
+
+class CapaciteEmpruntTests(SimpleTestCase):
+    def test_regle_des_35_pourcent(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"))
+        self.assertEqual(r.mensualite_max, D("1400.00"))
+        self.assertEqual(r.capital, D(271800))  # arrondi à la centaine inférieure
+        self.assertEqual(r.mensualite, D("1399.67"))
+        self.assertLessEqual(r.mensualite, r.mensualite_max)
+        self.assertEqual(r.endettement, D("34.99"))
+        self.assertEqual(r.reste_a_vivre, D("2600.33"))
+
+    def test_prix_accessible_frais_de_notaire_deduits(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"))
+        self.assertEqual(r.prix, D(251564))
+        self.assertEqual(r.frais_notaire, notaire.calculer(r.prix, notaire.ANCIEN, "69").total)
+        self.assertLessEqual(r.prix + r.frais_notaire, r.budget)
+        self.assertGreater(r.prix + 1 + notaire.calculer(r.prix + 1, notaire.ANCIEN, "69").total, r.budget)
+
+    def test_loyers_a_70_pourcent_credits_et_apport(self):
+        r = capacite.calculer(D(4000), D("3.3"), 25, D("0.3"), autres_credits=D(300), loyer_futur=D(800), apport=D(30000))
+        self.assertEqual(r.loyers_retenus, D("560.00"))
+        self.assertEqual(r.mensualite_max, D("1296.00"))  # 4 560 × 35 % − 300
+        self.assertEqual(r.capital, D(251600))
+        self.assertEqual(r.budget, D(281600))
+
+    def test_deja_trop_endette(self):
+        r = capacite.calculer(D(2000), D("3.3"), 25, autres_credits=D(800))
+        self.assertEqual(r.capital, 0)
+        self.assertEqual(r.prix, 0)
+        self.assertEqual(r.endettement_actuel, D("40.00"))
+
+    def test_taux_zero_et_duree_hors_norme(self):
+        r = capacite.calculer(D(3000), D(0), 30)
+        self.assertEqual(r.capital, D(378000))  # 1 050 € × 360 mois
+        self.assertTrue(r.duree_hors_norme)
+
+
+class PagesCapacitePlusValueTests(TestCase):
+    def test_capacite_page(self):
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"),
+                              {"revenus": "4 000", "taux": "3,3", "duree_annees": "25", "taux_assurance": "0,30",
+                               "type_bien": "ancien", "departement": "69"})
+        self.assertEqual(rep.status_code, 200)
+        self.assertEqual(rep.context["r"].capital, D(271800))
+        self.assertContains(rep, "?capital=271800")  # lien vers le tableau d'amortissement
+        self.assertContains(rep, "?prix=251564")  # lien vers le détail des frais de notaire
+
+    def test_capacite_trop_endette_et_erreur(self):
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"),
+                              {"revenus": "2000", "autres_credits": "800", "taux": "3,3", "duree_annees": "25",
+                               "type_bien": "ancien", "departement": "69"})
+        self.assertContains(rep, "Pas de capacité d'emprunt")
+        rep = self.client.get(reverse("simulateurs:capacite-emprunt"), {"revenus": "", "taux": "3"})
+        self.assertIsNone(rep.context["r"])
+        self.assertContains(rep, 'class="erreur"')
+
+    def test_plus_value(self):
+        rep = self.client.get(reverse("simulateurs:plus-value"),
+                              {"date_acquisition": "2015-03-01", "prix_acquisition": "180 000",
+                               "date_cession": "2026-06-01", "prix_cession": "250 000"})
+        self.assertEqual(rep.status_code, 200)
+        r = rep.context["r"]
+        self.assertEqual(r["annees"], 11)
+        self.assertEqual(r["pv_brute_part"], D(29500))  # 250 000 − 180 000 − 7,5 % − 15 %
+        self.assertEqual(r["impot_ir"], D(3587))
+        self.assertEqual(r["impot_ps"], D(4572))
+        self.assertEqual(r["total"], D(8159))
+        self.assertContains(rep, "8\xa0159 €")
+
+    def test_plus_value_lmnp_part_et_moins_value(self):
+        base = {"date_acquisition": "2020-01-15", "prix_acquisition": "200000", "date_cession": "2026-06-01"}
+        r = self.client.get(reverse("simulateurs:plus-value"),
+                            {**base, "prix_cession": "230000", "amortissements": "20000", "quote_part": "50"}).context["r"]
+        self.assertEqual(r["amortissements"], D(20000))
+        self.assertEqual(r["quote_part"], D(50))
+        rep = self.client.get(reverse("simulateurs:plus-value"), {**base, "prix_cession": "190000"})
+        self.assertTrue(rep.context["r"]["moins_value"])
+        self.assertContains(rep, "Aucun impôt")
+
+    def test_plus_value_dates_inversees(self):
+        rep = self.client.get(reverse("simulateurs:plus-value"),
+                              {"date_acquisition": "2026-01-01", "prix_acquisition": "1000",
+                               "date_cession": "2020-01-01", "prix_cession": "2000"})
+        self.assertIsNone(rep.context["r"])
+        self.assertContains(rep, "doit suivre")
+
+    def test_sitemap_liste_les_simulateurs(self):
+        r = self.client.get("/sitemap.xml")
+        self.assertContains(r, reverse("simulateurs:capacite-emprunt") + "</loc>")
+        self.assertContains(r, reverse("simulateurs:plus-value") + "</loc>")
 
 
 # =====================================================================================================================

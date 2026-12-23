@@ -1,0 +1,79 @@
+{% extends "simulateurs/base.html" %}
+{% block titre %}Plus-value immobilière 2026 : calcul de l'impôt à la revente{% endblock %}
+{% block description %}Calculez gratuitement l'impôt sur la plus-value à la revente d'un bien locatif : abattements pour durée de détention, prélèvements sociaux, surtaxe, LMNP et SCI à l'IR.{% endblock %}
+{% block contenu %}
+<h1>Plus-value à la revente</h1>
+<p class="chapeau">L'impôt prélevé par le notaire quand vous revendez un bien locatif ou une résidence secondaire, selon la durée de détention.</p>
+<div class="deux-colonnes">
+  <form method="get" class="carte" novalidate>
+    {% for e in form.non_field_errors %}<div class="erreur">{{ e }}</div>{% endfor %}
+    <div class="paire">
+      {% include "simulateurs/_champ.html" with champ=form.date_acquisition %}
+      {% include "simulateurs/_champ.html" with champ=form.prix_acquisition %}
+      {% include "simulateurs/_champ.html" with champ=form.date_cession %}
+      {% include "simulateurs/_champ.html" with champ=form.prix_cession %}
+    </div>
+    {% include "simulateurs/_champ.html" with champ=form.frais_cession %}
+    <details{% if form.frais_acquisition.value or form.travaux.value or form.frais_acquisition.errors or form.travaux.errors %} open{% endif %}><summary>Frais d'achat et travaux</summary>
+      {% include "simulateurs/_champ.html" with champ=form.frais_acquisition %}
+      {% include "simulateurs/_champ.html" with champ=form.travaux %}
+    </details>
+    <details{% if form.amortissements.value or form.amortissements.errors or form.quote_part.errors %} open{% endif %}><summary>Location meublée, couple ou SCI</summary>
+      {% include "simulateurs/_champ.html" with champ=form.amortissements %}
+      {% include "simulateurs/_champ.html" with champ=form.quote_part %}
+    </details>
+    <button type="submit" style="width:100%;margin-top:8px">Calculer</button>
+  </form>
+
+  <div>
+  {% if r and r.moins_value %}
+    <div class="carte">
+      <div class="aide">Moins-value</div>
+      <div class="gros">{{ r.pv_brute|floatformat:"0g" }} €</div>
+      <p>Aucun impôt n'est dû. Une moins-value immobilière ne se déduit ni de vos autres revenus ni d'une autre plus-value.</p>
+    </div>
+  {% elif r %}
+    <div class="carte">
+      <div class="aide">Impôt total à la revente{% if r.quote_part != 100 %}, pour votre part de {{ r.quote_part|floatformat:"-2" }} %{% endif %}</div>
+      <div class="gros">{{ r.total|floatformat:"0g" }} €</div>
+      <div class="tuiles">
+        <div class="tuile"><div class="l">Plus-value brute</div><div class="v">{{ r.pv_brute_part|floatformat:"0g" }} €</div></div>
+        <div class="tuile"><div class="l">Durée de détention</div><div class="v">{{ r.annees }} an{{ r.annees|pluralize }}</div></div>
+        <div class="tuile"><div class="l">Net après impôt</div><div class="v">{{ r.net_vendeur|floatformat:"0g" }} €</div></div>
+      </div>
+      <table>
+        <tr><td>Prix de vente net de frais</td><td class="m">{{ r.prix_cession_net|floatformat:"0g" }} €</td></tr>
+        <tr><td>Prix d'achat</td><td class="m">− {{ r.prix_acquisition|floatformat:"0g" }} €</td></tr>
+        <tr><td>Frais d'achat {% if r.frais_acquisition_forfait %}(forfait 7,5 %){% else %}(réels){% endif %}</td><td class="m">− {{ r.frais_acquisition|floatformat:"0g" }} €</td></tr>
+        <tr><td>Travaux {% if r.travaux_forfait %}(forfait 15 %){% elif r.travaux_forfait_impossible %}<span class="detail">forfait possible seulement après 5 ans</span>{% else %}(réels){% endif %}</td><td class="m">− {{ r.travaux|floatformat:"0g" }} €</td></tr>
+        {% if r.amortissements %}<tr><td>Amortissements LMNP réintégrés</td><td class="m">+ {{ r.amortissements|floatformat:"0g" }} €</td></tr>{% endif %}
+        <tr class="total"><td>Plus-value brute{% if r.quote_part != 100 %} (votre part){% endif %}</td><td class="m">{{ r.pv_brute_part|floatformat:"0g" }} €</td></tr>
+      </table>
+    </div>
+    <div class="carte">
+      <h2>Le calcul de l'impôt</h2>
+      <table>
+        <tr class="groupe"><td colspan="2">Impôt sur le revenu (19 %)</td></tr>
+        <tr><td>Abattement pour {{ r.annees }} an{{ r.annees|pluralize }} de détention</td><td class="m">{{ r.abattement_ir|floatformat:"-2" }} %</td></tr>
+        <tr><td>Plus-value imposable</td><td class="m">{{ r.pv_ir|floatformat:"0g" }} €</td></tr>
+        <tr><td>Impôt sur le revenu</td><td class="m">{{ r.impot_ir|floatformat:"0g" }} €</td></tr>
+        <tr class="groupe"><td colspan="2">Prélèvements sociaux ({{ r.taux_ps|floatformat:"-2" }} %)</td></tr>
+        <tr><td>Abattement pour {{ r.annees }} an{{ r.annees|pluralize }} de détention</td><td class="m">{{ r.abattement_ps|floatformat:"-2" }} %</td></tr>
+        <tr><td>Plus-value imposable</td><td class="m">{{ r.pv_ps|floatformat:"0g" }} €</td></tr>
+        <tr><td>Prélèvements sociaux</td><td class="m">{{ r.impot_ps|floatformat:"0g" }} €</td></tr>
+        <tr class="groupe"><td colspan="2">Surtaxe</td></tr>
+        <tr><td>Plus-value imposable au-delà de 50 000 €<span class="detail">de 2 à 6 % selon le montant</span></td><td class="m">{{ r.surtaxe|floatformat:"0g" }} €</td></tr>
+        <tr class="total"><td>Total prélevé par le notaire</td><td class="m">{{ r.total|floatformat:"0g" }} €</td></tr>
+      </table>
+      <p class="note">Exonération d'impôt sur le revenu à partir de {{ r.annee_exoneration_ir }} (22 ans de détention) et de prélèvements sociaux à partir de {{ r.annee_exoneration_ps }} (30 ans).</p>
+    </div>
+  {% else %}
+    <div class="carte"><h2>Comment ça marche ?</h2>
+      <p>La plus-value, c'est le prix de vente moins le prix d'achat, majoré des frais d'achat et des travaux (au réel ou au forfait). Elle est taxée à <strong>19 %</strong> d'impôt sur le revenu et <strong>17,2 %</strong> de prélèvements sociaux, avec des abattements qui grandissent chaque année après la 5<sup>e</sup>.</p>
+      <p>Au bout de <strong>22 ans</strong>, plus d'impôt sur le revenu ; au bout de <strong>30 ans</strong>, plus de prélèvements sociaux.</p>
+    </div>
+  {% endif %}
+    <p class="note">Règles 2026 pour les particuliers, les SCI à l'IR et les loueurs en meublé non professionnels (CGI art. 150 U et suivants, surtaxe art. 1609 nonies G, réintégration des amortissements LMNP depuis le 15/02/2025). Prélèvements sociaux à 17,2 % : la hausse de la CSG de 2026 ne touche pas les plus-values immobilières. Non pris en compte : la résidence principale (toujours exonérée), les autres exonérations (première vente d'un logement par un non-propriétaire, prix de 15 000 € au plus…), les biens reçus par donation ou succession, et les sociétés à l'IS.</p>
+  </div>
+</div>
+{% endblock %}

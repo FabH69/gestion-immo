@@ -72,6 +72,69 @@ class PretForm(forms.Form):
         return donnees
 
 
+
+class CapaciteForm(forms.Form):
+    revenus = montant("Revenus nets mensuels du foyer (€)", "Salaires, pensions… avant prélèvement à la source, hors loyers.",
+                      mini=1, maxi=10_000_000, attrs={"placeholder": "4 000"})
+    autres_credits = montant("Crédits en cours (€ / mois)", "Toutes vos mensualités actuelles : prêt immobilier, auto, conso…",
+                             requis=False, attrs={"placeholder": "0"})
+    loyers_actuels = montant("Loyers déjà perçus (€ / mois)", "Hors charges, pour les biens que vous louez déjà.",
+                             requis=False, attrs={"placeholder": "0"})
+    loyer_futur = montant("Loyer attendu du bien à acheter (€ / mois)", "Investissement locatif uniquement, hors charges.",
+                          requis=False, attrs={"placeholder": "0"})
+    taux = montant("Taux nominal annuel (%)", "Hors assurance.", mini=0, maxi=20, decimales=3, attrs={"placeholder": "3,30"})
+    duree_annees = forms.IntegerField(label="Durée (années)", min_value=5, max_value=30, initial=25,
+                                      widget=forms.NumberInput(attrs={"inputmode": "numeric"}))
+    taux_assurance = montant("Taux d'assurance annuel (%)", "Par exemple 0,30 %. Laissez vide sans assurance.", requis=False,
+                             maxi=5, decimales=3, initial="0,30", attrs={"placeholder": "0,30"})
+    apport = montant("Apport personnel (€)", "Épargne que vous mettez dans l'achat.", requis=False,
+                     maxi=100_000_000, attrs={"placeholder": "0"})
+    type_bien = forms.ChoiceField(label="Type de bien", initial=notaire.ANCIEN, widget=forms.RadioSelect, choices=[
+        (notaire.ANCIEN, "Ancien"), (notaire.NEUF, "Neuf")])
+    departement = forms.ChoiceField(label="Département du bien", initial="69",
+                                    choices=[(c, f"{c} – {n}") for c, n in notaire.DEPARTEMENTS])
+    primo_accedant = forms.BooleanField(label="Premier achat de ma résidence principale", required=False)
+    taux_endettement = montant("Taux d'endettement maximum (%)", "35 % : règle appliquée par les banques (HCSF).",
+                               requis=False, mini=1, maxi=60, initial="35", attrs={"placeholder": "35"})
+    ponderation = montant("Part des loyers retenue (%)", "La plupart des banques retiennent 70 % des loyers.",
+                          requis=False, maxi=100, initial="70", attrs={"placeholder": "70"})
+
+
+class DateISO(forms.DateInput):
+    input_type = "date"
+
+    def __init__(self, **kw):
+        super().__init__(format="%Y-%m-%d", **kw)
+
+
+class PlusValueForm(forms.Form):
+    date_acquisition = forms.DateField(label="Date d'achat", widget=DateISO())
+    prix_acquisition = montant("Prix d'achat (€)", "Prix inscrit dans l'acte, hors frais de notaire.", mini=1,
+                               maxi=100_000_000, attrs={"placeholder": "180 000"})
+    date_cession = forms.DateField(label="Date de vente", widget=DateISO())
+    prix_cession = montant("Prix de vente (€)", mini=1, maxi=100_000_000, attrs={"placeholder": "250 000"})
+    frais_cession = montant("Frais de vente à votre charge (€)", "Commission d'agence payée par le vendeur, diagnostics…",
+                            requis=False, attrs={"placeholder": "0"})
+    frais_acquisition = montant("Frais d'achat réels (€)",
+                                "Notaire et commission d'agence payée à l'achat, sur justificatifs. Vide : forfait de 7,5 %.",
+                                requis=False, attrs={"placeholder": "forfait 7,5 %"})
+    travaux = montant("Travaux réels (€)",
+                      "Agrandissement, amélioration, sur factures d'entreprise, jamais déduits des loyers. "
+                      "Vide : forfait de 15 % si vous gardez le bien plus de 5 ans.",
+                      requis=False, attrs={"placeholder": "forfait 15 %"})
+    amortissements = montant("Amortissements déduits en location meublée (€)",
+                             "LMNP : depuis le 15/02/2025, ils sont réintégrés dans la plus-value (sauf résidences "
+                             "étudiantes, seniors ou EHPAD).", requis=False, attrs={"placeholder": "0"})
+    quote_part = montant("Votre part du bien (%)", "Par exemple 50 % pour un couple ou votre part dans une SCI à l'IR.",
+                         requis=False, mini=1, maxi=100, initial="100", attrs={"placeholder": "100"})
+
+    def clean(self):
+        donnees = super().clean()
+        achat, vente = donnees.get("date_acquisition"), donnees.get("date_cession")
+        if achat and vente and vente <= achat:
+            self.add_error("date_cession", "La date de vente doit suivre la date d'achat.")
+        return donnees
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Module investisseur : formulaire à nombre de lots variable, lu à la main (lots et associés en lignes numérotées)
 # ---------------------------------------------------------------------------------------------------------------------

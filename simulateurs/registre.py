@@ -36,8 +36,11 @@ SIMULATEURS = [
                "Ancien ou neuf, avec les droits de mutation 2026 de votre département.", "🏛️", "frais_notaire"),
     Simulateur("pret-immobilier", "Mensualités d'un prêt",
                "Mensualité, assurance, coût total, TAEG et tableau d'amortissement.", "🏦", "pret"),
-    Simulateur("capacite-emprunt", "Capacité d'emprunt", "Combien pouvez-vous emprunter avec vos revenus ?", "💶"),
-    Simulateur("plus-value", "Plus-value à la revente", "Impôt et prélèvements sociaux selon la durée de détention.", "🏷️"),
+    Simulateur("capacite-emprunt", "Capacité d'emprunt",
+               "Combien la banque peut vous prêter, et pour quel prix d'achat, selon la règle des 35 %.", "💶",
+               "capacite_emprunt"),
+    Simulateur("plus-value", "Plus-value à la revente",
+               "Impôt et prélèvements sociaux selon la durée de détention, LMNP et SCI à l'IR compris.", "🏷️", "plus_value"),
 ]
 
 
