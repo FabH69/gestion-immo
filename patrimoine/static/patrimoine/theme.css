@@ -1069,3 +1069,35 @@ table.etat tr.bien td { background: var(--creme) !important; color: var(--encre)
   .bandeau-actions a { justify-content: center; text-align: center; padding: 9px 10px; font-size: 13px; }
   .bandeau-actions a.bandeau-choisir { width: auto; }
 }
+
+/* Fiche locataire, onglet Documents : chaque document rangé devient une carte compacte (le tableau à 5 colonnes
+   débordait à côté de l'encart de droite : colonne Fichier et case Supprimer coupées). */
+#documents-group .tabular { overflow: visible; }
+#documents-group table, #documents-group tbody { display: block; width: 100%; border: 0; }
+#documents-group thead { display: none; }
+#documents-group tbody tr.form-row:not(.empty-form) { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) 170px; gap: 8px 14px;
+  padding: 12px 14px; border-bottom: 1px solid var(--hairline-color); align-items: start; background: none; }
+#documents-group tbody tr.form-row td { display: block; padding: 0; border: 0; min-width: 0; background: none; }
+#documents-group tbody tr.form-row td.original { display: none; }
+#documents-group td.field-type::before, #documents-group td.field-titre::before, #documents-group td.field-date::before, #documents-group td.field-fichier::before {
+  display: block; margin-bottom: 3px; font-size: .75rem; font-weight: 600; color: var(--body-quiet-color); }
+#documents-group td.field-type::before { content: "Type"; }
+#documents-group td.field-titre::before { content: "Titre"; }
+#documents-group td.field-date::before { content: "Date"; }
+#documents-group td.field-fichier::before { content: "Fichier"; }
+#documents-group td.field-fichier { grid-column: 1 / 3; }
+#documents-group td.delete { grid-column: 3; align-self: end; display: flex !important; align-items: center; gap: 6px; font-size: .85rem; color: var(--body-quiet-color); }
+#documents-group td.delete input[type=checkbox]::after { content: none; }
+#documents-group td.delete:has(input[type=checkbox])::after { content: "Supprimer"; white-space: nowrap; }
+#documents-group select, #documents-group input.vTextField { width: 100% !important; max-width: none; box-sizing: border-box; }
+#documents-group input.vDateField { width: 100%; max-width: 130px; box-sizing: border-box; }
+#documents-group p.date, #documents-group p.file-upload { margin: 0; padding: 0; }
+#documents-group p.file-upload { overflow-wrap: anywhere; font-size: .85rem; line-height: 1.7; }
+#documents-group p.file-upload input[type=file] { max-width: 100%; }
+#documents-group .timezonewarning { display: none; }
+#documents-group tbody tr.add-row, #documents-group tbody tr.row-form-errors { display: block; }
+#documents-group tbody tr.add-row td, #documents-group tbody tr.row-form-errors td { display: block; }
+@media (max-width: 640px) {
+  #documents-group tbody tr.form-row:not(.empty-form) { grid-template-columns: minmax(0, 1fr); }
+  #documents-group td.field-fichier, #documents-group td.delete { grid-column: 1; }
+}
