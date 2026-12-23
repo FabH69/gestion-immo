@@ -90,6 +90,23 @@ def _premier_siren(*identifiants):
     return ""
 
 
+def siren_adresse(adresse):
+    """SIREN d'une adresse électronique de facturation (réforme française : « SIREN » ou « SIREN_suffixe », schéma 0225),
+    ou d'un SIREN / SIRET / n° de TVA ; '' sinon."""
+    brut = re.sub(r"[\s.\-]", "", adresse or "")
+    m = re.fullmatch(r"(\d{9})(?:_[0-9A-Za-z_+]*)?", brut)
+    return m.group(1) if m else siren_depuis(brut)
+
+
+def _siren_destinataire(*identifiants):
+    """SIREN de l'acheteur : son adresse électronique d'abord (elle sert au routage), puis ses identifiants légaux."""
+    for i in identifiants:
+        s = siren_adresse(i)
+        if s:
+            return s
+    return ""
+
+
 def _objet(designations, note):
     lignes = [d for d in designations if d]
     if lignes:
@@ -107,6 +124,7 @@ def lire_cii(racine):
         raise FactureIllisible("facture CII incomplète")
     accord = transaction.find("ApplicableHeaderTradeAgreement")
     vendeur = accord.find("SellerTradeParty") if accord is not None else None
+    acheteur = accord.find("BuyerTradeParty") if accord is not None else None
     reglement = transaction.find("ApplicableHeaderTradeSettlement")
     totaux = reglement.find("SpecifiedTradeSettlementHeaderMonetarySummation") if reglement is not None else None
     devise = _texte(reglement, "InvoiceCurrencyCode")
@@ -128,7 +146,10 @@ def lire_cii(racine):
         siren=_premier_siren(_texte(vendeur, "SpecifiedLegalOrganization/ID"), _texte(vendeur, "ID"),
                              *[t.text for t in (vendeur.findall("SpecifiedTaxRegistration/ID") if vendeur is not None else [])]),
         ht=ht, tva=tva, ttc=ttc, avoir=avoir, objet=_objet(designations, note), echeance=echeance,
-        devise=devise, designations=designations)
+        devise=devise, designations=designations,
+        siren_acheteur=_siren_destinataire(
+            _texte(acheteur, "URIUniversalCommunication/URIID"), _texte(acheteur, "SpecifiedLegalOrganization/ID"),
+            *[t.text for t in (acheteur.findall("SpecifiedTaxRegistration/ID") if acheteur is not None else [])]))
 
 
 def lire_ubl(racine):
@@ -154,19 +175,27 @@ def lire_ubl(racine):
                         + [_texte(vendeur, "EndpointID")]
                         + [i.text for i in vendeur.findall("PartyTaxScheme/CompanyID")])
     echeance = _date(_texte(racine, "DueDate") or _texte(racine, "PaymentMeans/PaymentDueDate"))
+    acheteur = racine.find("AccountingCustomerParty/Party")
+    siren_acheteur = ""
+    if acheteur is not None:
+        siren_acheteur = _siren_destinataire(_texte(acheteur, "EndpointID"), _texte(acheteur, "PartyLegalEntity/CompanyID"),
+                                             *[i.text for i in acheteur.findall("PartyIdentification/ID")],
+                                             *[i.text for i in acheteur.findall("PartyTaxScheme/CompanyID")])
     return _resultat(
         numero=_texte(racine, "ID"), date_facture=_date(_texte(racine, "IssueDate")),
         fournisseur=_texte(vendeur, "PartyLegalEntity/RegistrationName") or _texte(vendeur, "PartyName/Name"),
         siren=_premier_siren(*identifiants), ht=ht, tva=tva, ttc=ttc, avoir=avoir,
-        objet=_objet(designations, _texte(racine, "Note")), echeance=echeance, devise=devise, designations=designations)
+        objet=_objet(designations, _texte(racine, "Note")), echeance=echeance, devise=devise, designations=designations,
+        siren_acheteur=siren_acheteur)
 
 
-def _resultat(*, numero, date_facture, fournisseur, siren, ht, tva, ttc, avoir, objet, echeance, devise, designations):
+def _resultat(*, numero, date_facture, fournisseur, siren, ht, tva, ttc, avoir, objet, echeance, devise, designations,
+              siren_acheteur=""):
     if avoir:  # un avoir diminue la dépense : montants négatifs
         ht, tva, ttc = (-abs(m) if m is not None else None for m in (ht, tva, ttc))
     return {"numero": numero[:50], "date": date_facture, "fournisseur": fournisseur[:150], "siren": siren,
             "montant_ht": ht, "montant_tva": tva, "montant_ttc": ttc, "avoir": avoir, "objet": objet,
-            "echeance": echeance, "devise": devise, "designations": designations}
+            "echeance": echeance, "devise": devise, "designations": designations, "siren_acheteur": siren_acheteur}
 
 
 def lire_xml(donnees):

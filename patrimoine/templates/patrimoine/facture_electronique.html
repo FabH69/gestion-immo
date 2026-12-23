@@ -36,6 +36,7 @@
 <div class="bq-carte"><h2>3. Ce que fait l'appli</h2>
 <ul>
   <li>Relève automatique {% if sur_vps %}chaque nuit (avec les mails des rappels et la synchro des banques){% else %}une fois par jour, à la première page ouverte{% endif %}, ou à la demande avec « Relever maintenant ».{% if tache.debut %} Dernier passage le {{ tache.debut|date:"d/m/Y à H:i" }}.{% endif %}</li>
+  <li>La facture est affectée au propriétaire dont le SIREN est l'<b>adresse électronique</b> du destinataire (celle de l'annuaire), comparé au SIRET de sa fiche. Sans SIREN reconnu, elle va au propriétaire de la connexion.</li>
   <li>La facture va dans le bien du propriétaire s'il n'en a qu'un, sinon dans le bien des factures précédentes du même fournisseur. Sinon, elle attend dans <a href="{% url 'factures_recues' %}">Factures reçues</a> que vous choisissiez le bien.</li>
   <li>Jamais de doublon : une facture déjà présente (même fichier ou même numéro chez le même fournisseur) n'est pas recréée.</li>
   <li>Le fournisseur reçoit le statut « Prise en charge ».</li>

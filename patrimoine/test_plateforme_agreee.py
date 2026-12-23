@@ -12,6 +12,20 @@ from .models import Bien, ConnexionPlateforme, FactureRecue, PieceComptable, Pro
 from .test_factures_electroniques import cii, facturx, ubl
 
 
+def ubl_pour(siren_adresse, numero="EDF-0930"):
+    """UBL adressé à l'acheteur par son adresse électronique (EndpointID, schéma 0225)."""
+    acheteur = (f'<cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0225">{siren_adresse}</cbc:EndpointID>'
+                '<cac:PartyName><cbc:Name>Acheteur</cbc:Name></cac:PartyName></cac:Party></cac:AccountingCustomerParty>')
+    return ubl(numero=numero).replace(b"<cac:TaxTotal>", acheteur.encode() + b"<cac:TaxTotal>", 1)
+
+
+def cii_pour(siren_adresse, numero="F-2026-041"):
+    return cii(numero=numero).replace(
+        b"<ram:BuyerTradeParty><ram:Name>SCI X</ram:Name></ram:BuyerTradeParty>",
+        f'<ram:BuyerTradeParty><ram:Name>X</ram:Name><ram:URIUniversalCommunication><ram:URIID schemeID="0225">{siren_adresse}'
+        '</ram:URIID></ram:URIUniversalCommunication></ram:BuyerTradeParty>'.encode(), 1)
+
+
 class Reponse:
     def __init__(self, status=200, json=None, content=None):
         self.status_code, self._json = status, json
@@ -136,6 +150,34 @@ class PlateformeAgreeeTests(TestCase):
         self.connexion.save()
         with self.assertRaisesMessage(pa.ErreurPlateforme, "identifiant ou secret refusé"):
             self.relever(FauxSuperPDP({}))
+
+    def test_lecture_siren_adresse_electronique(self):
+        from . import factures_electroniques as fe
+
+        self.assertEqual(fe.lire_xml(ubl_pour("987654321_FACTURES"))[1]["siren_acheteur"], "987654321")
+        self.assertEqual(fe.lire_xml(cii_pour("987654321"))[1]["siren_acheteur"], "987654321")
+        self.assertEqual(fe.lire_xml(ubl())[1]["siren_acheteur"], "")
+        self.assertEqual(fe.siren_adresse("987 654 321"), "987654321")
+        self.assertEqual(fe.siren_adresse("FR32987654321"), "987654321")
+        self.assertEqual(fe.siren_adresse("bonjour@exemple.fr"), "")
+
+    def test_affectation_par_le_siren_du_destinataire(self):
+        sarl = Proprietaire.objects.create(nom="H-INVEST", type=Proprietaire.Type.SARL_FAMILLE, siret="98765432100019")
+        local = Bien.objects.create(proprietaire=sarl, nom="Local", adresse="3 rue", code_postal="69000", ville="Lyon",
+                                    comptabilite="societe")
+        Bien.objects.create(proprietaire=self.sci, nom="Studio", adresse="2 rue", code_postal="69000", ville="Lyon")
+        # la connexion est celle de la SCI (2 biens), mais la facture est adressée au SIREN de la SARL
+        bilan = self.relever(FauxSuperPDP({1: ubl_pour("987654321_FACTURES"), 2: cii_pour("123456789")}))
+        self.assertEqual(bilan["rangees"], 1)
+        r1, r2 = FactureRecue.objects.get(id_plateforme="1"), FactureRecue.objects.get(id_plateforme="2")
+        self.assertEqual((r1.proprietaire, r1.siren_destinataire, r1.piece.bien), (sarl, "987654321", local))
+        self.assertEqual((r2.proprietaire, r2.etat), (self.sci, FactureRecue.Etat.A_RANGER))  # SCI : 2 biens, à choisir
+
+    def test_siren_destinataire_inconnu_va_a_la_connexion(self):
+        self.relever(FauxSuperPDP({1: ubl_pour("111222333")}))
+        recue = FactureRecue.objects.get()
+        self.assertEqual((recue.proprietaire, recue.piece.bien), (self.sci, self.immeuble))
+        self.assertIn("SIREN destinataire 111222333", recue.message)
 
     def test_releve_automatique_une_ligne_par_proprietaire(self):
         with mock.patch.object(pa, "_requests", return_value=FauxSuperPDP({1: ubl()})):
