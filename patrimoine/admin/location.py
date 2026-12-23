@@ -1,5 +1,6 @@
 """Écrans des locataires, baux, garants et états des lieux."""
 from decimal import Decimal
+from urllib.parse import quote
 
 from django import forms
 from django.forms.models import BaseInlineFormSet
@@ -25,6 +26,7 @@ from ..models import (
     PhotoEDL,
     MouvementDepot,
     Locataire,
+    JournalFait,
 )
 from .. import fiches
 from .communs import LotsALouerMixin
@@ -385,11 +387,16 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         from .. import contact, mails
 
         locataire = get_object_or_404(Locataire, pk=pk)
-        retour = request.POST.get("retour") or request.GET.get("retour") or reverse("admin:patrimoine_locataire_changelist")
+        retour = request.POST.get("retour") or request.GET.get("retour") or _page_precedente(request) \
+            or reverse("admin:patrimoine_locataire_changelist")
         if not retour.startswith("/"):
             retour = reverse("admin:patrimoine_locataire_changelist")
-        motifs = contact.motifs(locataire)
-        if request.method == "POST":
+        bail = contact.bail_du_locataire(locataire, request.POST.get("bail") or request.GET.get("bail"))
+        motifs = contact.motifs(locataire, bail)
+        motif_choisi = request.POST.get("motif") or request.GET.get("motif", "")
+        if request.method == "POST" and not locataire.email:
+            messages.error(request, f"{locataire} n'a pas d'adresse mail : ajoutez-la sur sa fiche.")
+        elif request.method == "POST":
             sujet, texte = request.POST.get("sujet", "").strip(), request.POST.get("message", "").strip()
             if not (sujet and texte):
                 messages.error(request, "Le sujet et le message sont obligatoires.")
@@ -397,13 +404,21 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
                 messages.error(request, "Réglez d'abord l'envoi des mails (Paramètres › Mails).")
             elif mails.envoyer([locataire.email], sujet, texte):
                 messages.success(request, f"Mail envoyé à {locataire} ({locataire.email}).")
+                demande = {"assurance": ("Attestation d'assurance demandée", "Assurance"),
+                           "chaudiere": ("Attestation d'entretien de la chaudière demandée", "Chaudière")}.get(motif_choisi)
+                if demande and bail:
+                    # trace pour « Déjà fait » et « demandée le … » sur la ligne de l'accueil (le rappel reste jusqu'à réception)
+                    JournalFait.objects.create(titre=demande[0], detail=f"{bail.lot} – {locataire}", categorie=demande[1],
+                                               url=reverse("admin:patrimoine_bail_change", args=[bail.pk]))
                 return redirect(retour)
             else:
                 messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails.")
         contexte = {**self.admin_site.each_context(request), "title": f"Contacter {locataire}", "locataire": locataire,
                     "motifs": motifs, "opts": self.model._meta, "retour": retour,
                     "sujet": request.POST.get("sujet", ""), "message": request.POST.get("message", ""),
-                    "motif_choisi": request.POST.get("motif") or request.GET.get("motif", "")}
+                    "motif_choisi": motif_choisi, "bail": bail,
+                    "url_fiche": reverse("admin:patrimoine_locataire_change", args=[locataire.pk]) + "?next="
+                    + quote(request.path + f"?motif={motif_choisi}&bail={bail.pk if bail else ''}&retour={quote(retour)}")}
         return render(request, "admin/patrimoine/locataire/contacter.html", contexte)
 
     @admin.display(description="contact")
@@ -413,6 +428,16 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         return format_html('<span class="cellule-contact">{}{}</span>',
                            format_html('<a href="mailto:{}">{}</a>', obj.email, obj.email) if obj.email else "",
                            format_html('<small>{}</small>', obj.telephone) if obj.telephone else "")
+
+
+def _page_precedente(request):
+    """Page d'où l'on vient (accueil, page À faire…), pour y revenir après l'envoi : chemin seul, et de ce site uniquement."""
+    from urllib.parse import urlsplit
+
+    precedente = urlsplit(request.META.get("HTTP_REFERER", ""))
+    if precedente.netloc != request.get_host() or not precedente.path.startswith("/") or "/contacter/" in precedente.path:
+        return ""
+    return precedente.path + (f"?{precedente.query}" if precedente.query else "")
 
 
 def _noms_bail(b):
