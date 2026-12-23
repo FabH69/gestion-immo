@@ -34,7 +34,7 @@ def contenu(dossier_code=None, banque=True, factures=True):
         ids = {c.pk for c in par_dossier.get(choisi["code"], [])}
         comptes = [c for c in comptes if c.pk in ids]
     res = {"jumelees": [], "sures": [], "a_verifier": [], "aucune": [], "justificatifs": [], "auto": [], "comptes": [],
-           "factures": [], "nb_factures": 0, "dossier": choisi, "loyers": []}
+           "factures": [], "nb_factures": 0, "nb_recues": 0, "dossier": choisi, "loyers": []}
     if banque:
         from . import tresorerie
 
@@ -78,10 +78,16 @@ def contenu(dossier_code=None, banque=True, factures=True):
             qs = qs.filter(bien_id__in=biens_par_dossier.get(choisi["code"], set()))
         res["nb_factures"] = qs.count()
         res["factures"] = list(qs[:10])
+        from .models import FactureRecue
+
+        recues = FactureRecue.objects.filter(etat=FactureRecue.Etat.A_RANGER)
+        if choisi:
+            recues = recues.filter(connexion__proprietaire_id__in=choisi.get("proprietaires_biens", set()))
+        res["nb_recues"] = recues.count()
     res["sures_jumelees"] = [l for l in res["jumelees"] if l.prop.certitude == rapprochement.SURE and l.prop.validable]
     res["total_tous"] = nombre(banque, factures)
     res["total"] = (len(res["jumelees"]) + len(res["sures"]) + len(res["a_verifier"]) + len(res["aucune"])
-                    + len(res["justificatifs"]) + res["nb_factures"] + len(res["loyers"]))
+                    + len(res["justificatifs"]) + res["nb_factures"] + res["nb_recues"] + len(res["loyers"]))
     # pastilles des filtres : un compte partagé entre deux dossiers compte ses lignes dans les deux
     nombres = _nombres(liste, par_dossier, biens_par_dossier, banque, factures)
     res["filtres"] = [{"code": d["code"], "titre": d["titre"], "n": nombres[d["code"]],
@@ -112,4 +118,8 @@ def nombres_par_dossier(banque=True, factures=True):
 def nombre(banque=True, factures=True):
     """Pastille du menu : lignes de relevé à classer (comptes actifs) + factures déposées à classer."""
     n = LigneReleve.objects.filter(statut=LigneReleve.Statut.A_TRAITER, compte__actif=True).count() if banque else 0
-    return n + (compta.a_codifier().count() if factures else 0)
+    if factures:
+        from . import plateforme_agreee
+
+        n += compta.a_codifier().count() + plateforme_agreee.nombre_a_ranger()
+    return n

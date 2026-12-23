@@ -1,0 +1,25 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'admin:patrimoine_piececomptable_changelist' %}">Factures</a> › Reçues de la plateforme</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">Les factures électroniques reçues par Super PDP arrivent ici. Celles dont le bien est connu vont directement dans <a href="{{ url_a_classer }}">À classer</a>. Les autres attendent que vous choisissiez le bien.
+{% if droits.admin %}<a href="{{ url_reglages }}">Régler les connexions</a>.{% endif %}</p>
+<form method="post" style="margin-bottom:12px">{% csrf_token %}<button type="submit" class="button" name="action" value="relever"{% if not connexions %} disabled title="Aucune connexion active"{% endif %}>Relever maintenant</button></form>
+
+<div class="bq-carte"><h2>À ranger ({{ a_ranger|length }})</h2>
+{% if a_ranger %}<table class="bq-table"><thead><tr><th>Reçue le</th><th>Propriétaire</th><th>Fournisseur</th><th>N°</th><th>Date</th><th style="text-align:right">TTC</th><th>Bien</th><th></th></tr></thead><tbody>
+{% for r in a_ranger %}<tr><td>{{ r.recue_le|date:"d/m/Y" }}</td><td>{{ r.connexion.proprietaire.nom }}</td><td>{{ r.fournisseur|default:"–" }}</td>
+<td>{% if r.fichier %}<a href="{% url 'fichier_prive' r.fichier.name %}" target="_blank" rel="noopener">{{ r.numero|default:r.id_plateforme }}</a>{% else %}{{ r.numero|default:r.id_plateforme }}{% endif %}</td>
+<td>{{ r.date_facture|date:"d/m/Y"|default:"–" }}</td><td style="text-align:right">{% if r.montant_ttc is not None %}{{ r.montant_ttc }} €{% else %}–{% endif %}</td>
+<td colspan="2"><form method="post" style="display:flex;gap:6px;align-items:center">{% csrf_token %}<input type="hidden" name="facture" value="{{ r.pk }}">
+<select name="bien" required><option value="">choisir le bien…</option>{% for b in r.biens %}<option value="{{ b.pk }}">{{ b.nom }}</option>{% endfor %}</select>
+<button type="submit" class="button" name="action" value="ranger">Ranger</button>
+<button type="submit" class="button" name="action" value="ignorer" formnovalidate>Ignorer</button></form></td></tr>{% endfor %}
+</tbody></table>{% else %}<p>Rien à ranger.</p>{% endif %}</div>
+
+{% if autres %}<div class="bq-carte"><h2>Dernières factures reçues</h2>
+<table class="bq-table"><thead><tr><th>Reçue le</th><th>Propriétaire</th><th>Fournisseur</th><th>N°</th><th style="text-align:right">TTC</th><th>État</th></tr></thead><tbody>
+{% for r in autres %}<tr><td>{{ r.recue_le|date:"d/m/Y" }}</td><td>{{ r.connexion.proprietaire.nom }}</td><td>{{ r.fournisseur|default:"–" }}</td><td>{{ r.numero|default:r.id_plateforme }}</td>
+<td style="text-align:right">{% if r.montant_ttc is not None %}{{ r.montant_ttc }} €{% else %}–{% endif %}</td>
+<td>{% if r.piece %}<a href="{% url 'admin:patrimoine_piececomptable_change' r.piece.pk %}">{{ r.get_etat_display }}{% if r.piece.bien %} ({{ r.piece.bien.nom }}){% endif %}</a>{% else %}{{ r.get_etat_display }}{% endif %}{% if r.message %} <span class="bq-regle">{{ r.message }}</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endblock %}
