@@ -34,7 +34,7 @@ def bandeau_accueil(context, tb, bandeau):
     attention = None
     if droits.get("outils") or droits.get("relocation"):
         aujourdhui = timezone.localdate()
-        attention = sum(1 for g in a_faire_groupes(_items_a_faire(context, aujourdhui), aujourdhui) if g["retard"])
+        attention = sum(1 for g in a_faire_groupes(_items_a_faire(context, aujourdhui), aujourdhui, avec_bulles=False) if g["retard"])
     user = context.get("user")
     choix = (context.get("choix_accueil") or {}).get("chiffres") or []
     return {"tb": tb, "droits": droits, "user": user, "attention": attention, "choix": choix,
@@ -633,7 +633,7 @@ ICONES_A_FAIRE = {
 }
 
 
-def a_faire_groupes(items, aujourdhui):
+def a_faire_groupes(items, aujourdhui, avec_bulles=True):
     """Regroupe la liste « À faire » par type : nombre, retard, précision et l'action la plus utile."""
     from datetime import time
 
@@ -654,7 +654,8 @@ def a_faire_groupes(items, aujourdhui):
             precisions = (i["detail"],) if i.get("important") else (i.get("etiquette") or i["categorie"], i["detail"])
             lignes.append({"categorie": i["categorie"], "titre": i["titre"], "detail": " · ".join(x for x in precisions if x), "quand": quand,
                            "url": i["url"], "bouton": "Ouvrir", "nombre": 1, "retard": int(i["en_retard"]), "date": i["date"],
-                           "heure": i.get("heure"), "important": bool(i.get("important")), "action": i.get("action")})
+                           "heure": i.get("heure"), "important": bool(i.get("important")), "action": i.get("action"),
+                           "bulle": _bulle_seule(i) if avec_bulles else None})
             continue
         groupes.setdefault(i["categorie"], []).append(i)
     for categorie, liste in groupes.items():
@@ -683,12 +684,97 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("a_faire") + f"?type={liste[0].get('genre', '')}"
         lignes.append({"categorie": categorie, "titre": titre, "detail": detail, "url": url, "bouton": bouton, "nombre": n,
                        "retard": sum(1 for i in liste if i["en_retard"]), "date": plus_ancien, "encaisser": encaisser,
-                       "ne_pas_reviser": ne_pas_reviser, "non_disponible": non_disponible,
+                       "ne_pas_reviser": ne_pas_reviser, "non_disponible": non_disponible, "bulle": _bulle_groupe(categorie, liste, aujourdhui) if avec_bulles else None,
                        "detail_url": reverse("a_faire") + f"?type={liste[0].get('genre', '')}"})
     for l in lignes:
         l["icone"], l["teinte"] = ICONES_A_FAIRE.get(l["categorie"], ("🔔", "bleu"))
     return sorted(lignes, key=lambda l: (not l.get("important"), not l["retard"], l["date"],
                                          l.get("heure") is not None, l.get("heure") or time.min))
+
+
+# Accueil, « À faire » : bulle au survol de la ligne (« i » à toucher sur téléphone) avec le détail du regroupement
+BULLE_MAX_LIGNES = 8
+BULLE_MAX_NOTES = 600
+
+
+def _quand_bulle(d, aujourdhui):
+    if d < aujourdhui:
+        return f"en retard depuis le {d:%d/%m}"
+    return "aujourd'hui" if d == aujourdhui else f"pour le {d:%d/%m/%Y}"
+
+
+def _notes_bulle(texte):
+    texte = (texte or "").strip()
+    return texte if len(texte) <= BULLE_MAX_NOTES else texte[:BULLE_MAX_NOTES].rstrip() + "…"
+
+
+def _bulle_seule(i):
+    """Rappel affiché seul (★ ou « Mes rappels ») : la bulle montre ses notes, par exemple celles d'un état des lieux
+    (« À faire avant la prochaine entrée »). Pas de notes : pas de bulle, le titre et la date sont déjà sur la ligne."""
+    notes = _notes_bulle(i.get("notes"))
+    return {"entete": i["titre"], "notes": notes, "blocs": [], "plus": 0} if notes else None
+
+
+def _bulle_groupe(categorie, liste, aujourdhui):
+    """Détail d'une ligne regroupée : chaque élément avec son bien et sa date ; pour les entrées et sorties, toutes les
+    tâches encore à faire de chaque changement de locataire (même sans date ou au-delà de 30 jours)."""
+    from decimal import Decimal
+
+    entete = ""
+    blocs = []
+    if categorie == "Entrée et sortie":
+        from patrimoine.models import Tache
+
+        ids = [i["changement"] for i in liste if i.get("changement")]
+        en_attente = {}
+        for t in (Tache.objects.filter(changement_id__in=ids, faite=False).select_related("changement__lot__bien")
+                  .order_by("changement_id", "-phase", "ordre", "pk")):
+            en_attente.setdefault(t.changement_id, []).append(t)
+        for taches in en_attente.values():  # les plus urgentes d'abord, celles sans date à la fin
+            taches.sort(key=lambda t: (t.echeance is None, t.echeance or aujourdhui))
+        for i in liste:  # dossiers de bail reçus (sans changement de locataire)
+            if not i.get("changement"):
+                blocs.append({"titre": "", "lignes": [{"texte": i["titre"], "sous": i["detail"], "retard": False}]})
+        for cid in dict.fromkeys(ids):
+            taches = en_attente.get(cid, [])
+            if not taches:
+                continue
+            lignes = [{"texte": t.libelle,
+                       "sous": " · ".join(x for x in ("Sortie" if t.phase == Tache.Phase.DEPART else "Entrée",
+                                                       _quand_bulle(t.echeance, aujourdhui) if t.echeance else "sans date",
+                                                       t.commentaire) if x),
+                       "retard": bool(t.echeance and t.echeance < aujourdhui)} for t in taches]
+            blocs.append({"titre": f"{taches[0].changement.lot} : {len(taches)} tâche{'s' if len(taches) > 1 else ''} en attente",
+                          "lignes": lignes})
+    else:
+        lignes = []
+        for i in sorted(liste, key=lambda i: i["date"]):
+            quand = _quand_bulle(i["date"], aujourdhui)
+            if categorie in ("Révision", "Assurance", "Chaudière"):
+                # le titre est le même pour tous (« Réviser le loyer ») : on montre le bien et la date
+                texte, sous = i["detail"], quand
+            elif categorie == "Loyer":
+                texte, sous = i["titre"], f"{i['detail']} · exigible le {i['date']:%d/%m/%Y}"
+            else:
+                texte, sous = i["titre"], " · ".join(x for x in (i["detail"], quand) if x)
+            lignes.append({"texte": texte, "sous": sous, "retard": i["en_retard"]})
+        if categorie == "Loyer" and len(liste) > 1:
+            total = sum((i.get("montant") or Decimal(0) for i in liste), Decimal(0))
+            if total:
+                entete = f"Total restant dû : {total:,.2f} €".replace(",", " ").replace(".", ",")
+        blocs.append({"titre": "", "lignes": lignes})
+    # au plus BULLE_MAX_LIGNES lignes en tout, le reste sur la page À faire
+    montrees, plus = 0, 0
+    for b in blocs:
+        reste = max(0, BULLE_MAX_LIGNES - montrees)
+        plus += max(0, len(b["lignes"]) - reste)
+        b["lignes"] = b["lignes"][:reste]
+        montrees += len(b["lignes"])
+    blocs = [b for b in blocs if b["lignes"]]
+    if not blocs:
+        return None
+    notes = _notes_bulle(liste[0].get("notes")) if len(liste) == 1 and categorie != "Entrée et sortie" else ""
+    return {"entete": entete, "blocs": blocs, "plus": plus, "notes": notes}
 
 
 @register.simple_tag

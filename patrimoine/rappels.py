@@ -129,12 +129,15 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     items = []
 
     def ajouter(date, titre, detail, categorie, url, action=None, stop=None, important=False, limite_propre=None, genre="rappels",
-                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None, etiquette=None, non_disponible=None):
+                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None, etiquette=None, notes="", changement=None, montant=None,
+                non_disponible=None):
         if date <= (limite_propre or limite):
             items.append({
                 "date": date, "heure": heure, "heure_texte": heure_courte(heure), "agenda": agenda, "titre": titre, "detail": detail, "categorie": categorie, "etiquette": etiquette or categorie, "genre": genre,
                 "url": url, "action": action, "stop": stop, "en_retard": date < aujourdhui, "important": important, "encaisser": encaisser,
                 "ne_pas_reviser": ne_pas_reviser, "non_disponible": non_disponible,
+                # accueil : bulle au survol (notes du rappel, tâches en attente du changement de locataire)
+                "notes": notes, "changement": changement, "montant": montant,
             })
 
     from .models import ReglagesEnvois
@@ -209,7 +212,7 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                  else f"Loyer de {e.periode:%m/%Y} non réglé")
         ajouter(e.date_exigibilite, f"{titre} : {e.reste_du:.2f} €".replace(".", ","),
                 lieu_court(e.bail), "Loyer",
-                reverse("admin:patrimoine_echeance_change", args=[e.pk]), genre="loyers", encaisser=url_encaisser(e))
+                reverse("admin:patrimoine_echeance_change", args=[e.pk]), genre="loyers", encaisser=url_encaisser(e), montant=e.reste_du)
 
     for rappel in Rappel.objects.filter(fait=False, actif=True).select_related("bien"):
         # affiché dès qu'il entre dans la période (30 jours sur l'accueil) ; « me prévenir par mail N jours avant »
@@ -220,7 +223,7 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
         ajouter(rappel.date, rappel.titre, detail, rappel.get_categorie_display(),
                 reverse("admin:patrimoine_rappel_change", args=[rappel.pk]),
                 action=reverse("rappel_fait", args=["rappel", rappel.pk]), important=rappel.important, limite_propre=propre,
-                heure=rappel.heure, agenda=reverse("rappel_agenda", args=[rappel.pk]))
+                heure=rappel.heure, agenda=reverse("rappel_agenda", args=[rappel.pk]), notes=rappel.notes)
 
     # synchro des relevés (Enable Banking) : l'accord donné à la banque dure 180 jours au plus, à renouveler avant la fin
     from .models import SynchroBancaire
@@ -259,7 +262,8 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
             sens = "Sortie" if t.phase == Tache.Phase.DEPART else "Entrée"
             ajouter(t.echeance, t.libelle, f"{t.changement.lot} · {sens.lower()}", "Entrée et sortie",
                     reverse("admin:patrimoine_changementlocataire_change", args=[t.changement_id]),
-                    action=reverse("tache_faite", args=[t.pk]), genre="entrees", etiquette=sens)
+                    action=reverse("tache_faite", args=[t.pk]), genre="entrees", etiquette=sens,
+                    notes=t.commentaire, changement=t.changement_id)
 
     # même jour : d'abord ce qui n'a pas d'heure (toute la journée), puis les rendez-vous dans l'ordre des heures
     return sorted(items, key=lambda i: (not i["important"], i["date"], i["heure"] is not None, i["heure"] or time.min))
