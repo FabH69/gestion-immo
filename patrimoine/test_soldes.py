@@ -14,6 +14,12 @@ D = Decimal
 
 
 class SoldeBase(Base):
+    def page_dossier(self, annee=2025):
+        from . import dossiers
+
+        code = next(d["code"] for d in dossiers.tous() if d["proprietaire"] == self.proprio)
+        return f"/comptabilite/dossier/{code}/?annee={annee}"
+
     def releve(self, debut, fin, solde_debut, solde_fin, nom="releve.ofx", compte=None):
         return ImportReleve.objects.create(compte=compte or self.compte, fichier=nom, format="OFX", date_debut=debut, date_fin=fin,
                                            solde_debut=D(solde_debut), solde_fin=D(solde_fin))
@@ -69,7 +75,7 @@ class ControleTests(SoldeBase):
 
     def test_accueil_compta_parametres_montre_le_solde(self):
         self.annee_2025()
-        r = self.client.get("/comptabilite/?annee=2025")
+        r = self.client.get(self.page_dossier())
         self.assertContains(r, "Solde vérifié")
         self.assertContains(r, f"/comptabilite/compte/{self.compte.pk}/2025/")
         self.assertContains(r, "Contrôler et verrouiller")
@@ -85,7 +91,7 @@ class VerrouTests(SoldeBase):
         r = self.verrouiller()
         self.assertContains(r, "Saisie 2025 du compte Compte SCI verrouillée")
         self.assertTrue(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
-        self.assertContains(self.client.get("/comptabilite/?annee=2025"), "🔒 2025 verrouillée")
+        self.assertContains(self.client.get(self.page_dossier()), "🔒 2025 verrouillée")
         r = self.client.post(f"/comptabilite/compte/{self.compte.pk}/2025/", {"action": "deverrouiller"}, follow=True)
         self.assertContains(r, "déverrouillée")
         self.assertFalse(ExerciceBancaire.est_verrouillee(self.compte.pk, 2025))
@@ -210,12 +216,15 @@ class BilanOuvertureTests(SoldeBase):
                                                ("16400000", "Emprunt", "0", "120000"), ("40100000", "Fournisseurs", "1270.50", "1270.50")):
                 SoldeFEC.objects.create(import_fec=imp, compte=compte, libelle=lib, debit=D(debit), credit=D(credit))
             r = self.client.post(self.url, {"annee": "2026", "action": "fec", "import_fec": imp.pk}, follow=True)
-        self.assertContains(r, "3 solde(s) de bilan repris du FEC")
+        self.assertContains(r, "4 solde(s) de bilan repris du FEC")
         lignes = {l.rubrique: l for l in LigneBilanOuverture.objects.all()}
         self.assertEqual(lignes["tresorerie"].montant, D("100"))
         self.assertEqual(lignes["tresorerie"].compte_bancaire, self.cpt)  # seul compte du dossier
         self.assertEqual((lignes["associes"].montant, lignes["emprunts"].montant), (D("58000"), D("120000")))
         self.assertEqual(soldes.controle(self.cpt, 2026).initial, D("100"))
+        # résultat 2025 du FEC (1 600 de loyers − 6 770,50 de charges) ajouté aux capitaux propres
+        self.assertEqual(lignes["capitaux"].montant, D("-5170.50"))
+        self.assertEqual(lignes["capitaux"].libelle, "Résultat de l'exercice 2025 (perte, selon le FEC)")
         self.assertEqual(bo.rubrique_du_compte("44566", D("10")), "autre_actif")
         self.assertEqual(bo.rubrique_du_compte("21310000", D("10")), None)
 

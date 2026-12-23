@@ -2,6 +2,7 @@
 données montrées dans certains blocs. Les réglages sont gardés dans PreferencesAccueil ; ce qui manque (nouveau bloc,
 réglage jamais fait) prend la valeur d'origine, ce qui est inconnu est ignoré."""
 
+from patrimoine import mode_simple
 from patrimoine.rappels import GENRES
 
 LARGEUR, GAUCHE, DROITE = "largeur", "gauche", "droite"
@@ -17,6 +18,7 @@ CHIFFRES = [
 # Actions rapides : (code, libellé, droit — « module » ou « module:modification » —, lien, proposée d'origine)
 CATALOGUE_ACTIONS = [
     ("encaisser", "Encaisser un loyer", "loyers:modification", "admin:patrimoine_echeance_virement", True),
+    ("releve", "Accéder aux relevés", "loyers", "releve_banque", True),
     ("quittance", "Créer une quittance", "loyers", "envoyer_quittance", True),
     ("relancer", "Relancer un impayé", "loyers", "relances_impayes", True),
     ("annonce", "Créer une annonce", "relocation:modification", "admin:patrimoine_annonce_add", True),
@@ -38,7 +40,7 @@ LIENS_ACTIONS = {code: lien for code, _, _, lien, _ in CATALOGUE_ACTIONS}
 ACTIONS_D_ORIGINE = [code for code, *_, origine in CATALOGUE_ACTIONS if origine]
 LIBELLE_MAX = 40
 COMPTA = [
-    ("factures", "Factures à saisir, par dossier", None),
+    ("factures", "Factures à classer, par dossier", None),
     ("hors_dossier", "Factures sur un bien hors dossier", None),
     ("attestations", "Attestations d'emprunt manquantes", None),
     ("justificatifs", "Sorties du relevé sans justificatif", None),
@@ -46,15 +48,21 @@ COMPTA = [
 ]
 # données ajoutées après la personnalisation de l'accueil : montrées à ceux qui ont déjà enregistré leurs choix
 # (elles n'étaient pas dans la liste qu'ils ont vue), jusqu'à ce qu'ils les décochent
-AJOUTEES = {"compta": {"justificatifs", "soldes"}}
+AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges", "envois"}, "actions": {"releve"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
+TRESORERIE = [
+    ("lignes", "Nouvelles lignes du relevé à classer", None),
+    ("soldes", "Solde à date de chaque compte", None),
+]
 
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
 BLOCS = [
     ("chiffres", "Chiffres clés", LARGEUR, CHIFFRES),
-    ("compta", "Comptabilité à faire", GAUCHE, COMPTA),
+    ("actions", "Actions rapides", LARGEUR, ACTIONS),
     ("a_faire", "À faire", GAUCHE, A_FAIRE),
-    ("actions", "Actions rapides", DROITE, ACTIONS),
+    ("compta", "Comptabilité à faire", GAUCHE, COMPTA),
+    ("tresorerie", "Trésorerie", DROITE, TRESORERIE),
+    ("semaine", "Cette semaine", DROITE, None),
     ("notes", "Notes rapides", DROITE, None),
 ]
 _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS}
@@ -63,19 +71,26 @@ _BLOCS = {code: (titre, place, donnees) for code, titre, place, donnees in BLOCS
 def _visible_pour(code, droits):
     """Le bloc a-t-il quelque chose à montrer avec ces droits ?"""
     d = droits or {}
+    if d.get("mode_simple") and code in mode_simple.BLOCS_EXPERTS:
+        return False
     if code == "chiffres":
         return bool(d.get("loyers") or d.get("finances"))
     if code == "compta":
         return bool(d.get("compta"))
-    if code == "a_faire":
+    if code in ("a_faire", "semaine"):
         return bool(d.get("outils") or d.get("relocation"))
+    if code == "tresorerie":
+        return bool(d.get("loyers"))
     if code == "actions":
         return any(_donnee_permise(droit, c, droits) for c, _, droit in ACTIONS)
     return True
 
 
 def _donnee_permise(droit, code_donnee, droits):
-    """Droit « module » : il suffit de le voir ; « module:modification » : il faut pouvoir le modifier."""
+    """Droit « module » : il suffit de le voir ; « module:modification » : il faut pouvoir le modifier.
+    En mode simplifié, les données expertes ne sont ni montrées ni proposées."""
+    if (droits or {}).get("mode_simple") and code_donnee in mode_simple.DONNEES_EXPERTES:
+        return False
     if droit is None:
         return True
     module, _, niveau = droit.partition(":")
@@ -139,7 +154,11 @@ def reglages(user):
 def enregistrer(user, valeurs):
     from patrimoine.models import PreferencesAccueil
 
-    PreferencesAccueil.objects.update_or_create(utilisateur=user, defaults={"reglages": normaliser(valeurs)})
+    nouveaux = normaliser(valeurs)
+    ancien = PreferencesAccueil.objects.filter(utilisateur=user).first()
+    if ancien and isinstance((ancien.reglages or {}).get("guide"), dict):
+        nouveaux["guide"] = ancien.reglages["guide"]  # avancement du guide de première connexion (patrimoine/premiers_pas.py)
+    PreferencesAccueil.objects.update_or_create(utilisateur=user, defaults={"reglages": nouveaux})
 
 
 def depuis_formulaire(post, reglages_actuels):
@@ -185,15 +204,24 @@ def pour_l_ecran(user, droits):
     return lignes
 
 
+# blocs montrés dans le bandeau du haut de l'accueil (anneau des loyers, chiffres clés, boutons des actions rapides)
+DANS_LE_BANDEAU = ("chiffres", "actions")
+
+
 def disposition(user, droits):
     """Accueil : les sections à afficher dans l'ordre. Une section est soit un bloc en pleine largeur
-    {"largeur": code}, soit une grille {"gauche": [codes], "droite": [codes]} faite des blocs consécutifs en colonne."""
-    sections, donnees, libelles = [], {}, {}
+    {"largeur": code}, soit une grille {"gauche": [codes], "droite": [codes]} faite des blocs consécutifs en colonne.
+    Les chiffres clés et les actions rapides ne sont pas dans les sections : ils vont dans le bandeau du haut."""
+    sections, donnees, libelles, bandeau = [], {}, {}, set()
     for b in reglages(user)["blocs"]:
         if not b["visible"] or not _visible_pour(b["code"], droits):
             continue
-        donnees[b["code"]] = list(b["donnees"] or [])
+        donnees[b["code"]] = [c for c in b["donnees"] or []
+                              if not ((droits or {}).get("mode_simple") and c in mode_simple.DONNEES_EXPERTES)]
         libelles[b["code"]] = b.get("libelles") or {}
+        if b["code"] in DANS_LE_BANDEAU:  # chiffres clés et actions rapides : dans le bandeau du haut, où qu'ils soient rangés
+            bandeau.add(b["code"])
+            continue
         if b["place"] == LARGEUR:
             sections.append({"largeur": b["code"]})
             continue
@@ -203,7 +231,7 @@ def disposition(user, droits):
     for s in sections:
         if "largeur" not in s and not (s[GAUCHE] and s[DROITE]):
             s["seule"] = s[GAUCHE] + s[DROITE]  # une seule colonne remplie : elle prend toute la largeur
-    return {"sections": sections, "donnees": donnees, "libelles": libelles}
+    return {"sections": sections, "donnees": donnees, "libelles": libelles, "bandeau": bandeau}
 
 
 def actions_rapides(codes, libelles, droits):

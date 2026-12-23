@@ -41,10 +41,12 @@ details.dr-details > summary { cursor: pointer; font-weight: 600; margin-top: 10
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
 <p class="aide-compta">Les cases à recopier sur impots.gouv.fr (déclaration 2042 et annexe 2042-C-PRO), calculées à partir de la 2044 du nom propre, des 2072 de vos SCI (votre part) et du bilan LMNP. Chaque montant indique la ligne d'où il vient. Vérifiez les annexes avant de valider votre déclaration : les montants suivent votre saisie.</p>
 {% for a in alertes %}<div class="dr-alerte" role="alert">{{ a }}</div>{% endfor %}
+{% if provisoires %}<div class="a-faire-d" role="status"><b>Montants provisoires</b> {% for x in provisoires %}<a href="{% url 'dossier_cloture' x.code %}?annee={{ annee }}">{{ x.titre }} ({{ x.cerfa }}) pas encore clôturé</a>{% endfor %}</div>{% endif %}
 
 <div class="dr-cases">
   <section class="bloc-d" aria-label="Cases de la 2042">
     <h2>Déclaration 2042 · revenus fonciers <span class="sous">(rubrique 4)</span></h2>
+    {% include "patrimoine/_sources_2042.html" with liste=sources.foncier %}
     {% if cases_foncier %}
     <table class="liste-d"><tbody>
       {% for c in cases_foncier %}<tr><td><span class="dr-case">{{ c.code }}</span></td><td>{{ c.libelle }}<div class="petit-d">{{ c.origine }} · <a href="{% url 'declaration_revenus_detail' %}?annee={{ annee }}#{{ c.ancre }}">détail</a></div></td>
@@ -55,6 +57,7 @@ details.dr-details > summary { cursor: pointer; font-weight: 600; margin-top: 10
   </section>
   <section class="bloc-d" aria-label="Cases de la 2042-C-PRO">
     <h2>Annexe 2042-C-PRO · location meublée <span class="sous">(locations meublées non professionnelles)</span></h2>
+    {% include "patrimoine/_sources_2042.html" with liste=sources.lmnp %}
     {% if cases_lmnp %}
     <table class="liste-d"><tbody>
       {% for c in cases_lmnp %}<tr><td><span class="dr-case">{{ c.code }}</span></td><td>{{ c.libelle }}<div class="petit-d">{{ c.origine }} · <a href="{% url 'declaration_revenus_detail' %}?annee={{ annee }}#{{ c.ancre }}">détail</a></div></td>

@@ -254,18 +254,40 @@ class RepriseFECTests(TestCase):
         edf = next(p for p in s["pieces"] if p["compte"] == "60610000")
         self.assertEqual(edf["bien"], self.bien)  # pas de nom de bien : bien choisi par défaut
 
-    def test_sci_ir_codee_en_lignes_2072_sans_immobilisations(self):
+    def test_pas_de_reprise_fec_pour_une_sci_ir(self):
         sci_ir = Proprietaire.objects.create(nom="SCI Alfab", type=Proprietaire.Type.SCI_IR)
         b = Bien.objects.create(proprietaire=sci_ir, nom="Vaugneray", adresse="1 rue", code_postal="69670", ville="Vaugneray")
         Lot.objects.create(bien=b, designation="Maison", type="maison")
         r = self.client.post(f"/comptabilite/dossier/2072-{sci_ir.pk}/reprise-fec/", {"fichier": SimpleUploadedFile(NOM, FEC)})
-        imp = ImportFEC.objects.get(dossier=f"2072-{sci_ir.pk}")
-        self.assertEqual(r.status_code, 302)
-        self.assertEqual(imp.correspondances["61600000"]["cible"], "ligne:8")
-        self.assertEqual(imp.correspondances["63512000"]["cible"], "ligne:12")
-        self.assertEqual(imp.reglages_immos, {})
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(ImportFEC.objects.exists())
+        self.assertNotContains(self.client.get(f"/comptabilite/dossier/2072-{sci_ir.pk}/"), "Reprise FEC")
+        self.assertContains(self.client.get(f"/comptabilite/dossier/{self.code}/"), "Reprise FEC")  # LMNP / société : gardée
 
     def test_abandonner_un_import_en_preparation(self):
         _, imp = self._deposer()
         self.client.post(f"{self.url}{imp.pk}/annuler/")
         self.assertFalse(ImportFEC.objects.exists())
+
+    def test_import_en_preparation_dit_quoi_faire(self):
+        _, imp = self._deposer()
+        r = self.client.get(self.url)
+        self.assertContains(r, "Continuer la reprise")
+        self.assertContains(r, f"{self.url}{imp.pk}/#enregistrer")
+        self.assertContains(r, "Abandonner")
+        r = self.client.get(f"{self.url}{imp.pk}/")
+        self.assertContains(r, "Import en préparation : rien n'est encore repris")
+        self.assertContains(r, 'id="enregistrer"')
+        self.client.post(f"{self.url}{imp.pk}/", self._formulaire(imp, action="enregistrer"))
+        imp.refresh_from_db()
+        self.assertNotContains(self.client.get(self.url), "Continuer la reprise")
+        self.assertNotContains(self.client.get(f"{self.url}{imp.pk}/"), "Import en préparation")
+
+    def test_simulation_en_echec_affiche_la_raison(self):
+        _, imp = self._deposer()
+        imp.fichier.delete(save=False)
+        with self.assertLogs("patrimoine.views.reprise_fec", "ERROR"):
+            r = self.client.get(f"{self.url}{imp.pk}/", follow=True)
+        self.assertRedirects(r, self.url)
+        self.assertContains(r, "La simulation de « 123456789FEC20251231.txt » a échoué")
+        self.assertContains(r, "Abandonner")

@@ -1,0 +1,36 @@
+{% extends "blog/_page_legale.html" %}
+{% block titre %}Mentions légales | Kozilou{% endblock %}
+{% block description %}Mentions légales du site kozilou.fr : éditeur, directeur de la publication, hébergeur.{% endblock %}
+{% block page %}
+  <span class="lab ambre">Informations légales</span>
+  <h1>Mentions légales</h1>
+  <p class="maj">Mises à jour le {{ maj|date:"j F Y" }}</p>
+
+  <h2>Éditeur du site</h2>
+  <dl>
+    <dt>Éditeur</dt><dd>{% if editeur.nom %}{{ editeur.nom }}{% else %}<span class="a-completer">à compléter</span>{% endif %}</dd>
+    {% if editeur.statut %}<dt>Forme</dt><dd>{{ editeur.statut }}</dd>{% endif %}
+    <dt>Immatriculation</dt><dd>{% if editeur.immatriculation %}{{ editeur.immatriculation }}{% else %}<span class="a-completer">à compléter</span>{% endif %}</dd>
+    <dt>Adresse</dt><dd>{% if editeur.adresse %}{{ editeur.adresse }}{% else %}<span class="a-completer">à compléter</span>{% endif %}</dd>
+    {% if editeur.telephone %}<dt>Téléphone</dt><dd>{{ editeur.telephone }}</dd>{% endif %}
+    <dt>E-mail</dt><dd><a href="mailto:{{ editeur.email }}">{{ editeur.email }}</a></dd>
+    <dt>Directeur de la publication</dt><dd>{% if editeur.directeur_publication %}{{ editeur.directeur_publication }}{% elif editeur.nom %}{{ editeur.nom }}{% else %}<span class="a-completer">à compléter</span>{% endif %}</dd>
+  </dl>
+
+  <h2>Hébergeur</h2>
+  <dl>
+    <dt>Hébergeur</dt><dd>{{ hebergeur.nom }}</dd>
+    <dt>Adresse</dt><dd>{{ hebergeur.adresse }}</dd>
+    {% if hebergeur.telephone %}<dt>Téléphone</dt><dd>{{ hebergeur.telephone }}</dd>{% endif %}
+    {% if hebergeur.site %}<dt>Site</dt><dd><a href="{{ hebergeur.site }}" rel="noopener">{{ hebergeur.site }}</a></dd>{% endif %}
+  </dl>
+
+  <h2>Propriété intellectuelle</h2>
+  <p>Les textes, guides, simulateurs, illustrations et le logo de Kozilou sont protégés par le droit d'auteur. Vous pouvez citer un court extrait d'un article en indiquant sa source et un lien vers la page. Le petit guide de l'investisseur débutant peut être partagé librement, à condition de ne pas le modifier. Toute autre reproduction demande notre accord écrit.</p>
+
+  <h2>Contenu des pages</h2>
+  <p>Les articles, guides et simulateurs de Kozilou sont des informations générales, mises à jour à la date indiquée sur chaque page. Ils ne constituent pas un conseil juridique, fiscal ou en investissement personnalisé et ne remplacent pas l'avis d'un professionnel. Malgré le soin apporté, une erreur ou un changement de réglementation reste possible : signalez-le-nous à <a href="mailto:{{ editeur.email }}">{{ editeur.email }}</a>.</p>
+
+  <h2>Données personnelles et cookies</h2>
+  <p>La façon dont nous utilisons vos données et les cookies du site est décrite dans notre <a href="{% url 'confidentialite' %}">politique de confidentialité</a>.</p>
+{% endblock %}

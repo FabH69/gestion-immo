@@ -18,6 +18,7 @@ from decimal import Decimal
 
 from django.db.models import Max, Q, Sum
 
+from .memo_page import par_page
 from .models import _ajouter_mois
 
 ZERO = Decimal("0.00")
@@ -48,6 +49,7 @@ class Prevision:
     retards: int = 0  # loyers déjà en retard, pas comptés
     retards_montant: Decimal = ZERO
     biens: list = field(default_factory=list)  # biens dont les loyers et les charges passent par ce compte
+    passees: list = field(default_factory=list)  # opérations prévues retrouvées sur le relevé : [{"operation", "date", "ligne"}]
 
     @property
     def solde_final(self):
@@ -161,7 +163,7 @@ def _loyers(compte, biens, du, au, prevision):
     existants = set(Echeance.objects.filter(bail__lot__bien__in=biens, nature=Echeance.Nature.LOYER, periode__gte=du.replace(day=1))
                .values_list("bail_id", "periode"))
     baux = (Bail.objects.filter(actif=True, lot__bien__in=biens).exclude(date_fin__lte=du)
-            .select_related("lot__bien").prefetch_related("locataires"))
+            .select_related("lot__bien").prefetch_related("locataires", "revisions"))
     for bail in baux:
         periode = du.replace(day=1)
         while periode <= au:
@@ -211,7 +213,8 @@ def _depenses(biens, du, au):
             if jour > du and jour not in payees:
                 res.append((jour, f"{d.libelle or d.fournisseur} · {d.bien}", d.fournisseur, "depense", -d.montant))
                 vues.add((d.pk, jour))
-    factures = (PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__gt=0, lignes_releve__isnull=True)
+    factures = (PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__gt=0, lignes_releve__isnull=True,
+                                              payee_par_associe="")  # note de frais : déjà payée par l'associé
                 .filter(Q(date_paiement__gt=du, date_paiement__lte=au) | Q(date_paiement__isnull=True, date__gt=du, date__lte=au))
                 .select_related("bien").distinct())
     for p in factures:
@@ -220,6 +223,17 @@ def _depenses(biens, du, au):
         jour = p.date_paiement or p.date
         res.append((jour, f"Facture {p.fournisseur or p.libelle} · {p.bien}", p.libelle if p.fournisseur else "", "facture", -p.montant))
     return res
+
+
+def _premier_negatif(compte, aujourdhui, jours, depart):
+    """Premier jour où le solde prévu passe sous zéro (l'accueil le demande deux fois : alertes et bloc Trésorerie)."""
+    return _premier_negatif_memo(compte, aujourdhui, jours, depart.date, depart.solde, depart.origine, depart.derniere_ligne,
+                                 depart=depart)
+
+
+@par_page(hors_cle=("depart",))
+def _premier_negatif_memo(compte, aujourdhui, jours, *cle_depart, depart):
+    return prevision(compte, aujourdhui, jours, depart).premier_negatif
 
 
 def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
@@ -233,9 +247,7 @@ def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
     biens = list(compte.biens_geres())
     p.biens = biens
     elements = _loyers(compte, biens, du, jusqua, p) + _prets(compte, biens, du, jusqua) + _depenses(biens, du, jusqua)
-    for op in compte.operations_prevues.all():
-        for jour in op.dates(du, jusqua):
-            elements.append((jour, op.libelle, op.notes, "prevue", op.montant_signe))
+    elements += _operations_prevues(compte, du, jusqua, p)
     # même jour : les entrées d'abord (un loyer et une échéance le 5 : le solde du soir est le même)
     elements.sort(key=lambda x: (x[0], x[4] < 0, x[1]))
     solde = depart.solde
@@ -245,6 +257,37 @@ def prevision(compte, aujourdhui, horizon_jours=HORIZON_JOURS, depart=None):
         p.mouvements.append({"date": jour, "libelle": libelle, "detail": detail, "nature": nature, "montant": montant,
                              "solde": solde, "en_retard": jour < aujourdhui})
     return p
+
+
+TOLERANCE_JOURS = 10  # une opération prévue est retrouvée sur le relevé jusqu'à 10 jours avant ou après sa date
+
+
+def _meme_montant(ligne, attendu):
+    return (ligne > 0) == (attendu > 0) and abs(ligne - attendu) <= max(Decimal("1"), abs(attendu) * Decimal("0.02"))
+
+
+def _operations_prevues(compte, du, jusqua, p):
+    """Passages des opérations prévues. Une ligne du relevé de même sens et de même montant (à 2 % près), à 10 jours
+    près, coche le passage tout seul : il sort de la prévision (même arrivé en avance) et va dans p.passees. Un passage
+    des 10 derniers jours pas encore vu reste attendu ; plus ancien et jamais vu, il est oublié comme avant."""
+    ops = list(compte.operations_prevues.all())
+    if not ops:
+        return []
+    debut = du - timedelta(days=TOLERANCE_JOURS)
+    lignes = list(compte.lignes.filter(date__gte=debut - timedelta(days=TOLERANCE_JOURS), date__lte=jusqua + timedelta(days=TOLERANCE_JOURS))
+                  .order_by("date", "pk"))
+    utilisees, res = set(), []
+    for op in ops:
+        for jour in op.dates(debut, jusqua):
+            ligne = min((l for l in lignes if l.pk not in utilisees and abs((l.date - jour).days) <= TOLERANCE_JOURS
+                         and _meme_montant(l.montant, op.montant_signe)), key=lambda l: abs((l.date - jour).days), default=None)
+            if ligne:
+                utilisees.add(ligne.pk)
+                p.passees.append({"operation": op, "date": jour, "ligne": ligne})
+            elif jour > debut:
+                res.append((jour, op.libelle, op.notes, "prevue", op.montant_signe))
+    p.passees.sort(key=lambda x: x["ligne"].date, reverse=True)
+    return res
 
 
 def comptes_suivis():
@@ -264,7 +307,43 @@ def alertes(aujourdhui, jours=ALERTE_JOURS):
         if depart.negatif:
             res.append({"compte": compte, "genre": "negatif", "date": depart.date, "solde": depart.solde})
             continue
-        neg = prevision(compte, aujourdhui, jours, depart).premier_negatif
+        neg = _premier_negatif(compte, aujourdhui, jours, depart)
         if neg:
             res.append({"compte": compte, "genre": "prevu", "date": neg["date"], "solde": neg["solde"]})
     return res
+
+
+def pour_accueil(aujourdhui, jours=ALERTE_JOURS):
+    """Accueil, bloc « Trésorerie » : par titulaire, chaque compte suivi avec son solde à date, d'où il vient (synchro,
+    relevé, saisie), ses nouvelles lignes de relevé à saisir et l'alerte si le solde prévu passe sous zéro.
+    {"titulaires": [{"nom", "comptes": [...], "total"}], "a_saisir": int, "premier_a_saisir": compte|None, "total"}"""
+    from django.db.models import Count, Q
+
+    comptes = (comptes_suivis().select_related("synchro")
+               .annotate(a_saisir=Count("lignes", filter=Q(lignes__statut="a_traiter")))
+               .order_by("proprietaire__nom", "placement", "nom"))
+    titulaires, a_saisir, premier, total = {}, 0, None, ZERO
+    for c in comptes:
+        depart = solde_actuel(c)
+        synchro = getattr(c, "synchro", None)  # pas de synchro : l'accès lève une AttributeError, getattr rend None
+        ligne = {"compte": c, "solde": depart.solde if depart else None, "date": depart.date if depart else None,
+                 "negatif": bool(depart and depart.negatif), "a_saisir": c.a_saisir, "prevu": None,
+                 "synchro": synchro.derniere_synchro if synchro else None, "retard": False}
+        if depart and not depart.negatif:
+            neg = _premier_negatif(c, aujourdhui, jours, depart)
+            if neg:
+                ligne["prevu"] = neg
+        if depart and depart.date and (aujourdhui - depart.date).days > 7 and not c.placement:
+            ligne["retard"] = True  # rien de nouveau depuis plus d'une semaine : relevé à importer ou synchro à refaire
+        t = titulaires.setdefault(c.proprietaire_id, {"nom": str(c.proprietaire), "comptes": [], "total": ZERO, "complet": True})
+        t["comptes"].append(ligne)
+        if depart:
+            t["total"] += depart.solde
+            total += depart.solde
+        else:
+            t["complet"] = False
+        a_saisir += c.a_saisir
+        if c.a_saisir and premier is None:
+            premier = c
+    return {"titulaires": list(titulaires.values()), "a_saisir": a_saisir, "premier_a_saisir": premier, "total": total,
+            "aujourdhui": aujourdhui}

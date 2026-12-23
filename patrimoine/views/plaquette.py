@@ -56,9 +56,17 @@ def plaquette(request, code):
     if request.method == "POST":
         action = request.POST.get("action")
         calc = pq.calculer(dossier, annee)
+        if action == "editer" and not calc["incomplet"]["vide"] and not request.POST.get("quand_meme"):
+            m = calc["incomplet"]
+            reste = [f"{m['nb_lignes']} ligne{'s' if m['nb_lignes'] > 1 else ''} du relevé de banque"] if m["nb_lignes"] else []
+            reste += [f"{m['nb_factures']} facture{'s' if m['nb_factures'] > 1 else ''}"] if m["nb_factures"] else []
+            messages.error(request, f"Plaquette {annee} non éditée : {' et '.join(reste)} encore à saisir. Saisissez-les d'abord, "
+                                    "ou cochez « Éditer quand même un projet » (le PDF sera marqué « Provisoire »).")
+            return redirect(ici)
         if action == "editer":
             parties = [p for p, _ in plaquette_pdf.PARTIES if request.POST.get("partie_" + p)]
             ctx = plaquette_pdf.contexte(calc, parties, request.POST.get("commentaire"))
+            ctx["provisoire"] = not calc["incomplet"]["vide"]
             from weasyprint import HTML
 
             pdf = HTML(string=render_to_string("patrimoine/plaquette_pdf.html", ctx)).write_pdf()

@@ -29,9 +29,10 @@
 <section class="bloc-d" style="margin-bottom:16px">
   <h2>Plaquette des comptes {{ annee }}</h2>
   <p class="petit-d">Un PDF présentable (banque, associés, notaire) : page de garde, sommaire, chiffres clés, bilan, compte de résultat, soldes de gestion, détail des comptes, annexe et fiscalité, comparés à {{ annee|add:"-1" }}.</p>
+  {% include "patrimoine/_plaquette_incomplet.html" with m=calc.incomplet %}
   <h3 style="margin:12px 0 6px">Avant d'éditer : contrôles</h3>
   <div class="chiffres-d">{% for x in calc.controles %}
-    <div><span>{{ x.libelle }}</span><span class="pill-d {% if x.ok %}ok{% elif x.ok is None %}info{% else %}todo{% endif %}">{% if x.ok %}✓ {% endif %}{{ x.texte }}</span></div>{% endfor %}
+    <div><span>{{ x.libelle }}</span>{% if x.url %}<a href="{{ x.url }}" class="pill-d todo">{{ x.texte }} ›</a>{% else %}<span class="pill-d {% if x.ok %}ok{% elif x.ok is None %}info{% else %}todo{% endif %}">{% if x.ok %}✓ {% endif %}{{ x.texte }}</span>{% endif %}</div>{% endfor %}
     <div><span>Résultat comptable {{ annee }}</span><b>{{ calc.resultat_affecte|euros:2 }}</b></div>
     <div><span>Résultat fiscal {{ annee }}</span><b>{{ calc.fisc.fiscal|euros:2 }}</b></div>
   </div>
@@ -39,7 +40,9 @@
     <h3 style="margin:14px 0 6px">Contenu</h3>
     <div class="pq-parties">{% for code, libelle in parties %}<label><input type="checkbox" name="partie_{{ code }}" value="1"{% if code in par_defaut %} checked{% endif %}> {{ libelle }}</label>{% endfor %}</div>
     <label class="petit-d">Commentaire de la page Chiffres clés (proposé, modifiable)<br><textarea name="commentaire">{{ commentaire }}</textarea></label>
-    <div class="actions-d"><button type="submit" class="button default">📘 Télécharger la plaquette (PDF)</button>
+    {% if not calc.incomplet.vide %}<label class="petit-d" style="display:block;margin-top:10px"><input type="checkbox" name="quand_meme" value="1" required>
+      Éditer quand même un projet : le PDF sera marqué « Provisoire – saisie incomplète »</label>{% endif %}
+    <div class="actions-d"><button type="submit" class="button default">📘 Télécharger la plaquette{% if not calc.incomplet.vide %} provisoire{% endif %} (PDF)</button>
       <a class="button" href="{% url 'plaquette_efi' d.code %}?annee={{ annee }}">Déclarer en EFI (case par case)</a></div>
   </form>
 </section>

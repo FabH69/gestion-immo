@@ -43,7 +43,7 @@
   <table>
   {% if cote == "A" %}
     <tr class="titre"><td colspan="3">Immobilisations (registre)</td></tr>
-    <tr><td colspan="2">{{ b.nb_immos }} immobilisation{{ b.nb_immos|pluralize }} : brut {{ b.immo_brut|euros:2 }}, amortissements {{ b.immo_amort|euros:2 }} · <a href="{% url 'reprise_immobilisations' d.code %}?annee={{ annee_bilan }}">Reprendre l'existant</a></td><td class="m">{{ b.immo_net|euros:2 }}</td></tr>
+    <tr><td colspan="2">{{ b.nb_immos }} immobilisation{{ b.nb_immos|pluralize }} : brut {{ b.immo_brut|euros:2 }}, amortissements {{ b.immo_amort|euros:2 }} · <a href="{% url 'reprise_immobilisations' d.code %}?annee={{ annee_bilan }}">Reprendre l'existant</a>{% if b.pas_en_service %}<br><span class="petit-d">dont {{ b.pas_en_service|length }} achetée{{ b.pas_en_service|length|pluralize }} avant le {{ b.fin|date:"d/m/Y" }} et mise{{ b.pas_en_service|length|pluralize }} en service ensuite : à l'actif à leur valeur d'origine, sans amortissement</span>{% endif %}</td><td class="m">{{ b.immo_net|euros:2 }}</td></tr>
   {% endif %}
   {% for r in b.rubriques %}{% if r.actif and cote == "A" or not r.actif and cote == "P" %}
     <tr class="titre"><td colspan="3">{{ r.titre }}</td></tr>

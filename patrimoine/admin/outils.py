@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from ..models import ModeleDocument, ParametresMail, SiteUtile, Rappel
+from ..models import DocumentAnnexe, EnvoiAutomatique, ModeleDocument, ParametresMail, SiteUtile, Rappel
 
 
 @admin.register(SiteUtile)
@@ -163,6 +163,10 @@ class ParametresMailAdmin(admin.ModelAdmin):
     def tache_quotidienne(self, obj):
         from django.utils.safestring import mark_safe
 
+        from django.conf import settings
+
+        if getattr(settings, "HEBERGEMENT", "") == "vps":
+            return "Les mails des rappels partent chaque nuit vers 3 h, avec la sauvegarde et la synchro des banques : rien à régler."
         return mark_safe(
             "Pour recevoir les rappels ★ par mail, créez une fois une tâche dans PythonAnywhere › onglet <b>Tasks</b> › "
             "« Daily », à 07:00, avec cette commande :<br><code>bash ~/gestion-immo/deploiement/tache_quotidienne.sh</code>")
@@ -170,6 +174,17 @@ class ParametresMailAdmin(admin.ModelAdmin):
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
         form.base_fields["mot_de_passe"].widget = forms.PasswordInput(render_value=True)
+        from django.conf import settings
+
+        from .. import mails
+
+        if mails.par_smtp_du_domaine():  # VPS : envoi par le serveur du domaine (Brevo), plus de mot de passe Gmail
+            form.base_fields["adresse"].label = "adresse de réponse"
+            form.base_fields["adresse"].help_text = (
+                f"Les mails partent de {settings.MAIL_ADRESSE_ENVOI} ; les réponses et vos alertes arrivent à cette adresse.")
+            form.base_fields["mot_de_passe"].required = False
+            form.base_fields["mot_de_passe"].label = "mot de passe d'application (plus utilisé)"
+            form.base_fields["mot_de_passe"].help_text = "Inutile sur ce serveur : les mails partent par le domaine."
         # Libellés courts : chaque case tient sur une seule ligne, même sur téléphone.
         for champ, libelle in (("alerte_nouveau_dossier", "Alerte à chaque candidature reçue"),
                                ("accuse_au_candidat", "Accusé de réception au candidat"),
@@ -193,10 +208,55 @@ class ParametresMailAdmin(admin.ModelAdmin):
                            reverse("tester_mail"))
 
 
+
+@admin.register(EnvoiAutomatique)
+class EnvoiAutomatiqueAdmin(admin.ModelAdmin):
+    """Historique des envois automatiques (Paramètres › Envois automatiques › Tout l'historique) : lecture seule."""
+    list_display = ["date_envoi", "type", "objet", "destinataires", "bail", "statut"]
+    list_filter = ["statut", "type"]
+    search_fields = ["objet", "destinataires", "bail__lot__designation", "bail__lot__bien__nom"]
+    fields = ["type", "statut", "bail", "echeance", "destinataires", "objet", "texte", "cree_le", "envoye_le"]
+    readonly_fields = fields
+    list_select_related = ["bail__lot__bien"]
+
+    @admin.display(description="date", ordering="cree_le")
+    def date_envoi(self, obj):
+        return f"{(obj.envoye_le or obj.cree_le):%d/%m/%Y}"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+
+class ModeleArchiveFilter(admin.SimpleListFilter):
+    """Modèles « Actifs » par défaut ; les anciennes versions (décochées « actif ») vont dans « Archivés »."""
+    title = "modèles"
+    parameter_name = "etat"
+
+    def lookups(self, request, model_admin):
+        return [("actifs", "Actifs"), ("archives", "Archivés")]
+
+    def value(self):
+        return super().value() or "actifs"
+
+    def choices(self, changelist):
+        qs = changelist.model_admin.model.objects
+        nombres = {"actifs": qs.filter(actif=True).count(), "archives": qs.filter(actif=False).count()}
+        for code, libelle in self.lookup_choices:
+            yield {"selected": self.value() == code, "query_string": changelist.get_query_string({self.parameter_name: code}),
+                   "display": f"{libelle} · {nombres[code]}"}
+
+    def queryset(self, request, queryset):
+        return queryset.filter(actif=self.value() != "archives")
+
+
 @admin.register(ModeleDocument)
 class ModeleDocumentAdmin(admin.ModelAdmin):
-    list_display = ["nom", "type", "actif", "nb_champs", "telecharger", "modifie_le"]
-    list_filter = ["type", "actif"]
+    list_display = ["nom", "type", "nb_champs", "telecharger", "modifie_le"]
+    list_filter = [ModeleArchiveFilter, "type"]
     fields = ["nom", "type", "fichier", "actif", "notes", "champs_trouves"]
     readonly_fields = ["champs_trouves"]
 
@@ -221,14 +281,15 @@ class ModeleDocumentAdmin(admin.ModelAdmin):
         connus_loc = {normaliser(n) for n in noms if normaliser(n) in connus or normaliser(n).rstrip("234") in connus}
         return noms, [n for n in noms if normaliser(n) not in connus_loc]
 
-    @admin.display(description="champs")
+    @admin.display(description="état")
     def nb_champs(self, obj):
         noms, inconnus = self._champs(obj)
         if noms is None:
-            return "fichier illisible"
+            return format_html('<span class="pill rouge">Fichier illisible</span>')
         if inconnus:
-            return format_html('{} <span style="color:#c62828">({} inconnu{})</span>', len(noms), len(inconnus), "s" if len(inconnus) > 1 else "")
-        return len(noms)
+            return format_html('<span class="pill orange" title="Champs que l\'appli ne sait pas remplir : ouvrez le modèle pour les voir">'
+                               '{} champ{} à vérifier</span>', len(inconnus), "s" if len(inconnus) > 1 else "")
+        return format_html('<span class="pill ok" title="{} champs reconnus">Prêt</span>', len(noms))
 
     @admin.display(description="modèle")
     def telecharger(self, obj):
@@ -251,3 +312,30 @@ class ModeleDocumentAdmin(admin.ModelAdmin):
 
 
 from .. import admin_utilisateurs  # noqa: E402,F401  (écran Utilisateurs avec droits par module)
+
+
+@admin.register(DocumentAnnexe)
+class DocumentAnnexeAdmin(admin.ModelAdmin):
+    """Paramètres › Documents annexes : bibliothèque des pièces jointes au bail ; chaque bail coche les siennes."""
+    list_display = ["nom", "description", "types_bail", "coche_par_defaut", "colonne_fichier", "ordre", "actif"]
+    list_editable = ["ordre", "coche_par_defaut", "actif"]
+    fields = ["nom", "description", "fichier", "fichier_actuel", "types_bail", "coche_par_defaut", "ordre", "actif"]
+    readonly_fields = ["fichier_actuel"]
+
+    @admin.display(description="fichier")
+    def colonne_fichier(self, obj):
+        if not obj.a_un_fichier:
+            return format_html('<span class="pill gris" title="Aucun document à remettre : la ligne figure seulement dans le tableau des annexes">sans fichier</span>')
+        return format_html('<a href="{}" target="_blank">Ouvrir</a>{}', reverse("annexe_bail", args=[obj.pk]),
+                           "" if obj.fichier else format_html(' <span class="pill" title="Fichier livré avec l\'appli">fourni</span>'))
+
+    @admin.display(description="fichier utilisé")
+    def fichier_actuel(self, obj):
+        if not obj or not obj.pk:
+            return "–"
+        if obj.fichier:
+            return format_html('<a href="{}" target="_blank">{}</a>', reverse("annexe_bail", args=[obj.pk]), obj.fichier.name.rsplit("/", 1)[-1])
+        if obj.fichier_fourni:
+            return format_html('<a href="{}" target="_blank">{}</a> <span class="help">(fourni par l\'appli ; choisissez un fichier ci-dessus pour le remplacer)</span>',
+                               reverse("annexe_bail", args=[obj.pk]), obj.fichier_fourni)
+        return "Aucun : la ligne apparaît dans le tableau des annexes, sans document à joindre."

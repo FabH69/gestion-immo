@@ -18,6 +18,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
 
+from .memo_page import par_page
+
 ZERO = Decimal("0")
 PLAFOND_GLOBAL = Decimal("10700")
 PLAFOND_MAXI = Decimal("21400")
@@ -63,6 +65,7 @@ def immeubles_en_direct(annee):
     return colonnes
 
 
+@par_page
 def micro_foncier(annee):
     """Biens en location nue en nom propre au micro-foncier : recettes brutes de l'année (case 4BE)."""
     from . import annexe2072
@@ -73,6 +76,7 @@ def micro_foncier(annee):
     return {"biens": lignes, "total": sum((l["recettes"] for l in lignes), ZERO)}
 
 
+@par_page
 def resultat_foncier(annee):
     """Lignes 420 à 442 de la 2044 et cases 4BA, 4BB, 4BC du foyer."""
     sci, direct = parts_de_sci(annee), immeubles_en_direct(annee)
@@ -108,6 +112,7 @@ def resultat_foncier(annee):
 
 
 # --- location meublée non professionnelle ----------------------------------------------------------------------------
+@par_page
 def lmnp(annee):
     """Réel : bénéfice (5NA) ou déficit (5NY) des lots au réel ; micro-BIC : recettes brutes par catégorie."""
     from . import lmnp as bilan_lmnp

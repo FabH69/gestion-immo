@@ -1,6 +1,6 @@
 """Écran « Utilisateurs » : identité, mot de passe et droits module par module (aucun / consultation / modification)."""
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from django.contrib.auth.models import Group, User
@@ -20,6 +20,10 @@ class _AvecDroits(forms.Form):
     """Un choix de niveau par module (champs déclarés plus bas), prérempli d'après les permissions actuelles."""
 
     def ajouter_droits(self):
+        from . import mode_simple
+
+        if self.instance and self.instance.pk:
+            self.fields["mode_simplifie"].initial = mode_simple.actif(self.instance)
         if self.instance and self.instance.pk and not self.instance.is_superuser:
             for code, niveau in droits.niveaux(self.instance).items():
                 self.fields[f"droit_{code}"].initial = niveau
@@ -30,9 +34,21 @@ class _AvecDroits(forms.Form):
 
 for _code, _libelle, *_ in droits.MODULES:
     _AvecDroits.base_fields[f"droit_{_code}"] = _AvecDroits.declared_fields[f"droit_{_code}"] = _champ_droit(_libelle)
+_AvecDroits.base_fields["mode_simplifie"] = _AvecDroits.declared_fields["mode_simplifie"] = forms.BooleanField(
+    label="Mode simplifié", required=False,
+    help_text="Masque les écrans experts (LMNP, société, courte durée, clôture, outils d'analyse). "
+              "L'utilisateur peut revenir au mode complet en bas du menu.")
 
 
 class UtilisateurCreationForm(_AvecDroits, UserCreationForm):
+    """Création d'un utilisateur : par défaut une invitation par mail (la personne choisit son mot de passe) ;
+    en décochant, l'administrateur tape le mot de passe lui-même et le transmet."""
+
+    invitation = forms.BooleanField(
+        label="Envoyer une invitation par mail", required=False, initial=True,
+        help_text="La personne reçoit un lien, valable 7 jours, pour choisir elle-même son mot de passe. "
+                  "Décochez pour taper le mot de passe vous-même et le lui transmettre.")
+
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "first_name", "last_name", "email", "is_superuser")
@@ -40,8 +56,34 @@ class UtilisateurCreationForm(_AvecDroits, UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields.pop("usable_password", None)  # toujours un mot de passe
+        self.fields.pop("usable_password", None)
         self.ajouter_droits()
+
+    def par_invitation(self):
+        return bool(self.cleaned_data.get("invitation"))
+
+    def clean(self):
+        donnees = super().clean()
+        if self.par_invitation() and not donnees.get("email"):
+            self.add_error("email", "Indiquez l'adresse mail où envoyer l'invitation.")
+        return donnees
+
+    # avec une invitation, pas de mot de passe à taper : il reste inutilisable jusqu'au clic sur le lien
+    def validate_passwords(self, *args, **kwargs):
+        if not self.par_invitation():
+            super().validate_passwords(*args, **kwargs)
+
+    def validate_password_for_user(self, user, **kwargs):
+        if not self.par_invitation():
+            super().validate_password_for_user(user, **kwargs)
+
+    def set_password_and_save(self, user, commit=True, **kwargs):
+        if not self.par_invitation():
+            return super().set_password_and_save(user, commit=commit, **kwargs)
+        user.set_unusable_password()
+        if commit:
+            user.save()
+        return user
 
 
 class UtilisateurForm(_AvecDroits, UserChangeForm):
@@ -61,19 +103,33 @@ class UtilisateurAdmin(UserAdmin):
     fieldsets = [
         (None, {"fields": ["username", "password"]}),
         ("Identité", {"fields": ["first_name", "last_name", "email"]}),
-        ("Accès", {"fields": ["is_active", "is_superuser", "last_login"]}),
+        ("Accès", {"fields": ["is_active", "is_superuser", "mode_simplifie", "last_login"]}),
         ("Droits par module", {"fields": CHAMPS_DROITS, "description": TEXTE_DROITS, "classes": ["droits-modules"]}),
     ]
     add_fieldsets = [
-        (None, {"fields": ["username", "password1", "password2"]}),
+        (None, {"fields": ["username"]}),
         ("Identité", {"fields": ["first_name", "last_name", "email"]}),
-        ("Accès", {"fields": ["is_superuser"]}),
+        ("Mot de passe", {"fields": ["invitation", "password1", "password2"], "classes": ["choix-mot-de-passe"]}),
+        ("Accès", {"fields": ["is_superuser", "mode_simplifie"]}),
         ("Droits par module", {"fields": CHAMPS_DROITS, "description": TEXTE_DROITS, "classes": ["droits-modules"]}),
     ]
     readonly_fields = ["last_login"]
+    actions = ["envoyer_lien_mot_de_passe"]
 
     class Media:
         css = {"all": ["patrimoine/droits.css"]}
+        js = ["patrimoine/invitation.js"]
+
+    @admin.action(description="Envoyer un lien pour choisir son mot de passe")
+    def envoyer_lien_mot_de_passe(self, request, queryset):
+        from . import comptes
+
+        for user in queryset:
+            if not user.email:
+                self.message_user(request, f"{user.get_username()} n'a pas d'adresse mail : ajoutez-la sur sa fiche.", messages.WARNING)
+                continue
+            parti, lien = comptes.envoyer_invitation(request, user)
+            comptes.annoncer_invitation(request, user, parti, lien)
 
     def get_form(self, request, obj=None, **kwargs):
         kwargs["labels"] = {"is_superuser": "Administrateur", "is_active": "Compte actif", "last_login": "Dernière connexion"}
@@ -104,6 +160,15 @@ class UtilisateurAdmin(UserAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         droits.appliquer(form.instance, {} if form.instance.is_superuser else form.choix_droits())
+        from . import mode_simple
+
+        if "mode_simplifie" in form.cleaned_data:
+            mode_simple.regler(form.instance, form.cleaned_data["mode_simplifie"])
+        if not change and form.cleaned_data.get("invitation"):
+            from . import comptes
+
+            parti, lien = comptes.envoyer_invitation(request, form.instance)
+            comptes.annoncer_invitation(request, form.instance, parti, lien)
 
     def response_add(self, request, obj, post_url_continue=None):
         # pas de passage obligé par la fiche après création : retour à la liste

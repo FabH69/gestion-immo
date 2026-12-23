@@ -41,6 +41,7 @@ table.suivi tr.nature-charge td:first-child { padding-left: 22px; }
 </div>
 
 {% if lot %}
+<p><a class="button" href="{% url 'lcd_versements' %}?lot={{ lot.pk }}&amp;annee={{ annee }}">Versements par mois (pour le comptable)</a></p>
 <div class="carte">
   <h2>Importer les réservations</h2>
   <form method="post" enctype="multipart/form-data" class="barre">{% csrf_token %}

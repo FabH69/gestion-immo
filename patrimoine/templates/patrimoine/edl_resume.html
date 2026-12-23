@@ -10,11 +10,20 @@
     <br>Empreinte : <code>{{ edl.empreinte }}</code>
   </div>
   <p><a class="button" href="{% url 'document_edl' edl.pk %}" target="_blank">Télécharger le PDF</a> &nbsp; <a href="{% url 'admin:patrimoine_etatdeslieux_change' edl.pk %}">Fiche</a></p>
+  <form method="post" action="{% url 'edl_envoyer' edl.pk %}" class="envoi-locataire">{% csrf_token %}
+    <label for="emails">E-mail du locataire</label>
+    <div class="ajout"><input type="text" id="emails" name="emails" value="{{ emails|join:', ' }}" placeholder="adresse@exemple.fr" inputmode="email"><button type="submit" class="button">✉️ Envoyer par mail au locataire</button></div>
+    <p class="note">{% if edl.envoye_le %}Déjà envoyé le {{ edl.envoye_le|date:"d/m/Y à H:i" }} à {{ edl.envoye_a }}.{% else %}Le PDF signé part en pièce jointe, depuis le compte des Paramètres › Mails.{% endif %}{% if not emails %} Aucun e-mail sur la fiche du locataire : saisissez-le ici.{% endif %}</p>
+  </form>
   {% if differences %}<div class="differences"><strong>{{ differences|length }} élément{{ differences|length|pluralize }} dégradé{{ differences|length|pluralize }} depuis l'entrée</strong><ul>{% for e in differences %}<li>{{ e.piece }} – {{ e.nom }} : {{ e.get_etat_entree_display }} → {{ e.get_etat_display }}{% if e.commentaire %} ({{ e.commentaire }}){% endif %}</li>{% endfor %}</ul></div>{% endif %}
+  <h2 class="piece">Compteurs</h2>
+  {% for c in compteurs %}{% if c.valeur or c.photos %}<div class="carte"><div class="titre"><span>{{ c.libelle }}</span><span>{{ c.valeur|default:"–" }}</span></div>
+    {% if c.photos %}<div class="photos">{% for p in c.photos %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}?vignette=1" alt="Photo du compteur {{ c.libelle|lower }}" loading="lazy"></a><figcaption>{{ p.recue_le|date:"d/m H:i:s" }}</figcaption></figure>{% endfor %}</div>{% endif %}</div>{% endif %}{% endfor %}
   {% for piece, elements in pieces %}
   <h2 class="piece">{{ piece }}</h2>
   {% for e in elements %}<div class="carte{% if e.degrade %} degrade{% endif %}"><div class="titre"><span>{{ e.nom }}{% if e.quantite is not None %} × {{ e.quantite }}{% endif %}</span><span>{{ e.get_etat_display|default:"–" }}{% if e.etat_entree %} <span class="note">(entrée : {{ e.get_etat_entree_display }})</span>{% endif %}</span></div>{% if e.commentaire %}<div>{{ e.commentaire }}</div>{% endif %}
-    {% if e.photos.all %}<div class="photos">{% for p in e.photos.all %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}" alt="Photo de {{ e.nom }}" loading="lazy"></a><figcaption>{% if p.reprise_du %}sortie du {{ p.reprise_du|date:"d/m/Y" }}{% else %}{{ p.recue_le|date:"d/m H:i:s" }}{% endif %}</figcaption></figure>{% endfor %}</div>{% endif %}</div>{% endfor %}
+    {% if e.photos.all %}<div class="photos">{% for p in e.photos.all %}<figure><a href="{% url 'fichier_prive' p.image.name %}" target="_blank"><img src="{% url 'fichier_prive' p.image.name %}?vignette=1" alt="Photo de {{ e.nom }}" loading="lazy"></a><figcaption>{% if p.reprise_du %}sortie du {{ p.reprise_du|date:"d/m/Y" }}{% else %}{{ p.recue_le|date:"d/m H:i:s" }}{% endif %}</figcaption></figure>{% endfor %}</div>{% endif %}</div>{% endfor %}
   {% endfor %}
+  {% include "patrimoine/_edl_notes.html" %}
 </div>
 {% endblock %}

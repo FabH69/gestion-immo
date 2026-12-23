@@ -1,6 +1,7 @@
 """Comptabilité par régime : récapitulatifs par rubrique (LMNP, société), récapitulatif 2044 et contrôle des factures
 de la conciergerie."""
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -14,7 +15,7 @@ from django.utils import timezone
 from .. import compta, conciergerie
 from ..admin.communs import garder_origine as _garder_origine
 from ..declarations import annee_fiscale
-from ..models import Lot, PieceComptable
+from ..models import Bien, Lot, PieceComptable, Versement
 from .communs import _pdf
 
 
@@ -222,83 +223,76 @@ def declarations(request):
 
 @staff_member_required
 def compta_accueil(request):
-    """Comptabilité › Mes dossiers : une carte par dossier, ce qui reste à faire et les dernières factures importées."""
-    from .. import droits, dossiers
-    from ..models import DeclarationFaite, DepenseRecurrente
+    """Comptabilité › Mes dossiers : une tuile par dossier, avec où en est son parcours de clôture de l'année. Le détail
+    (calendrier du dossier, étapes, paramètres des comptes bancaires) est dans le dossier."""
+    from .. import droits, dossiers, parcours_dossier
+    from ..models import DepenseRecurrente
 
-    DepenseRecurrente.generer_toutes()  # les échéances passées comptent dans les cartes
+    DepenseRecurrente.generer_toutes()  # les échéances passées comptent dans les étapes
     annee = annee_fiscale(request)
     acces = None if request.user.is_superuser else droits.niveaux(request.user)
-    liste = dossiers.tous()
-    cartes = [dossiers.resume(d, annee, acces) for d in liste]
-    ids_dossiers = {pk for d in liste for pk in dossiers.biens(d).values_list("pk", flat=True)}
-    a_saisir = compta.a_codifier().select_related("bien").order_by("-pk")
-    dossier_par_bien = {}
-    for d in liste:
-        for pk in dossiers.biens(d).values_list("pk", flat=True):
-            dossier_par_bien.setdefault(pk, d)
-    recentes = []
-    for p in a_saisir[:8]:
-        d = dossier_par_bien.get(p.bien_id)
-        lien = reverse("admin:patrimoine_piececomptable_change", args=[p.pk])
-        recentes.append({"piece": p, "dossier": d, "lien": lien + (f"?_changelist_filters=dossier%3D{d['code']}" if d else "")})
-    factures = reverse("admin:patrimoine_piececomptable_changelist")
-    manquantes = sum(1 for c in cartes for e in c["etapes"] if e["libelle"] == "Emprunts" and e["etat"] == "ko")
-    contexte = {
-        "annee": annee, "annees": _annees(), "cartes": cartes, "recentes": recentes,
-        "nb_a_saisir": a_saisir.count(), "lien_a_saisir": f"{factures}?a_codifier=oui",
-        "nb_hors_dossier": a_saisir.exclude(bien_id__in=ids_dossiers).count(), "attestations_manquantes": manquantes,
-        "carte_attestation": next((c for c in cartes for e in c["etapes"] if e["libelle"] == "Emprunts" and e["etat"] == "ko"), None),
-        "declarees": DeclarationFaite.objects.filter(annee=annee - 1, active=True).select_related("proprietaire"),
-        "lien_import": reverse("admin:patrimoine_piececomptable_import"),
-    }
-    if acces is None or acces.get("loyers"):
+    banque = acces is None or bool(acces.get("loyers"))
+    factures = acces is None or bool(acces.get("compta"))
+    from .. import a_traiter as at
+
+    a_traiter_par_dossier = at.nombres_par_dossier(banque=banque, factures=factures)
+    cartes = []
+    for d in dossiers.tous():
+        c = dossiers.resume(d, annee, acces)
+        etapes = parcours_dossier.etapes(d, annee, c, banque)
+        c["faites"], c["total"] = parcours_dossier.resume(etapes)
+        c["pct"] = int(c["faites"] * 100 / c["total"]) if c["total"] else 100
+        c["prochaine"] = next((e for e in etapes if e["etat"] != "ok"), None)
+        c["bloquant"] = any(e["etat"] == "ko" for e in etapes)
+        c["cloture"] = next((e["cloture"] for e in etapes if e["code"] == "cloture"), None)
+        c["url_annee"] = c["url"] + f"?annee={annee}"
+        c["nb_a_traiter"] = a_traiter_par_dossier.get(d["code"], 0)
+        c["url_a_traiter"] = reverse("dossier_a_traiter", args=[d["code"]])
+        cartes.append(c)
+    contexte = {"annee": annee, "annees": _annees(), "cartes": cartes,
+                "tout_traiter": at.nombre(banque=banque, factures=factures)}  # bandeau « Tout traiter · N »
+    if banque:
         from ..models import LigneReleve
 
-        # Banque (relevé et rapprochement) : rangée avec la comptabilité, accessible aussi depuis cette page
         contexte["lien_releve"] = reverse("releve_banque")
         contexte["releve_a_traiter"] = LigneReleve.objects.filter(statut=LigneReleve.Statut.A_TRAITER, compte__actif=True).count()
-        # Bouton « Paramètres » de chaque carte : saisie à la main ou relevé de banque, pour chaque compte du dossier
-        from .banque import comptes_par_dossier
-
-        biens_par_dossier = {}
-        for d in liste:
-            qs = dossiers.biens(d)
-            biens_par_dossier[d["code"]] = set(qs.values_list("pk", flat=True))
-            d["proprietaires_biens"] = set(qs.values_list("proprietaire_id", flat=True))
-        par_dossier = comptes_par_dossier(liste, biens_par_dossier)
-        from .. import soldes
-
-        controles = {}
-        for c in cartes:
-            c["comptes"] = par_dossier.get(c["code"], [])
-            for compte in c["comptes"]:  # contrôle du solde de l'année affichée et verrou, compte par compte
-                if compte.pk not in controles:
-                    controles[compte.pk] = soldes.controle(compte, annee)
-                compte.controle = controles[compte.pk]
-        contexte["parametres"] = True
-        contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
-        contexte["ouvert"] = request.GET.get("ouvert", "")
+    contexte["lien_import"] = reverse("admin:patrimoine_piececomptable_import")
     return render(request, "patrimoine/compta_accueil.html",
                   {**admin.site.each_context(request), **contexte, "title": "Ma comptabilité"})
 
 
 @staff_member_required
 def dossier_compta(request, code):
-    """Saisie d'un seul dossier : ses factures et ses biens, l'aperçu de sa déclaration, la case « Déclaration effectuée »."""
-    from .. import droits, dossiers
+    """Vue d'ensemble d'un dossier : le calendrier du dossier, le parcours de clôture de l'année (étapes dans l'ordre, à
+    valider), l'aperçu de sa déclaration et la case « Déclaration effectuée »."""
+    from .. import droits, dossiers, parcours_dossier
 
     dossier = dossiers.trouver(code)
     if dossier is None:
         raise Http404
     annee = annee_fiscale(request)
     acces = None if request.user.is_superuser else droits.niveaux(request.user)
+    peut_valider = droits.niveau(request.user, "compta") == droits.MODIFICATION
+    if request.method == "POST":  # « Valider l'étape » / « Annuler la validation » d'une revue
+        etape = request.POST.get("etape", "")
+        if not peut_valider or etape not in parcours_dossier.A_VALIDER:
+            raise Http404
+        retour = reverse("dossier_compta", args=[code]) + f"?annee={annee}#etape-{etape}"
+        if request.POST.get("action") == "devalider":
+            parcours_dossier.devalider(dossier, annee, etape)
+            messages.success(request, "Validation annulée : l'étape est de nouveau à faire.")
+        else:
+            e = next((x for x in parcours_dossier.etapes(dossier, annee) if x["code"] == etape), None)
+            if e is None or e["bloquant"]:
+                messages.error(request, "Il reste un point bloquant sur cette étape : traitez-le avant de la valider.")
+            else:
+                parcours_dossier.valider(dossier, annee, etape, e["titre"])
+                messages.success(request, f"« {e['titre']} » validée pour {annee}.")
+        return redirect(retour)
     r = dossiers.resume(dossier, annee, acces)
     biens_dossier = list(dossiers.biens(dossier, annee))
     bien = next((b for b in biens_dossier if str(b.pk) == request.GET.get("bien")), None)
-    pieces = dossiers.pieces(dossier, annee)
-    if bien:  # filtre « Bien » : factures et aperçu de ce bien seulement
-        pieces = pieces.filter(bien=bien)
+    if bien:  # filtre « Bien » : aperçu de ce bien seulement
         r["apercu"], r["resultat"] = dossiers.apercu(dossier, annee, bien)
         if dossier["formulaire"] == "2072":  # « Voir la 2072 » : seul ce bien coché, les autres restent cochables
             r["lien"] += f"&bien={bien.pk}"
@@ -309,34 +303,49 @@ def dossier_compta(request, code):
     contexte = {"blocage_bien": bloquees.get(bien.pk) if bien else None, "peut_bloquer": dossier["formulaire"] == "2072",
                 "nb_bloques": sum(1 for b in biens_dossier if b.pk in bloquees),
                 "annee": annee, "annees": _annees(), "d": r, "dossiers": dossiers.tous(), "aujourdhui": timezone.localdate(),
-                "pieces": pieces.order_by("-date_paiement", "-date", "-pk")[:15], "nb_pieces": pieces.count(),
                 "biens_dossier": biens_dossier, "bien_choisi": bien,
                 "filtre_biens": [{"libelle": "Tous les biens", "url": f"{url}?annee={annee}", "actif": bien is None}]
                 + [{"libelle": ("🔒 " if b.pk in bloquees else "") + b.nom, "url": f"{url}?annee={annee}&bien={b.pk}", "actif": b == bien}
                    for b in biens_dossier],
-                "lien_saisie": r["lien_factures"] + (f"&bien={bien.pk}" if bien else ""),
                 "onglets": dossiers.onglets(dossier, "accueil", annee), "libelle_regime": dossier["titre"],
                 "retour": request.get_full_path()}
-    if acces is None or acces.get("loyers"):  # bilan au 31/12 (LMNP, société) : soldes des comptes bancaires du dossier
-        from .. import soldes
+    banque = acces is None or bool(acces.get("loyers"))
+    from .. import parcours_declaration
+
+    contexte["calendrier"] = parcours_declaration.calendrier(annee, [dossier])
+    contexte["parcours"] = parcours_dossier.etapes(dossier, annee, r, banque)
+    contexte["faites"], contexte["total"] = parcours_dossier.resume(contexte["parcours"])
+    contexte["pct"] = int(contexte["faites"] * 100 / contexte["total"]) if contexte["total"] else 100
+    contexte["peut_valider"] = peut_valider
+    if banque:  # bilan au 31/12 (LMNP, société) : soldes des comptes bancaires du dossier ; mode de chaque compte
+        from .. import cloture, soldes
 
         contexte["disponibilites"] = soldes.disponibilites(dossier, annee)
+        comptes = cloture._comptes_par_dossier().get(code, [])
+        for compte in comptes:
+            compte.controle = soldes.controle(compte, annee)
+        contexte["comptes"] = comptes
+        contexte["modes_modifiables"] = acces is None or acces.get("loyers") == droits.MODIFICATION
     return render(request, "patrimoine/dossier_compta.html",
                   {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · comptabilité {annee}"})
 
 
 @staff_member_required
 def evolution_depenses(request):
-    """Comptabilité › Évolution des dépenses : dépenses par nature sur plusieurs années, avec l'écart d'une année sur
-    l'autre. Filtres : dossier, propriétaire, bien et plage d'années."""
+    """Comptabilité › Revue des comptes : recettes et dépenses par nature sur plusieurs années (ou mois par mois), avec
+    l'écart d'une année sur l'autre. Filtres : dossier, propriétaire, bien et plage d'années. Chaque montant s'ouvre
+    sur son détail, où l'on corrige un doublon ou le bien d'une facture."""
     from .. import dossiers, synthese_depenses as sd
     from ..models import Proprietaire
 
     t = timezone.localdate().year
 
+    def entier_valeur(v, t):
+        return int(v) if v.isdigit() and t - 15 <= int(v) <= t else None
+
     def entier(nom, defaut):
-        v = request.GET.get(nom, "")
-        return int(v) if v.isdigit() and t - 15 <= int(v) <= t else defaut
+        v = entier_valeur(request.GET.get(nom, ""), t)
+        return defaut if v is None else v
 
     fin = entier("fin", t - 1)  # par défaut la dernière année complète : l'année en cours fausserait l'écart
     debut = min(entier("debut", fin - 3), fin)
@@ -351,9 +360,138 @@ def evolution_depenses(request):
     biens = sd.biens_du_perimetre(dossier, proprietaire, bien)
     contexte = {"dossiers": liste, "dossier": dossier, "proprietaires": proprietaires, "proprietaire": proprietaire,
                 "biens_choix": biens_choix, "bien": bien, "debut": annees[0], "fin": fin, "choix_annees": range(t, t - 16, -1),
-                "biens": biens, **sd.synthese(annees, biens)}
+                "biens": biens}
+    # vue « Par mois » : une année choisie, mois par mois, et jusqu'à 2 autres années en comparaison (3 au plus)
+    vue = "mois" if request.GET.get("vue") == "mois" else "annees"
+    filtres = {k: request.GET[k] for k in ("dossier", "proprietaire", "bien") if request.GET.get(k)}
+    contexte["lien_annees"] = "?" + urlencode(filtres)
+    contexte["lien_mois"] = "?" + urlencode({**filtres, "vue": "mois"})
+    contexte["lien_detail"] = reverse("evolution_depenses_detail") + "?" + urlencode(filtres)
+    if vue == "mois":
+        annee = entier("annee", t)
+        comparer = []
+        for v in request.GET.getlist("comparer")[:sd.MAX_ANNEES_COMPAREES - 1]:
+            a = entier_valeur(v, t)
+            if a is not None and a != annee and a not in comparer:
+                comparer.append(a)
+        comparer += [None] * (sd.MAX_ANNEES_COMPAREES - 1 - len(comparer))
+        contexte.update({"vue": "mois", "annee": annee, "comparer": comparer,
+                         **sd.par_mois([annee] + [a for a in comparer if a], biens)})
+    else:
+        contexte.update({"vue": "annees", **sd.synthese(annees, biens)})
     return render(request, "patrimoine/evolution_depenses.html",
-                  {**admin.site.each_context(request), **contexte, "title": "Évolution des dépenses"})
+                  {**admin.site.each_context(request), **contexte, "title": "Revue des comptes"})
+
+
+@staff_member_required
+def evolution_depenses_detail(request):
+    """Revue des comptes › détail d'une case (catégorie × mois × année, ou toute l'année) : les factures, avec un lien
+    vers leur fiche et vers leur ligne du relevé de banque, puis les autres sources (réservations, prêts…) ; ou les
+    recettes (paiements des loyers, courte durée, autres recettes). Sur chaque ligne : supprimer un doublon, changer
+    le bien d'une facture, sauf si la saisie de l'année est verrouillée (le motif est affiché)."""
+    from .. import dossiers, revue_comptes as rc, synthese_depenses as sd
+    from ..rapprochement import famille_depense
+
+    t = timezone.localdate().year
+    a = request.GET.get("annee", "")
+    annee = int(a) if a.isdigit() and t - 15 <= int(a) <= t else t
+    m = request.GET.get("mois", "")
+    mois = int(m) if m.isdigit() and 0 <= int(m) <= 12 else None
+    natures = ({code: libelle for code, libelle, _, _ in sd.NATURES} | {"hors": sd.HORS[1], "tout": "Toutes les dépenses"}
+               | dict(sd.RECETTES) | {"recettes": "Toutes les recettes"})
+    code = request.GET.get("nature") if request.GET.get("nature") in natures else "tout"
+    dossier = dossiers.trouver(request.GET.get("dossier"))
+    tous_biens = sd.biens_du_perimetre(dossier)
+    proprietaire = next((b.proprietaire for b in tous_biens if str(b.proprietaire_id) == request.GET.get("proprietaire")), None)
+    bien = next((b for b in tous_biens if str(b.pk) == request.GET.get("bien")
+                 and (proprietaire is None or b.proprietaire_id == proprietaire.pk)), None)
+    biens = sd.biens_du_perimetre(dossier, proprietaire, bien)
+    filtres = {k: request.GET[k] for k in ("dossier", "proprietaire", "bien") if request.GET.get(k)}
+    periode = "toute l'année" if mois is None else "sans mois (à l'année)" if mois == 0 else compta.MOIS[mois - 1]
+    vue = request.GET.get("vue") if request.GET.get("vue") in ("annees", "mois") else ("annees" if mois is None else "mois")
+    retour = {**filtres, "vue": "mois", "annee": annee} if vue == "mois" else {**filtres, "debut": annee - 3, "fin": annee}
+    detail = sd.detail_case(biens, annee, mois, code)
+
+    # corrections possibles : verrou de l'année, double probable, biens vers lesquels passer la facture
+    peut_modifier = request.user.has_perm("patrimoine.change_piececomptable")
+    peut_supprimer = request.user.has_perm("patrimoine.delete_piececomptable")
+    tous = list(Bien.objects.select_related("proprietaire").order_by("nom"))
+    familles = {}
+    for b in tous:
+        if not b.vendu or not b.date_vente or b.date_vente.year >= annee:
+            familles.setdefault(famille_depense(b), []).append(b)
+    pieces = [l["piece"] for l in detail["lignes"]] + [r["piece"] for r in detail["recettes"] if r["type"] == "piece"]
+    doubles = rc.doublons_pieces(pieces)
+    for l in detail["lignes"] + [r for r in detail["recettes"] if r["type"] == "piece"]:
+        p = l["piece"]
+        l["verrou"] = rc.verrou_piece(p)
+        l["double"] = doubles.get(p.pk)
+        l["choix_biens"] = [b for b in familles.get(famille_depense(p.bien), []) if b.pk != p.bien_id] if p.bien_id else []
+    doubles_v = rc.doublons_versements(detail["recettes"])
+    versements = {v.pk: v for v in Versement.objects.filter(pk__in=[r["versement_id"] for r in detail["recettes"] if r.get("versement_id")])
+                  .select_related("bail__lot__bien").prefetch_related("lignes_releve")}
+    for r in detail["recettes"]:
+        v = versements.get(r.get("versement_id"))
+        if v is not None:
+            r["verrou"] = rc.verrou_versement(v)
+            r["double"] = doubles_v.get(v.pk)
+            r["releve"] = list(v.lignes_releve.all())
+    contexte = {"annee": annee, "mois": mois, "periode": periode, "libelle": natures[code], "code": code,
+                "est_recette": code == "recettes" or code in sd.CODES_RECETTES,
+                "perimetre": bien.nom if bien else proprietaire.nom if proprietaire else dossier["titre"] if dossier else "tous les biens",
+                "retour": reverse("evolution_depenses") + "?" + urlencode(retour), "vue": vue,
+                "peut_modifier": peut_modifier, "peut_supprimer": peut_supprimer,
+                "peut_supprimer_paiement": request.user.has_perm("patrimoine.delete_versement"),
+                "ici": request.get_full_path(), **detail}
+    return render(request, "patrimoine/evolution_depenses_detail.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{natures[code]} · {periode} {annee}"})
+
+
+@staff_member_required
+def revue_comptes_corriger(request):
+    """Revue des comptes : supprimer une facture ou un paiement en double, changer le bien d'une facture (POST).
+    Revient sur la page du détail avec un message ; rien n'est changé si la saisie de l'année est verrouillée."""
+    from django.http import HttpResponseNotAllowed
+
+    from .. import revue_comptes as rc
+
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    retour = request.POST.get("next", "")
+    if not retour.startswith("/") or retour.startswith("//"):
+        retour = reverse("evolution_depenses")
+    action, pk = request.POST.get("action"), request.POST.get("pk", "")
+    try:
+        if action in ("supprimer_piece", "changer_bien"):
+            piece = PieceComptable.objects.select_related("bien").filter(pk=pk if pk.isdigit() else 0).first()
+            if piece is None:
+                raise rc.Refus("Facture introuvable (déjà supprimée ?).")
+            if action == "supprimer_piece":
+                if not request.user.has_perm("patrimoine.delete_piececomptable"):
+                    raise rc.Refus("Vous n'avez pas le droit de supprimer des factures.")
+                texte = rc.supprimer_piece(piece)
+            else:
+                if not request.user.has_perm("patrimoine.change_piececomptable"):
+                    raise rc.Refus("Vous n'avez pas le droit de modifier des factures.")
+                b = request.POST.get("bien", "")
+                cible = Bien.objects.filter(pk=b if b.isdigit() else 0).first()
+                if cible is None:
+                    raise rc.Refus("Choisissez le bien sur lequel passer la facture.")
+                texte = rc.changer_bien(piece, cible)
+        elif action == "supprimer_versement":
+            if not request.user.has_perm("patrimoine.delete_versement"):
+                raise rc.Refus("Vous n'avez pas le droit de supprimer des paiements.")
+            v = rc.trouver_versement(pk if pk.isdigit() else 0)
+            if v is None:
+                raise rc.Refus("Paiement introuvable (déjà supprimé ?).")
+            texte = rc.supprimer_versement(v)
+        else:
+            raise rc.Refus("Action inconnue.")
+    except rc.Refus as e:
+        messages.error(request, str(e))
+    else:
+        messages.success(request, texte)
+    return redirect(retour)
 
 
 @staff_member_required
@@ -387,7 +525,11 @@ def declaration_revenus(request):
             messages.success(request, f"Déficits {quoi} restant à reporter au 31/12/{au} enregistrés ; "
                                       f"les années suivantes sont recalculées à partir de ces montants.")
         return redirect(reverse("declaration_revenus") + f"?annee={annee}#deficits-{nature}")
-    contexte = {"annee": annee, "annees": _annees(), **dr.aide(annee),
+    from .. import parcours_declaration as pd
+
+    sources = pd.sources_2042(annee)
+    contexte = {"annee": annee, "annees": _annees(), **dr.aide(annee), "sources": sources,
+                "provisoires": [x for v in sources.values() for x in v if x["etat"] == "todo"],
                 "origines_saisie": list(range(annee - dr.DUREE_REPORT, annee))}
     return render(request, "patrimoine/declaration_revenus.html",
                   {**admin.site.each_context(request), **contexte, "title": f"Ma déclaration de revenus {annee}"})
@@ -402,3 +544,186 @@ def declaration_revenus_detail(request):
     return render(request, "patrimoine/declaration_revenus_detail.html",
                   {**admin.site.each_context(request), **dr.detail(annee), "annee": annee, "annees": _annees(),
                    "title": f"Détail des montants – revenus {annee}"})
+
+
+@staff_member_required
+def a_traiter(request, code=None):
+    """À traiter : lignes de relevé, factures déposées et justificatifs manquants, au même endroit. Onglet « À traiter »
+    d'un dossier (code : ceux de ses comptes et de ses biens) ou page complète « Tout traiter », ouverte depuis le
+    bandeau de Mes dossiers (tous les dossiers, plus les factures d'un bien hors dossier). Les gestes simples (valider,
+    relier, annuler une validation automatique, « Pas de facture ») se font ici ; un choix détaillé s'ouvre sur la ligne
+    du relevé."""
+    from .. import a_traiter as at, dossiers, droits, rapprochement, soldes
+    from ..banque_tresorerie import JOURS_LOYER
+    from ..models import LigneReleve
+    from .banque import _ignorer_justificatif
+
+    if code is None and request.GET.get("dossier") and request.method == "GET":  # ancien lien ?dossier= : onglet du dossier
+        return redirect(reverse("dossier_a_traiter", args=[request.GET["dossier"]]))
+    dossier = None
+    if code is not None:
+        dossier = dossiers.trouver(code)
+        if dossier is None:
+            raise Http404
+    code = code or request.GET.get("dossier", "")
+    banque = droits.niveau(request.user, "loyers") != droits.AUCUN
+    factures = droits.niveau(request.user, "compta") != droits.AUCUN
+    peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
+    ici = reverse("dossier_a_traiter", args=[code]) if dossier else reverse("a_traiter") + (f"?dossier={code}" if code else "")
+    if request.method == "POST":
+        if not peut_modifier:
+            raise Http404
+        action = request.POST.get("action")
+        if action in ("valider_sures", "relier_tous"):
+            ids = [x for x in request.POST.getlist("lignes") if x.isdigit()]
+            lignes = LigneReleve.objects.filter(pk__in=ids, statut=LigneReleve.Statut.A_TRAITER, compte__actif=True)
+            n = sum(rapprochement.valider_sures(c, lignes.filter(compte=c)) for c in {l.compte for l in lignes.select_related("compte")})
+            messages.success(request, f"{n} ligne(s) {'reliée(s) à leur facture' if action == 'relier_tous' else 'sûre(s) validée(s)'}.")
+            return redirect(ici)
+        ligne = get_object_or_404(LigneReleve.objects.select_related("compte"), pk=request.POST.get("ligne"), compte__actif=True)
+        try:
+            soldes.verifier(ligne.compte_id, ligne.date)
+            if action == "valider" and ligne.statut == LigneReleve.Statut.A_TRAITER:
+                ctx = rapprochement.Contexte(ligne.compte)
+                p = rapprochement.proposer(ligne, ctx)
+                if not p.validable:
+                    messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} : choix incomplet, ouvrez-la sur le relevé pour choisir.")
+                    return redirect(ici)
+                alertes = rapprochement.controles(ligne, p, ctx)
+                rapprochement.appliquer(ligne, p)
+                messages.success(request, f"Ligne du {ligne.date:%d/%m/%Y} rapprochée : {p.titre}.")
+                for a in alertes:
+                    messages.warning(request, f"À vérifier (ligne du {ligne.date:%d/%m/%Y}) : {a}")
+            elif action == "annuler" and ligne.validee_auto:
+                rapprochement.derapprocher(ligne)
+                messages.success(request, f"Validation automatique annulée : la ligne du {ligne.date:%d/%m/%Y} est de nouveau à traiter.")
+            elif action == "pas_de_facture":
+                _ignorer_justificatif(request, ligne, True)
+            elif action == "photo":
+                f = request.FILES.get("piece")
+                if not f:
+                    messages.error(request, "Choisissez la photo ou le PDF de la facture.")
+                else:
+                    try:
+                        piece = rapprochement.joindre_piece(ligne, f)
+                    except rapprochement.PieceRefusee as e:
+                        messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} : pièce non jointe, {e}. Ouvrez-la sur le relevé.")
+                    else:
+                        messages.success(request, f"Facture jointe à la sortie du {ligne.date:%d/%m/%Y} ({piece}).")
+        except soldes.AnneeVerrouillee as e:
+            messages.error(request, f"Ligne du {ligne.date:%d/%m/%Y} non modifiée : {e}")
+        return redirect(ici)
+    contexte = at.contenu(code, banque=banque, factures=factures)
+    contexte.update({"peut_modifier": peut_modifier, "voir_banque": banque, "voir_factures": factures, "ici": ici,
+                     "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + "?a_codifier=oui"
+                     + (f"&dossier={code}" if code else ""),
+                     "lien_import": reverse("admin:patrimoine_piececomptable_import") + (f"?dossier={code}" if code else ""),
+                     "jours_auto": at.JOURS_AUTO, "jours_loyer": JOURS_LOYER})
+    if dossier:  # onglet du dossier : en-tête et onglets du dossier, pas de filtre par dossier
+        annee = annee_fiscale(request)
+        contexte.update({"dans_dossier": True, "d": dossier, "annee": annee, "dossiers": dossiers.tous(),
+                         "onglets": dossiers.onglets(dossier, "a_traiter", annee), "libelle_regime": dossier["titre"]})
+        return render(request, "patrimoine/a_traiter.html",
+                      {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · à traiter"})
+    return render(request, "patrimoine/a_traiter.html", {**admin.site.each_context(request), **contexte, "title": "Tout traiter"})
+
+
+@staff_member_required
+def dossier_cloture(request, code):
+    """Onglet « Clôture » d'un dossier : la checklist de l'année dans l'ordre, la revue par rapport à l'année d'avant
+    et le bouton unique « Clôturer l'exercice » (ou « Rouvrir »)."""
+    from .. import cloture, droits, dossiers
+    from ..models import ClotureSaisie, ControleIgnore
+
+    dossier = dossiers.trouver(code)
+    if dossier is None:
+        raise Http404
+    annee = annee_fiscale(request)
+    ici = reverse("dossier_cloture", args=[code]) + f"?annee={annee}"
+    peut_modifier = droits.niveau(request.user, "compta") == droits.MODIFICATION
+    if request.method == "POST":
+        if not peut_modifier:
+            raise Http404
+        action = request.POST.get("action")
+        if action == "normal":
+            cle = request.POST.get("cle", "")[:60]
+            if cle.startswith(f"{code}:{annee}:"):
+                ControleIgnore.objects.get_or_create(code=cloture.CODE_REVUE, cle=cle,
+                                                     defaults={"libelle": request.POST.get("texte", "")[:200]})
+                messages.success(request, "Noté comme normal : ce point ne ressortira plus (trace dans Contrôles).")
+        elif action == "cloturer":
+            if cloture.peut_cloturer(cloture.etapes(dossier, annee), annee):
+                cl = cloture.cloturer(dossier, annee)
+                n = cl.comptes.count()
+                messages.success(request, f"Exercice {annee} clôturé : saisie des biens bloquée"
+                                          + (f", {n} compte{'s' if n > 1 else ''} bancaire{'s' if n > 1 else ''} verrouillé{'s' if n > 1 else ''}" if n else "")
+                                          + ". Prochaine étape : la déclaration.")
+            else:
+                messages.error(request, "Il reste une étape bloquante : terminez-la avant de clôturer.")
+        elif action == "rouvrir":
+            if cloture.rouvrir(dossier, annee):
+                messages.success(request, f"Exercice {annee} rouvert : la saisie est de nouveau modifiable (la clôture reste dans l'historique).")
+        retour = request.POST.get("retour", "")
+        return redirect(retour if retour.startswith(reverse("dossier_compta", args=[code])) else ici)
+    r = dossiers.resume(dossier, annee)
+    etapes = cloture.etapes(dossier, annee, r)
+    faites = sum(1 for e in etapes if e["etat"] in ("ok", "na"))
+    contexte = {"annee": annee, "annees": _annees(), "d": r, "etapes": etapes, "faites": faites,
+                "pct": int(faites * 100 / len(etapes)) if etapes else 100,
+                "nb_bloquantes": sum(1 for e in etapes if e["bloquant"]), "nb_a_verifier": sum(1 for e in etapes if e["etat"] == "todo"),
+                "revue": cloture.revue(dossier, annee), "cloture": ClotureSaisie.active_de(code, annee),
+                "historique": ClotureSaisie.objects.filter(dossier=code, annee=annee, active=False)[:5],
+                "peut_cloturer": cloture.peut_cloturer(etapes, annee), "annee_en_cours": annee >= timezone.localdate().year,
+                "peut_modifier": peut_modifier, "onglets": dossiers.onglets(dossier, "cloture", annee),
+                "libelle_regime": dossier["titre"], "dossiers": dossiers.tous()}
+    return render(request, "patrimoine/dossier_cloture.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · clôture {annee}"})
+
+
+def _comptes_du_dossier(dossier):
+    from ..a_traiter import _comptes_par_dossier
+    from .. import dossiers
+
+    liste = dossiers.tous()
+    par_dossier, _ = _comptes_par_dossier(liste)
+    return par_dossier.get(dossier["code"], [])
+
+
+@staff_member_required
+def dossier_declaration(request, code):
+    """Onglet « Déclaration » d'un dossier : la suite après la clôture (cerfa, « Déclaration effectuée le … », 2042,
+    plaquette, assemblée et greffe pour une société, archive de l'année)."""
+    from .. import droits, dossiers, parcours_declaration as pd
+
+    dossier = dossiers.trouver(code)
+    if dossier is None:
+        raise Http404
+    annee = annee_fiscale(request)
+    acces = None if request.user.is_superuser else droits.niveaux(request.user)
+    r = dossiers.resume(dossier, annee, acces)
+    etapes = pd.chaine(dossier, annee, r)
+    contexte = {"annee": annee, "annees": _annees(), "d": r, "etapes": etapes, "dossiers": dossiers.tous(),
+                "faites": sum(1 for e in etapes if e["etat"] == "ok"), "a_compter": sum(1 for e in etapes if e["etat"] != "info"),
+                "aujourdhui": timezone.localdate(), "retour": request.get_full_path(),
+                "peut_modifier": droits.niveau(request.user, "compta") == droits.MODIFICATION,
+                "onglets": dossiers.onglets(dossier, "declaration", annee), "libelle_regime": dossier["titre"]}
+    return render(request, "patrimoine/dossier_declaration.html",
+                  {**admin.site.each_context(request), **contexte, "title": f"{dossier['titre']} · déclaration {annee}"})
+
+
+@staff_member_required
+def dossier_archive(request, code):
+    """Archive de l'année d'un dossier en zip : factures (fichiers + tableau), relevé, attestations, aperçu."""
+    from django.http import HttpResponse
+
+    from .. import droits, dossiers, parcours_declaration as pd
+
+    dossier = dossiers.trouver(code)
+    if dossier is None or droits.niveau(request.user, "compta") == droits.AUCUN:
+        raise Http404
+    annee = annee_fiscale(request)
+    comptes = _comptes_du_dossier(dossier) if droits.niveau(request.user, "loyers") != droits.AUCUN else None
+    nom, contenu = pd.archive(dossier, annee, comptes)
+    rep = HttpResponse(contenu, content_type="application/zip")
+    rep["Content-Disposition"] = f'attachment; filename="{nom}"'
+    return rep

@@ -17,8 +17,9 @@ for ancien in patrimoine/models.py patrimoine/views.py patrimoine/admin.py; do
 done
 echo "1/5 Installation des bibliothèques (quelques minutes)…"
 [ -d "$VENV" ] || $PYTHON -m venv "$VENV"
-"$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -r requirements.txt
+"$VENV/bin/pip" install -q --no-cache-dir --upgrade pip
+"$VENV/bin/pip" install -q --no-cache-dir -r requirements.txt
+rm -rf "$HOME/.cache/pip"  # quota disque PythonAnywhere : pas de cache de téléchargement
 
 [ -f "$SECRET" ] || "$VENV/bin/python" -c "import secrets; print(secrets.token_urlsafe(50))" > "$SECRET"
 chmod 600 "$SECRET"
@@ -49,8 +50,12 @@ fi
 if [ -f donnees/Copro.csv ] && [ ! -f "$HOME/.gestion-immo-syndics-importes" ]; then
   "$VENV/bin/python" manage.py importer_airtable --copros donnees/Copro.csv --appliquer | tail -1 && touch "$HOME/.gestion-immo-syndics-importes"
 fi
+# factures de conciergerie importées avant que leur modèle soit reconnu (dont modèle « LF ») : relues et réparties une seule fois
+if [ ! -f "$HOME/.gestion-immo-conciergerie-relue-lf" ]; then
+  "$VENV/bin/python" manage.py relire_conciergerie --appliquer | tail -1 && touch "$HOME/.gestion-immo-conciergerie-relue-lf"
+fi
 # mises à jour de données ponctuelles (ne créent que ce qui manque)
-for maj in donnees/maj_*.py; do
+for maj in donnees/maj_*.py deploiement/maj_*.py; do
   [ -f "$maj" ] && { une_fois "$maj" "$VENV/bin/python" manage.py shell -c "exec(open('$maj', encoding='utf-8').read())" || echo "    ATTENTION : $maj n'a pas pu s'appliquer (il sera retenté à la prochaine mise à jour)"; }
 done
 if [ -f donnees/lcd/initialiser.sh ]; then

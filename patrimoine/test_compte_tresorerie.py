@@ -32,14 +32,14 @@ class CompteTresorerieTests(Base):
         self.assertEqual(l.contrepartie, en_face)
         self.assertEqual(rapprochement.comptes_courants(self.proprio), [])  # pas un compte courant d'associé
         r = self.client.get(f"{URL}?compte={self.compte.pk}&onglet=faites")
-        self.assertContains(r, "Depuis ou vers autre compte de trésorerie")
+        self.assertContains(r, "Mouvement interne de trésorerie")
         self.assertContains(r, "Compte à terme")
 
     def test_choix_propose_dans_la_liste(self):
         self.ligne("VIR QUELCONQUE", "-100")
         r = self.client.get(f"{URL}?compte={self.compte.pk}&onglet=aucune")
         self.assertContains(r, 'value="virement"')
-        self.assertContains(r, "depuis ou vers autre compte de trésorerie")
+        self.assertContains(r, "un mouvement interne de trésorerie")
 
     def test_numero_du_compte_dans_le_libelle_sure(self):
         p = self.proposer(self.ligne("VIR VERS CPTE 12345678901 TRESO", "-3000"))
@@ -160,3 +160,29 @@ class CompteTresorerieTests(Base):
         c = CompteBancaire(proprietaire=self.proprio, nom="X", solde_initial=D("10"))
         with self.assertRaises(ValidationError):
             c.clean()
+
+
+class ExportCaisseEpargneTests(Base):
+    """Export CSV de la Caisse d'Épargne : référence ET « Informations complémentaires » (numéro du compte de destination)."""
+    CSV = ("Date comptable;Libelle simplifie;Reference;Informations complementaires;Type operation;Debit;Credit;"
+           "Date operation;Date de valeur;Pointage\r\n"
+           "03/05/2026;COMPTE A COMPTE;2612311IN0057294;Vers 18715 00200 08004448282 42;Remise virement;-1000,00;;"
+           "04/05/2026;03/05/2026;Non\r\n"
+           "01/04/2026;INTERETS CREDITEURS;;;Frais et extournes;;+2,14;01/04/2026;01/04/2026;Non\r\n").encode()
+
+    def test_les_deux_colonnes_de_detail_sont_lues(self):
+        from .releves import lire
+
+        r = lire("operations.csv", self.CSV)
+        self.assertEqual([(l.montant, l.detail) for l in r.lignes],
+                         [(D("-1000.00"), "2612311IN0057294 Vers 18715 00200 08004448282 42"), (D("2.14"), "")])
+
+    def test_virement_vers_le_compte_courant_reconnu_par_son_numero(self):
+        self.compte.iban = "FR76 1871 5002 0008 0044 4828 242"
+        self.compte.save()
+        excedent = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Compte excédent", placement=True,
+                                                 solde_initial=D("4000"), date_solde_initial=date(2025, 1, 1))
+        rapprochement.importer(excedent, "operations.csv", self.CSV)
+        l = excedent.lignes.get(montant=D("-1000"))
+        p = rapprochement.proposer(l, rapprochement.Contexte(excedent))
+        self.assertEqual((p.nature, p.compte_lie, p.certitude), ("virement", self.compte, rapprochement.SURE))

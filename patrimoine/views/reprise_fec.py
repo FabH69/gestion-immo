@@ -1,5 +1,6 @@
 """Reprise d'un FEC dans un dossier comptable : dépôt du fichier, correspondance des comptes, simulation, enregistrement
 et annulation. Le traitement est dans patrimoine/fec.py."""
+import logging
 from datetime import date
 from decimal import Decimal
 
@@ -14,10 +15,12 @@ from .. import dossiers, fec
 from ..declarations import annee_fiscale
 from ..models import Immobilisation, ImportFEC
 
+logger = logging.getLogger(__name__)
+
 
 def _dossier(code):
     d = dossiers.trouver(code)
-    if d is None or d["formulaire"] == "2044":
+    if d is None or not dossiers.reprise_fec_possible(d):
         raise Http404
     return d
 
@@ -123,6 +126,11 @@ def reprise_fec_detail(request, code, pk):
         s = fec.simuler(imp, dossier)
     except fec.ErreurFEC as e:
         messages.error(request, str(e))
+        return redirect("reprise_fec", code)
+    except Exception as e:  # fichier introuvable, donnée inattendue… : dire pourquoi plutôt qu'une page d'erreur muette
+        logger.exception("Simulation de la reprise FEC %s impossible", imp.pk)
+        messages.error(request, f"La simulation de « {imp.nom_fichier} » a échoué ({type(e).__name__} : {e}). "
+                                "Rien n'a été enregistré : envoyez ce message pour correction, ou abandonnez l'import et redéposez le fichier.")
         return redirect("reprise_fec", code)
     a = s["analyse"]
     comptes = []

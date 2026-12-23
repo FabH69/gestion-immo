@@ -195,3 +195,24 @@ class BilanTests(Base):
         libelles = [c["libelle"] for c in pq.calculer(self.dossier, 2025)["controles"]]
         self.assertTrue(any("Immobilisations en cours" in x for x in libelles))
         self.assertTrue(any("plus de 12 mois" in x for x in libelles))
+
+
+class RecalculEnDirectTests(Base):
+    """Fiche immobilisation : le plan se recalcule dans la page (script) ; « Créer l'immo » prend la date de la facture du solde."""
+
+    def test_fiche_porte_le_script_et_les_zones_du_plan(self):
+        a = self.acompte("360.36", date(2026, 3, 10))
+        immo = ec.creer_immo([a], "Raccordement", "travaux", 15, date(2026, 12, 4))
+        r = self.client.get(f"/admin/patrimoine/immobilisation/{immo.pk}/change/")
+        for morceau in ('id="plan-lignes"', 'id="plan-annuel"', 'id="plan-courante"', 'id="plan-fin"', 'id="plan-apercu"',
+                        "function recalculer", '"premiere_dotation"'):
+            self.assertContains(r, morceau)
+
+    def test_facture_du_solde_porte_sa_date(self):
+        from django.urls import reverse
+
+        self.acompte("500", date(2026, 7, 1))
+        PieceComptable.objects.create(bien=self.bien, rubrique="immobilisation", montant=D("900"), date=date(2026, 9, 16),
+                                      fournisseur="ENEDIS")
+        r = self.client.get(reverse("immos_en_cours", args=[self.code]) + "?annee=2026")
+        self.assertContains(r, 'data-date="2026-09-16"')

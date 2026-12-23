@@ -420,7 +420,7 @@ class RappelsEtRevisionTests(TestCase):
         # même jour : la journée d'abord, puis les rendez-vous par heure
         self.assertEqual([i["titre"] for i in items], ["Sans heure", "Visite", "Artisan"])
         self.assertEqual([i["heure_texte"] for i in items], ["", "9h", "14h30"])
-        details = [g["detail"] for g in a_faire_groupes(items, date(2026, 12, 1))]
+        details = [g["quand"] for g in a_faire_groupes(items, date(2026, 12, 1))]
         self.assertEqual(details, ["le 03/12/2026, dans 2 jours", "le 03/12/2026 à 9h, dans 2 jours", "le 03/12/2026 à 14h30, dans 2 jours"])
         # formulaire : champ heure à côté de la date, facultatif
         page = self.client.get("/admin/patrimoine/rappel/add/").content.decode()
@@ -712,7 +712,7 @@ class CandidatureEtGarantTests(TestCase):
         page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
         self.assertIn("690 € charges comprises", page)
         self.assertIn('name="piece-visale"', page)
-        self.assertIn("Attestation Visale", page)
+        self.assertIn("Votre visa ou attestation Visale", page)
         self.assertIn('name="piece-caf"', page)
         self.assertIn("Attestation ou simulation CAF", page)
         self.assertNotIn("650 €", page)
@@ -730,6 +730,50 @@ class CandidatureEtGarantTests(TestCase):
         self.assertIn('name="aides_logement"', self.client.get(f"/candidature/{c.jeton}/").content.decode())
         fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn('name="loyer_cc"', fiche)
+
+    def test_taux_effort_revenus_du_foyer(self):
+        """Revenus de l'autre titulaire demandés dès l'étape 1 et ajoutés au calcul du taux d'effort."""
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Léa", nom="Durand", loyer_cc=900,
+                                       revenus_mensuels=2000, aides_logement=100)
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 40)  # (900 - 100) / 2000
+        c.cotitulaire_revenus = 1200
+        c.save()
+        self.assertEqual(c.revenus_foyer, 3200)
+        self.assertEqual(c.taux_effort(c.loyer_affiche), 25)  # (900 - 100) / 3200
+        page = self.client.get(f"/candidature/{c.jeton}/").content.decode()
+        self.assertIn('name="cotitulaire_revenus"', page)
+        self.assertIn("revenus du foyer", page)
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        liste = self.client.get("/admin/patrimoine/candidature/").content.decode()
+        self.assertIn("3200 € <span", liste)
+        self.assertIn("(2000 + 1200)", liste)
+        self.assertIn("25 %", liste)
+
+    def test_garant_trois_fois_le_loyer(self):
+        """Garant : vert si ses revenus atteignent 3 fois le loyer charges comprises, rouge sinon."""
+        from .models import Candidature, GarantCandidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="recue", prenom="Léa", nom="Durand", loyer_cc=800,
+                                       revenus_mensuels=2000, type_garantie="garant", garant_revenus=2000)
+        self.assertEqual(c.garant_multiple(c.loyer_affiche), 2.5)
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        liste = self.client.get("/admin/patrimoine/candidature/").content.decode()
+        self.assertIn("arant ≥ 3 × le loyer", liste)
+        self.assertIn("✘ 2,5 × le loyer", liste)
+        # 2e étape : les revenus détaillés des garants remplacent le total de la 1re étape
+        for revenus in (1500, 1200):
+            GarantCandidature.objects.create(candidature=c, nom="Durand", prenom="Paul", date_naissance=date(1960, 1, 1),
+                                             lieu_naissance="Lyon", adresse_rue="1 rue", code_postal="69000", ville="Lyon",
+                                             revenus_mensuels=revenus, piece_identite_numero="X1")
+        fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
+        self.assertIn("✔ 3,4 × le loyer", fiche)
+        # sans garant : rien à contrôler
+        c.type_garantie = "visale"
+        c.save()
+        self.assertIsNone(c.garant_multiple(c.loyer_affiche))
+        self.assertNotIn("× le loyer", self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode())
 
     def test_nom_candidat_des_l_ajout(self):
         """Le nom saisi à l'ajout identifie la candidature dans la liste, pré-remplit le formulaire et le « Bonjour » du mail."""
@@ -804,6 +848,238 @@ class CandidatureEtGarantTests(TestCase):
         self.client.post("/admin/patrimoine/candidature/", {"action": "delete_selected", "post": "yes", "_selected_action": [c.pk]})
         self.assertFalse(Candidature.objects.filter(pk=c.pk).exists())
 
+    def test_visale_numero_validite_montant_et_document(self):
+        """Garantie Visale : n° de visa, date de validité, loyer maximum et document obligatoires, repris dans le bail."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, type_garantie="visale")
+        url = f"/candidature/{c.jeton}/"
+        page = self.client.get(url).content.decode()
+        self.assertIn('name="visale_numero"', page)
+        self.assertIn('name="visale_validite"', page)
+        self.assertIn('name="visale_montant_max"', page)
+        self.assertEqual(page.count('name="piece-visale"'), 1)  # dans le bloc Visale, plus dans la liste des justificatifs
+        base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000", "situation": "cdi",
+                "revenus_mensuels": "2400", "consentement": "on"}
+        r = self.client.post(url, base)
+        self.assertContains(r, "Ce champ est obligatoire")
+        self.assertContains(r, "Joignez votre visa")
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            r = self.client.post(url, {**base, "visale_numero": "V123456789", "visale_validite": "2027-03-31",
+                                       "visale_montant_max": "800", "piece-visale": [SimpleUploadedFile("visa.pdf", b"%PDF")]})
+            self.assertContains(r, "Merci Léa")
+        c.refresh_from_db()
+        self.assertEqual((c.visale_numero, c.visale_validite, c.visale_montant_max), ("V123456789", date(2027, 3, 31), 800))
+        self.assertEqual(c.pieces.filter(type="visale").count(), 1)
+        self.assertEqual(c.detail_visale, "Visa n° V123456789, valable jusqu'au 31/03/2027, loyer max 800 €")
+        self.assertEqual(c.valeurs_bail(Locataire.objects.create(nom="Durand"))["detail_garantie"], c.detail_visale)
+        # avec un garant : les champs Visale ne sont pas demandés
+        g = Candidature.objects.create(lot=self.lot, type_garantie="garant")
+        r = self.client.post(f"/candidature/{g.jeton}/", {**base, "garant_lien": "père", "garant_revenus": "3000",
+                                                          "garant_profession": "Comptable"})
+        self.assertContains(r, "Merci Léa")
+
+    def test_message_de_confirmation_apres_retenir(self):
+        """« Retenir » ouvre le message de confirmation pré-rempli (nom, adresse, début, dépôt = 1 mois HC, IBAN transmis à part,
+        assurance, signature de la SCI), modifiable, puis envoyé ; avec un garant, il demande ses éléments via le lien de la 2e étape."""
+        from django.core import mail
+        from django.test import override_settings
+
+        from .models import Candidature, CompteBancaire, ParametresMail
+
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x", nom_expediteur="Fabien")
+        bien = self.lot.bien
+        bien.adresse, bien.code_postal, bien.ville = "12 rue des Lilas", "69004", "Lyon"
+        bien.save()
+        autre_bien = Bien.objects.create(proprietaire=bien.proprietaire, nom="Autre", adresse="2 rue", code_postal="69001", ville="Lyon")
+        CompteBancaire.objects.create(proprietaire=bien.proprietaire, nom="Autre compte", iban="FR7600000000000000000000001").biens.add(autre_bien)
+        CompteBancaire.objects.create(proprietaire=bien.proprietaire, nom="Compte Lilas", iban="FR7612345678901234567890123").biens.add(bien)
+        Annonce.objects.create(lot=self.lot, loyer_cc=Decimal("750"), charges=Decimal("50"), disponible_le=date(2027, 1, 15))
+        c = Candidature.objects.create(lot=self.lot, statut="recue", civilite="M.", prenom="Paul", nom="Martin",
+                                       email="paul@example.com", type_garantie="garant")
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/confirmation/")
+        self.assertEqual(len(mail.outbox), 0)  # rien ne part sans relecture
+        texte = self.client.get(r["Location"]).context["texte"]
+        bien.proprietaire.nom, bien.proprietaire.type = "SCI ALFAB", "sci_ir"
+        bien.proprietaire.save()
+        texte = self.client.get(r["Location"]).context["texte"]
+        attendu = (
+            "Monsieur MARTIN,\n\n"
+            "J'ai le plaisir de vous informer que votre candidature a été retenue pour la location du logement situé "
+            "12 rue des Lilas, 69004 Lyon.\n\n"
+            "Je vous propose de rédiger le bail avec une date de début au 15/01/2027 et de vous l'envoyer pour signature électronique.\n\n"
+            "Dès la signature, je vous remercie :\n"
+            "- de virer le dépôt de garantie, égal à 1 mois de loyer hors charges, soit 700 €, sur le compte IBAN que je vais "
+            "vous transmettre séparément ;\n"
+            "- de me transmettre une attestation d'assurance habitation du logement à partir du 15/01/2027 "
+            "(elle peut être transmise plus tard, au moment de l'état des lieux d'entrée).\n\n"
+            "Pour préparer le bail, merci de compléter en ligne les éléments de votre garant (identité, adresse, pièce d'identité), "
+            "ainsi que votre état civil complet.\n\n"
+            "Vous trouverez ci-dessous le lien pour compléter les éléments demandés:\n"
+            f"http://testserver/candidature/{c.jeton}/bail/\n\n"
+            "Merci de me confirmer que tout est en ordre de votre côté avant que je vous envoie l'ensemble des documents. "
+            "N'hésitez pas à revenir vers moi si vous avez des questions.\n\n"
+            "Bien cordialement.\n\nFabien\nreprésentant de la SCI ALFAB")
+        self.assertEqual(texte, attendu)
+        self.assertNotIn("FR76", texte)  # l'IBAN est transmis séparément
+        self.assertNotContains(self.client.get(r["Location"]), "IBAN du compte du bien")
+        with override_settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/confirmation/",
+                                 {"email": "paul@example.com", "objet": "Votre candidature", "texte": texte + "\nPS : modifié"})
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/change/")
+        self.assertEqual((mail.outbox[-1].to, mail.outbox[-1].subject), (["paul@example.com"], "Votre candidature"))
+        self.assertIn("PS : modifié", mail.outbox[-1].body)
+        c.refresh_from_db()
+        self.assertTrue(c.confirmation_envoyee_le)
+        self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Confirmation envoyée")
+        # sans garant : pas de demande d'éléments du garant
+        c.type_garantie = "visale"
+        c.save()
+        texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
+        self.assertNotIn("votre garant", texte)
+        self.assertIn("Pour préparer le bail, merci de compléter en ligne votre état civil complet.", texte)
+        # personne physique : signature sans « représentant de »
+        bien.proprietaire.type = "nom_propre"
+        bien.proprietaire.save()
+        texte = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/confirmation/").context["texte"]
+        self.assertTrue(texte.endswith("Bien cordialement.\n\nFabien"))
+
+    def test_dossier_de_bail_prerempli_et_garant_complet(self):
+        """2e étape : ce que le candidat a déjà donné est repris ; garant entièrement obligatoire ;
+        second garant et deuxième titulaire facultatifs et repliés ; pas de RIB demandé."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", civilite="Mme", prenom="Sonia", nom="ILEKTI",
+                                       email="sonia@example.com", telephone="0612345678", type_garantie="garant",
+                                       garant_nom="ILEKTI Karim", garant_lien="père", garant_profession="Artisan",
+                                       garant_revenus=Decimal("3200"), garant_email="k@example.com",
+                                       garant_adresse_rue="12 rue des Lilas", garant_code_postal="69290",
+                                       garant_ville="Craponne")
+        url = f"/candidature/{c.jeton}/bail/"
+        page = self.client.get(url).content.decode()
+        for attendu in ('name="prenom" value="Sonia"', 'name="nom" value="ILEKTI"', 'value="sonia@example.com"',
+                        'value="0612345678"', 'name="garants-0-nom" value="ILEKTI"', 'name="garants-0-prenom" value="Karim"',
+                        'name="garants-0-ville" value="Craponne"', 'name="garants-0-code_postal" value="69290"',
+                        'name="garants-0-email" value="k@example.com"', 'value="Artisan"'):
+            self.assertIn(attendu, page)
+        self.assertNotIn("Autre titulaire", page)
+        self.assertNotIn("Deuxième autre titulaire", page)
+        self.assertNotIn('name="cotitulaires-1-nom"', page)
+        self.assertIn('<details class="carte repli" id="second-garant">', page)  # replié
+        self.assertIn('<details class="carte repli" id="deuxieme-titulaire">', page)
+        self.assertLess(page.index('id="deuxieme-titulaire"'), page.index("<h2>Garant</h2>"))  # 2e titulaire avant le garant
+        self.assertNotIn('name="piece-rib"', page)
+        etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "0612345678",
+                  "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
+                  "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
+                  "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
+        garant = {"garants-0-civilite": "M.", "garants-0-prenom": "Karim", "garants-0-nom": "ILEKTI", "garants-0-date_naissance": "1960-01-01",
+                  "garants-0-lieu_naissance": "Alger", "garants-0-adresse_rue": "12 rue des Lilas", "garants-0-code_postal": "69290",
+                  "garants-0-ville": "Craponne", "garants-0-email": "k@example.com", "garants-0-telephone": "0699999999",
+                  "garants-0-lien": "père", "garants-0-profession": "Artisan", "garants-0-revenus_mensuels": "3200",
+                  "garants-0-piece_identite_numero": "AB123"}
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            # garant sans téléphone ni copie de pièce d'identité : refusé
+            incomplet = {**etape2, **garant, "garants-0-telephone": ""}
+            r = self.client.post(url, incomplet)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.context["garants"].forms[0].errors.keys(), {"telephone", "piece_identite_fichier"})
+            self.assertIn('id="second-garant">', r.content.decode())  # second garant vide : reste replié
+            # second garant commencé mais incomplet : refusé, et le bloc s'ouvre
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF"),
+                                       "garants-1-prenom": "Nadia"})
+            self.assertIn('id="second-garant" open>', r.content.decode())
+            self.assertIn("nom", r.context["garants"].forms[1].errors)
+            r = self.client.post(url, {**etape2, **garant, "telephone": "0700000000",
+                                       "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            self.assertContains(r, "Merci Sonia")
+            c.refresh_from_db()
+            self.assertEqual((c.telephone, c.garants.count(), c.cotitulaires.count()), ("0700000000", 1, 0))
+            # dossier corrigé ensuite : copie déjà reçue, pas à redéposer
+            r = self.client.post(url, {**etape2, **garant})
+            self.assertContains(r, "Merci Sonia")
+            self.assertTrue(c.garants.get().piece_identite_fichier.name)
+
+    def test_coordonnees_differentes_et_alerte_dossier_recu(self):
+        """E-mail et portable du garant (et du 2e titulaire) différents de ceux du locataire ; dossier reçu → À faire."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from .models import Candidature
+        from .rappels import a_faire
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", prenom="Sonia", nom="ILEKTI", email="sonia@example.com",
+                                       telephone="06 12 34 56 78", type_garantie="garant")
+        url = f"/candidature/{c.jeton}/bail/"
+        page = self.client.get(url).content.decode()
+        self.assertIn("Sert à la signature électronique du bail", page)
+        self.assertIn("copie de la pièce d&#x27;identité du garant (obligatoire)", page)
+        self.assertIn("Pièce d'identité du garant (obligatoire)", page)
+        self.assertIn('data-unique="email"', page)
+        self.assertIn("alerte-doublon", page)  # alerte pendant la saisie
+        etape2 = {"prenom": "Sonia", "nom": "ILEKTI", "email": "sonia@example.com", "telephone": "06 12 34 56 78",
+                  "date_naissance": "1990-05-06", "lieu_naissance": "Lyon", "adresse_rue": "1 rue Basse", "adresse_code_postal": "69005",
+                  "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
+                  "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
+        garant = {"garants-0-civilite": "M.", "garants-0-prenom": "Karim", "garants-0-nom": "ILEKTI", "garants-0-date_naissance": "1960-01-01",
+                  "garants-0-lieu_naissance": "Alger", "garants-0-adresse_rue": "12 rue des Lilas", "garants-0-code_postal": "69290",
+                  "garants-0-ville": "Craponne", "garants-0-email": "Sonia@Example.com ", "garants-0-telephone": "+33612345678",
+                  "garants-0-lien": "père", "garants-0-profession": "Artisan", "garants-0-revenus_mensuels": "3200",
+                  "garants-0-piece_identite_numero": "AB123"}
+        with tempfile.TemporaryDirectory() as prive, override_settings(PRIVE_ROOT=prive):
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            erreurs = r.context["garants"].forms[0].errors
+            self.assertIn("déjà celui du locataire", erreurs["email"][0])
+            self.assertIn("signature électronique", erreurs["email"][0])
+            self.assertIn("telephone", erreurs)
+            c.refresh_from_db()
+            self.assertIsNone(c.complete_le)
+            # deuxième titulaire avec le même e-mail que la locataire : refusé aussi
+            garant.update({"garants-0-email": "karim@example.com", "garants-0-telephone": "0699999999"})
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF"),
+                                       "cotitulaires-0-prenom": "Tom", "cotitulaires-0-nom": "Martin",
+                                       "cotitulaires-0-date_naissance": "1990-01-01", "cotitulaires-0-lieu_naissance": "Lyon",
+                                       "cotitulaires-0-email": "sonia@example.com"})
+            self.assertIn("email", r.context["cotitulaires"].forms[0].errors)
+            self.assertEqual(a_faire(date.today(), avec_taches=True), [])
+            r = self.client.post(url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF")})
+            self.assertContains(r, "Merci Sonia")
+        items = [i for i in a_faire(date.today(), avec_taches=True) if i["titre"].startswith("Dossier de bail reçu")]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["titre"], "Dossier de bail reçu : Sonia ILEKTI – créer le bail")
+        self.assertTrue(items[0]["important"])
+        self.assertEqual(a_faire(date.today(), avec_taches=False), [])  # sans le droit Location : rien
+        self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
+        accueil = self.client.get("/admin/").content.decode()
+        self.assertIn("Dossier de bail reçu : Sonia ILEKTI", accueil)
+        # rond rouge sur « Candidatures » dans le menu tant que le bail n'est pas créé
+        self.assertIn('<span>Candidatures</span><span class="menu-pastille" title="dossiers à étudier et dossiers de bail reçus">1</span>', accueil)
+        Candidature.objects.filter(pk=c.pk).update(statut="refusee")
+        self.assertNotIn('<span>Candidatures</span><span class="menu-pastille"', self.client.get("/admin/").content.decode())
+
+    def test_relance_sans_rib(self):
+        from . import mails
+        from .models import Candidature
+
+        c = Candidature.objects.create(lot=self.lot, statut="retenue", prenom="Sonia", nom="ILEKTI", type_garantie="garant")
+        texte = mails.texte_relance(c, "http://x/")
+        self.assertNotIn("RIB", texte)
+        self.assertIn("état des lieux d'entrée).", texte)
+
     def test_retenir_puis_creer_le_bail(self):
         from urllib.parse import parse_qs, urlparse
 
@@ -821,15 +1097,16 @@ class CandidatureEtGarantTests(TestCase):
         self.assertContains(self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/"), "Retenir ce candidat")
         # 1. retenir : statut, autres candidatures, tâche ; pas encore de locataire
         r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
-        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/change/")
+        self.assertEqual(r["Location"], f"/admin/patrimoine/candidature/{c.pk}/confirmation/")
         c.refresh_from_db()
         autre.refresh_from_db()
         self.assertEqual((c.statut, autre.statut), ("retenue", "refusee"))
         self.assertFalse(Locataire.objects.filter(nom="Durand").exists())
         self.assertTrue(changement.taches.get(libelle__startswith="Étudier les dossiers").faite)
-        fiche = self.client.get(r["Location"]).content.decode()
+        fiche = self.client.get(f"/admin/patrimoine/candidature/{c.pk}/change/").content.decode()
         self.assertIn(f"/candidature/{c.jeton}/bail/", fiche)
         self.assertIn("Créer le bail sans attendre", fiche)
+        self.assertIn("Préparer le message de confirmation", fiche)
         # 2. le candidat complète la 2e étape (l'ancien lien y mène)
         self.client.logout()
         self.assertRedirects(self.client.get(f"/candidature/{c.jeton}/"), f"/candidature/{c.jeton}/bail/")
@@ -837,8 +1114,9 @@ class CandidatureEtGarantTests(TestCase):
         self.assertIn("votre candidature est retenue", page)
         self.assertIn('name="piece-visa"', page)
         self.assertNotIn("garants-TOTAL_FORMS", page)  # Visale : pas de garant
-        donnees = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
-                   "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+        donnees = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000",
+                   "date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                   "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
                    "cotitulaires-0-prenom": "Tom", "cotitulaires-0-nom": "Durand", "cotitulaires-0-date_naissance": "1994-01-02",
                    "cotitulaires-0-lieu_naissance": "Lyon"}
         self.assertContains(self.client.post(f"/candidature/{c.jeton}/bail/", donnees), "dossier de bail")
@@ -906,27 +1184,34 @@ class CandidatureEtGarantTests(TestCase):
             self.assertEqual(c.revenus_mensuels, 2600)
             self.assertEqual(sorted(c.pieces.values_list("type", flat=True)), ["impots", "salaires"])
             self.assertTrue(mail.outbox[-1].subject.startswith("Dossier mis à jour"))
-            # retenu : 2e lien envoyé automatiquement
+            # retenu : message de confirmation relu puis envoyé, avec le lien des éléments du garant
             self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
-            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/")
+            r = self.client.post(f"/admin/patrimoine/candidature/{c.pk}/retenir/", follow=True)
+            self.assertContains(r, "éléments de votre garant")
+            texte = r.context["texte"]
+            self.client.post(f"/admin/patrimoine/candidature/{c.pk}/confirmation/",
+                             {"email": "lea@example.com", "objet": "Retenu", "texte": texte})
             self.assertEqual(mail.outbox[-1].to, ["lea@example.com"])
             self.assertIn(f"/candidature/{c.jeton}/bail/", mail.outbox[-1].body)
-            self.assertIn("Compléter mon dossier de bail", mail.outbox[-1].alternatives[0][0])
+            self.assertIn(f'href="http://testserver/candidature/{c.jeton}/bail/"', mail.outbox[-1].alternatives[0][0])
             self.client.logout()
             bail_url = f"{url}bail/"
             page = self.client.get(bail_url).content.decode()
             self.assertIn('value="père"', page)  # résumé de la 1re étape repris
             self.assertIn("Second garant", page)
             self.assertIn('name="piece-assurance"', page)
-            self.assertIn('name="piece-rib"', page)
-            etape2 = {"date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
-                      "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "2", "cotitulaires-INITIAL_FORMS": "0",
+            self.assertNotIn('name="piece-rib"', page)  # le RIB est fourni par le bailleur
+            etape2 = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "0600000000",
+                      "date_naissance": "1995-03-04", "lieu_naissance": "Lyon", "adresse_rue": "3 rue Neuve", "adresse_code_postal": "69003",
+                      "adresse_ville": "Lyon", "cotitulaires-TOTAL_FORMS": "1", "cotitulaires-INITIAL_FORMS": "0",
                       "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0"}
             r = self.client.post(bail_url, etape2)
             self.assertContains(r, "Ce champ est obligatoire")  # le garant détaillé est demandé
             garant = {"garants-0-prenom": "Paul", "garants-0-nom": "Durand", "garants-0-date_naissance": "1965-04-02",
                       "garants-0-lieu_naissance": "Lyon", "garants-0-adresse_rue": "5 rue Haute", "garants-0-code_postal": "69005",
-                      "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345"}
+                      "garants-0-ville": "Lyon", "garants-0-lien": "père", "garants-0-piece_identite_numero": "X12345",
+                      "garants-0-civilite": "M.", "garants-0-email": "paul@example.com", "garants-0-telephone": "0611111111",
+                      "garants-0-profession": "Médecin", "garants-0-revenus_mensuels": "4000"}
             r = self.client.post(bail_url, {**etape2, **garant, "garants-0-piece_identite_fichier": SimpleUploadedFile("cni.pdf", b"%PDF-1.4 test"),
                                             "piece-assurance": [SimpleUploadedFile("assur.pdf", b"%PDF")]})
             self.assertContains(r, "Merci Léa")
@@ -944,7 +1229,7 @@ class CandidatureEtGarantTests(TestCase):
             self.assertIn("date_attestation_assurance=", r["Location"])
             locataire = Locataire.objects.get(prenom="Léa")
             lg = locataire.garants.get()
-            self.assertEqual((lg.prenom, lg.lien, lg.adresse), ("Paul", "père", "5 rue Haute\n69005 Lyon"))
+            self.assertEqual((lg.prenom, lg.lien, lg.adresse_complete), ("Paul", "père", "5 rue Haute\n69005 Lyon"))
             self.assertIn("assurance", locataire.documents.values_list("type", flat=True))
             fichier = lg.piece_identite_fichier.url
             self.assertEqual(b"".join(self.client.get(fichier).streaming_content), b"%PDF-1.4 test")
@@ -1458,10 +1743,10 @@ class FicheLocataireTests(TestCase):
         self.assertEqual(loc.adresse_actuelle, "5 rue Neuve\n69003 Lyon")
         self.assertTrue(Rappel.objects.filter(titre__contains="Visale").exists())
         tache.refresh_from_db()
-        tache.faite = False  # décochée : le bail est rouvert
+        tache.faite = False  # décochée : le bail est rouvert, sa fin reste le départ prévu
         tache.save()
         bail.refresh_from_db()
-        self.assertEqual((bail.actif, bail.date_fin), (True, None))
+        self.assertEqual((bail.actif, bail.date_fin), (True, date(2026, 11, 15)))
 
     def test_colocataire_qui_part(self):
         a, b = Locataire.objects.create(nom="A"), Locataire.objects.create(nom="B")
@@ -1840,7 +2125,7 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
                 f = sauvegarde.creer()
                 import os
                 os.utime(f, (1_700_000_000 + i, 1_700_000_000 + i))
-            self.assertEqual(len(sauvegarde.liste()), 7)
+            self.assertEqual(len(sauvegarde.liste()), sauvegarde.A_GARDER)
             with zipfile.ZipFile(sauvegarde.liste()[0]) as z:
                 self.assertIn("db.sqlite3", z.namelist())
                 self.assertIn("prive/pieces-identite/cni.pdf", z.namelist())
@@ -1855,6 +2140,32 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
             # automatique : rien si la dernière a moins de 24 h
             sauvegarde._derniere_verification = 0
             self.assertIsNone(sauvegarde.si_necessaire())
+
+    def test_copie_temporaire_hors_de_tmp(self):
+        """PythonAnywhere : /tmp plein → « disk I/O error ». La copie de la base se fait dans le dossier des sauvegardes,
+        et un zip .tmp laissé par une sauvegarde interrompue est supprimé."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.test import override_settings
+
+        from . import sauvegarde
+        with tempfile.TemporaryDirectory() as tmp, override_settings(SAUVEGARDES_ROOT=Path(tmp) / "s", MEDIA_ROOT=Path(tmp) / "m",
+                                                                   PRIVE_ROOT=Path(tmp) / "p"):
+            (sauvegarde.dossier() / "sauvegarde-gestion-immo-vieux.tmp").write_bytes(b"x" * 10)
+            vrai = tempfile.TemporaryDirectory
+            dossiers = []
+
+            def espion(*args, **kwargs):
+                dossiers.append(kwargs.get("dir"))
+                return vrai(*args, **kwargs)
+
+            with mock.patch.object(sauvegarde.tempfile, "TemporaryDirectory", espion):
+                sauvegarde.creer()
+            self.assertEqual(dossiers, [sauvegarde.dossier()])
+            self.assertEqual(list(sauvegarde.dossier().glob("*.tmp")), [])
+            self.assertEqual([f.name for f in sauvegarde.dossier().iterdir() if f.is_dir()], [])
 
 
 class JustificatifsEtMailsTests(TestCase):
@@ -1871,7 +2182,7 @@ class JustificatifsEtMailsTests(TestCase):
         lot = Lot.objects.create(bien=bien, designation="Apt 3")
         ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="abcd efgh ijkl mnop", nom_expediteur="Fabien")
         self.assertEqual(ParametresMail.objects.get().mot_de_passe, "abcdefghijklmnop")
-        c = Candidature.objects.create(lot=lot, type_garantie="visale", email="lea@example.com")
+        c = Candidature.objects.create(lot=lot, type_garantie="aucune", email="lea@example.com")
         base = {"prenom": "Léa", "nom": "Durand", "email": "lea@example.com", "telephone": "06", "adresse_rue": "3 rue",
                 "adresse_code_postal": "69003", "adresse_ville": "Lyon", "situation": "cdi", "revenus_mensuels": "2400",
                 "consentement": "on", "garants-TOTAL_FORMS": "2", "garants-INITIAL_FORMS": "0", "garants-MIN_NUM_FORMS": "0",
@@ -2042,7 +2353,7 @@ class NouveauLookTests(TestCase):
                     "/admin/patrimoine/bail/", "/recherche/?q=dupont", "/admin/patrimoine/echeance/?retard=oui"]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
         self.assertContains(self.client.get("/recherche/?q=dup"), "DUPONT")
-        self.assertContains(self.client.get("/admin/"), "Encaissé en")
+        self.assertContains(self.client.get("/admin/"), "encaissés sur")
 
     def test_bouton_encaisser(self):
         Echeance.generer_pour_mois(date(2026, 10, 1))
@@ -2095,8 +2406,8 @@ class ModelesWordTests(TestCase):
                                    irl_trimestre="T1", irl_valeur=Decimal("146.60"), indice_reference="IRL T1 2026 : 146,60", index_elec_entree="HP 1200 / HC 800")
         loc = Locataire.objects.create(civilite="Mme", nom="BOUVET", prenom="Lucie", date_naissance=date(1993, 3, 21), lieu_naissance="Mayenne")
         bail.locataires.add(loc)
-        Garant.objects.create(bail=bail, locataire=loc, civilite="M.", nom="Bouvet", prenom="Rodolphe", adresse="2 La Petite Marcillerie")
-        Garant.objects.create(bail=bail, locataire=loc, civilite="Mme", nom="Meziere", prenom="Isabelle", adresse="2 La Petite Marcillerie")
+        Garant.objects.create(bail=bail, locataire=loc, civilite="M.", nom="Bouvet", prenom="Rodolphe", adresse_rue="2 La Petite Marcillerie")
+        Garant.objects.create(bail=bail, locataire=loc, civilite="Mme", nom="Meziere", prenom="Isabelle", adresse_rue="2 La Petite Marcillerie")
         self.client.force_login(User.objects.create_superuser("admin", "a@example.com", "x"))
 
         def texte(reponse):
@@ -2131,6 +2442,14 @@ class ModelesWordTests(TestCase):
             page = self.client.get(f"/admin/patrimoine/modeledocument/{modeles['edl'].pk}/change/").content.decode()
             self.assertIn("{Index_HP_Entrée}", page)
             self.assertContains(self.client.get(f"/modeles/champs/?bail={bail.pk}"), "six-cent-cinquante euros")
+            # liste : « Actifs » par défaut, l'ancienne version désactivée part dans « Archivés » ; pastille d'état du modèle
+            ModeleDocument.objects.filter(pk=modeles["bail_nu"].pk).update(actif=False)
+            liste = self.client.get("/admin/patrimoine/modeledocument/").content.decode()
+            self.assertIn("Actifs · 3", liste)
+            self.assertIn("Archivés · 1", liste)
+            self.assertNotIn(">Bail nu<", liste)
+            self.assertIn("Prêt", liste)
+            self.assertIn(">Bail nu<", self.client.get("/admin/patrimoine/modeledocument/?etat=archives").content.decode())
 
 
 class ZoneTendueEtConditionsTests(TestCase):
@@ -2350,7 +2669,7 @@ class Annexe2072Tests(TestCase):
         self.assertEqual(r["Content-Type"], "application/pdf")
         self.assertEqual(self.client.get("/admin/patrimoine/piececomptable/").status_code, 200)
         self.assertEqual(self.client.get("/admin/patrimoine/piececomptable/add/").status_code, 200)
-        self.assertContains(self.client.get("/admin/patrimoine/mouvementdepot/"), "Restituées")
+        self.assertContains(self.client.get("/admin/patrimoine/mouvementdepot/"), "Restitués")
 
     def test_cadre_i_et_part_personnelle(self):
         self.sci.pourcentage_detention = 50
@@ -2453,7 +2772,7 @@ class DroitsTests(TestCase):
         menu = r.content.decode().split('id="barre-laterale"')[1].split("</aside>")[0]
         parametres = menu.split("<span>Paramètres</span>")[1]  # visible : l'import Excel suit le droit « Biens »
         self.assertIn("Import Excel", parametres)
-        for reserve in ("Sauvegardes", "Mails (Gmail)", "Utilisateurs", "Modèles location", "Balles"):
+        for reserve in ("Sauvegardes", "Mails (Gmail)", "Envois automatiques", "Utilisateurs", "Modèles location", "Balles"):
             self.assertNotIn(reserve, parametres)
 
     def test_menu_parametres_vide_masque(self):
@@ -2802,6 +3121,32 @@ Conciergerie Exemple
 Siège social : 1 rue de l'Exemple, 01000 Ville"""
 
 
+FACTURE_CONCIERGERIE_LF = """FACTURE LF-99999-001
+Facturé à Client Exemple
+Studio Exemple
+Émis par Conciergerie Exemple
+Relevé d'identité Bancaire
+Banque Caisse d'Epargne
+Date d'émission: Oct 31, 2026
+Prix de Location PRIX TVA TOTAL
+Studio Exemple
+Sep 4, 2026 à Sep 6, 2026 € 14.19 € 2.84 € 17.03
+Sep 22, 2026 à Sep 23, 2026 € 6.05 € 1.21 € 7.26
+€ 20.24 € 4.05 € 24.29
+Frais et Services PRIX TVA TOTAL
+Studio Exemple
+Frais De Gestion: Sep 4, 2026 à Sep 6, 2026 € 23.33 € 4.67 € 28.00
+Consommables: Café, Thé, Liquide Vaisselle, Papier Toilette, Gel
+Douche, Shampooing, Etc: Sep 4, 2026 à Sep 6, 2026 € 1.67 € 0.33 € 2.00
+Conciergerie Exemple N° Siret : 00000000000000
+Frais et Services PRIX TVA TOTAL
+Frais De Ménage: Sep 22, 2026 à Sep 23, 2026 € 23.33 € 4.67 € 28.00
+Consommables: Café, Thé, Etc: Sep 22, 2026 à Sep 23, 2026 € 1.67 € 0.33 € 2.00
+€ 50.00 € 10.00 € 60.00
+TOTAUX TOTAL HT TVA 20 % TOTAL TTC
+€ 70.24 € 14.05 € 84.29"""
+
+
 class ComptaEtConciergerieTests(TestCase):
     """Comptabilité par régime (menu, récapitulatif par rubrique) et contrôle de la facture de la conciergerie."""
 
@@ -2876,11 +3221,42 @@ class ComptaEtConciergerieTests(TestCase):
         r = self.client.post("/comptabilite/conciergerie/", {"compta": "lmnp", "lot": self.lot.pk, "fichier": self.pdf()})
         self.assertRedirects(r, f"/comptabilite/conciergerie/{principale.pk}/")
         self.assertEqual(PieceComptable.objects.count(), 3)
-        # dans le récapitulatif, la facture remplace l'estimation du ménage de septembre
+        # dans le récapitulatif, le ménage de septembre vient de la facture (rien n'est estimé d'après les séjours)
         rec = compta.recapitulatif("lmnp", 2026, par_mois=True)
         menage = next(l for g in rec["groupes"] for l in g["lignes"] if l["code"] == "menage")
         self.assertEqual(menage["cases"][8]["montant"], Decimal("84.00"))
         self.assertEqual(menage["cases"][8]["sources"], ["F"])
+
+    def test_aucune_estimation_en_compta_seulement_le_reel(self):
+        """Chasselay, taxe foncière de janvier : la facture DFIP de 39 € seule, sans l'estimation des charges mensuelles ;
+        ménage, consommables et conciergerie : rien sans facture (pas de calcul d'après les séjours)."""
+        from . import compta, lmnp
+        from . import synthese_depenses as sd
+        from .models import ChargeLCD, PieceComptable
+
+        ChargeLCD.objects.create(lot=self.lot, libelle="Taxe foncière", montant_mensuel=Decimal("33.77"))
+        ChargeLCD.objects.create(lot=self.lot, libelle="Électricité", montant_mensuel=Decimal("80"))
+        PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 15), fournisseur="DFIP", libelle="Taxe foncière",
+                                      montant=Decimal("39"), rubrique="taxe_fonciere")
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["taxe_fonciere"][1]["montant"], Decimal("39"))
+        self.assertEqual(d["taxe_fonciere"][1]["sources"], {"F"})
+        self.assertEqual(sorted(d["taxe_fonciere"]), [1])  # pas d'estimation les autres mois
+        self.assertNotIn("electricite", d)  # charge mensuelle sans facture : pas comptée
+        for rubrique in ("menage", "consommables"):
+            self.assertNotIn(rubrique, d)  # séjours de septembre sans facture : rien d'estimé
+        self.assertEqual(set(d["commission"][9]["sources"]), {"R"})  # commissions des plateformes : réservations importées
+        self.assertNotIn("E", {s for cases in d.values() for c in cases.values() for s in c["sources"]})
+        # détail d'une case de l'évolution des dépenses : la facture seule, plus de ligne « Estimation »
+        detail = sd.detail_case([self.bien], 2026, 1, "taxes")
+        self.assertFalse(any("Estimation" in a[0] for a in detail["autres"]))
+        page = self.client.get(reverse("compta_lmnp") + "?annee=2026&vue=mois").content.decode()
+        self.assertNotIn("≈", page)
+        self.assertNotIn("estimation des charges", page.lower())
+        self.assertIn("aucune estimation", page)
+        # bilan LMNP d'un logement en courte durée : plus de ligne « Charges mensuelles » ni de frais de gestion calculés
+        _, charges = lmnp._courte_duree(self.lot, 2026)
+        self.assertEqual([c["libelle"] for c in charges], ["Commissions des plateformes"])
 
     def test_second_modele_facture_du_mois(self):
         from . import conciergerie
@@ -2931,6 +3307,88 @@ class ComptaEtConciergerieTests(TestCase):
         self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.exclude(pk=autre.pk)}, attendu)
         autre.refresh_from_db()
         self.assertEqual((autre.rubrique, autre.montant), ("entretien", Decimal("80.00")))
+
+    def test_facture_mal_lue_relue_au_rapprochement_et_par_la_commande(self):
+        """Facture de conciergerie importée avant que son modèle soit reconnu (fournisseur « MMA » du pied de page, un seul
+        montant en Ménage) : valider le virement du relevé la relit et la répartit ; la commande relire_conciergerie fait
+        de même pour celles qui attendent encore."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from . import rapprochement
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        ancienne = PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 11-26", montant=Decimal("421.00"), rubrique="menage",
+                                                 fournisseur="MMA", date=date(2026, 11, 30), fichier=self.pdf(FACTURE_CONCIERGERIE_MOIS, "f169.pdf"))
+        compte = CompteBancaire.objects.create(proprietaire=self.bien.proprietaire, nom="Compte", mode=CompteBancaire.Mode.RELEVE)
+        ligne = LigneReleve.objects.create(compte=compte, date=date(2026, 12, 2), libelle="CONCIERGERIE EXEMPLE VIREMENT DE CHASSELAY",
+                                           montant=Decimal("-421.00"))
+        p = rapprochement.proposer(ligne, rapprochement.Contexte(compte))
+        self.assertEqual((p.nature, p.piece), ("facture", ancienne))
+        rapprochement.appliquer(ligne, p)
+        ancienne.refresh_from_db()
+        self.assertEqual((ancienne.rubrique, ancienne.montant, ancienne.fournisseur), ("commission", Decimal("211.00"), "Conciergerie Exemple"))
+        self.assertEqual({x.rubrique: (x.montant, x.date_paiement) for x in PieceComptable.objects.all()},
+                         {"commission": (Decimal("211.00"), date(2026, 12, 2)), "menage": (Decimal("196.00"), date(2026, 12, 2)),
+                          "consommables": (Decimal("14.00"), date(2026, 12, 2))})
+        # commande : liste sans --appliquer, relit avec, puis plus rien à relire
+        PieceComptable.objects.all().delete()
+        PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 11-26", montant=Decimal("910.07"), rubrique="menage",
+                                      fournisseur="MMA", fichier=self.pdf(FACTURE_CONCIERGERIE_MOIS, "f169.pdf"))
+        sortie = StringIO()
+        call_command("relire_conciergerie", stdout=sortie)
+        self.assertIn("à relire (ajoutez --appliquer) : 1", sortie.getvalue())
+        self.assertEqual(PieceComptable.objects.count(), 1)
+        call_command("relire_conciergerie", "--appliquer", stdout=sortie)
+        self.assertIn("relue(s) et répartie(s) : 1", sortie.getvalue())
+        self.assertEqual(sum(x.montant for x in PieceComptable.objects.all()), Decimal("421.00"))
+        sortie = StringIO()
+        call_command("relire_conciergerie", "--appliquer", stdout=sortie)
+        self.assertIn(": 0", sortie.getvalue())
+
+    def test_troisieme_modele_lf_lu_et_relu_meme_rapproche(self):
+        """Factures « LF-… » (dates en anglais, « Prix de Location » puis « Frais et Services ») : honoraires, ménages (dont
+        « frais de gestion » au même prix) et consommables ; une facture déjà rapprochée est relue, ses parts payées le même jour."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from . import conciergerie
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        self.assertTrue(conciergerie.est_une_facture(FACTURE_CONCIERGERIE_LF))
+        f = conciergerie.lire(FACTURE_CONCIERGERIE_LF)
+        self.assertEqual((f["numero"], f["date"], f["fournisseur"], f["total_ttc"], f["mois"]),
+                         ("LF-99999-001", date(2026, 10, 31), "Conciergerie Exemple", Decimal("84.29"), date(2026, 9, 1)))
+        self.assertEqual([(p["rubrique"], p["quantite"], p["prix"], p["montant"]) for p in f["postes"]],
+                         [("commission", 2, Decimal("12.14"), Decimal("24.29")), ("menage", 2, Decimal("28.00"), Decimal("56.00")),
+                          ("consommables", 2, Decimal("2.00"), Decimal("4.00"))])
+        r = conciergerie.controler(self.lot, f)
+        self.assertEqual(r["totaux"]["ttc"], Decimal("84.29"))
+        self.assertIn("Ménages : 2 facturés, 3 séjour(s) dans les réservations du mois.", [a[1] for a in r["anomalies"]])
+        # import : réparti tout de suite
+        r = self.client.post("/admin/patrimoine/piececomptable/import/",
+                             {"compta": "lmnp", "bien": self.bien.pk, "fichiers": [self.pdf(FACTURE_CONCIERGERIE_LF, "lf.pdf")]})
+        rapport = self.client.get(r["Location"])
+        self.assertContains(rapport, "Frais de ménage")
+        self.assertContains(rapport, "Honoraires sur les locations")
+        self.assertEqual({p.rubrique: p.montant for p in PieceComptable.objects.all()},
+                         {"commission": Decimal("24.29"), "menage": Decimal("56.00"), "consommables": Decimal("4.00")})
+        # importée avant ce correctif (à classer, HT lu comme montant) et déjà rapprochée à la main : relue par la commande
+        PieceComptable.objects.all().delete()
+        ancienne = PieceComptable.objects.create(bien=self.bien, libelle="Conciergerie 10-2026-LF-99999-001", montant=Decimal("70.24"),
+                                                 rubrique="menage", fournisseur="Caisse d'Epargne", date_paiement=date(2026, 11, 11),
+                                                 fichier=self.pdf(FACTURE_CONCIERGERIE_LF, "lf.pdf"))
+        compte = CompteBancaire.objects.create(proprietaire=self.bien.proprietaire, nom="Compte", mode=CompteBancaire.Mode.RELEVE)
+        LigneReleve.objects.create(compte=compte, date=date(2026, 11, 11), libelle="CONCIERGERIE EXEMPLE", montant=Decimal("-84.29"),
+                                   piece=ancienne, nature="facture", statut=LigneReleve.Statut.RAPPROCHEE)
+        call_command("relire_conciergerie", "--appliquer", stdout=StringIO())
+        self.assertEqual({p.rubrique: (p.montant, p.date_paiement, p.fournisseur) for p in PieceComptable.objects.all()},
+                         {"commission": (Decimal("24.29"), date(2026, 11, 11), "Conciergerie Exemple"),
+                          "menage": (Decimal("56.00"), date(2026, 11, 11), "Conciergerie Exemple"),
+                          "consommables": (Decimal("4.00"), date(2026, 11, 11), "Conciergerie Exemple")})
+        self.assertEqual(LigneReleve.objects.get().piece_id, ancienne.pk)
 
     def test_rubrique_reparation_entretien(self):
         from . import conciergerie
@@ -3296,7 +3754,7 @@ class FichesTests(TestCase):
                                                                      "motif": "", "mode": "virement"})
         self.assertEqual(MouvementDepot.objects.count(), 1)  # retenue sans motif : refusé
         self.client.post(f"/baux/{self.bail.pk}/depot/restituer/", {"date": "2026-11-09", "montant": "460", "retenue": "100",
-                                                                     "motif": "lampe cassée", "mode": "virement"})
+                                                                     "motif": "lampe cassée", "mode": "virement", "pour": "degradations"})
         self.assertEqual(self.bail.depot_detenu, Decimal("0"))
         self.assertEqual(MouvementDepot.objects.filter(type="retenue").get().justification, "lampe cassée")
 
@@ -4606,13 +5064,13 @@ class DeclarationsTests(TestCase):
 
     def test_menu_en_trois_entrees(self):
         page = self.client.get("/admin/").content.decode()
-        for texte in ("Mes dossiers</span>", "Toutes les factures</span>", "Réglages fiscaux</span>"):
+        for texte in ("Mes dossiers</span>", "Factures</span>", "Réglages compta</span>"):
             self.assertIn(texte, page)
-        self.assertLess(page.index("Mes dossiers</span>"), page.index("Toutes les factures</span>"))
+        self.assertLess(page.index("Mes dossiers</span>"), page.index(">Factures</span>"))
         for ancien in ("Revenus fonciers</span>", "Régimes fiscaux</span>", "Déclarations</span>", "Saisie</span>"):
             self.assertNotIn(ancien, page)
         factures = self.client.get("/admin/patrimoine/piececomptable/").content.decode()
-        self.assertIn('class="menu-entree actif"', factures.split("Toutes les factures</span>")[0].rsplit("<a", 1)[1])
+        self.assertIn('class="menu-entree actif"', factures.split(">Factures</span>")[0].rsplit("<a", 1)[1])
         for url in ("/comptabilite/2044/", "/comptabilite/", f"/comptabilite/dossier/2072-{self.sci.pk}/",
                     f"/admin/patrimoine/piececomptable/?dossier=2072-{self.sci.pk}"):
             page = self.client.get(url).content.decode()
@@ -4750,14 +5208,15 @@ class DossiersComptablesTests(TestCase):
 
     def test_accueil_une_carte_par_dossier(self):
         page = self.client.get("/comptabilite/?annee=2025").content.decode()
-        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "1 à saisir", "À jour",
-                      "1 facture importée", "Importée ALFAB", f"/comptabilite/dossier/{self.code}/", "Voir la 2072"):
+        for texte in ("Ma comptabilité", "Nom propre", "SCI ALFAB", "SCI TATA", "Prochaine étape", "étape",
+                      f"/comptabilite/dossier/{self.code}/?annee=2025"):
             self.assertIn(texte, page)
+        self.assertNotIn("Importée ALFAB", page)  # une tuile par dossier, rien d'autre
 
     def test_dossier_ne_montre_que_ses_factures(self):
         page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
-        self.assertIn("Plombier ALFAB", page)
-        self.assertNotIn("Peintre TATA", page)
+        self.assertNotIn("Plombier ALFAB", page)  # vue d'ensemble : plus de liste de factures (onglet Factures)
+        self.assertIn("Parcours de clôture 2025", page)
         self.assertIn("R5 · Revenu net", page)  # aperçu de la 2072
         self.assertIn("Déclaration effectuée le", page)
         self.assertEqual(self.client.get("/comptabilite/dossier/2072-999/").status_code, 404)
@@ -4785,13 +5244,23 @@ class DossiersComptablesTests(TestCase):
         url = f"/comptabilite/dossier/{self.code}/?annee=2025"
         page = self.client.get(url).content.decode()
         self.assertIn("Tous les biens", page)
-        self.assertIn("Serrurier garage", page)
-        self.assertIn("Plombier ALFAB", page)
         page = self.client.get(f"{url}&bien={b2.pk}").content.decode()
-        self.assertIn("Serrurier garage", page)
-        self.assertNotIn("Plombier ALFAB", page)
         self.assertIn("Garage B seulement", page)  # aperçu de ce bien seulement
-        self.assertIn(f"&amp;bien={b2.pk}", page)  # la saisie s'ouvre filtrée sur ce bien
+        self.assertIn(f"&amp;bien={b2.pk}", page)  # « Voir la 2072 » ne coche que ce bien
+
+    def test_vue_d_ensemble_allegee(self):
+        page = self.client.get(f"/comptabilite/dossier/{self.code}/?annee=2025").content.decode()
+        self.assertIn("Parcours de clôture 2025", page)
+        self.assertIn("Aperçu de la déclaration", page)
+        self.assertNotIn("Factures 2025 du dossier", page)
+        onglets = page[page.index('class="onglets-page"'):page.index("Parcours de clôture")]
+        self.assertNotIn("Ajouter des factures", onglets)  # Actions rapides et menu Factures
+        self.assertNotIn("Ajouter des factures à ce dossier", page)
+        self.assertNotIn("Reprise FEC", onglets)  # SCI à l'IR : pas de FEC
+        self.assertIn(">Factures<", onglets)  # l'onglet Factures reste
+        cloture = self.client.get(f"/comptabilite/dossier/{self.code}/cloture/?annee=2025").content.decode()
+        self.assertNotIn("on avance de haut en bas", cloture)
+        self.assertEqual(self.client.get(f"/comptabilite/dossier/{self.code}/reprise-fec/").status_code, 404)
 
     def test_ajout_dans_le_dossier(self):
         page = self.client.get(f"/admin/patrimoine/piececomptable/import/?dossier={self.code}").content.decode()
@@ -4852,20 +5321,145 @@ class EvolutionDepensesTests(TestCase):
     def test_page_et_filtres(self):
         url = reverse("evolution_depenses")
         page = self.client.get(f"{url}?debut=2023&fin=2024").content.decode()
-        for texte in ("Évolution des dépenses", "Assurance propriétaire (PNO)", "Taxe foncière et impôts", "Studio LMNP",
+        for texte in ("Revue des comptes", "Assurance propriétaire (PNO)", "Taxe foncière et impôts", "Studio LMNP",
                       "Total des dépenses", "Hors charges", "nouveau", "Plus forte hausse"):
             self.assertIn(texte, page)
         page = self.client.get(f"{url}?dossier=2072-{self.alfab.pk}&debut=2023&fin=2024").content.decode()
         self.assertNotIn("Studio LMNP</td>", page)
         page = self.client.get(f"{url}?bien={self.s.pk}&debut=2023&fin=2024").content.decode()
         self.assertNotIn("Taxe foncière et impôts", page)
-        self.assertIn("Évolution des dépenses", self.client.get(reverse("compta_accueil")).content.decode())
+        self.assertIn("Revue des comptes", self.client.get(reverse("compta_accueil")).content.decode())
 
     def test_annees_par_defaut_sans_annee_en_cours(self):
         t = timezone.localdate().year
         page = self.client.get(reverse("evolution_depenses")).content.decode()
         self.assertIn(f"<option selected>{t - 4}</option>", page)
         self.assertIn(f"<option selected>{t - 1}</option>", page)
+
+
+    def _achete_mi_2024(self):
+        from .models import ChargeLCD
+
+        self.s.date_acquisition = date(2024, 7, 1)
+        self.s.save()
+        lot = Lot.objects.create(bien=self.s, designation="Studio", type=Lot.Type.APPARTEMENT)
+        ChargeLCD.objects.create(lot=lot, libelle="Électricité", montant_mensuel=Decimal("100"))  # sans date de début
+
+    def test_annees_avant_achat_vides_et_hors_moyenne(self):
+        from . import synthese_depenses as sd
+
+        self._achete_mi_2024()
+        r = sd.synthese([2022, 2023, 2024, 2025], [self.s])
+        lignes = {l["code"]: l for l in r["lignes"]}
+        # avant l'achat : rien de connu (PNO saisie par erreur en 2023 ignorée) ; les charges mensuelles du suivi courte
+        # durée ne comptent jamais (pas d'estimation, seulement des montants réels)
+        self.assertNotIn("energie", lignes)
+        self.assertEqual(r["totaux"][:2], [None, None])
+        self.assertEqual(r["annees_inconnues"], [2022, 2023])
+        self.assertEqual(r["premiere_connue"], 2024)
+        self.assertEqual(r["moyenne"], (r["totaux"][2] + r["totaux"][3]) / 2)
+        # 2023 → 2024 : pas d'écart (2023 inconnue)
+        self.assertIsNone(sd.synthese([2023, 2024], [self.s])["ecart_total"])
+
+    def test_bien_achete_plus_tard_dans_un_perimetre(self):
+        from . import synthese_depenses as sd
+
+        self._achete_mi_2024()
+        r = sd.synthese([2023, 2024], [self.a, self.s])
+        assurance = {d["bien"].pk: d["valeurs"] for d in {l["code"]: l for l in r["lignes"]}["assurance"]["detail"]}
+        self.assertEqual(assurance[self.s.pk], [None, Decimal("100")])  # Studio pas encore acheté en 2023
+        self.assertEqual(assurance[self.a.pk], [Decimal("600"), Decimal("800")])
+        self.assertEqual({l["code"]: l for l in r["lignes"]}["assurance"]["valeurs"], [Decimal("600"), Decimal("900")])
+
+    def test_page_tiret_avant_achat(self):
+        self._achete_mi_2024()
+        page = self.client.get(f"{reverse('evolution_depenses')}?bien={self.s.pk}&debut=2022&fin=2025").content.decode()
+        self.assertIn("Moyenne annuelle 2024–2025", page)
+        self.assertIn("—</span>", page)
+        self.assertIn("bien pas encore acheté (2022, 2023)", page)
+
+    def test_charges_mensuelles_jamais_comptees_en_lmnp(self):
+        from . import compta
+
+        self._achete_mi_2024()
+        self.assertNotIn("electricite", compta.detail_bien(self.s, 2024, 12))
+        self.assertNotIn("electricite", compta.detail_bien(self.s, 2023, 12))
+
+    def test_par_mois_une_annee(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2024], sd.biens_du_perimetre())
+        lignes = {l["code"]: l["annees"][0] for l in r["lignes"]}
+        self.assertEqual(lignes["assurance"]["mois"][1], Decimal("900"))  # février : 800 (2072) + 100 (LMNP)
+        self.assertEqual(lignes["taxes"]["mois"][4], Decimal("1000"))  # mai
+        self.assertEqual(lignes["copro"]["mois"][5], Decimal("250"))  # juin, régularisation retranchée
+        self.assertEqual(lignes["gestion"]["a_l_annee"], Decimal("20"))  # forfait de 20 € : sans mois
+        self.assertTrue(r["avec_annee"])
+        # le total du mois par mois redonne le total de la vue par année
+        annuel = sd.synthese([2024], sd.biens_du_perimetre())
+        self.assertEqual(r["totaux"][0]["total"], annuel["totaux"][0])
+        self.assertEqual(r["hors"][0]["mois"][6], Decimal("400"))  # non déductible en juillet
+
+    def test_par_mois_trois_annees_au_plus(self):
+        from . import synthese_depenses as sd
+
+        r = sd.par_mois([2021, 2022, 2023, 2024], sd.biens_du_perimetre())
+        self.assertEqual(r["annees"], [2022, 2023, 2024])
+        assurance = {l["code"]: l for l in r["lignes"]}["assurance"]["annees"]
+        self.assertEqual([a["total"] for a in assurance], [Decimal("0"), Decimal("700"), Decimal("900")])
+
+    def test_par_mois_annee_en_cours_mois_futurs_vides(self):
+        from . import synthese_depenses as sd
+
+        t = timezone.localdate()
+        r = sd.par_mois([t.year], [self.a])
+        if t.month < 12:
+            self.assertIsNone(r["totaux"][0]["mois"][11])
+        self.assertIsNotNone(r["totaux"][0]["mois"][t.month - 1])
+
+    def test_page_par_mois_et_comparaison(self):
+        url = reverse("evolution_depenses")
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2024").content.decode()
+        for texte in ("Par mois", "Recettes et dépenses mois par mois · 2023, 2024", "Comparer avec", "à l'année", "févr.",
+                      "Total des dépenses", "Hors charges", 'name="vue" value="mois"'):
+            self.assertIn(texte, page)
+        # filtre bien gardé
+        page = self.client.get(f"{url}?vue=mois&annee=2024&bien={self.s.pk}").content.decode()
+        self.assertNotIn("Taxe foncière et impôts", page)
+        self.assertIn(f"bien={self.s.pk}&amp;vue=mois", page)
+        # trois comparaisons demandées : on garde l'année + 2
+        page = self.client.get(f"{url}?vue=mois&annee=2024&comparer=2023&comparer=2022&comparer=2021").content.decode()
+        self.assertIn("Recettes et dépenses mois par mois · 2022, 2023, 2024", page)
+
+
+    def test_detail_case_factures_et_releve(self):
+        from . import synthese_depenses as sd
+        from .models import CompteBancaire, LigneReleve, PieceComptable
+
+        pno = PieceComptable.objects.get(bien=self.a, libelle="PNO", date__year=2024)
+        compte = CompteBancaire.objects.create(proprietaire=self.alfab, nom="Compte SCI", mode=CompteBancaire.Mode.RELEVE)
+        LigneReleve.objects.create(compte=compte, date=date(2024, 2, 3), libelle="PRLV ASSUREUR", montant=Decimal("-800"), piece=pno)
+        d = sd.detail_case(sd.biens_du_perimetre(), 2024, 2, "assurance")
+        self.assertEqual(d["total"], Decimal("900"))
+        self.assertEqual(sorted(l["montant"] for l in d["lignes"]), [Decimal("100"), Decimal("800")])
+        self.assertEqual(d["autres"], [])
+        # forfait de 20 € : pas une facture, montré dans « autres sources »
+        d = sd.detail_case([self.a], 2024, 0, "gestion")
+        self.assertEqual(d["lignes"], [])
+        self.assertEqual(d["autres"][0]["montant"], Decimal("20"))
+        self.assertIn("Forfait", d["autres"][0]["sources"][0][0])
+        # tout le mois de juillet : le non déductible n'est pas une dépense, il est dans « hors »
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "tout")["total"], Decimal("0"))
+        self.assertEqual(sd.detail_case([self.a], 2024, 7, "hors")["total"], Decimal("400"))
+        # page : lien vers la fiche de la facture et vers la ligne du relevé
+        page = self.client.get(f"{reverse('evolution_depenses_detail')}?annee=2024&mois=2&nature=assurance").content.decode()
+        self.assertIn("Assurance propriétaire (PNO) · février 2024", page)
+        self.assertIn(reverse("admin:patrimoine_piececomptable_change", args=[pno.pk]), page)
+        self.assertIn(f"compte={compte.pk}&amp;an=2024&amp;onglet=toutes&amp;q=800", page)
+        self.assertIn("pas rapprochée", page)  # la PNO du studio
+        # le tableau mois par mois pointe vers ce détail, filtres compris
+        page = self.client.get(f"{reverse('evolution_depenses')}?vue=mois&annee=2024&bien={self.a.pk}").content.decode()
+        self.assertIn(f"detail/?bien={self.a.pk}&amp;nature=assurance&amp;annee=2024&amp;mois=2", page)
 
 
 class BlocComptaAccueilTests(TestCase):
@@ -4896,7 +5490,7 @@ class BlocComptaAccueilTests(TestCase):
         PieceComptable.objects.create(bien=self.bien, libelle="Pas encore lue")
         page = self._accueil(timezone.localdate().year)
         self.assertIn("Comptabilité à faire", page)
-        self.assertIn("2 factures à saisir", page)
+        self.assertIn("2 factures à classer", page)
         self.assertIn(f"dossier={self.code}&amp;a_codifier=oui", page)
         self.assertIn(reverse("compta_accueil"), page)
 
@@ -4908,7 +5502,7 @@ class BlocComptaAccueilTests(TestCase):
                                    code_postal="69000", ville="Lyon")
         PieceComptable.objects.create(bien=sans, libelle="Importée")
         page = self._accueil(timezone.localdate().year)
-        self.assertIn("Bien hors dossier", page)
+        self.assertIn("sur un bien sans régime", page)
         self.assertIn(reverse("regimes_fiscaux"), page)
 
     def test_attestation_manquante_annee_terminee_non_declaree(self):
@@ -4919,11 +5513,37 @@ class BlocComptaAccueilTests(TestCase):
                                 taux=Decimal("2.4"), duree_mois=120, date_premiere_echeance=date(annee, 1, 1))
         page = self._accueil(annee)
         self.assertIn("1 attestation manquante", page)
-        self.assertIn(reverse("admin:patrimoine_pret_change", args=[p.pk]) + "?next=", page)
+        self.assertIn(reverse("admin:patrimoine_pret_change", args=[p.pk]) + f"?attestation={annee}&amp;next=", page)
         DeclarationFaite.objects.create(annee=annee, formulaire="2072", proprietaire=self.alfab, date_declaration=date(annee + 1, 5, 15))
         self.assertNotIn("attestation manquante", self._accueil())
         # année en cours : les attestations n'arrivent qu'en janvier, pas de rappel
         self.assertNotIn("attestation manquante", self._accueil(annee + 1))
+
+    def test_une_ligne_par_dossier_bloquant_en_premier(self):
+        """Factures et attestation du même dossier : une seule ligne, attestation (rouge) avant les factures, total en titre."""
+        from . import dossiers
+        from .models import PieceComptable, Pret
+
+        annee = timezone.localdate().year - 1
+        Pret.objects.create(proprietaire=self.alfab, bien=self.bien, banque="B", type="in_fine", montant=Decimal("100000"),
+                            taux=Decimal("2.4"), duree_mois=120, date_premiere_echeance=date(annee, 1, 1))
+        for i in range(3):
+            PieceComptable.objects.create(bien=self.bien, libelle=f"Importée {i}")
+        moi = Proprietaire.objects.create(nom="Fabien", type=Proprietaire.Type.NOM_PROPRE)
+        sans = Bien.objects.create(proprietaire=moi, nom="Garage", regime_fiscal="nu", option_fiscale="micro", adresse="2 rue",
+                                   code_postal="69000", ville="Lyon")
+        PieceComptable.objects.create(bien=sans, libelle="Importée")
+        lignes = dossiers.a_faire(annee, sorties=[], soldes=[])
+        self.assertEqual([l["titre"] for l in lignes], ["SCI ALFAB", "Hors dossier"])
+        sci = lignes[0]
+        self.assertEqual([p["genre"] for p in sci["puces"]], ["attestations", "factures"])
+        self.assertTrue(sci["bloquant"])
+        self.assertEqual(sci["total"], 4)
+        self.assertEqual(sci["url"], reverse("dossier_a_traiter", args=[self.code]))
+        page = self._accueil(annee)
+        self.assertEqual(page.count('class="ligne-carte ligne-dossier"'), 2)
+        self.assertIn('<span class="total-carte">5</span>', page)
+        self.assertIn('class="pill rouge"', page)
 
     def test_cache_sans_droit_compta(self):
         from . import droits
@@ -4961,9 +5581,10 @@ class PersonnaliserAccueilTests(TestCase):
 
     def test_accueil_d_origine_et_lien(self):
         page = self._accueil()
-        for texte in ("Personnaliser l'accueil", "Encaissé en", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire"):
+        for texte in ("Personnaliser l'accueil", "encaissés sur", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire",
+                      "Cette semaine", 'class="bandeau-accueil"'):
             self.assertIn(texte, page)
-        self.assertLess(page.index("Encaissé en"), page.index("Comptabilité à faire"))
+        self.assertLess(page.index("encaissés sur"), page.index("Comptabilité à faire"))
         ecran = self.client.get(reverse("personnaliser_accueil")).content.decode()
         self.assertIn("Chiffres clés", ecran)
         self.assertIn("Revenir à la présentation d'origine", ecran)
@@ -4974,16 +5595,18 @@ class PersonnaliserAccueilTests(TestCase):
         self.assertRedirects(r, reverse("admin:index"))
         page = self._accueil()
         self.assertNotIn("Comptabilité à faire", page)
-        self.assertLess(page.index("Notes rapides"), page.index("Actions rapides"))
-        self.assertLess(page.index("Actions rapides"), page.index("Encaissé en"))
+        # chiffres clés et actions rapides restent dans le bandeau du haut, quel que soit leur rang
+        self.assertLess(page.index("encaissés sur"), page.index("Actions rapides"))
+        self.assertLess(page.index("Actions rapides"), page.index("Notes rapides"))
+        self.assertLess(page.index("Notes rapides"), page.index('module a-faire'))
 
     def test_donnees_choisies(self):
         self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"],
                           donnees={"chiffres": ["crd"], "actions": ["quittance"]})
         page = self._accueil()
-        self.assertIn("Capital restant dû locatif", page)
-        self.assertNotIn("Encaissé en", page)
-        self.assertNotIn("Cash-flow locatif", page)
+        self.assertIn("capital restant dû", page)
+        self.assertNotIn("encaissés sur", page)
+        self.assertNotIn("cash-flow locatif", page)
         self.assertIn("Créer une quittance", page)
         self.assertNotIn("Encaisser un loyer", page)
 
@@ -5000,10 +5623,10 @@ class PersonnaliserAccueilTests(TestCase):
         sans = Bien.objects.create(proprietaire=moi, nom="Garage", regime_fiscal="nu", option_fiscale="micro", adresse="2 rue",
                                    code_postal="69000", ville="Lyon")
         PieceComptable.objects.create(bien=sans, libelle="Importée")
-        self.assertIn("Bien hors dossier", self._accueil())
+        self.assertIn("sur un bien sans régime", self._accueil())
         self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"], donnees={"compta": ["factures"]})
         page = self._accueil()
-        self.assertNotIn("Bien hors dossier", page)
+        self.assertNotIn("sur un bien sans régime", page)
         self.assertIn("Rien à faire", page)
 
     def test_propre_a_chaque_utilisateur_et_retour_origine(self):
@@ -5017,8 +5640,8 @@ class PersonnaliserAccueilTests(TestCase):
         self.assertIn("Notes rapides", self._accueil())
 
     def test_tout_masque(self):
-        self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"],
-                          masques=["chiffres", "compta", "a_faire", "actions", "notes"])
+        self._enregistrer(["chiffres", "compta", "a_faire", "tresorerie", "semaine", "actions", "notes"],
+                          masques=["chiffres", "compta", "a_faire", "tresorerie", "semaine", "actions", "notes"])
         self.assertIn("Tous les blocs sont masqués", self._accueil())
 
     def test_reglages_abimes_ou_incomplets(self):
@@ -5478,6 +6101,26 @@ class GalerieBiensTests(TestCase):
         self.assertLess(page.index("SCI Alpha"), page.index("Nom propre"))
         self.assertLess(page.index(">Zèbre<"), page.index(">Lilas<"))
         self.assertEqual(self.client.get("/admin/patrimoine/bien/ordre-galerie/").status_code, 405)
+
+    def test_loyer_cc_un_seul_bail_par_lot(self):
+        """Ancien et nouveau bail encore actifs sur le même lot : la carte ne montre que le loyer du bail en cours."""
+        from datetime import timedelta
+
+        lot = Lot.objects.get(designation="A")
+        ancien = Bail.objects.get()
+        ancien.charges = 50
+        ancien.date_fin = date.today() + timedelta(days=10)
+        ancien.save()
+        Bail.objects.create(lot=lot, type=Bail.Type.NU, date_debut=date.today() + timedelta(days=11), loyer_hc=700, charges=60, actif=True)
+        page = self.client.get("/admin/patrimoine/bien/?vue=galerie").content.decode()
+        self.assertIn("650 €<small> CC / mois", page)
+        self.assertNotIn("1 410", page)
+        # l'ancien locataire est parti (date de fin passée, bail resté actif) : seul le nouveau compte
+        ancien.date_fin = date.today() - timedelta(days=1)
+        ancien.save()
+        Bail.objects.filter(loyer_hc=700).update(date_debut=date.today())
+        page = self.client.get("/admin/patrimoine/bien/?vue=galerie").content.decode()
+        self.assertIn("760 €<small> CC / mois", page)
 
     def test_colonnes_loyers_cc_et_courte_duree(self):
         bail = Bail.objects.get()
@@ -5956,7 +6599,7 @@ class DepotsFiltreParCartesTests(TestCase):
         page = self.client.get(self.url).content.decode()
         self.assertNotIn(f'{self.param}={self.p1.pk}" class="chip', page)
         self.assertNotIn('aria-label="Propriétaire"', page)
-        self.assertIn("Restituées", page)  # les autres filtres restent
+        self.assertIn("Restitués", page)  # les autres filtres restent
 
     def test_cartes_cliquables_et_carte_active(self):
         page = self.client.get(self.url).content.decode()

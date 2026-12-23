@@ -2,6 +2,93 @@
 (function () {
   "use strict";
 
+  // Réduction des photos sur le téléphone avant l'envoi : une photo d'appareil fait 3 à 12 Mo, le serveur n'en garde que
+  // 1600 px de côté (~300 Ko). L'envoyer déjà réduite évite de faire monter des mégaoctets en 4G. La date de prise de vue
+  // (EXIF), perdue par la réduction, est lue dans l'original et envoyée à part. En cas d'échec, la photo part telle quelle.
+  var TAILLE = 1600, QUALITE = 0.85, SEUIL = 700 * 1024;
+
+  function dateExif(octets) {
+    // DateTimeOriginal (0x9003), sinon DateTime (0x0132), dans le bloc EXIF d'un JPEG
+    var v = new DataView(octets);
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return "";
+    var pos = 2;
+    while (pos + 4 < v.byteLength) {
+      var marque = v.getUint16(pos), longueur = v.getUint16(pos + 2);
+      if (marque === 0xFFE1 && v.getUint32(pos + 4) === 0x45786966) {
+        var tiff = pos + 10, petit = v.getUint16(tiff) === 0x4949;
+        var u16 = function (o) { return v.getUint16(o, petit); }, u32 = function (o) { return v.getUint32(o, petit); };
+        var lire = function (ifd, tag) {
+          if (ifd + 2 > v.byteLength) return null;
+          var n = u16(ifd);
+          for (var i = 0; i < n; i++) {
+            var e = ifd + 2 + i * 12;
+            if (e + 12 > v.byteLength) return null;
+            if (u16(e) === tag) return e;
+          }
+          return null;
+        };
+        var texte = function (e) {
+          if (e === null) return "";
+          var debut = tiff + u32(e + 8), t = "";
+          for (var i = 0; i < 19 && debut + i < v.byteLength; i++) t += String.fromCharCode(v.getUint8(debut + i));
+          return /^\d{4}:\d\d:\d\d \d\d:\d\d:\d\d$/.test(t) ? t : "";
+        };
+        var ifd0 = tiff + u32(tiff + 4), pointeur = lire(ifd0, 0x8769), d = "";
+        if (pointeur !== null) d = texte(lire(tiff + u32(pointeur + 8), 0x9003));
+        return d || texte(lire(ifd0, 0x0132));
+      }
+      if ((marque & 0xFF00) !== 0xFF00 || marque === 0xFFDA) break;
+      pos += 2 + longueur;
+    }
+    return "";
+  }
+
+  function reduire(fichier) {
+    return new Promise(function (resoudre) {
+      var original = {fichier: fichier, date: ""};
+      if (!/^image\//.test(fichier.type) || !window.Promise || !HTMLCanvasElement.prototype.toBlob) return resoudre(original);
+      var lecture = fichier.slice(0, 256 * 1024).arrayBuffer ? fichier.slice(0, 256 * 1024).arrayBuffer() : Promise.resolve(new ArrayBuffer(0));
+      lecture.then(function (octets) {
+        try { original.date = dateExif(octets); } catch (e) { original.date = ""; }
+        if (fichier.size <= SEUIL) return resoudre(original);
+        var url = URL.createObjectURL(fichier), img = new Image();
+        img.onerror = function () { URL.revokeObjectURL(url); resoudre(original); };
+        img.onload = function () {
+          // les navigateurs récents redressent l'image selon son orientation EXIF à l'affichage et dans le canvas
+          var l = img.naturalWidth, h = img.naturalHeight, r = Math.min(1, TAILLE / Math.max(l, h));
+          var toile = document.createElement("canvas");
+          toile.width = Math.round(l * r); toile.height = Math.round(h * r);
+          toile.getContext("2d").drawImage(img, 0, 0, toile.width, toile.height);
+          URL.revokeObjectURL(url);
+          toile.toBlob(function (blob) {
+            if (!blob || blob.size >= fichier.size) return resoudre(original);
+            var nom = (fichier.name || "photo").replace(/\.[^.]*$/, "") + ".jpg";
+            resoudre({fichier: new File([blob], nom, {type: "image/jpeg", lastModified: fichier.lastModified}), date: original.date});
+          }, "image/jpeg", QUALITE);
+        };
+        img.src = url;
+      }, function () { resoudre(original); });
+    });
+  }
+
+  function preparerPhotos(champ, form) {
+    // remplace les fichiers du champ par leur version réduite et ajoute les dates « prise_le-<nom du champ> » dans le même ordre
+    var fichiers = Array.prototype.slice.call(champ.files);
+    return Promise.all(fichiers.map(reduire)).then(function (photos) {
+      try {
+        var dt = new DataTransfer();
+        photos.forEach(function (p) { dt.items.add(p.fichier); });
+        champ.files = dt.files;
+      } catch (e) { /* navigateur ancien : on garde les originaux */ }
+      form.querySelectorAll("input[data-prise-le]").forEach(function (i) { i.remove(); });
+      photos.forEach(function (p) {
+        var cache = document.createElement("input");
+        cache.type = "hidden"; cache.name = "prise_le-" + champ.name; cache.value = p.date; cache.setAttribute("data-prise-le", "");
+        form.appendChild(cache);
+      });
+    }).catch(function () {});
+  }
+
   function demarrer() {
     var form = document.getElementById("form-edl");
     var envoi = document.querySelector(".edl .envoi");
@@ -15,8 +102,11 @@
           if (!champ.files.length) return;
           action.value = "photos";
           ancre.value = champ.dataset.element || "";
-          if (envoi) envoi.classList.add("actif");
-          envoyer();
+          if (envoi) { envoi.textContent = "Préparation de la photo…"; envoi.classList.add("actif"); }
+          preparerPhotos(champ, form).then(function () {
+            if (envoi) envoi.textContent = "Envoi des photos…";
+            envoyer();
+          });
         });
       });
       // Ordinateur : glisser-déposer des photos sur un élément les envoie comme le bouton « Importer des photos »

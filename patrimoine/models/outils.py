@@ -196,6 +196,8 @@ class ModeleDocument(models.Model):
     class Type(models.TextChoices):
         BAIL_NU = "bail_nu", "Bail de location nue"
         BAIL_MEUBLE = "bail_meuble", "Bail de location meublée"
+        BAIL_GARAGE = "bail_garage", "Bail de garage / parking"
+        BAIL_SOCIETE = "bail_societe", "Bail d'habitation à une société (Code civil)"
         CAUTION = "caution", "Acte de cautionnement"
         EDL = "edl", "État des lieux (entrée / sortie)"
         INVENTAIRE = "inventaire", "Inventaire du mobilier"
@@ -212,7 +214,7 @@ class ModeleDocument(models.Model):
     notes = models.TextField(blank=True)
     modifie_le = models.DateTimeField("modifié le", auto_now=True)
 
-    TYPES_BAIL = {"bail_nu": ["nu"], "bail_meuble": ["meuble", "etudiant", "mobilite"], "inventaire": ["meuble", "etudiant", "mobilite"]}
+    TYPES_BAIL = {"bail_nu": ["nu"], "bail_meuble": ["meuble", "etudiant", "mobilite"], "bail_garage": ["parking"], "inventaire": ["meuble", "etudiant", "mobilite"]}
 
     class Meta:
         verbose_name = "modèle de location"
@@ -222,9 +224,77 @@ class ModeleDocument(models.Model):
     def __str__(self):
         return self.nom
 
+    HABITATION = ["nu", "meuble", "etudiant", "mobilite"]
+
     def convient(self, bail):
+        # locataire société : son bail relève du Code civil, pas de la loi de 1989 (bail société au lieu des baux nu / meublé)
+        if self.type in ("bail_nu", "bail_meuble", "bail_societe"):
+            societe = bool(bail.pk) and any(l.est_societe for l in bail.locataires.all())
+            if self.type == "bail_societe":
+                return societe and bail.type in self.HABITATION
+            if societe:
+                return False
         types = self.TYPES_BAIL.get(self.type)
         return types is None or bail.type in types
+
+
+class DocumentAnnexe(models.Model):
+    """Paramètres › Documents annexes : pièces jointes au bail (notice d'information, décrets 87-712 et 87-713…).
+    Chaque bail coche les siennes ; le tableau « Annexes » des modèles Word de bail ne garde que les lignes cochées."""
+
+    class Types(models.TextChoices):
+        TOUS = "tous", "Tous les baux d'habitation"
+        NU = "nu", "Location nue seulement"
+        MEUBLE = "meuble", "Location meublée seulement"
+
+    nom = models.CharField("nom (1re colonne du tableau des annexes)", max_length=120,
+                           help_text="Écrit comme dans votre modèle Word (ex. « Notice d'information ») : la ligne du tableau est reconnue par ce nom.")
+    description = models.CharField("description (2e colonne)", max_length=255, blank=True,
+                                   help_text="Texte écrit en face du nom quand la ligne est ajoutée au tableau des annexes")
+    fichier = models.FileField("fichier (PDF)", upload_to="annexes-bail/", storage=stockage_prive, blank=True,
+                               validators=[FileExtensionValidator(["pdf", "docx", "doc"], "Fichier PDF ou Word attendu.")],
+                               help_text="Document à remettre au locataire avec le bail (facultatif : l'état des lieux et les diagnostics sont propres à chaque bail)")
+    fichier_fourni = models.CharField(max_length=100, blank=True, editable=False,
+                                      help_text="Fichier livré avec l'appli (patrimoine/modeles/annexes), utilisé tant qu'aucun fichier n'est choisi")
+    types_bail = models.CharField("baux concernés", max_length=10, choices=Types.choices, default=Types.TOUS)
+    coche_par_defaut = models.BooleanField("cochée sur les nouveaux baux", default=True)
+    ordre = models.PositiveSmallIntegerField(default=0, help_text="Ordre dans le tableau des annexes")
+    actif = models.BooleanField(default=True, help_text="Décochez pour ne plus la proposer sur les baux")
+
+    TYPES_MEUBLES = ("meuble", "etudiant", "mobilite")
+
+    class Meta:
+        verbose_name = "document annexe au bail"
+        verbose_name_plural = "documents annexes au bail"
+        ordering = ["ordre", "nom"]
+
+    def __str__(self):
+        return self.nom
+
+    def convient(self, bail):
+        if bail.type in ("parking", "commercial", "professionnel"):  # pas un bail d'habitation
+            return False
+        if self.types_bail == self.Types.NU:
+            return bail.type == "nu"
+        if self.types_bail == self.Types.MEUBLE:
+            return bail.type in self.TYPES_MEUBLES
+        return True
+
+    @property
+    def a_un_fichier(self):
+        return bool(self.fichier or self.fichier_fourni)
+
+    def ouvrir(self):
+        """(fichier ouvert en lecture binaire, nom de fichier) ou None."""
+        from pathlib import Path
+
+        if self.fichier:
+            return self.fichier.open("rb"), Path(self.fichier.name).name
+        if self.fichier_fourni:
+            chemin = Path(__file__).resolve().parent.parent / "modeles" / "annexes" / self.fichier_fourni
+            if chemin.exists():
+                return chemin.open("rb"), chemin.name
+        return None
 
 
 class NoteRapide(models.Model):
@@ -256,6 +326,22 @@ class PreferencesAccueil(models.Model):
 
     def __str__(self):
         return f"Accueil de {self.utilisateur}"
+
+
+class PreferencesAffichage(models.Model):
+    """Mode simplifié : masque les menus et blocs « expert » (LMNP, société, courte durée, clôture, outils d'analyse) pour un
+    bailleur débutant en location nue. Rien n'est supprimé : on rebascule en mode complet à tout moment (patrimoine/mode_simple.py)."""
+
+    utilisateur = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="preferences_affichage")
+    mode_simplifie = models.BooleanField("mode simplifié", default=False)
+    modifie_le = models.DateTimeField("modifié le", auto_now=True)
+
+    class Meta:
+        verbose_name = "préférences d'affichage"
+        verbose_name_plural = "préférences d'affichage"
+
+    def __str__(self):
+        return f"Affichage de {self.utilisateur}"
 
 
 class AbonnementAgenda(models.Model):
@@ -306,3 +392,81 @@ class ExecutionTache(models.Model):
 
     def __str__(self):
         return f"{self.code} ({self.jour or 'jamais'})"
+
+
+class ReglagesEnvois(models.Model):
+    """Paramètres › Envois automatiques (un seul réglage) : délais, textes et copie, communs à tous les baux. Ce qui part
+    pour chaque bail (« Envoyer seul », « Me demander », « Éteint ») se règle sur le bail lui-même, tout éteint par défaut."""
+
+    copie_a_moi = models.BooleanField("m'envoyer une copie de chaque mail", default=True)
+    quittance_quand = models.CharField("quand", max_length=10, default="encaisse", choices=[
+        ("encaisse", "dès que le loyer est entièrement encaissé"), ("jour", "le jour choisi du mois suivant")])
+    quittance_jour = models.PositiveSmallIntegerField("jour du mois suivant", default=5)
+    texte_quittance = models.TextField("texte du mail de quittance", blank=True)
+    avis_jours = models.PositiveSmallIntegerField("jours avant la date de paiement", default=5)
+    texte_avis = models.TextField("texte du mail d'avis d'échéance", blank=True)
+    relance_j1 = models.PositiveSmallIntegerField("rappel courtois à (jours de retard)", default=5)
+    relance_j2 = models.PositiveSmallIntegerField("relance ferme à (jours de retard)", default=15)
+    relance_garant = models.BooleanField("garant informé avec la relance ferme", default=True)
+    relance_j3 = models.PositiveSmallIntegerField("mise en demeure à (jours de retard)", default=30)
+    texte_rappel = models.TextField("texte du rappel courtois", blank=True)
+    assurance_intervalle = models.PositiveSmallIntegerField("relancer tous les (jours)", default=15)
+    assurance_max = models.PositiveSmallIntegerField("relances au plus", default=2)
+    texte_assurance = models.TextField("texte de la demande d'attestation", blank=True)
+    irl_actif = models.BooleanField("révision annuelle : me prévenir dans À faire", default=True)
+
+    class Meta:
+        verbose_name = "réglage des envois automatiques"
+        verbose_name_plural = "réglages des envois automatiques"
+
+    def __str__(self):
+        return "Envois automatiques"
+
+    @classmethod
+    def charger(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+
+class EnvoiAutomatique(models.Model):
+    """Journal des envois automatiques (et file des envois « Me demander » à valider). La clé évite d'envoyer deux fois la
+    même chose (une quittance par loyer, un palier de relance par impayé…)."""
+
+    class Type(models.TextChoices):
+        QUITTANCE = "quittance", "Quittance"
+        AVIS = "avis", "Avis d'échéance"
+        RAPPEL = "rappel", "Rappel courtois (impayé)"
+        RELANCE = "relance", "Relance ferme (impayé)"
+        GARANT = "garant", "Information du garant"
+        MISE_EN_DEMEURE = "mise_en_demeure", "Mise en demeure"
+        ASSURANCE = "assurance", "Attestation d'assurance"
+
+    class Statut(models.TextChoices):
+        A_VALIDER = "a_valider", "À valider"
+        ENVOYE = "envoye", "Envoyé"
+        IGNORE = "ignore", "Pas envoyé (ignoré)"
+        SANS_OBJET = "sans_objet", "Plus utile (réglé entre-temps)"
+        SANS_ADRESSE = "sans_adresse", "Pas d'adresse mail"
+        ERREUR = "erreur", "Erreur d'envoi"
+
+    cle = models.CharField(max_length=120, unique=True)
+    type = models.CharField(max_length=20, choices=Type.choices)
+    bail = models.ForeignKey("Bail", on_delete=models.CASCADE, related_name="envois_automatiques")
+    echeance = models.ForeignKey("Echeance", on_delete=models.CASCADE, null=True, blank=True, related_name="envois_automatiques")
+    statut = models.CharField(max_length=15, choices=Statut.choices)
+    destinataires = models.CharField(max_length=500, blank=True)
+    objet = models.CharField(max_length=255)
+    texte = models.TextField(blank=True)
+    cree_le = models.DateTimeField("préparé le", auto_now_add=True)
+    envoye_le = models.DateTimeField("envoyé le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "envoi automatique"
+        verbose_name_plural = "envois automatiques"
+        ordering = ["-cree_le", "-pk"]
+
+    def __str__(self):
+        return f"{self.get_type_display()} – {self.bail.lot}"

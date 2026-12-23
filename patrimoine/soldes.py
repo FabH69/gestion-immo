@@ -19,6 +19,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 
 from .models import CompteBancaire, ExerciceBancaire, LigneReleve
+from .memo_page import par_page
 
 ZERO = Decimal("0.00")
 PROFONDEUR = 40  # années remontées au plus pour retrouver le premier solde connu
@@ -133,8 +134,8 @@ def mouvements_saisis(compte, annee):
 
     biens = list(compte.biens_geres())
     loyers = _somme(Versement.objects.filter(bail__lot__bien__in=biens, annule=False, date__year=annee)
-                    .exclude(mode=ModePaiement.AGENCE))
-    factures = _somme(PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__isnull=False).filter(
+                    .exclude(mode__in=(ModePaiement.AGENCE, ModePaiement.DEPOT)))
+    factures = _somme(PieceComptable.objects.filter(bien__in=biens, piece_mere=None, montant__isnull=False, retenues_depot=None).filter(
         Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee)))
     echeances = ZERO
     for pret in prets_du_compte(compte, biens):
@@ -158,6 +159,7 @@ def _a_des_donnees(compte, annee):
         Q(date_debut__year=annee) | Q(date_fin__year=annee)).exclude(solde_debut=None, solde_fin=None).exists()
 
 
+@par_page(hors_cle=("_profondeur",))
 def controle(compte, annee, _profondeur=0):
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
     c = Controle(compte=compte, annee=annee, exercice=ex)
@@ -171,7 +173,7 @@ def controle(compte, annee, _profondeur=0):
             c.origine_initial += ", moins les lignes jusqu'à cette date"
     # Solde au 1/1 : le 31/12 de l'année d'avant, s'il est connu
     if c.initial is None and _profondeur < PROFONDEUR and _a_des_donnees(compte, annee - 1):
-        avant = controle(compte, annee - 1, _profondeur + 1)
+        avant = controle(compte, annee - 1, _profondeur=_profondeur + 1)
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
             c.origine_initial = f"solde au 31/12/{annee - 1} ({'banque' if avant.banque is not None else 'calculé'})"
@@ -244,6 +246,15 @@ class AnneeVerrouillee(Exception):
     def __init__(self, exercice):
         self.exercice = exercice
         super().__init__(f"{exercice.motif} : pour modifier, {exercice.comment_debloquer}.")
+
+
+class SaisieVerrouillee(AnneeVerrouillee):
+    """Ligne du relevé qui toucherait la saisie d'un bien verrouillée pour son année (déclaration effectuée, « Bloquer la
+    saisie » sur la 2072, exercice clôturé, année clôturée) : refusée comme une année verrouillée du compte."""
+
+    def __init__(self, message):
+        self.exercice = None
+        Exception.__init__(self, message)
 
 
 def verifier(compte_id, jour):

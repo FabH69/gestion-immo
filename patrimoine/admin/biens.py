@@ -55,7 +55,7 @@ class PhotoInline(admin.TabularInline):
 
 class LotInline(admin.TabularInline):
     model = Lot
-    fields = ["designation", "type", "surface", "meuble"]
+    fields = ["designation", "type", "surface", "surface_sol", "meuble"]
     extra = 0
     show_change_link = True
 
@@ -85,9 +85,30 @@ class BailInline(admin.TabularInline):
         return euros_liste(obj.loyer_cc)
 
 
+class AssociesFormSet(forms.BaseInlineFormSet):
+    """Deux associés qui échangent leurs noms (ou un nom repris d'une ligne supprimée) : la contrainte « un nom par
+    propriétaire » bloquait l'enregistrement (erreur serveur). Les noms modifiés passent d'abord par un nom provisoire."""
+
+    def save(self, commit=True):
+        if commit:
+            renommes = [f.instance.pk for f in self.initial_forms
+                        if f.instance.pk and ("nom" in f.changed_data or self._should_delete_form(f))]
+            for pk in renommes:
+                Associe.objects.filter(pk=pk).update(nom=f"__provisoire_{pk}")
+        return super().save(commit)
+
+    def clean(self):
+        super().clean()
+        noms = [f.cleaned_data.get("nom", "").strip().lower() for f in self.forms
+                if f.cleaned_data and not self._should_delete_form(f) and f.cleaned_data.get("nom")]
+        if len(noms) != len(set(noms)):
+            raise forms.ValidationError("Deux associés portent le même nom : changez l'un des deux.")
+
+
 class AssocieInline(admin.TabularInline):
     """Associés de la SCI ou de la société : repris en liste dans la partie Banque (comptes, apports en compte courant)."""
     model = Associe
+    formset = AssociesFormSet
     extra = 1
     fields = ["nom", "parts"]
     verbose_name_plural = "associés (SCI, société) : proposés ensuite en liste dans la partie Banque"
@@ -97,8 +118,16 @@ class AssocieInline(admin.TabularInline):
 class ProprietaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "type", "siret", "ville", "nb_biens"]
     list_filter = ["type"]
+    filtres_a_droite = ("type",)
     inlines = [AssocieInline, BienInline]
-    fields = ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse", ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]
+    fieldsets = [
+        (None, {"fields": ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse",
+                           ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]}),
+        ("TVA", {"fields": ["tva_regime", ("tva_numero", "tva_depuis")],
+                 "description": "Société soumise à la TVA (locaux professionnels ou commerciaux avec option, meublé avec services…) : "
+                                "les factures comptent hors taxe, la TVA va dans les comptes 44566 / 44571 / 44551 et la page "
+                                "Ma comptabilité › TVA prépare les déclarations. Le taux des loyers se règle sur chaque lot."}),
+    ]
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         champ = super().formfield_for_dbfield(db_field, request, **kwargs)
@@ -305,6 +334,8 @@ class BienAdmin(admin.ModelAdmin):
     form = BienForm
     list_display = ["nom_bien", "ville", "proprietaire", "regime", "syndic", "nb_lots", "loyers_mois", "rendement"]
     list_filter = [VenduFilter, "proprietaire", "regime_fiscal"]
+    # sous le bouton « Filtre » (en dessous de la recherche) plutôt qu'en barres de boutons séparées
+    filtres_dans_menu = ("proprietaire", "regime_fiscal")
 
     class Media:
         js = ["patrimoine/regime_impose.js", "patrimoine/vente.js"]
@@ -330,12 +361,32 @@ class BienAdmin(admin.ModelAdmin):
         return super().get_queryset(request).select_related("proprietaire", "syndic").prefetch_related(
             "lots", "lots__photos", Prefetch("lots__baux", queryset=Bail.objects.filter(actif=True), to_attr="baux_actifs"))
 
+    @staticmethod
+    def bail_du_mois(lot):
+        """Le bail qui fait payer le lot aujourd'hui. Deux baux encore actifs sur un même lot (l'ancien locataire part à la
+        fin du mois, le nouveau est déjà signé ou entré) ne doivent pas additionner leurs loyers : on garde le bail en
+        cours le plus récent, sinon le prochain à commencer."""
+        from datetime import date
+
+        aujourdhui = date.today()
+        baux = getattr(lot, "baux_actifs", None)
+        if baux is None:
+            baux = list(lot.baux.filter(actif=True))
+        en_cours = [b for b in baux if (not b.date_debut or b.date_debut <= aujourdhui) and (not b.date_fin or b.date_fin >= aujourdhui)]
+        if en_cours:
+            return max(en_cours, key=lambda b: b.date_debut or date.min)
+        a_venir = [b for b in baux if b.date_debut and b.date_debut > aujourdhui]
+        return min(a_venir, key=lambda b: b.date_debut) if a_venir else None
+
+    def _baux_du_mois(self, obj):
+        return [b for b in (self.bail_du_mois(lot) for lot in obj.lots.all()) if b]
+
     def _loyers_hc(self, obj):
-        return sum((b.loyer_hc or 0 for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        return sum((b.loyer_hc or 0 for b in self._baux_du_mois(obj)), Decimal(0))
 
     def _loyers_cc(self, obj):
-        """Loyers charges comprises des baux actifs : ce que les locataires versent chaque mois."""
-        return sum(((b.loyer_hc or 0) + (b.charges or 0) for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        """Loyers charges comprises : un seul bail par lot (celui en cours), ce que les locataires versent chaque mois."""
+        return sum(((b.loyer_hc or 0) + (b.charges or 0) for b in self._baux_du_mois(obj)), Decimal(0))
 
     @staticmethod
     def _nb_courte_duree(obj):
@@ -419,7 +470,7 @@ class BienAdmin(admin.ModelAdmin):
             lots = [lot for lot in bien.lots.all()]
             courte = self._nb_courte_duree(bien)
             # un logement en courte durée n'a pas de bail mais n'est pas vacant
-            loues = sum(1 for lot in lots if lot.baux_actifs or (lot.exploitation == "courte" and not lot.vendu))
+            loues = sum(1 for lot in lots if self.bail_du_mois(lot) or (lot.exploitation == "courte" and not lot.vendu))
             loyers = self._loyers_cc(bien)
             bloc = blocs.setdefault(bien.proprietaire_id, {"proprietaire": bien.proprietaire, "cartes": [], "loyers": Decimal(0)})
             bloc["loyers"] += loyers
@@ -599,7 +650,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         return format_html('<a class="button" href="{}">Créer une annonce</a> <a class="button" href="{}">Envoyer un formulaire de candidature</a>',
                            url_annonce, url_candidature)
     fieldsets = [
-        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
+        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
         ("Caractéristiques (reprises dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude"),
                                                               ("code_porte", "cave", "parking"), ("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
                                                               "equipements", "annexes", "clause_particuliere"],
@@ -615,6 +666,9 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
             "description": "Cochez les équipements présents : ils s'ajoutent aux éléments classiques de la pièce dans l'état des lieux "
                            "(ex. « Plaques de cuisson (gaz, 4 feux) »). Le réglage vaut pour toutes les pièces du même type."}),
         ("Compteurs", {"fields": ["pdl"]}),
+        ("TVA (société soumise à la TVA)", {"fields": ["taux_tva"],
+                                            "description": "Seulement si le propriétaire a un régime de TVA (fiche du propriétaire). "
+                                                           "Logement nu : exonéré ; local professionnel ou commercial avec option : 20 %."}),
         ("Vente", {"fields": [("vendu", "date_vente")]}),
         ("Notes", {"fields": ["notes"]}),
     ]

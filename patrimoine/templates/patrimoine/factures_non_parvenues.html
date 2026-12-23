@@ -1,0 +1,76 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}
+.fnp-form { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px 14px; }
+.fnp-form label { display: block; font-size: .8rem; color: var(--body-quiet-color); margin-bottom: 2px; }
+.fnp-form .champ-a { width: 100%; box-sizing: border-box; }
+.fnp-ok { color: var(--ok); font-size: .82rem; }
+.fnp-rattacher select { max-width: 260px; }
+@media (max-width: 700px) { .fnp-form { grid-template-columns: 1fr; } .kpi-a { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ d.url }}">{{ d.titre }}</a> › Factures non parvenues {{ annee }}</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ d.titre }} · Factures non parvenues {{ annee }}</h1></div>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+<div class="info-a">Une <b>facture non parvenue</b> (compte 408100) est une charge de {{ annee }} dont la facture n'est pas encore arrivée au 31/12 (honoraires du comptable, eau, ménage de décembre…). Elle compte dans les <b>charges de {{ annee }}</b> (catégorie choisie) et en <b>dette fournisseur au bilan du 31/12/{{ annee }}</b>. Au <b>1er janvier {{ annee|add:1 }}</b>, elle est extournée : la vraie facture, saisie normalement en {{ annee|add:1 }}, n'est donc pas comptée deux fois. Rattachez-la ici quand elle arrive.</div>
+
+<div class="kpi-a">
+  <div><span>Factures non parvenues {{ annee }}</span><b>{{ total|euros:2 }}</b></div>
+  <div><span>Déjà comptées seules au 31/12</span><b>{{ total_deja|euros:2 }}</b></div>
+  <div><span>Extournées au 1/1/{{ annee }} (de {{ annee|add:-1 }})</span><b>{{ total_extourne|euros:2 }}</b></div>
+  <div><span>Saisies</span><b>{{ liste|length }}</b></div>
+</div>
+
+{% if cloturee %}<div class="alerte-a">L'exercice {{ annee }} est clôturé : rouvrez-le dans l'onglet Clôture pour ajouter ou supprimer une facture non parvenue. Vous pouvez toujours rattacher la vraie facture.</div>{% endif %}
+
+<section class="bloc-d">
+  <h2>Factures non parvenues de {{ annee }}</h2>
+  <table class="liste-d"><thead><tr><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th>Bien</th><th style="text-align:right">Montant</th><th>Facture reçue</th><th></th></tr></thead><tbody>
+  {% for f in liste %}<tr>
+    <td>{{ f.date|date:"d/m/Y" }}</td>
+    <td><b>{{ f.fournisseur }}</b>{% if f.libelle %}<br><span class="petit-d">{{ f.libelle }}</span>{% endif %}</td>
+    <td>{{ f.libelle_rubrique }}</td>
+    <td>{{ f.bien.nom|default:"commun au dossier" }}</td>
+    <td class="m">{{ f.montant|euros:2 }}</td>
+    <td>{% if f.facture %}<a href="{% url 'admin:patrimoine_piececomptable_change' f.facture_id %}?next={{ ici|urlencode }}">{{ f.facture }}</a><br>
+        <span class="fnp-ok">{% if f.neutralisee %}datée de {{ annee }} : c'est elle qui compte, la facture non parvenue ne compte plus{% else %}comptée en {{ f.facture.date.year }}, la facture non parvenue y est extournée{% endif %}</span>{% endif %}
+      {% if peut_modifier %}<form method="post" class="fnp-rattacher">{% csrf_token %}<input type="hidden" name="pk" value="{{ f.pk }}">
+        <select name="facture" class="champ-a" aria-label="Facture reçue"><option value="">{% if f.facture %}– détacher –{% else %}– pas encore reçue –{% endif %}</option>{% for p in f.candidates %}<option value="{{ p.pk }}"{% if p.pk == f.facture_id %} selected{% endif %}>{{ p.date|date:"d/m/Y" }} · {{ p.fournisseur|default:p.libelle|truncatechars:30 }} · {{ p.montant|euros:2 }}</option>{% endfor %}</select>
+        <button class="button" name="action" value="rattacher">{% if f.facture %}Changer{% else %}Rattacher{% endif %}</button></form>{% endif %}</td>
+    <td>{% if peut_modifier and not cloturee %}<form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ f.pk }}"><button class="button" name="action" value="supprimer" title="Supprimer">✕</button></form>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="7">Aucune facture non parvenue saisie pour {{ annee }}.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+{% if peut_modifier and not cloturee %}
+<section class="bloc-d" style="margin-top:14px">
+  <h2>Ajouter une facture non parvenue</h2>
+  <form method="post">{% csrf_token %}
+    <div class="fnp-form">
+      <div><label for="fnp-cat">Catégorie <b class="oblig">*</b></label><select id="fnp-cat" name="rubrique" class="champ-a" required><option value="">–</option>{% for g, rs in categories %}<optgroup label="{{ g }}">{% for code, lib in rs %}<option value="{{ code }}">{{ lib }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+      <div><label for="fnp-four">Fournisseur <b class="oblig">*</b></label><input id="fnp-four" name="fournisseur" class="champ-a" list="fnp-fournisseurs" required placeholder="ex. Dougs, Veolia, la conciergerie"><datalist id="fnp-fournisseurs">{% for x in fournisseurs %}<option value="{{ x }}">{% endfor %}</datalist></div>
+      <div><label for="fnp-montant">Montant TTC (€) <b class="oblig">*</b></label><input id="fnp-montant" name="montant" class="champ-a" inputmode="decimal" required placeholder="0,00"></div>
+      <div><label for="fnp-date">Date de la charge</label><input id="fnp-date" name="date" type="date" class="champ-a" value="{{ fin|date:'Y-m-d' }}" min="{{ annee }}-01-01" max="{{ fin|date:'Y-m-d' }}"></div>
+      <div><label for="fnp-bien">Bien</label><select id="fnp-bien" name="bien" class="champ-a"><option value="">commun au dossier</option>{% for b in biens_dossier %}<option value="{{ b.pk }}"{% if biens_dossier|length == 1 %} selected{% endif %}>{{ b.nom }}</option>{% endfor %}</select></div>
+      <div><label for="fnp-objet">Objet</label><input id="fnp-objet" name="libelle" class="champ-a" placeholder="ex. honoraires bilan {{ annee }}"></div>
+    </div>
+    <div class="boutons-a" style="margin-top:10px"><button class="button default" name="action" value="ajouter">Ajouter</button></div>
+  </form>
+</section>
+{% endif %}
+
+<details class="bloc-d" style="margin-top:14px"{% if deja %} open{% endif %}><summary><b>Déjà comptées seules au 31/12/{{ annee }} : ne pas les ressaisir ({{ total_deja|euros:2 }})</b></summary>
+  <p class="petit-d">Factures datées de {{ annee }} payées après le 31/12, et charges de décembre retenues par la conciergerie (commission, ménage sans facture) : l'appli les met déjà en dettes au bilan.</p>
+  {% if deja %}<table class="liste-d"><tbody>{% for x in deja %}<tr><td>{{ x.libelle }}</td><td class="m">{{ x.montant|euros:2 }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>Rien.</p>{% endif %}
+</details>
+
+{% if precedentes %}
+<details class="bloc-d" style="margin-top:14px"><summary><b>Factures non parvenues de {{ annee|add:-1 }}, extournées au 1er janvier {{ annee }} ({{ total_extourne|euros:2 }})</b></summary>
+  <table class="liste-d"><tbody>{% for f in precedentes %}<tr><td>{{ f.fournisseur }}</td><td>{{ f.libelle_rubrique }}</td><td class="m">{% if f.neutralisee %}<span class="petit-d">remplacée par sa facture datée de {{ annee|add:-1 }}</span>{% else %}− {{ f.montant|euros:2 }}{% endif %}</td>
+    <td>{% if f.facture %}<a href="{% url 'admin:patrimoine_piececomptable_change' f.facture_id %}?next={{ ici|urlencode }}">{{ f.facture }}</a>{% else %}<a href="{% url 'factures_non_parvenues' d.code %}?annee={{ annee|add:-1 }}">facture pas encore rattachée</a>{% endif %}</td></tr>{% endfor %}</tbody></table>
+</details>
+{% endif %}
+{% endblock %}

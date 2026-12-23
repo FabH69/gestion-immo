@@ -51,7 +51,7 @@
     <div><label for="ec-cat">Catégorie</label><select id="ec-cat" name="categorie" class="champ-a">{% for code, lib in categories %}<option value="{{ code }}"{% if code == "travaux" %} selected{% endif %}>{{ lib }}</option>{% endfor %}</select></div>
     <div><label for="ec-duree">Durée (ans)</label><input id="ec-duree" name="duree" class="champ-a" inputmode="numeric" value="{{ durees.travaux }}"></div>
     <div><label for="ec-mes">Mise en service le <b class="oblig">*</b></label><input id="ec-mes" name="mise_en_service" type="date" class="champ-a" value="{{ aujourdhui|date:'Y-m-d' }}"></div>
-    <div><label for="ec-fact">Facture définitive (solde)</label><select id="ec-fact" name="facture" class="champ-a"><option value="">– aucune : les acomptes couvrent tout –</option>{% for f in factures %}<option value="{{ f.pk }}" data-bien="{{ f.bien_id }}">{{ f.bien.nom }} · {{ f }}</option>{% endfor %}</select></div>
+    <div><label for="ec-fact">Facture définitive (solde)</label><select id="ec-fact" name="facture" class="champ-a"><option value="">– aucune : les acomptes couvrent tout –</option>{% for f in factures %}<option value="{{ f.pk }}" data-bien="{{ f.bien_id }}" data-date="{{ f.date|date:'Y-m-d' }}">{{ f.bien.nom }} · {{ f }}</option>{% endfor %}</select></div>
     <div><label for="ec-lot">Logement</label><select id="ec-lot" name="lot" class="champ-a"><option value="">tout le bien</option>{% for l in lots %}<option value="{{ l.pk }}" data-bien="{{ l.bien_id }}">{{ l.bien.nom }} · {{ l.designation }}</option>{% endfor %}</select></div>
   </div>
   <p class="petit-d">La facture du solde est une facture classée « Immobilisation (à amortir) » (saisie ou créée depuis le relevé). Valeur de l'immobilisation = acomptes cochés + facture du solde. Une seule immobilisation par bien : cochez des acomptes du même bien.</p>
@@ -100,6 +100,12 @@
   f.addEventListener("change", function (e) { if (e.target.classList.contains("js-acompte")) maj(); });
   var cat = f.querySelector("#ec-cat"), duree = f.querySelector("#ec-duree");
   if (cat) cat.addEventListener("change", function () { if (cat.value in durees) duree.value = durees[cat.value]; });
+  // la facture du solde choisie propose sa date comme mise en service (à corriger si les travaux ont fini avant ou après)
+  var fact = f.querySelector("#ec-fact"), mes = f.querySelector("#ec-mes");
+  if (fact && mes) fact.addEventListener("change", function () {
+    var o = fact.options[fact.selectedIndex];
+    if (o && o.dataset.date) mes.value = o.dataset.date;
+  });
   maj();
 })();
 </script>

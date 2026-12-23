@@ -8,6 +8,7 @@ from datetime import date
 
 from django.urls import reverse
 
+from . import memo_page
 from .models import _ajouter_mois
 
 BLOQUANT, A_COMPLETER = "bloquant", "completer"
@@ -56,7 +57,7 @@ def baux_sans_locataire():
 
 
 def lots_sans_surface():
-    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface]
+    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface_affichee]
 
 
 def lots_sans_dpe():
@@ -304,6 +305,40 @@ def releve_sans_justificatif():
     return lignes
 
 
+def depenses_en_double():
+    """Dépense créée depuis le relevé de banque alors que la même dépense existait déjà, pas reliée au relevé : facture
+    d'une dépense récurrente (taxe foncière mensualisée, assurance…), d'une reprise FEC ou saisie à la main. Même bien,
+    même montant, à 20 jours près. Le lien ouvre la facture en trop (celle qui n'est pas sur le relevé) pour la supprimer."""
+    from datetime import timedelta
+
+    from .models import LigneReleve, PieceComptable
+
+    ecart = timedelta(days=20)
+    depuis_releve = list(PieceComptable.objects.filter(lignes_releve__cree=True, lignes_releve__nature="depense", piece_mere=None)
+                         .select_related("bien").distinct())
+    if not depuis_releve:
+        return []
+    reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
+    autres = {}
+    for x in (PieceComptable.objects.filter(bien__in={p.bien_id for p in depuis_releve}, piece_mere=None, montant__isnull=False)
+              .exclude(pk__in=reliees).exclude(date=None).select_related("bien", "recurrence", "import_fec")):
+        autres.setdefault((x.bien_id, x.montant), []).append(x)
+    lignes, vues = [], set()
+    for p in depuis_releve:
+        jour = p.date_paiement or p.date
+        for x in autres.get((p.bien_id, p.montant), []):
+            if x.pk in vues or not jour - ecart <= (x.date_paiement or x.date) <= jour + ecart:
+                continue
+            vues.add(x.pk)
+            origine = "dépense récurrente" if x.recurrence_id else "reprise FEC" if x.import_fec_id else "saisie à la main"
+            montant = f"{p.montant:.2f}".replace(".", ",")
+            lignes.append((f"doublon:{p.pk}:{x.pk}",
+                           f"{p.bien.nom} – {x.fournisseur or x.libelle} {montant} € : payée le {jour:%d/%m/%Y} (relevé) et "
+                           f"facture du {x.date:%d/%m/%Y} ({origine})"[:200], _a("piececomptable", x.pk)))
+            break
+    return lignes
+
+
 ANNEES_SOLDES = 2  # années terminées contrôlées : les deux dernières
 
 
@@ -311,10 +346,15 @@ def _soldes_a_verifier(aujourdhui=None):
     """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières) n'est pas
     vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
     vérifiée sans écart, ou verrouillée (contrôlée et close), ne ressort plus."""
+    aujourdhui = aujourdhui or date.today()
+    with memo_page.calcul():  # le contrôle de 2025 reprend celui de 2024 : calculé une seule fois
+        return _soldes_a_verifier_calcul(aujourdhui)
+
+
+def _soldes_a_verifier_calcul(aujourdhui):
     from . import soldes
     from .models import CompteBancaire
 
-    aujourdhui = aujourdhui or date.today()
     resultat = []
     for compte in CompteBancaire.objects.filter(actif=True).select_related("proprietaire").order_by("proprietaire__nom", "nom"):
         for annee in range(aujourdhui.year - ANNEES_SOLDES, aujourdhui.year):
@@ -378,6 +418,10 @@ CONTROLES = [
      "Dépense ou facture rapprochée d'une ligne du relevé sans facture jointe : ouvrez la ligne et cliquez sur « 📎 Joindre "
      "la pièce ». Pas de facture (cas voulu) : « Ne pas contrôler », la date et la ligne restent notées.", "facture",
      releve_sans_justificatif, "compta"),
+    ("depense_double", BLOQUANT, "Dépenses comptées deux fois (relevé + facture déjà là)",
+     "Une ligne du relevé a créé une dépense alors que la même existait déjà (dépense récurrente comme la taxe foncière "
+     "mensualisée, reprise FEC, saisie à la main) : même bien, même montant, à quelques jours près. Ouvrez la facture en "
+     "trop et supprimez-la, ou « Ne pas contrôler » si ce sont bien deux dépenses.", "facture", depenses_en_double, "compta"),
     ("solde_fin_annee", BLOQUANT, "Soldes bancaires au 31/12 à vérifier",
      "Le solde de fin d'année d'un compte n'est pas encore comparé à celui de la banque, ou ne correspond pas : importez "
      "le relevé de décembre ou recopiez son solde, trouvez l'écart, puis verrouillez l'année.", "banque",
@@ -393,25 +437,15 @@ def _ignores(code):
 
 
 def pour_accueil():
-    """Bloc « Comptabilité à faire » de l'accueil : sorties sans justificatif (une ligne par compte) et soldes au 31/12
-    à vérifier (une ligne par compte et par année), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées."""
-    lignes, par_compte = [], {}
+    """Bloc « Comptabilité à faire » de l'accueil : (sorties sans justificatif, [(compte, contrôle, texte)] des soldes au
+    31/12 à vérifier), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées. Rangées par dossier dans dossiers."""
     ignores = _ignores("releve_justif")
-    for l in _sorties_sans_justificatif():
-        if f"ligne:{l.pk}" not in ignores:
-            par_compte.setdefault(l.compte, []).append(l)
-    for compte, liste in par_compte.items():
-        n = len(liste)
-        lignes.append({"titre": compte.nom, "detail": f"Relevé de banque · {compte.proprietaire}",
-                       "texte": f"{n} sortie{'s' if n > 1 else ''} sans justificatif",
-                       "url": reverse("controles") + "?ouvrir=releve_justif#releve_justif", "genre": "justificatifs"})
+    sorties = [l for l in _sorties_sans_justificatif() if f"ligne:{l.pk}" not in ignores]
     ignores = _ignores("solde_fin_annee")
-    for compte, c, texte in _soldes_a_verifier():
-        if f"solde:{compte.pk}:{c.annee}" not in ignores:
-            lignes.append({"titre": compte.nom, "detail": f"Solde au 31/12/{c.annee} · {compte.proprietaire}",
-                           "texte": "Relevé de décembre à importer" if texte.startswith("dernier solde") else texte,
-                           "url": reverse("controle_solde", args=[compte.pk, c.annee]), "retour": True, "genre": "soldes"})
-    return lignes
+    soldes = [(compte, c, texte) for compte, c, texte in _soldes_a_verifier() if f"solde:{compte.pk}:{c.annee}" not in ignores]
+    return sorties, soldes
+
+
 # ce qui est vérifié, dit court pour « Tout est bon »
 SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "lot_surface": "surfaces", "lot_dpe": "DPE", "lot_dpe_expire": "validité des DPE",
           "lot_interdit": "classes DPE louables", "lot_dpe_date": "dates des DPE",
@@ -420,7 +454,8 @@ SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "
           "pret_tableau": "tableaux des prêts", "loyer_sans_reglement": "règlements des loyers",
           "historique": "reprise de l'historique", "avance": "avances des locataires",
           "bail_dates": "fins et débuts de bail", "releve_justif": "justificatifs du relevé",
-          "solde_fin_annee": "soldes bancaires au 31/12"}
+          "solde_fin_annee": "soldes bancaires au 31/12",
+          "depense_double": "dépenses en double"}
 
 
 def executer(user=None):
