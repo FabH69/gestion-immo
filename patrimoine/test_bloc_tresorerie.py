@@ -63,6 +63,31 @@ class BlocTresorerieTests(Base):
         self.assertTrue(ligne[0]["retard"])
         self.assertFalse(ligne[1]["retard"])  # compte de trésorerie suivi à la main : pas d'alerte
 
+    def test_infos_de_synchro_en_bulle(self):
+        """La date du solde et la synchro passent dans une bulle « i » (survol ou toucher) ; restent visibles les
+        lignes à classer, le relevé à importer et l'accord avec la banque échu."""
+        import re
+        from .models import SynchroBancaire
+
+        maintenant = timezone.now()
+        SynchroBancaire.objects.create(compte=self.compte, banque="Banque test", session_id="s", compte_uid="u",
+                                       valide_jusqu=maintenant - timedelta(days=1),
+                                       derniere_synchro=maintenant - timedelta(hours=3))
+        ImportReleve.objects.filter(compte=self.compte).update(date_fin=self.jour - timedelta(days=12))
+        self.ligne("CB BRICO", "-30", self.jour - timedelta(days=13))
+        html = self.accueil()
+        bulle = re.search(rf'<span class="infobulle" id="treso-info-{self.compte.pk}"[^>]*>(.*?)</span>', html, re.S).group(1)
+        self.assertIn("synchronisé il y a", bulle)
+        self.assertIn("relevé à importer ou synchro à refaire", bulle)
+        self.assertIn("pris fin le", bulle)
+        self.assertIn(f'aria-describedby="treso-info-{self.compte.pk}"', html)
+        hors_bulle = re.sub(r'<span class="infobulle" id="treso-info-[^>]*>.*?</span>', "", html, flags=re.S)
+        self.assertNotIn("synchro il y a", hors_bulle)
+        self.assertNotIn("suivi à la main", hors_bulle)  # compte de trésorerie : dans sa bulle aussi
+        self.assertIn("1 à classer", hors_bulle)
+        self.assertIn("Synchro à refaire", hors_bulle)
+        self.assertTrue(tresorerie.pour_accueil(self.jour)["titulaires"][0]["comptes"][0]["synchro_expiree"])
+
     def test_masque_sans_droit_loyers(self):
         self.assertFalse(accueil._visible_pour("tresorerie", {"compta": "lecture"}))
         self.assertTrue(accueil._visible_pour("tresorerie", {"loyers": "lecture"}))

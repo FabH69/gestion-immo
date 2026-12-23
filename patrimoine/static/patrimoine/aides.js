@@ -76,7 +76,17 @@
     }
     libelle.classList.add("avec-aide");
 
-    // le bouton est dans le <label> : ne pas cocher la case ni donner le focus au champ
+    brancher(bouton, aide);
+  }
+
+  // Bouton « ? » / « i » et sa bulle : survol, focus clavier, toucher (épinglée). Sert aussi aux bulles écrites
+  // directement dans un gabarit (bouton .bouton-aide[aria-describedby] + élément .infobulle), par exemple les
+  // infos de synchro du bloc Trésorerie de l'accueil. Si le bouton est dans une zone [data-zone-bulle] (une ligne),
+  // le survol de toute la zone montre aussi la bulle.
+  function brancher(bouton, aide) {
+    if (bouton.dataset.branche) return;
+    bouton.dataset.branche = "1";
+    // le bouton est dans un <label> ou un lien : ne pas cocher la case, donner le focus au champ ni suivre le lien
     bouton.addEventListener("click", function (e) {
       e.preventDefault(); e.stopPropagation();
       if (ouverte && ouverte.bulle === aide) { cacher(bouton, aide); ouverte = null; return; }
@@ -87,9 +97,20 @@
     bouton.addEventListener("mouseleave", function () { if (!ouverte || ouverte.bulle !== aide) cacher(bouton, aide); });
     bouton.addEventListener("focus", function () { montrer(bouton, aide); });
     bouton.addEventListener("blur", function () { if (!ouverte || ouverte.bulle !== aide) cacher(bouton, aide); });
+    var zone = bouton.closest("[data-zone-bulle]");
+    if (zone) {
+      zone.addEventListener("mouseenter", function () { montrer(bouton, aide); });
+      zone.addEventListener("mouseleave", function () { if (!ouverte || ouverte.bulle !== aide) cacher(bouton, aide); });
+    }
   }
 
-  function tout() { document.querySelectorAll(SELECTEUR).forEach(transformer); }
+  function tout() {
+    document.querySelectorAll(SELECTEUR).forEach(transformer);
+    document.querySelectorAll(".bouton-aide[aria-describedby]").forEach(function (b) {
+      var aide = document.getElementById(b.getAttribute("aria-describedby"));
+      if (aide && aide.classList.contains("infobulle")) brancher(b, aide);
+    });
+  }
 
   document.addEventListener("click", function (e) {
     if (ouverte && !ouverte.bulle.contains(e.target)) { cacher(ouverte.bouton, ouverte.bulle); ouverte = null; }
