@@ -49,7 +49,8 @@ class ConnexionPlateforme(models.Model):
 
 
 class FactureRecue(models.Model):
-    """Facture reçue de la plateforme. Rangée dès que le bien est connu (un seul bien au propriétaire, ou bien des
+    """Facture reçue de la plateforme, affectée au propriétaire dont le SIREN est l'adresse électronique de l'acheteur
+    (repli : le propriétaire de la connexion). Rangée dès que le bien est connu (un seul bien au propriétaire, ou bien des
     factures précédentes du même fournisseur) ; sinon elle attend qu'on choisisse le bien."""
 
     class Etat(models.TextChoices):
@@ -60,6 +61,10 @@ class FactureRecue(models.Model):
         ILLISIBLE = "illisible", "Fichier illisible"
 
     connexion = models.ForeignKey(ConnexionPlateforme, on_delete=models.CASCADE, related_name="factures")
+    proprietaire = models.ForeignKey(Proprietaire, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                     verbose_name="propriétaire destinataire",
+                                     help_text="Trouvé par le SIREN de l'adresse électronique de l'acheteur, sinon celui de la connexion")
+    siren_destinataire = models.CharField("SIREN du destinataire", max_length=9, blank=True)
     id_plateforme = models.CharField("n° sur la plateforme", max_length=64)
     recue_le = models.DateTimeField("reçue le", auto_now_add=True)
     fichier = models.FileField(upload_to=_chemin_recue, storage=stockage_prive, blank=True)
@@ -84,3 +89,7 @@ class FactureRecue(models.Model):
 
     def __str__(self):
         return f"{self.fournisseur or 'Facture'} n° {self.numero or self.id_plateforme}"
+
+    @property
+    def destinataire(self):
+        return self.proprietaire or self.connexion.proprietaire
