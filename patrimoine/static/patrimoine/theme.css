@@ -1076,6 +1076,22 @@ table.etat tr.bien td { background: var(--creme) !important; color: var(--encre)
 .a-faire .laf-texte { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
 .a-faire .laf-titre, .a-faire .laf-texte .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
 .a-faire .laf-texte .detail { font-size: 12.5px; }
+/* « i » après le titre : détail au survol de la ligne (toucher du « i » sur téléphone), voir _bulle_a_faire.html */
+.a-faire .laf-ligne1 { display: flex; align-items: center; min-width: 0; }
+.a-faire .laf-ligne1 .laf-titre { flex: 0 1 auto; min-width: 0; }
+.a-faire .bouton-info { font-family: Georgia, "Times New Roman", serif; font-style: italic; opacity: .7; }
+.a-faire tr:hover .bouton-info { opacity: 1; }
+html body span.infobulle.bulle-a-faire.visible { max-width: min(380px, calc(100vw - 16px)) !important; }
+.infobulle.bulle-a-faire.visible .baf-entete, .infobulle.bulle-a-faire.visible .baf-titre { display: block; font-weight: 600; }
+.infobulle.bulle-a-faire.visible .baf-bloc { display: block; }
+.infobulle.bulle-a-faire.visible .baf-bloc + .baf-bloc, .infobulle.bulle-a-faire.visible .baf-entete + .baf-bloc { margin-top: 6px !important; }
+.infobulle.bulle-a-faire.visible .baf-ligne { display: block; padding-left: 10px !important; text-indent: -10px; }
+.infobulle.bulle-a-faire.visible .baf-ligne::before { content: "• "; }
+.infobulle.bulle-a-faire.visible .baf-ligne small { display: block; text-indent: 0; opacity: .75; font-size: 11.5px; }
+.infobulle.bulle-a-faire.visible .baf-ligne small.baf-retard { color: #ffb4a9 !important; opacity: 1; }
+.infobulle.bulle-a-faire.visible .baf-plus { display: block; margin-top: 4px !important; font-style: italic; opacity: .75; }
+.infobulle.bulle-a-faire.visible .baf-notes { display: block; margin-top: 6px !important; padding-top: 6px !important; border-top: 1px solid rgba(255, 255, 255, .25); }
+.infobulle.bulle-a-faire.visible .baf-entete + .baf-notes { border-top: 0; padding-top: 0 !important; margin-top: 4px !important; }
 .a-faire .laf-retard { color: #c62828; font-weight: 600; }
 @container (max-width: 640px) { .a-faire td.action-groupe .lien-detail { display: none !important; } }
 @media (max-width: 767px) {
