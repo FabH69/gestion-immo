@@ -87,6 +87,7 @@ def badge_impayes(fiche, baux, url):
 
 
 CONFIRMER_NE_PAS_REVISER = "Ne pas réviser le loyer cette année ? Le rappel reviendra à la prochaine date anniversaire."
+CONFIRMER_NON_DISPONIBLE = "Ne pas demander l'attestation d'assurance cette année ? Elle sera redemandée à la prochaine date anniversaire."
 
 
 def revision_en_attente(bail):
@@ -97,18 +98,32 @@ def revision_en_attente(bail):
 
 
 def _assurance(fiche, bail, locataire=None):
-    """Ligne « Assurance habitation » de l'encart, avec « Demander » quand l'attestation manque."""
+    """Ligne « Assurance habitation » de l'encart, avec « Demander » quand l'attestation manque, ou « Non disponible »
+    pour ne pas la demander à cette échéance."""
+    from .rappels import _ajouter_mois, assurance_non_disponible, echeance_assurance
+
     d = bail.date_attestation_assurance
     demander = None
     locataire = locataire or next(iter(bail.locataires.all()), None)
     if locataire and locataire.email:
         demander = ("Demander", reverse("admin:patrimoine_locataire_contacter", args=[locataire.pk])
                     + f"?motif=assurance&retour={_a('bail', bail.pk)}")
+    aujourdhui = timezone.localdate()
+    manquante = not d or d < aujourdhui - timedelta(days=365)
+    echeance = echeance_assurance(bail, aujourdhui)
+    if manquante and assurance_non_disponible(bail, echeance):
+        fiche.info("Assurance habitation", "Non disponible cette année",
+                   f"pas demandée pour l'échéance du {echeance:%d/%m/%Y} · redemandée le {_ajouter_mois(echeance, 12):%d/%m/%Y}")
+        return
+    non_disponible = (("Non disponible", reverse("assurance_non_disponible", args=[bail.pk]), CONFIRMER_NON_DISPONIBLE,
+                       "Ne pas demander l'attestation cette année : elle revient à la prochaine échéance")
+                      if bail.actif and bail.rappel_assurance else None)
     if not d:
         fiche.info("Assurance habitation", "Attestation non reçue", "rappel annuel activé" if bail.rappel_assurance else "",
-                   "orange", demander)
-    elif d < timezone.localdate() - timedelta(days=365):
-        fiche.info("Assurance habitation", "Attestation à renouveler", f"dernière reçue le {d:%d/%m/%Y}", "orange", demander)
+                   "orange", demander, envoi=non_disponible)
+    elif manquante:
+        fiche.info("Assurance habitation", "Attestation à renouveler", f"dernière reçue le {d:%d/%m/%Y}", "orange", demander,
+                   envoi=non_disponible)
     else:
         fiche.info("Assurance habitation", f"Reçue le {d:%d/%m/%Y}", "rappel annuel activé" if bail.rappel_assurance else "")
 

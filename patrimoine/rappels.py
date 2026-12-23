@@ -78,6 +78,16 @@ def _anniversaire_recent(depart, aujourdhui):
     return echeance
 
 
+def assurance_non_disponible(bail, echeance):
+    """L'attestation d'assurance a été marquée « Non disponible » pour cette échéance annuelle (ou une plus récente)."""
+    return bool(bail.assurance_non_disponible and bail.assurance_non_disponible >= echeance)
+
+
+def echeance_assurance(bail, aujourdhui):
+    """Échéance annuelle de l'attestation d'assurance en cours (anniversaire de la dernière reçue, sinon du début du bail)."""
+    return _anniversaire_recent(bail.date_attestation_assurance or bail.date_debut, aujourdhui)
+
+
 # filtres de la page « À faire » : (code, libellé)
 GENRES = [("loyers", "Loyers"), ("revisions", "Révisions"), ("assurances", "Assurances"), ("chaudieres", "Chaudières"),
           ("dpe", "DPE"), ("entrees", "Entrées et sorties"),
@@ -119,12 +129,12 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     items = []
 
     def ajouter(date, titre, detail, categorie, url, action=None, stop=None, important=False, limite_propre=None, genre="rappels",
-                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None, etiquette=None):
+                heure=None, agenda=None, encaisser=None, ne_pas_reviser=None, etiquette=None, non_disponible=None):
         if date <= (limite_propre or limite):
             items.append({
                 "date": date, "heure": heure, "heure_texte": heure_courte(heure), "agenda": agenda, "titre": titre, "detail": detail, "categorie": categorie, "etiquette": etiquette or categorie, "genre": genre,
                 "url": url, "action": action, "stop": stop, "en_retard": date < aujourdhui, "important": important, "encaisser": encaisser,
-                "ne_pas_reviser": ne_pas_reviser,
+                "ne_pas_reviser": ne_pas_reviser, "non_disponible": non_disponible,
             })
 
     from .models import ReglagesEnvois
@@ -144,12 +154,14 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
                     ne_pas_reviser=reverse("ne_pas_reviser", args=[bail.pk]))
 
         echeance = _anniversaire_recent(bail.date_attestation_assurance or bail.date_debut, aujourdhui)
-        if bail.rappel_assurance:
+        # « Non disponible » : l'attestation n'est pas demandée pour cette échéance, elle revient à la suivante
+        if bail.rappel_assurance and not assurance_non_disponible(bail, echeance):
             demandee = demandes.get(("Assurance", bail.pk))
             ajouter(echeance, f"Demander l'{assurance_a_demander(bail)}", lieu + (f" · demandée le {demandee:%d/%m}"
                     if demandee and demandee >= echeance else ""), "Assurance", _url_demander(bail, "assurance"),
                     action=reverse("rappel_fait", args=["assurance", bail.pk]),
-                    stop=reverse("ne_plus_rappeler", args=["assurance", bail.pk]), genre="assurances")
+                    stop=reverse("ne_plus_rappeler", args=["assurance", bail.pk]), genre="assurances",
+                    non_disponible=reverse("assurance_non_disponible", args=[bail.pk]))
 
         # location nue : congé pour vente à faire recevoir 6 mois avant l'échéance, rappel 1 mois avant cette limite
         conge = bail.conge_pour_vente(aujourdhui) if bail.rappel_conge_vente else None

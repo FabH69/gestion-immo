@@ -16,7 +16,7 @@ Garde-fous : une clé par envoi (jamais deux fois la même quittance ou le même
 de l'envoi sur le bail (pas de quittances de l'an dernier, pas de relance automatique d'un vieil impayé suivi à la main),
 aucun envoi pour un bien géré par une agence. Tout passe par la tâche quotidienne."""
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.db.models import Q
@@ -171,7 +171,15 @@ def encore_utile(envoi):
         return bool(relances.impayes(envoi.bail))
     if envoi.type == T.ASSURANCE:
         recue = envoi.bail.date_attestation_assurance
-        return not (recue and recue >= timezone.localtime(envoi.cree_le).date())
+        if recue and recue >= timezone.localtime(envoi.cree_le).date():
+            return False
+        # marquée « Non disponible » pour l'échéance de cet envoi (clé « assurance:<bail>:<AAAAMMJJ>:<n> »)
+        from .rappels import assurance_non_disponible
+        try:
+            anniversaire = datetime.strptime(envoi.cle.split(":")[2], "%Y%m%d").date()
+        except (IndexError, ValueError):
+            return True
+        return not assurance_non_disponible(envoi.bail, anniversaire)
     return True
 
 
@@ -335,7 +343,7 @@ def relances_impayes(reglages, aujourdhui):
 
 
 def assurances(reglages, aujourdhui):
-    from .rappels import _anniversaire_recent
+    from .rappels import _anniversaire_recent, assurance_non_disponible
 
     n = 0
     for bail in (Bail.objects.filter(actif=True, rappel_assurance=True, assurance_auto_depuis__isnull=False)
@@ -346,7 +354,8 @@ def assurances(reglages, aujourdhui):
         seuil = bail.assurance_auto_depuis - timedelta(days=ATTENTE_ANCIENS_JOURS)
         recue = bail.date_attestation_assurance
         anniversaire = _anniversaire_recent(recue or bail.date_debut, aujourdhui)
-        if anniversaire > aujourdhui or anniversaire < seuil or (recue and recue >= anniversaire):
+        if (anniversaire > aujourdhui or anniversaire < seuil or (recue and recue >= anniversaire)
+                or assurance_non_disponible(bail, anniversaire)):
             continue
         prefixe = f"assurance:{bail.pk}:{anniversaire:%Y%m%d}:"
         faits = list(EnvoiAutomatique.objects.filter(cle__startswith=prefixe).exclude(statut=S.ERREUR).order_by("-cree_le"))

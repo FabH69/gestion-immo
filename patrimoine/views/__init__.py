@@ -70,6 +70,7 @@ from .compta import a_traiter, compta_accueil, dossier_archive, dossier_cloture,
 from .outils import (  # noqa: F401
     _lieu,
     a_faire,
+    assurance_non_disponible,
     agenda_abonnement,
     agenda_flux,
     enregistrer_note,

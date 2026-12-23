@@ -990,7 +990,7 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                                             ("loyer_precedent", "date_loyer_precedent", "date_revision_precedente")],
                          "description": "À remplir si le bien est en zone tendue ou soumis à l'encadrement des loyers (cases sur la fiche du bien). "
                                         "Loyer de référence : sur le site de la préfecture ou de la métropole (ex. Lyon : loyers.grandlyon.com)."}),
-        ("Révision annuelle et rappels", {"fields": [("revision_annuelle", "rappel_revision"), ("irl_trimestre", "irl_valeur", "irl_date_parution"), "indice_reference", "date_derniere_revision", ("date_attestation_assurance", "rappel_assurance"),
+        ("Révision annuelle et rappels", {"fields": [("revision_annuelle", "rappel_revision"), ("irl_trimestre", "irl_valeur", "irl_date_parution"), "indice_reference", "date_derniere_revision", ("date_attestation_assurance", "rappel_assurance"), "assurance_non_disponible",
                                                      ("duree_annees", "rappel_conge_vente"), "echeance_conge"],
                                           "description": format_html(
                                               '🔗 <a href="{}" target="_blank" rel="noopener">Voir l\'indice IRL sur insee.fr</a> '
