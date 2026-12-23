@@ -69,7 +69,7 @@ def _recettes_bien(bien, annee):
 
     total = ZERO
     for lot in bien.lots.all():
-        if lot.exploitation == "courte":
+        if lmnp.courte_duree_dans_l_annee(lot, annee):
             recettes, _ = lmnp._courte_duree(lot, annee)
             if lmnp._a_un_bail_dans_l_annee(lot, annee):
                 recettes = lmnp._recettes_baux(lot, annee) + recettes

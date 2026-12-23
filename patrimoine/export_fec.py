@@ -439,7 +439,7 @@ class Export:
         for bien in self.biens:
             depuis = len(self.ecritures)
             for lot in bien.lots.all():
-                if lot.exploitation == "courte":
+                if lmnp.courte_duree_dans_l_annee(lot, self.annee):
                     self._courte_duree_recettes(lot)
                     if lmnp._a_un_bail_dans_l_annee(lot, self.annee):
                         self._recettes_baux(lot)
