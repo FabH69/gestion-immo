@@ -5,9 +5,15 @@ from django.views.static import serve
 from django.views.generic import RedirectView
 
 from blog import views as blog_views
-from patrimoine import views
+from patrimoine import comptes, views
 
 urlpatterns = [
+    # mot de passe oublié et invitation (patrimoine/comptes.py) : avant l'administration, qui prendrait ces adresses
+    path("admin/password_reset/", comptes.MotDePasseOublieView.as_view(), name="admin_password_reset"),
+    path("admin/password_reset/envoye/", comptes.MotDePasseOublieEnvoyeView.as_view(), name="password_reset_done"),
+    path("mot-de-passe/<uidb64>/<token>/", comptes.NouveauMotDePasseView.as_view(), name="password_reset_confirm"),
+    path("mot-de-passe/enregistre/", comptes.NouveauMotDePasseFaitView.as_view(), name="password_reset_complete"),
+    path("bienvenue/<uidb64>/<token>/", comptes.InvitationView.as_view(), name="invitation_confirmer"),
     path("admin/", admin.site.urls),
     path("echeances/<int:pk>/document.pdf", views.document_echeance, name="document_echeance"),
     path("quittances/envoyer/", views.envoyer_quittance, name="envoyer_quittance"),

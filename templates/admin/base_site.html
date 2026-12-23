@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="{% static 'patrimoine/theme.css' %}">
+{% if not user.is_authenticated %}<link rel="stylesheet" href="{% static 'admin/css/login.css' %}"><style>.login .breadcrumbs { display: none; }</style>{% endif %}
 <script src="{% static 'patrimoine/listes.js' %}" defer></script>
 <script src="{% static 'patrimoine/recherche.js' %}" defer></script>
 <script src="{% static 'patrimoine/recherche_liste.js' %}" defer></script>
@@ -72,6 +73,8 @@
 </script>
 {% endif %}{% endblock %}
 {% block nav-sidebar %}{% endblock %}
+{# pages ouvertes sans être connecté (mot de passe oublié, invitation) : même carte centrée que la page de connexion #}
+{% block bodyclass %}{% if not user.is_authenticated %}login{% endif %}{% endblock %}
 {% block messages %}{% if mode_test %}
 <div id="bandeau-test" role="status">
   <span class="titre">Mode test</span>
