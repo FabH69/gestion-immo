@@ -119,7 +119,7 @@ def bloc_taches_changement(context, par_changement=6):
 
 @register.inclusion_tag("patrimoine/_compta_a_faire.html", takes_context=True)
 def bloc_compta(context):
-    """Accueil : ce qui reste à faire en comptabilité (factures à saisir par dossier…), avec un lien vers le dossier.
+    """Accueil : ce qui reste à faire en comptabilité, une ligne par dossier avec une pastille par sujet.
     Sans le droit Comptabilité, rien n'est affiché ; quand tout est à jour, le bloc le dit en une ligne."""
     from patrimoine import dossiers
     from patrimoine.declarations import annee_fiscale
@@ -128,13 +128,9 @@ def bloc_compta(context):
     if not (context.get("droits") or {}).get("compta") or request is None:
         return {"visible": False}
     annee = annee_fiscale(request)
-    from patrimoine import controles
-
-    lignes = dossiers.a_faire(annee) + controles.pour_accueil()
-    genres = (context.get("choix_accueil") or {}).get("compta")
-    if genres is not None:  # lignes choisies dans « Personnaliser l'accueil »
-        lignes = [l for l in lignes if l.get("genre") in genres]
-    return {"visible": True, "lignes": lignes, "annee": annee, "request": request}
+    genres = (context.get("choix_accueil") or {}).get("compta")  # pastilles choisies dans « Personnaliser l'accueil »
+    lignes = dossiers.a_faire(annee, genres)
+    return {"visible": True, "lignes": lignes, "annee": annee, "request": request, "total": sum(l["total"] for l in lignes)}
 
 
 @register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)

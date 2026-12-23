@@ -5502,7 +5502,7 @@ class BlocComptaAccueilTests(TestCase):
                                    code_postal="69000", ville="Lyon")
         PieceComptable.objects.create(bien=sans, libelle="Importée")
         page = self._accueil(timezone.localdate().year)
-        self.assertIn("Bien hors dossier", page)
+        self.assertIn("sur un bien sans régime", page)
         self.assertIn(reverse("regimes_fiscaux"), page)
 
     def test_attestation_manquante_annee_terminee_non_declaree(self):
@@ -5518,6 +5518,32 @@ class BlocComptaAccueilTests(TestCase):
         self.assertNotIn("attestation manquante", self._accueil())
         # année en cours : les attestations n'arrivent qu'en janvier, pas de rappel
         self.assertNotIn("attestation manquante", self._accueil(annee + 1))
+
+    def test_une_ligne_par_dossier_bloquant_en_premier(self):
+        """Factures et attestation du même dossier : une seule ligne, attestation (rouge) avant les factures, total en titre."""
+        from . import dossiers
+        from .models import PieceComptable, Pret
+
+        annee = timezone.localdate().year - 1
+        Pret.objects.create(proprietaire=self.alfab, bien=self.bien, banque="B", type="in_fine", montant=Decimal("100000"),
+                            taux=Decimal("2.4"), duree_mois=120, date_premiere_echeance=date(annee, 1, 1))
+        for i in range(3):
+            PieceComptable.objects.create(bien=self.bien, libelle=f"Importée {i}")
+        moi = Proprietaire.objects.create(nom="Fabien", type=Proprietaire.Type.NOM_PROPRE)
+        sans = Bien.objects.create(proprietaire=moi, nom="Garage", regime_fiscal="nu", option_fiscale="micro", adresse="2 rue",
+                                   code_postal="69000", ville="Lyon")
+        PieceComptable.objects.create(bien=sans, libelle="Importée")
+        lignes = dossiers.a_faire(annee, sorties=[], soldes=[])
+        self.assertEqual([l["titre"] for l in lignes], ["SCI ALFAB", "Hors dossier"])
+        sci = lignes[0]
+        self.assertEqual([p["genre"] for p in sci["puces"]], ["attestations", "factures"])
+        self.assertTrue(sci["bloquant"])
+        self.assertEqual(sci["total"], 4)
+        self.assertEqual(sci["url"], reverse("dossier_a_traiter", args=[self.code]))
+        page = self._accueil(annee)
+        self.assertEqual(page.count('class="ligne-carte ligne-dossier"'), 2)
+        self.assertIn('<span class="total-carte">5</span>', page)
+        self.assertIn('class="pill rouge"', page)
 
     def test_cache_sans_droit_compta(self):
         from . import droits
@@ -5597,10 +5623,10 @@ class PersonnaliserAccueilTests(TestCase):
         sans = Bien.objects.create(proprietaire=moi, nom="Garage", regime_fiscal="nu", option_fiscale="micro", adresse="2 rue",
                                    code_postal="69000", ville="Lyon")
         PieceComptable.objects.create(bien=sans, libelle="Importée")
-        self.assertIn("Bien hors dossier", self._accueil())
+        self.assertIn("sur un bien sans régime", self._accueil())
         self._enregistrer(["chiffres", "compta", "a_faire", "actions", "notes"], donnees={"compta": ["factures"]})
         page = self._accueil()
-        self.assertNotIn("Bien hors dossier", page)
+        self.assertNotIn("sur un bien sans régime", page)
         self.assertIn("Rien à faire", page)
 
     def test_propre_a_chaque_utilisateur_et_retour_origine(self):

@@ -437,25 +437,15 @@ def _ignores(code):
 
 
 def pour_accueil():
-    """Bloc « Comptabilité à faire » de l'accueil : sorties sans justificatif (une ligne par compte) et soldes au 31/12
-    à vérifier (une ligne par compte et par année), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées."""
-    lignes, par_compte = [], {}
+    """Bloc « Comptabilité à faire » de l'accueil : (sorties sans justificatif, [(compte, contrôle, texte)] des soldes au
+    31/12 à vérifier), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées. Rangées par dossier dans dossiers."""
     ignores = _ignores("releve_justif")
-    for l in _sorties_sans_justificatif():
-        if f"ligne:{l.pk}" not in ignores:
-            par_compte.setdefault(l.compte, []).append(l)
-    for compte, liste in par_compte.items():
-        n = len(liste)
-        lignes.append({"titre": compte.nom, "detail": f"Relevé de banque · {compte.proprietaire}",
-                       "texte": f"{n} sortie{'s' if n > 1 else ''} sans justificatif",
-                       "url": reverse("controles") + "?ouvrir=releve_justif#releve_justif", "genre": "justificatifs"})
+    sorties = [l for l in _sorties_sans_justificatif() if f"ligne:{l.pk}" not in ignores]
     ignores = _ignores("solde_fin_annee")
-    for compte, c, texte in _soldes_a_verifier():
-        if f"solde:{compte.pk}:{c.annee}" not in ignores:
-            lignes.append({"titre": compte.nom, "detail": f"Solde au 31/12/{c.annee} · {compte.proprietaire}",
-                           "texte": "Relevé de décembre à importer" if texte.startswith("dernier solde") else texte,
-                           "url": reverse("controle_solde", args=[compte.pk, c.annee]), "retour": True, "genre": "soldes"})
-    return lignes
+    soldes = [(compte, c, texte) for compte, c, texte in _soldes_a_verifier() if f"solde:{compte.pk}:{c.annee}" not in ignores]
+    return sorties, soldes
+
+
 # ce qui est vérifié, dit court pour « Tout est bon »
 SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "lot_surface": "surfaces", "lot_dpe": "DPE", "lot_dpe_expire": "validité des DPE",
           "lot_interdit": "classes DPE louables", "lot_dpe_date": "dates des DPE",

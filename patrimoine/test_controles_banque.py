@@ -53,10 +53,10 @@ class SansJustificatifTests(SoldeBase):
         self.assertEqual(trace.cle, f"ligne:{self.l.pk}")
         self.assertIn("PRLV SEPA EDF", trace.libelle)
         self.assertContains(r, "ignoré le")
-        self.assertEqual(controles.pour_accueil(), [])
+        self.assertEqual(controles.pour_accueil()[0], [])
         self.client.post(url, {"action": "exiger_justificatif", "ligne": self.l.pk})
         self.assertFalse(ControleIgnore.objects.exists())
-        self.assertEqual(len(controles.pour_accueil()), 1)
+        self.assertEqual(len(controles.pour_accueil()[0]), 1)
 
     def test_ne_pas_controler_depuis_la_page_controles_cache_aussi_le_releve(self):
         self.client.post("/controles/ecarter/", {"code": "releve_justif", "cle": f"ligne:{self.l.pk}", "libelle": "EDF"})
@@ -103,9 +103,9 @@ class SoldeFinAnneeTests(SoldeBase):
         self.releve(date(2025, 1, 6), date(2025, 12, 15), "1000", "1800")
         self.ligne("VIR DURAND", "840", date(2025, 1, 6))
         r = self.client.get("/admin/")
-        self.assertContains(r, "Solde au 31/12/2025")
+        self.assertContains(r, f"{self.compte.nom} 31/12/2025 : ")
         self.client.post("/controles/ecarter/", {"code": "solde_fin_annee", "cle": f"solde:{self.compte.pk}:2025", "libelle": "x"})
-        self.assertEqual([l for l in controles.pour_accueil() if l["genre"] == "soldes"], [])
+        self.assertEqual(controles.pour_accueil()[1], [])
 
 
 class AccueilNouvellesDonneesTests(SoldeBase):

@@ -185,32 +185,84 @@ def resume_liens(dossier, annee):
             "lien_import": f"{reverse('admin:patrimoine_piececomptable_import')}?dossier={dossier['code']}"}
 
 
-def a_faire(annee):
-    """Tableau de bord, bloc « Comptabilité à faire » : une ligne par dossier qui a des factures à saisir, les factures sur
-    un bien sans dossier et, pour une année terminée pas encore déclarée, les attestations d'emprunt manquantes.
-    Liste vide quand tout est à jour (le bloc ne s'affiche pas)."""
+def a_faire(annee, genres=None, sorties=None, soldes=None):
+    """Tableau de bord, bloc « Comptabilité à faire » : une ligne par dossier qui a quelque chose à faire, avec une pastille
+    par sujet (factures à classer, sorties du relevé sans justificatif, et pour une année terminée pas encore déclarée :
+    attestations d'emprunt manquantes, soldes au 31/12 à vérifier ; ces deux-là bloquent la clôture, en rouge). Ce qui
+    n'appartient à aucun dossier (facture sur un bien sans régime, compte sans dossier) va sur une ligne « Hors dossier ».
+    Dossiers avec un point bloquant d'abord, puis les plus chargés. Liste vide quand tout est à jour.
+    genres : pastilles choisies dans « Personnaliser l'accueil » (None : toutes).
+    sorties / soldes : ceux de controles.pour_accueil() (None : calculés ici)."""
     from django.utils import timezone
 
-    lignes, ids_dossiers = [], set()
+    from .a_traiter import _comptes_par_dossier
+
+    if sorties is None or soldes is None:
+        from .controles import pour_accueil
+
+        sorties, soldes = pour_accueil()
+    voulu = lambda genre: genres is None or genre in genres
+    pl = lambda n, mot: f"{n} {mot}{'s' if n > 1 else ''}"
     liste = tous()
-    for d in liste:
-        ids_dossiers.update(biens(d).values_list("pk", flat=True))
-        n = a_saisir(d).count()
+    comptes_dossier, biens_dossier = _comptes_par_dossier(liste)
+    groupes = {d["code"]: {"titre": d["titre"], "detail": f"{d['sous_titre']} · {d['cerfa']}", "puces": [],
+                           "url": reverse("dossier_a_traiter", args=[d["code"]])} for d in liste}
+    hors = {"titre": "Hors dossier", "detail": "rattaché à aucun dossier", "puces": [], "url": reverse("a_traiter")}
+
+    def puce(groupe, genre, texte, url, n=1, bloquant=False, retour=False):
+        groupe["puces"].append({"genre": genre, "texte": texte, "url": url, "n": n, "bloquant": bloquant, "retour": retour})
+
+    if voulu("factures"):
+        for d in liste:
+            n = a_saisir(d).count()
+            if n:
+                puce(groupes[d["code"]], "factures", f"{pl(n, 'facture')} à classer", resume_liens(d, annee)["lien_a_saisir"], n)
+    if voulu("hors_dossier"):
+        tous_biens = set().union(*biens_dossier.values()) if biens_dossier else set()
+        n = compta.a_codifier().exclude(bien_id__in=tous_biens).count()
         if n:
-            lignes.append({"titre": d["titre"], "detail": f"{d['sous_titre']} · {d['cerfa']}",
-                           "texte": f"{n} facture{'s' if n > 1 else ''} à classer", "url": resume_liens(d, annee)["lien_a_saisir"],
-                           "genre": "factures"})
-    hors = compta.a_codifier().exclude(bien_id__in=ids_dossiers).count()
-    if hors:
-        lignes.append({"titre": "Bien hors dossier", "detail": "Régime fiscal à vérifier dans les Réglages fiscaux",
-                       "texte": f"{hors} facture{'s' if hors > 1 else ''}", "url": reverse("regimes_fiscaux"), "genre": "hors_dossier"})
-    if annee < timezone.localdate().year:
+            puce(hors, "hors_dossier", f"{pl(n, 'facture')} sur un bien sans régime", reverse("regimes_fiscaux"), n)
+            hors["url"] = reverse("regimes_fiscaux")
+    if voulu("attestations") and annee < timezone.localdate().year:
         for d in liste:
             c = declarations.carte(d["formulaire"], d["proprietaire"], d["titre"], d["sous_titre"], d["cerfa"], annee)
             emprunts = next((e for e in c["etapes"] if e["libelle"] == "Emprunts"), None)
             if not c["declaree"] and emprunts and emprunts["etat"] == "ko":
-                lignes.append({"titre": d["titre"], "detail": f"Prêts {annee} · {d['cerfa']}",
-                               "texte": emprunts["texte"], "url": emprunts["url"], "retour": True, "genre": "attestations"})
+                chiffre = emprunts["texte"].split(" ", 1)[0]
+                puce(groupes[d["code"]], "attestations", emprunts["texte"], emprunts["url"],
+                     int(chiffre) if chiffre.isdigit() else 1, bloquant=True, retour=True)
+    if voulu("justificatifs"):
+        from .controles import _url_ligne_releve
+
+        rangees = set()
+        for d in liste:
+            ids_comptes = {c.pk for c in comptes_dossier.get(d["code"], [])}
+            biens = biens_dossier.get(d["code"], set())
+            lignes = [l for l in sorties if l.compte_id in ids_comptes and l.piece.bien_id in biens]
+            rangees.update(l.pk for l in lignes)
+            if lignes:
+                url = (reverse("dossier_a_traiter", args=[d["code"]]) if len(lignes) > 1 else _url_ligne_releve(lignes[0]))
+                puce(groupes[d["code"]], "justificatifs", f"{pl(len(lignes), 'sortie')} sans justificatif", url, len(lignes))
+        reste = [l for l in sorties if l.pk not in rangees]
+        if reste:
+            puce(hors, "justificatifs", f"{pl(len(reste), 'sortie')} sans justificatif",
+                 reverse("controles") + "?ouvrir=releve_justif#releve_justif", len(reste))
+    if voulu("soldes"):
+        for compte, c, texte in soldes:
+            texte = "relevé de décembre à importer" if texte.startswith("dernier solde") else texte
+            cibles = [groupes[d["code"]] for d in liste if compte in comptes_dossier.get(d["code"], [])] or [hors]
+            for g in cibles:
+                puce(g, "soldes", f"{compte.nom} 31/12/{c.annee} : {texte}", reverse("controle_solde", args=[compte.pk, c.annee]),
+                     bloquant=True, retour=True)
+    lignes = []
+    for g in [groupes[d["code"]] for d in liste] + [hors]:
+        if not g["puces"]:
+            continue
+        g["puces"].sort(key=lambda p: not p["bloquant"])  # rouges d'abord, ordre des sujets gardé
+        g["bloquant"] = any(p["bloquant"] for p in g["puces"])
+        g["total"] = sum(p["n"] for p in g["puces"])
+        lignes.append(g)
+    lignes.sort(key=lambda g: (g["titre"] == "Hors dossier", not g["bloquant"], -g["total"]))
     return lignes
 
 
