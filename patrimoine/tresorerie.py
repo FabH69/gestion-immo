@@ -328,7 +328,10 @@ def pour_accueil(aujourdhui, jours=ALERTE_JOURS):
         synchro = getattr(c, "synchro", None)  # pas de synchro : l'accès lève une AttributeError, getattr rend None
         ligne = {"compte": c, "solde": depart.solde if depart else None, "date": depart.date if depart else None,
                  "negatif": bool(depart and depart.negatif), "a_saisir": c.a_saisir, "prevu": None,
-                 "synchro": synchro.derniere_synchro if synchro else None, "retard": False}
+                 "synchro": synchro.derniere_synchro if synchro else None, "retard": False,
+                 # accord avec la banque échu : reste visible sur l'accueil (le reste de l'info est dans la bulle)
+                 "synchro_expiree": bool(synchro and synchro.expire),
+                 "synchro_fin": synchro.valide_jusqu if synchro else None}
         if depart and not depart.negatif:
             neg = _premier_negatif(c, aujourdhui, jours, depart)
             if neg:

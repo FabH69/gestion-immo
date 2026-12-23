@@ -927,7 +927,9 @@ input.champ-heure { width: 9em; }
 .bloc-treso .treso-solde.negatif { color: var(--rouge); }
 .bloc-treso .treso-orange { color: var(--orange); font-style: normal; font-weight: 600; }
 .bloc-treso small.treso-alerte { color: var(--rouge); font-weight: 600; }
-.bloc-treso small.treso-gris { font-style: italic; }
+.bloc-treso .treso-gris { font-style: italic; }
+.bloc-treso .bouton-info { font-family: Georgia, "Times New Roman", serif; font-style: italic; vertical-align: 2px; opacity: .7; }
+.bloc-treso .treso-compte:hover .bouton-info { opacity: 1; }
 .bloc-treso .lc-texte b .pill { padding: 1px 7px; font-size: 10.5px; vertical-align: 2px; }
 
 /* Accueil : alerte Visale, toujours en tête et en rouge */
