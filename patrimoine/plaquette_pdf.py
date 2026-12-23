@@ -83,9 +83,13 @@ def _bilan_lignes(calc):
     b, b1 = calc["bilan"], calc["bilan_n1"]
     p, p1 = b["postes"], b1["postes"]
     s = lambda postes, k: sum((x["montant"] for x in postes[k]), ZERO)
+    ec, ec1 = b["immo"].get("en_cours") or ZERO, b1["immo"].get("en_cours") or ZERO
     actif = [{"libelle": "Actif immobilisé", "type": "titre"},
-             {"libelle": "Immobilisations corporelles (registre)", "brut": f(b["immo"]["brut"]), "amort": f(b["immo"]["amort"]),
-              "n": f(b["immo"]["net"]), "n1": f(b1["immo"]["net"]), "type": "detail"}]
+             {"libelle": "Immobilisations corporelles (registre)", "brut": f(b["immo"]["brut"] - ec), "amort": f(b["immo"]["amort"]),
+              "n": f(b["immo"]["net"] - ec), "n1": f(b1["immo"]["net"] - ec1), "type": "detail"}]
+    if ec or ec1:
+        actif.append({"libelle": "Immobilisations en cours, avances et acomptes", "brut": f(ec), "amort": "", "n": f(ec), "n1": f(ec1),
+                      "type": "detail"})
     if s(p, "financieres") or s(p1, "financieres"):
         actif.append({"libelle": "Immobilisations financières (dépôts versés)", "brut": f(s(p, "financieres")), "amort": "",
                       "n": f(s(p, "financieres")), "n1": f(s(p1, "financieres")), "type": "detail"})
@@ -124,8 +128,12 @@ def _bilan_lignes(calc):
 
 
 def _resultat_lignes(t, t1):
-    return [ligne("Produits d'exploitation", type="titre"), ligne("Loyers (chiffre d'affaires)", t["ca"], t1["ca"], "detail", True),
-            ligne("Total produits d'exploitation", t["ca"], t1["ca"], "sous-total", True),
+    autres = [ligne("Autres produits (remboursements d'assurance, AirCover)", t["autres_produits"], t1["autres_produits"], "detail", True)] \
+        if t["autres_produits"] or t1["autres_produits"] else []
+    fin = [ligne("Produits financiers (intérêts reçus)", t["produits_financiers"], t1["produits_financiers"], "detail", True)] \
+        if t["produits_financiers"] or t1["produits_financiers"] else []
+    return [ligne("Produits d'exploitation", type="titre"), ligne("Loyers (chiffre d'affaires)", t["ca"], t1["ca"], "detail", True)] + autres + [
+            ligne("Total produits d'exploitation", t["produits_exploitation"], t1["produits_exploitation"], "sous-total", True),
             ligne("Charges d'exploitation", type="titre"),
             ligne("Achats (énergie, eau, consommables)", t["achats"], t1["achats"], "detail", True),
             ligne("Services extérieurs", t["externes"], t1["externes"], "detail", True),
@@ -133,8 +141,8 @@ def _resultat_lignes(t, t1):
             ligne("Dotations aux amortissements", t["dotations"], t1["dotations"], "detail", True),
             ligne("Total charges d'exploitation", t["charges_exploitation"], t1["charges_exploitation"], "sous-total", True),
             ligne("Résultat d'exploitation", t["exploitation"], t1["exploitation"], "sous-total", True),
-            ligne("Charges financières (intérêts et frais d'emprunt)", t["financieres"], t1["financieres"], "detail", True),
-            ligne("Résultat financier", -t["financieres"], -t1["financieres"], "sous-total", True),
+            ] + fin + [ligne("Charges financières (intérêts et frais d'emprunt)", t["financieres"], t1["financieres"], "detail", True),
+            ligne("Résultat financier", t["resultat_financier"], t1["resultat_financier"], "sous-total", True),
             ligne("Résultat de l'exercice", t["resultat"], t1["resultat"], "resultat", True)]
 
 
@@ -150,7 +158,10 @@ def _sig(t, t1):
              "pct": (f(-(t["achats"] + t["externes"]) / t["ca"] * 100, 1) + " %") if t["ca"] else ""},
             sl("Valeur ajoutée", "valeur_ajoutee", "sous-total"), sl("− Impôts et taxes", "impots", "detail", -1),
             sl("Excédent brut d'exploitation (EBE)", "ebe", "sous-total"), sl("− Dotations aux amortissements", "dotations", "detail", -1),
-            sl("Résultat d'exploitation", "exploitation", "sous-total"), sl("− Charges financières", "financieres", "detail", -1),
+            *([sl("+ Autres produits (assurance, AirCover)", "autres_produits")] if t["autres_produits"] or t1["autres_produits"] else []),
+            sl("Résultat d'exploitation", "exploitation", "sous-total"),
+            *([sl("+ Produits financiers", "produits_financiers")] if t["produits_financiers"] or t1["produits_financiers"] else []),
+            sl("− Charges financières", "financieres", "detail", -1),
             sl("Résultat courant avant impôts", "resultat", "sous-total"), sl("Résultat de l'exercice", "resultat", "resultat")]
 
 
@@ -237,6 +248,11 @@ def contexte(calc, parties=None, commentaire=None):
     det = [ligne("Actif", type="titre")]
     for l in b["immo"]["registre"]:
         det.append(ligne(f"{l['immo'].designation} ({l['immo'].bien.nom})", l["vnc"], None, "compte"))
+    if b["immo"].get("en_cours"):
+        from . import immos_en_cours
+
+        for g in immos_en_cours.chantiers(immos_en_cours.en_cours_au_31_12(calc["dossier"], calc["annee"])):
+            det.append(ligne(f"Immobilisation en cours : {g['nom']} ({g['bien'].nom})", g["total"], None, "compte"))
     for k in ("financieres", "creances", "autre_actif", "tresorerie"):
         det += [ligne(x["libelle"], x["montant"], None, "compte") for x in b["postes"][k]]
     det.append(ligne("Total actif", b["total_actif"], calc["bilan_n1"]["total_actif"], "total"))
@@ -246,7 +262,11 @@ def contexte(calc, parties=None, commentaire=None):
     det.append(ligne("Total passif", b["total_passif"], calc["bilan_n1"]["total_passif"], "total"))
     c["detail_bilan"] = det
     d1 = {x["code"]: x["montant"] for x in t1["detail"]}
-    dr = [ligne("Produits", type="titre"), ligne("Loyers encaissés", t["ca"], t1["ca"], "compte"), ligne("Charges", type="titre")]
+    p1 = {x["code"]: x["montant"] for x in t1.get("produits_detail", [])}
+    pn = {x["code"]: x for x in t.get("produits_detail", [])}
+    dr = [ligne("Produits", type="titre"), ligne("Loyers encaissés", t["ca"], t1["ca"], "compte")]
+    dr += [ligne(lib, t[k], p1.get(k, ZERO), "compte") for k, (lib, _) in pq.PRODUITS.items() if k in pn or k in p1]
+    dr.append(ligne("Charges", type="titre"))
     codes = [x["code"] for x in t["detail"]] + [c_ for c_ in d1 if c_ not in {x["code"] for x in t["detail"]}]
     lib = {x["code"]: x["libelle"] for x in t["detail"] + t1["detail"]}
     dn = {x["code"]: x["montant"] for x in t["detail"]}
@@ -256,10 +276,15 @@ def contexte(calc, parties=None, commentaire=None):
     c["detail_resultat"] = dr
     # annexe
     c["regles"] = ["Les comptes sont établis selon le plan comptable général, en coûts historiques, à partir de la comptabilité tenue dans l'appli.",
-                   "Les loyers sont comptés au mois de la location ; les charges d'après les factures de l'exercice (date de la prestation, sinon du paiement).",
+                   "Les loyers sont comptés au mois de la location ; les charges à la date de la facture (ou de la prestation). Ce qui reste "
+                   "à recevoir ou à payer au 31/12 figure en créances et en dettes.",
                    "Les biens sont décomposés par composants. Le terrain n'est pas amorti. Les amortissements sont linéaires, au prorata temporis "
                    "(année de 360 jours) à partir de la mise en service.",
-                   "Les frais d'emprunt et l'assurance emprunteur sont des charges financières de l'exercice."]
+                   "Les intérêts d'emprunt, y compris ceux d'un différé ajoutés au capital, sont des charges financières de l'année où ils "
+                   "courent ; l'assurance emprunteur est une charge externe."]
+    if t.get("ajustements"):
+        c["regles"].append("Écritures d'ajustement passées pour caler l'exercice sur les comptes du comptable (pièces absentes de "
+                           "l'appli) : " + " ; ".join(f"{a['libelle']} {a['montant']:+.2f} €".replace(".", ",") for a in t["ajustements"]) + ".")
     if not fisc["ir"]:
         c["regles"][0] += " La société est soumise à l'impôt sur les sociétés."
     elif not lmnp:

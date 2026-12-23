@@ -18,39 +18,43 @@ MODULES = [
      ["admin:patrimoine_locataire_contacter"], []),
     ("baux", "Baux, états des lieux et garants", ["patrimoine.bail", "patrimoine.etatdeslieux", "patrimoine.elementedl",
                                                    "patrimoine.photoedl", "patrimoine.garant"],
-     ["edl_commencer", "edl_saisie", "edl_resume", "document_bail", "document_edl", "document_edl_vierge", "document_inventaire", "acte_cautionnement", "remplir_modele"], []),
+     ["edl_commencer", "edl_saisie", "edl_resume", "document_bail", "document_edl", "document_edl_vierge", "document_inventaire", "acte_cautionnement", "remplir_modele", "annexe_bail", "annexes_du_bail_zip"], []),
     ("loyers", "Loyers, quittances, relances et dépôts", ["patrimoine.echeance", "patrimoine.paiement", "patrimoine.versement", "patrimoine.revisionloyer",
                                                           "patrimoine.mouvementdepot", "patrimoine.relance",
                                                           "patrimoine.comptebancaire", "patrimoine.importreleve", "patrimoine.lignereleve",
                                                           "patrimoine.reglerapprochement", "patrimoine.agencegestion",
                                                           "patrimoine.recapagence", "patrimoine.lignerecapagence",
-                                                          "patrimoine.chargerecapagence", "patrimoine.operationprevue"],
+                                                          "patrimoine.chargerecapagence", "patrimoine.operationprevue", "patrimoine.envoiautomatique"],
      ["document_echeance", "envoyer_quittance", "preparer_mail_quittance", "recu_depot_mouvement", "recu_depot_bail",
-      "document_recu_depot", "revision_loyer", "lettre_revision", "admin:patrimoine_echeance_generer",
-      "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "relances_impayes", "lettre_relance", "solder_impayes", "preparer_mail_relance", "depot_bail",
-      "encaisser_mois", "releve_banque", "recap_agence", "modes_comptes", "synchro_compte", "retour_banque", "tresorerie_prevision"],
+      "document_recu_depot", "envoyer_recu_depot", "revision_loyer", "lettre_revision", "admin:patrimoine_echeance_generer",
+      "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "relances_impayes", "lettre_relance", "solder_impayes", "loyer_non_recouvrable", "preparer_mail_relance", "depot_bail",
+      "encaisser_mois", "releve_banque", "recap_agence", "modes_comptes", "synchro_compte", "retour_banque", "tresorerie_prevision",
+      "envois_a_valider"],
      ["revision_loyer", "admin:patrimoine_echeance_generer", "admin:patrimoine_echeance_encaisser", "admin:patrimoine_echeance_virement", "lettre_relance",
       "solder_impayes", "preparer_mail_relance", "depot_bail", "retour_banque"]),
     ("relocation", "Location (candidatures, annonces)", ["patrimoine.candidature", "patrimoine.garantcandidature",
                                                          "patrimoine.piececandidature", "patrimoine.annonce",
                                                          "patrimoine.changementlocataire", "patrimoine.tache"],
      ["preparer_mail_candidature", "envoyer_lien_candidature", "photos_zip", "admin:patrimoine_annonce_modele_du_lot", "annonce_pdf",
-      "tache_faite", "admin:patrimoine_candidature_retenir", "creer_bail_candidature"],
-     ["envoyer_lien_candidature", "tache_faite", "admin:patrimoine_candidature_retenir", "creer_bail_candidature"]),
+      "tache_faite", "visale_faite", "admin:patrimoine_candidature_retenir", "creer_bail_candidature",
+      "admin:patrimoine_candidature_confirmation"],
+     ["envoyer_lien_candidature", "tache_faite", "visale_faite", "admin:patrimoine_candidature_retenir", "creer_bail_candidature",
+      "admin:patrimoine_candidature_confirmation"]),
     ("lcd", "Courte durée (Airbnb / Booking)", ["patrimoine.reservationlcd", "patrimoine.chargelcd", "patrimoine.parametreslcd",
                                                "patrimoine.encaissementlcd", "patrimoine.comparatifnue", "patrimoine.lignecomparatif",
-                                               "patrimoine.calendrierics", "patrimoine.evenementics"],
-     ["suivi_lcd", "comparatif_lcd", "lcd_accueil", "lcd_calendrier", "lcd_calendriers"], []),
+                                               "patrimoine.calendrierics", "patrimoine.evenementics",
+                                               "patrimoine.facturesejour", "patrimoine.lignefacturesejour"],
+     ["suivi_lcd", "comparatif_lcd", "lcd_accueil", "lcd_calendrier", "lcd_calendriers", "facture_sejour_pdf"], []),
     ("finances", "Encaissements, prêts et endettement", ["patrimoine.pret", "patrimoine.encaissementhistorique"],
      ["suivi_encaissements", "etat_endettement", "document_amortissement", "ma_maison", "maison_entretien_fait", "maison_fiches", "maison_fiche"], ["maison_entretien_fait"]),
     ("compta", "Comptabilité (revenus fonciers, LMNP, société)", ["patrimoine.piececomptable", "patrimoine.declarationfaite", "patrimoine.depenserecurrente",
                                                          "patrimoine.deficitreporte", "patrimoine.immobilisation", "patrimoine.reportamortissements"],
-     ["compta_accueil", "dossier_compta", "immobilisations", "reprise_immobilisations", "decomposer_bien", "declarations", "declaration_revenus", "declaration_revenus_detail", "annexe_2072", "recap_2044", "regimes_fiscaux", "compta_lmnp", "compta_societe", "conciergerie_ajouter", "controle_conciergerie",
+     ["compta_accueil", "dossier_compta", "immobilisations", "reprise_immobilisations", "decomposer_bien", "declarations", "declaration_revenus", "declaration_revenus_detail", "annexe_2072", "recap_2044", "regimes_fiscaux", "compta_lmnp", "compta_societe", "conciergerie_ajouter", "controle_conciergerie", "factures_recues",
       "admin:patrimoine_piececomptable_import"], ["admin:patrimoine_piececomptable_import", "reprise_immobilisations", "decomposer_bien"]),
     ("etats", "États, bilan LMNP et plus-value", ["patrimoine.chargelmnp"],
      ["etat_loyers_encaisses", "etat_loyers_detail", "biens_lmnp", "plus_value"], []),
     ("outils", "Rappels, contrôles, modèles (location, annonces) et sites utiles", ["patrimoine.rappel", "patrimoine.journalfait",
-                                                         "patrimoine.modeledocument", "patrimoine.modeleannonce",
+                                                         "patrimoine.modeledocument", "patrimoine.documentannexe", "patrimoine.modeleannonce",
                                                          "patrimoine.siteutile", "patrimoine.controleignore"],
      ["liste_champs", "rappel_fait", "ne_plus_rappeler", "controles", "controle_ignorer", "a_faire"],
      ["rappel_fait", "ne_plus_rappeler", "controle_ignorer"]),
@@ -64,7 +68,7 @@ MODULES = [
     ("balles", "Balles", ["commandes.joueur", "commandes.article", "commandes.commande", "commandes.ligne"], [], []),
 ]
 LIBELLES = {code: libelle for code, libelle, *_ in MODULES}
-RESERVE_ADMIN = {"connexion_bancaire", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
+RESERVE_ADMIN = {"envois_automatiques", "connexion_bancaire", "facture_electronique", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
 # pièces privées : le dossier dit à quel module elles appartiennent
 DOSSIERS_PRIVES = {"factures/": ["compta"], "devis-travaux/": ["investissement"], "photos-dossier/": ["investissement"], "modeles-word/": ["outils"], "modeles-annonces/": ["outils"],
                    "pieces-identite/": ["locataires", "baux", "relocation"], "etats-des-lieux/": ["baux"]}
@@ -93,11 +97,14 @@ def niveaux(user):
 
 
 def contexte(request):
-    """`droits` dans les gabarits : {code: niveau} ; `droits.admin` vrai pour un administrateur."""
+    """`droits` dans les gabarits : {code: niveau} ; `droits.admin` vrai pour un administrateur ;
+    `droits.mode_simple` vrai quand l'utilisateur a choisi le mode simplifié (écrans experts masqués)."""
+    from . import mode_simple
+
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
-    return {"droits": {**niveaux(user), "admin": user.is_superuser}}
+    return {"droits": {**niveaux(user), "admin": user.is_superuser, "mode_simple": mode_simple.actif(user)}}
 
 
 def appliquer(user, choix):

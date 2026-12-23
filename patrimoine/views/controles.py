@@ -19,10 +19,13 @@ def controles(request):
         par_niveau.append({"code": niveau, "titre": titre, "cartes": cartes})
     bons = [r for r in resultats if not r["nombre"]]
     premiere = next((r["code"] for n in par_niveau for r in n["cartes"]), None)
+    ouvrir = request.GET.get("ouvrir")  # lien de l'accueil : la carte du contrôle concerné s'ouvre
+    if any(r["code"] == ouvrir for n in par_niveau for r in n["cartes"]):
+        premiere = ouvrir
     return render(request, "patrimoine/controles.html", {
         **admin.site.each_context(request), "title": "Contrôles", "niveaux": par_niveau, "bons": bons, "premiere": premiere,
         "nb_bloquant": len(par_niveau[0]["cartes"]), "nb_completer": len(par_niveau[1]["cartes"]), "nb_bons": len(bons),
-        "nb_ecartes": ControleIgnore.objects.count()})
+        "nb_ecartes": ControleIgnore.objects.exclude(code="etape_validee").count()})
 
 
 @staff_member_required
@@ -30,7 +33,8 @@ def controles(request):
 def controle_ignorer(request):
     """Écarte une ligne (« Ne pas contrôler »), ou rétablit toutes les lignes écartées."""
     if request.POST.get("action") == "retablir":
-        n = ControleIgnore.objects.all().delete()[0]
+        # les étapes validées des dossiers (parcours de clôture) ne sont pas des contrôles écartés : on les garde
+        n = ControleIgnore.objects.exclude(code="etape_validee").delete()[0]
         messages.success(request, f"{n} ligne(s) de nouveau contrôlée(s).")
     else:
         code, cle = request.POST.get("code", ""), request.POST.get("cle", "")

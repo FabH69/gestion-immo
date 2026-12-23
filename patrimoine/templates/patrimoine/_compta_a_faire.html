@@ -1,8 +1,9 @@
 {% load tableau_bord %}{% if visible %}<div class="module carte compta-a-faire">
-  <h2>Comptabilité à faire<a class="lien-carte" href="{% url 'compta_accueil' %}">Ouvrir la comptabilité</a></h2>
-  {% for l in lignes %}<a class="ligne-carte" href="{% if l.retour %}{% avec_retour l.url %}{% else %}{{ l.url }}{% endif %}">
-    <span class="lc-texte"><b>{{ l.titre }}</b><small>{{ l.detail }}</small></span>
-    <span class="pill orange">{{ l.texte }}</span>
-  </a>{% empty %}<p class="carte-vide"><span class="pill ok">À jour</span> Rien à faire : toutes les factures importées sont saisies.</p>{% endfor %}
-  {% if lignes %}<p class="aide-bloc">Factures à saisir de tous les dossiers ; attestations d'emprunt de {{ annee }}.</p>{% endif %}
+  <h2>Comptabilité à faire{% if total %}<span class="total-carte">{{ total }}</span>{% endif %}<a class="lien-carte" href="{% url 'compta_accueil' %}">Ouvrir la comptabilité</a></h2>
+  {% for l in lignes %}<div class="ligne-carte ligne-dossier">
+    <span class="lc-texte"><a class="ld-titre" href="{{ l.url }}"><b>{{ l.titre }}</b><small>{{ l.detail }}</small></a>
+      <span class="puces">{% for p in l.puces %}<a class="pill {% if p.bloquant %}rouge{% else %}orange{% endif %}" href="{% if p.retour %}{% avec_retour p.url %}{% else %}{{ p.url }}{% endif %}">{{ p.texte }}</a>{% endfor %}</span></span>
+    <a class="ld-fleche" href="{{ l.url }}" aria-label="Ouvrir {{ l.titre }}">›</a>
+  </div>{% empty %}<p class="carte-vide"><span class="pill ok">À jour</span> Rien à faire : factures saisies, justificatifs joints, soldes de banque vérifiés.</p>{% endfor %}
+  {% if lignes %}<p class="aide-bloc">Une ligne par dossier. En rouge, ce qui bloque la clôture de {{ annee }} (attestations d'emprunt, soldes au 31/12) ; en orange, factures à classer et sorties du relevé sans justificatif. Le nom du dossier ouvre son onglet « À traiter ».</p>{% endif %}
 </div>{% endif %}

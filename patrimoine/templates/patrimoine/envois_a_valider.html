@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+.ev-liste { max-width: 900px; display: flex; flex-direction: column; gap: 12px; }
+.ev-envoi { background: #fff; border: 1px solid #E5E0D6; border-radius: 14px; padding: 14px 16px; }
+.ev-envoi header { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.ev-envoi header label { display: flex; gap: 8px; align-items: baseline; font-weight: 600; margin: 0; }
+.ev-envoi .ev-qui { color: var(--body-quiet-color); font-size: 13px; }
+.ev-envoi details summary { cursor: pointer; font-size: 13px; text-decoration: underline; margin-top: 6px; }
+.ev-envoi pre { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; background: var(--darkened-bg); padding: 10px 12px; border-radius: 10px; }
+.ev-boutons { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Envois à valider</div>{% endblock %}
+{% block content %}
+<div id="content-main">
+<p>Ces mails sont prêts : relisez-les, puis envoyez-les ou écartez-les. Réglages dans
+  <a href="{% url 'envois_automatiques' %}">Paramètres › Envois automatiques</a>.</p>
+{% if not mail %}<p class="errornote">Aucun compte Gmail n'est réglé : connectez-le dans Paramètres › Mails pour pouvoir envoyer.</p>{% endif %}
+{% if envois %}
+<form method="post">{% csrf_token %}
+<div class="ev-liste">
+{% for e in envois %}<section class="ev-envoi">
+  <header><label>{% if peut_modifier %}<input type="checkbox" name="envoi" value="{{ e.pk }}" checked>{% endif %}{{ e.get_type_display }} · {{ e.objet }}</label>
+    {% if e.type == "mise_en_demeure" %}<span class="pill orange">lettre PDF jointe · à doubler d'un recommandé</span>{% endif %}</header>
+  <div class="ev-qui">{{ e.bail.lot }} · à {{ e.destinataires }} · préparé le {{ e.cree_le|date:"d/m/Y" }}</div>
+  <details><summary>Lire le mail</summary><pre>{{ e.texte }}</pre></details>
+</section>{% endfor %}
+</div>
+{% if peut_modifier %}<div class="ev-boutons">
+  <button type="submit" name="action" value="envoyer" class="button default">Envoyer les mails cochés</button>
+  <button type="submit" name="action" value="ignorer" class="button">Ne pas les envoyer</button></div>{% endif %}
+</form>
+{% else %}<p>Rien à valider pour l'instant.</p>{% endif %}
+</div>
+{% endblock %}

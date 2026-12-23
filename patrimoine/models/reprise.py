@@ -175,3 +175,32 @@ class EditionPlaquette(models.Model):
         verbose_name = "plaquette éditée"
         verbose_name_plural = "plaquettes éditées"
         ordering = ["-cree_le"]
+
+
+class AjustementComptable(models.Model):
+    """Écriture d'ajustement d'un poste du compte de résultat, pour caler une année sur les comptes du comptable quand des
+    pièces manquent dans l'appli (ex. année déjà déclarée par l'expert-comptable). Visible dans la plaquette."""
+
+    class Poste(models.TextChoices):
+        CA = "ca", "Chiffre d'affaires"
+        AUTRES_PRODUITS = "autres_produits", "Autres produits"
+        ACHATS = "achats", "Achats"
+        EXTERNES = "externes", "Services extérieurs"
+        IMPOTS = "impots", "Impôts et taxes"
+        FINANCIERES = "financieres", "Intérêts des emprunts"
+        PRODUITS_FINANCIERS = "produits_financiers", "Produits financiers"
+
+    dossier = models.CharField(max_length=30, help_text="Code du dossier comptable : 2031 ou societe-<id>")
+    annee = models.PositiveSmallIntegerField("année")
+    poste = models.CharField(max_length=20, choices=Poste.choices)
+    montant = models.DecimalField("montant (€)", max_digits=14, decimal_places=2, help_text="Positif : le poste augmente")
+    libelle = models.CharField("libellé", max_length=200)
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "ajustement selon le comptable"
+        verbose_name_plural = "ajustements selon le comptable"
+        ordering = ["dossier", "annee", "poste"]
+
+    def __str__(self):
+        return f"{self.dossier} {self.annee} – {self.get_poste_display()} {self.montant} €"

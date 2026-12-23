@@ -14,7 +14,7 @@
 .tr-ok { border-left: 4px solid #1a7f37; padding: 8px 12px; margin: 0 0 10px; background: rgba(26, 127, 55, .07); border-radius: 6px; }
 @media (max-width: 700px) { .tr-table .tr-nature { display: none; } }
 </style>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque › Trésorerie</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › Trésorerie</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Le <b>solde actuel</b> est celui du compte à la date des dernières lignes remontées (relevé importé ou synchronisé). La <b>prévision</b> ajoute, jour par jour, les loyers attendus et les décaissements connus : échéances de prêt, dépenses récurrentes (taxe foncière, copropriété, assurance…), factures pas encore payées et vos <b>opérations prévues</b> (impôt, CFE, travaux, apport…). Un solde qui passe sous zéro est signalé sur l'accueil.</p>
 <div class="bq-barre">
@@ -41,6 +41,7 @@
     <div><small>Solde prévu au {{ p.jusqua|date:"d/m/Y" }}</small><b class="{% if p.solde_final < 0 %}tr-neg{% endif %}">{{ p.solde_final|euros:2 }}</b></div>
   </div>
   <p class="bq-regle">{{ p.depart.origine|capfirst }}.{% if p.depart.derniere_ligne and p.depart.derniere_ligne < aujourdhui %} Dernière ligne remontée : {{ p.depart.derniere_ligne|date:"d/m/Y" }}.{% endif %}{% if p.retards %} {{ p.retards }} loyer{{ p.retards|pluralize }} déjà en retard ({{ p.retards_montant|euros:2 }}) {{ p.retards|pluralize:"n'est,ne sont" }} pas compté{{ p.retards|pluralize }}.{% endif %}</p>
+  {% if p.passees %}<p class="bq-regle">Opérations prévues retrouvées sur le relevé, cochées toutes seules : {% for x in p.passees|slice:":5" %}✓ {{ x.operation.libelle }} ({{ x.ligne.montant|euros:2 }}, ligne du {{ x.ligne.date|date:"d/m/Y" }}){% if not forloop.last %} · {% endif %}{% endfor %}.</p>{% endif %}
   {% endwith %}
   {% if p.mouvements %}
   <table class="bq-table tr-table"><thead><tr><th>Date</th><th>Mouvement</th><th class="tr-nature">Type</th><th class="m">Montant</th><th class="m">Solde prévu</th></tr></thead><tbody>

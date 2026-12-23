@@ -29,6 +29,9 @@ table.liste-d select { max-width: 260px; }
 {% endif %}
 
 {% for e in s.erreurs_lecture %}{% if forloop.first %}<div class="alerte-a"><b>Lignes non lues</b><ul style="margin:4px 0 0">{% endif %}<li>{{ e }}</li>{% if forloop.last %}</ul></div>{% endif %}{% endfor %}
+{% if brouillon %}<div class="info-a" id="etape-a-finir"><b>Import en préparation : rien n'est encore repris.</b> Vérifiez la correspondance des comptes et la simulation ci-dessous, puis cliquez
+  <a href="#enregistrer">« Enregistrer la reprise »</a>{% if s.bloquant %} (d'abord : choisissez un bien pour les comptes signalés){% endif %}.
+  Prévu : {{ s.nb_factures }} facture{{ s.nb_factures|pluralize }}, {{ s.nb_loyers }} mois de loyers{% if amortissable %}, {{ s.nb_immos }} immobilisation{{ s.nb_immos|pluralize }}{% endif %}.</div>{% endif %}
 {% if brouillon %}{% for al in s.alertes %}<div class="alerte-a">⚠️ {{ al }}</div>{% endfor %}{% endif %}
 
 <div class="kpi-a">
@@ -80,7 +83,7 @@ table.liste-d select { max-width: 260px; }
   </tbody></table></div>
 </section>{% endif %}
 
-<div class="boutons-a" style="margin-bottom:20px"><button type="submit" name="action" value="simuler" class="button">Recalculer la simulation</button>
+<div class="boutons-a" id="enregistrer" style="margin-bottom:20px"><button type="submit" name="action" value="simuler" class="button">Recalculer la simulation</button>
   <button type="submit" name="action" value="enregistrer" class="button default"{% if s.bloquant %} disabled title="Choisissez un bien pour chaque compte repris"{% endif %}>Enregistrer la reprise</button>
   <button type="submit" formaction="{% url 'reprise_fec_annuler' d.code imp.pk %}" class="button" style="background:transparent;color:var(--body-quiet-color);border:1px solid var(--border-color)">Abandonner cet import</button></div>
 </form>

@@ -218,10 +218,17 @@ def en_ligne(t):
     return Ligne(jour, " ".join(libelle.split()), montant, detail)
 
 
-def recuperer(acces, synchro, depuis, psu=None, jusqu_a=None):
-    """Opérations comptabilisées du compte depuis une date (toutes les pages) et solde du jour → Releve « API »."""
+def recuperer(acces, synchro, depuis, psu=None, jusqu_a=None, plus_long=False):
+    """Opérations comptabilisées du compte depuis une date (toutes les pages) et solde du jour → Releve « API ».
+
+    plus_long : stratégie « longest » d'Enable Banking, pour remonter loin (1er janvier…). Beaucoup de banques ne
+    donnent que 90 jours d'historique passé l'heure qui suit l'accord : en stratégie normale, demander plus loin fait
+    une erreur (WRONG_TRANSACTIONS_PERIOD) ; en « longest », la banque rend ce qu'elle a, depuis sa première opération
+    disponible. Les opérations d'avant « depuis » sont écartées. releve.premiere_dispo = date de la première reçue."""
     params = {"date_from": depuis.isoformat()}
-    if jusqu_a:
+    if plus_long:
+        params["strategy"] = "longest"  # date_to ignoré par la banque dans ce mode
+    elif jusqu_a:
         params["date_to"] = jusqu_a.isoformat()
     releve, suite, pages = Releve("API"), None, 0
     while True:
@@ -230,11 +237,13 @@ def recuperer(acces, synchro, depuis, psu=None, jusqu_a=None):
         r = appel(acces, "GET", f"/accounts/{synchro.compte_uid}/transactions", params=params, psu=psu)
         for t in r.get("transactions", []):
             ligne = en_ligne(t)
-            if ligne:
+            if ligne and ligne.date >= depuis:
                 releve.lignes.append(ligne)
+        # une page vide peut avoir une clé de suite : la banque en a d'autres à rendre, il faut continuer
         suite, pages = r.get("continuation_key"), pages + 1
-        if not suite or pages >= 50:
+        if not suite or pages >= 300:
             break
+    releve.premiere_dispo = min((l.date for l in releve.lignes), default=None)
     try:
         soldes = appel(acces, "GET", f"/accounts/{synchro.compte_uid}/balances", psu=psu).get("balances", [])
     except ErreurBanque:

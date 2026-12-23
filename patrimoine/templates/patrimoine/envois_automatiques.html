@@ -1,0 +1,148 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+.page-envois { max-width: 1060px; }
+.page-envois .sous-titre { color: var(--body-quiet-color); margin: -6px 0 16px; }
+.ea-bandeau { background: #fff; border: 1px solid #E5E0D6; border-radius: 12px; padding: 12px 16px; display: flex; gap: 10px 22px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.ea-bandeau label { display: flex; gap: 6px; align-items: center; }
+.ea-bandeau.alerte { border-color: #F0C98A; background: #FFF8EC; }
+.page-envois h2.ea-groupe { font-size: 13px; margin: 24px 0 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--body-quiet-color); background: none; padding: 0; }
+.ea-carte { background: #fff; border: 1px solid #E5E0D6; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+.ea-carte.eteinte { background: #FCFBF8; }
+.ea-carte.eteinte .ea-regl { opacity: .65; }
+.ea-tete { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.ea-tete h3 { margin: 0 0 3px; font-size: 15.5px; }
+.ea-tete p { margin: 0; color: var(--body-quiet-color); font-size: 13px; max-width: 540px; }
+.ea-seg { display: inline-flex; border: 1px solid #C9C2B4; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.ea-seg label { padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--body-quiet-color); border-left: 1px solid #C9C2B4; white-space: nowrap; cursor: pointer; margin: 0; }
+.ea-seg label:first-child { border-left: 0; }
+.ea-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.ea-seg label:has(input:checked) { background: var(--encre, #13293D); color: #fff; }
+.ea-seg label.demander:has(input:checked) { background: var(--ambre, #F0A23A); color: var(--encre, #13293D); }
+.ea-seg label.eteint:has(input:checked) { background: #E9E6E0; color: var(--encre, #13293D); }
+.ea-seg label:has(input:focus-visible) { outline: 2px solid var(--ambre, #F0A23A); outline-offset: -2px; }
+.ea-regl { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #E5E0D6; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; font-size: 13.5px; }
+.ea-regl label { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-weight: normal; }
+.ea-regl input[type=number] { width: 58px; padding: 4px 6px; }
+.ea-regl select { max-width: 100%; }
+.ea-paliers { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 14px; align-items: center; width: 100%; }
+.ea-paliers .n { width: 24px; height: 24px; border-radius: 50%; background: var(--darkened-bg); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+.ea-texte { width: 100%; }
+.ea-texte summary { cursor: pointer; font-weight: 600; text-decoration: underline; font-size: 13px; }
+.ea-texte textarea { width: 100%; box-sizing: border-box; margin-top: 8px; font-family: inherit; font-size: 13.5px; }
+.ea-texte .aide { color: var(--body-quiet-color); font-size: 12.5px; margin: 4px 0 0; }
+.ea-gris { color: var(--body-quiet-color); font-size: 12.5px; }
+.ea-journal { width: 100%; }
+.ea-journal td, .ea-journal th { padding: 8px 12px; }
+.ea-baux { padding: 6px 8px; overflow-x: auto; }
+.ea-baux table { border: 0; }
+.ea-baux table, .ea-baux tbody { display: block; width: 100%; }
+.ea-baux thead { display: none; }
+.ea-baux tr { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; padding: 12px 8px; border-top: 1px solid #EEE9E0; }
+.ea-baux tr:first-child { border-top: 0; }
+.ea-baux td { border: 0; padding: 0; background: none !important; }
+.ea-baux td:first-child { grid-column: 1 / -1; }
+.ea-baux td[colspan] { grid-column: 1 / -1; }
+.ea-baux td[data-libelle]::before { content: attr(data-libelle); display: block; color: var(--body-quiet-color); font-size: 12.5px; }
+@media (min-width: 1500px) { .ea-baux tr { grid-template-columns: 220px repeat(4, max-content); } .ea-baux td:first-child { grid-column: auto; } }
+.ea-actions { margin: 20px 0 6px; display: flex; gap: 12px; align-items: center; }
+@media (max-width: 767px) {
+  .ea-regl label { flex-wrap: wrap; font-size: 13.5px; } .ea-regl select { width: 100%; min-width: 0; font-size: 13.5px; }
+  .ea-seg { width: 100%; } .ea-seg label { flex: 1; text-align: center; padding: 7px 4px; font-size: 12px; }
+  .ea-paliers { grid-template-columns: auto 1fr; } .ea-paliers .pill { grid-column: 2; justify-self: start; margin-top: -4px; }
+  .ea-journal .col-bien { display: none; }
+  .ea-journal td, .ea-journal th { white-space: normal; padding: 8px 6px; }
+  .ea-baux tr { grid-template-columns: 1fr; }
+}
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Envois automatiques</div>{% endblock %}
+{% block content %}
+<div id="content-main" class="page-envois">
+<p class="sous-titre">Pour chaque bail, vous choisissez ce qui part seul, ce que l'appli prépare pour vous (à valider dans À faire) et ce qui reste éteint. Tout est éteint par défaut. Le même réglage est sur la fiche de chaque bail.</p>
+<form method="post">{% csrf_token %}
+{% if form.non_field_errors %}<p class="errornote">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+
+{% if mail %}
+<div class="ea-bandeau"><span>Les mails partent de <b>{{ mail.adresse }}</b> <span class="pill ok">connecté</span></span>
+  <label>{{ form.copie_a_moi }} M'envoyer une copie de chaque mail</label>
+  <span class="ea-gris">Une fois par jour, à la première page ouverte dans l'appli</span>
+  <a href="{% url 'admin:patrimoine_parametresmail_changelist' %}" class="ea-gris">Régler le compte Gmail</a></div>
+{% else %}
+<div class="ea-bandeau alerte"><span>Aucun mail ne peut partir : connectez d'abord votre compte Gmail.</span>
+  <a class="button" href="{% url 'admin:patrimoine_parametresmail_changelist' %}">Connecter Gmail</a></div>
+{% endif %}
+{% if nb_a_valider %}<div class="ea-bandeau"><span><b>{{ nb_a_valider }}</b> envoi{{ nb_a_valider|pluralize }} en attente de votre validation.</span>
+  <a class="button" href="{% url 'envois_a_valider' %}">Voir et valider</a></div>{% endif %}
+
+<h2 class="ea-groupe">Bail par bail</h2>
+<div class="ea-carte ea-baux">
+{% if lignes %}<table class="ea-journal"><thead><tr><th>Bail</th>{% for code, titre in titres_envois %}<th>{{ titre }}</th>{% endfor %}</tr></thead><tbody>
+{% for l in lignes %}<tr><td><a href="{% url 'admin:patrimoine_bail_change' l.bail.pk %}">{{ l.bail.lot }}</a><div class="ea-gris">{{ l.locataires|default:"sans locataire" }}</div></td>
+  {% if l.agence %}<td colspan="4" class="ea-gris">Géré par {{ l.agence }} : l'agence s'occupe des envois.</td>
+  {% else %}{% for m in l.modes %}<td data-libelle="{% cycle 'Quittance' 'Avis d’échéance' 'Relances d’impayé' 'Attestation d’assurance' %}"><span class="boutons-envoi" role="radiogroup">{% for v, t in modes %}<span><label><input type="radio" name="{{ m.code }}_auto_{{ l.bail.pk }}" value="{{ v }}"{% if v == m.valeur %} checked{% endif %}>{{ t }}</label></span>{% endfor %}</span></td>{% endfor %}{% endif %}</tr>{% endfor %}
+</tbody></table>{% else %}<p class="ea-gris">Aucun bail en cours.</p>{% endif %}
+</div>
+
+<h2 class="ea-groupe">Délais et textes, communs à tous les baux</h2>
+{% for c in cartes %}
+<section class="ea-carte">
+  <div class="ea-tete"><div><h3>{{ c.titre }}</h3><p>{{ c.phrase }}</p></div></div>
+  <div class="ea-regl">
+  {% if c.code == "quittance" %}
+    <label>Quand ? {{ form.quittance_quand }}</label>
+    <label>jour du mois suivant : {{ form.quittance_jour }}</label>
+  {% elif c.code == "avis" %}
+    <label>{{ form.avis_jours }} jours avant la date de paiement du bail</label>
+  {% elif c.code == "relance" %}
+    <div class="ea-paliers">
+      <span class="n">1</span><label>Rappel courtois à {{ form.relance_j1 }} jours de retard</label><span class="pill ok">part seul si « Envoyer seul » sur le bail</span>
+      <span class="n">2</span><label>Relance ferme à {{ form.relance_j2 }} jours · {{ form.relance_garant }} garant informé</label><span class="pill ok">part seul si « Envoyer seul » sur le bail</span>
+      <span class="n">3</span><label>Mise en demeure (lettre jointe) à {{ form.relance_j3 }} jours</label><span class="pill orange">toujours à valider</span>
+    </div>
+    <span class="ea-gris">La relance ferme et la mise en demeure reprennent les textes de « Relancer un impayé ». À envoyer aussi en recommandé : la lettre PDF est dans l'historique des relances du bail.</span>
+  {% elif c.code == "assurance" %}
+    <label>Relancer tous les {{ form.assurance_intervalle }} jours, {{ form.assurance_max }} fois au plus</label>
+  {% endif %}
+  {% with champ="texte_"|add:c.code %}{% if c.code == "relance" %}{% with t=form.texte_rappel %}
+    <details class="ea-texte"><summary>Modifier le texte du rappel courtois</summary>{{ t }}<p class="aide">Mots remplacés à l'envoi : {{ variables.rappel }}</p></details>
+  {% endwith %}{% else %}{% for f in form %}{% if f.name == champ %}
+    <details class="ea-texte"><summary>Modifier le texte du mail</summary>{{ f }}<p class="aide">Mots remplacés à l'envoi : {% if c.code == "quittance" %}{{ variables.quittance }}{% elif c.code == "avis" %}{{ variables.avis }}{% else %}{{ variables.assurance }}{% endif %}</p></details>
+  {% endif %}{% endfor %}{% endif %}{% endwith %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="ea-carte">
+  <div class="ea-tete"><div><h3>📈 Révision annuelle du loyer (IRL)</h3><p>À la date de révision, elle apparaît dans À faire : le nouveau loyer est calculé et le courrier au locataire préparé. Le nouvel indice est à vérifier, rien ne part seul.</p></div></div>
+  <div class="ea-regl"><label>{{ form.irl_actif }} Me prévenir dans À faire à chaque date de révision</label></div>
+</section>
+
+{% if mail %}
+<h2 class="ea-groupe">Aux candidats</h2>
+<section class="ea-carte">
+  <div class="ea-tete"><div><h3>✉️ Accusé de réception du dossier</h3><p>Dès qu'un dossier de candidature arrive.</p></div>
+    <div class="ea-seg"><label><input type="radio" name="accuse_au_candidat" value="seul"{% if mail.accuse_au_candidat %} checked{% endif %}>Envoyer seul</label><label class="eteint"><input type="radio" name="accuse_au_candidat" value="eteint"{% if not mail.accuse_au_candidat %} checked{% endif %}>Éteint</label></div></div>
+</section>
+
+<h2 class="ea-groupe">À moi</h2>
+{% for m in champs_mail %}
+<section class="ea-carte">
+  <div class="ea-tete"><div><h3>{{ m.titre }}</h3><p>{{ m.phrase }}</p></div>
+    <div class="ea-seg"><label><input type="radio" name="{{ m.champ }}" value="on"{% if m.actif %} checked{% endif %}>Activé</label><label class="eteint"><input type="radio" name="{{ m.champ }}" value="off"{% if not m.actif %} checked{% endif %}>Éteint</label></div></div>
+</section>
+{% endfor %}
+{% endif %}
+
+<div class="ea-actions"><input type="submit" class="default" value="Enregistrer"></div>
+</form>
+
+<h2 class="ea-groupe">Derniers envois</h2>
+{% if derniers %}
+<table class="ea-journal"><thead><tr><th>Date</th><th>Envoi</th><th class="col-bien">Destinataire</th><th class="col-bien">Logement</th><th>État</th></tr></thead><tbody>
+{% for e in derniers %}<tr><td>{{ e.envoye_le|default:e.cree_le|date:"d/m" }}</td><td>{{ e.objet }}</td><td class="col-bien">{{ e.destinataires|default:"–" }}</td><td class="col-bien">{{ e.bail.lot }}</td>
+  <td><span class="pill {% if e.statut == 'envoye' %}ok{% elif e.statut == 'a_valider' %}orange{% elif e.statut == 'erreur' or e.statut == 'sans_adresse' %}rouge{% else %}gris{% endif %}">{{ e.get_statut_display }}</span></td></tr>{% endfor %}
+</tbody></table>
+<p><a href="{% url 'admin:patrimoine_envoiautomatique_changelist' %}">Tout l'historique</a></p>
+{% else %}<p class="ea-gris">Rien n'est encore parti.</p>{% endif %}
+</div>
+
+{% endblock %}

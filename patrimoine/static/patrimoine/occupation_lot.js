@@ -49,8 +49,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (conflits.length) {
       alerte.textContent = texte + conflits.map(([bd, bf, noms]) =>
-        bf === null ? `${noms} depuis le ${fr(bd)} (bail sans date de fin)` : `${noms} du ${fr(bd)} au ${fr(bf)}`).join(" ; ") +
-        ". Colocation : ajoutez le locataire dans le bail existant. Départ du locataire en place : mettez d'abord la date de fin de son bail.";
+        bf === null ? `${noms} depuis le ${fr(bd)} (bail sans date de fin)` : `${noms} du ${fr(bd)} au ${fr(bf)}`).join(" ; ") + ". ";
+      const fins = conflits.map(([, bf]) => bf);
+      if (fins.every(bf => bf !== null)) {
+        // le départ est déjà connu (date de fin du bail, mise aussi par le changement de locataire) : rien à faire avant
+        const derniere = fins.sort().at(-1);
+        const lendemain = new Date(derniere + "T12:00:00");
+        lendemain.setDate(lendemain.getDate() + 1);
+        alerte.textContent += `Le locataire en place part le ${fr(derniere)} : choisissez une date d'entrée à partir du ` +
+          `${fr(lendemain.toISOString().slice(0, 10))}. Colocation : ajoutez le locataire dans le bail existant.`;
+      } else {
+        alerte.textContent += "Colocation : ajoutez le locataire dans le bail existant. Départ du locataire en place : " +
+          "déclarez son départ (Changement de locataire), la date de fin de son bail suivra.";
+      }
     }
     alerte.style.display = !conflits.length || (erreurLot && !touche) ? "none" : "";  // après enregistrement refusé, le message du serveur suffit
     const montrer = (conflits.length && d) || erreurLot || confirmer?.checked;

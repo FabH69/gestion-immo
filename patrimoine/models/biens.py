@@ -1,5 +1,29 @@
 """Propriétaires, syndics, biens, lots et photos des lots."""
+import re
 from django.db import models
+
+
+# mentions de régime fiscal qu'on retire du nom du bailleur dans les documents du locataire
+_REGIME = (r"(?:(?:SCI|SARL|soci[ée]t[ée])(?:\s+de\s+famille)?\s+)?(?:[àa]\s+l\s*['’]\s*|soumise?\s+[àa]\s+l\s*['’]\s*)?"
+           r"(?:I\.?R\.?|I\.?S\.?|imp[ôo]t\s+sur\s+le\s+revenu|imp[ôo]t\s+sur\s+les\s+soci[ée]t[ée]s)"
+           r"|L\.?M\.?N\.?P\.?|L\.?M\.?P\.?|nom\s+propre|SARL\s+de\s+famille|location\s+meubl[ée]e|micro[\s-]?(?:foncier|BIC)|r[ée]gime\s+r[ée]el")
+_ENTRE_PARENTHESES = re.compile(r"\s*[(\[]\s*(?:" + _REGIME + r")(?:\s*[,/–-]\s*(?:" + _REGIME + r"))*\s*[)\]]", re.I)
+_EN_FIN = re.compile(r"(?:\s*[-–—:,/]\s*|\s+)(?:" + _REGIME + r")\s*$", re.I)
+
+
+_FONCTION_SEULE = re.compile(r"^(?:son\s+|sa\s+|le\s+|la\s+)?(?:co-?)?(?:g[ée]rante?|pr[ée]sidente?|directeur|directrice|associ[ée]e?|repr[ée]sentant(?:e)?\s+l[ée]gale?)s?\.?$", re.I)
+
+
+def nom_sans_regime(nom):
+    """Retire du nom d'un propriétaire les mentions de régime fiscal (IR, IS, LMNP, nom propre…)."""
+    nom = (nom or "").strip()
+    propre = _ENTRE_PARENTHESES.sub("", nom)
+    for _ in range(3):
+        avant = propre
+        propre = _EN_FIN.sub("", propre).strip()
+        if propre == avant:
+            break
+    return propre.strip(" -–—,:/") or nom
 
 
 class Proprietaire(models.Model):
@@ -29,6 +53,18 @@ class Proprietaire(models.Model):
         help_text="Part détenue personnellement : sert uniquement à calculer la part à reporter dans votre déclaration de revenus "
                   "(page Annexe 2072).")
     notes = models.TextField(blank=True)
+    # TVA (société soumise à la TVA : locaux professionnels ou commerciaux avec option, meublé avec services…)
+    tva_regime = models.CharField(
+        "régime de TVA", max_length=12, blank=True,
+        choices=[("", "Pas de TVA (non assujettie)"), ("mensuel", "Réel normal – CA3 chaque mois"),
+                 ("trimestriel", "Réel normal – CA3 chaque trimestre"), ("simplifie", "Réel simplifié – CA12 une fois par an")],
+        help_text="Société assujettie à la TVA : ses factures comptent hors taxe, la TVA payée va en TVA déductible (44566), "
+                  "celle des loyers soumis à la TVA en TVA collectée (44571), et la page Ma comptabilité › TVA prépare "
+                  "chaque déclaration. CA3 trimestrielle : possible si la TVA due sur l'année est inférieure à 4 000 €.")
+    tva_numero = models.CharField("n° de TVA intracommunautaire", max_length=20, blank=True, help_text="ex. FR12 123456789")
+    tva_depuis = models.DateField("assujettie depuis le", null=True, blank=True,
+                                  help_text="Date d'effet de l'option ou de l'assujettissement : avant cette date, rien n'est "
+                                            "compté en TVA (vide : depuis toujours)")
 
     ordre_galerie = models.PositiveIntegerField(
         "ordre dans la galerie des biens", default=0, editable=False,
@@ -49,6 +85,33 @@ class Proprietaire(models.Model):
     @property
     def adresse_complete(self):
         return "\n".join(filter(None, [self.adresse, f"{self.code_postal} {self.ville}".strip()]))
+
+    @property
+    def representant_bailleur(self):
+        """« Représenté par » des documents du bail : le champ « représenté par » de la fiche ; vide ou réduit à une
+        fonction (« gérant ») pour une société, on prend le 1er associé de la fiche (ordre affiché), à défaut le nom
+        d'expéditeur des réglages mail."""
+        rep = (self.representant or "").strip()
+        if self.type == self.Type.NOM_PROPRE:
+            return rep
+        if rep and not _FONCTION_SEULE.match(rep):
+            return rep
+        associe = self.associes.order_by("nom", "pk").first() if self.pk else None
+        nom = associe.nom.strip() if associe else ""
+        if not nom:
+            from .outils import ParametresMail  # noqa: PLC0415
+
+            r = ParametresMail.objects.filter(pk=1).first()
+            nom = (r.nom_expediteur or "").strip() if r else ""
+        if not nom:
+            return rep
+        return f"{nom}, {rep}" if rep else nom
+
+    @property
+    def nom_bailleur(self):
+        """Nom à mettre dans les documents remis au locataire : sans la mention du régime fiscal
+        (« SCI ALFAB (SCI à l'IR) », « SCI ALFAB – IR », « Fabien X LMNP » → « SCI ALFAB », « Fabien X »)."""
+        return nom_sans_regime(self.nom)
 
 
 class Associe(models.Model):
@@ -364,7 +427,10 @@ class Lot(models.Model):
     bien = models.ForeignKey(Bien, on_delete=models.PROTECT, related_name="lots")
     designation = models.CharField("désignation", max_length=100, help_text="ex. « Apt 2e gauche »")
     type = models.CharField(max_length=20, choices=Type.choices, default=Type.APPARTEMENT)
-    surface = models.DecimalField("surface (m²)", max_digits=7, decimal_places=2, null=True, blank=True)
+    surface = models.DecimalField("surface Carrez (m²)", max_digits=7, decimal_places=2, null=True, blank=True)
+    surface_sol = models.DecimalField("surface au sol (m²)", max_digits=7, decimal_places=2, null=True, blank=True,
+                                      help_text="Facultatif. Si elle est remplie, c'est elle qui figure dans le bail et l'annonce "
+                                                "(sinon la surface Carrez).")
     nb_pieces = models.PositiveSmallIntegerField("nombre de pièces", null=True, blank=True)
     meuble = models.BooleanField("meublé", default=False)
     etage = models.CharField("étage / porte", max_length=50, blank=True)
@@ -405,6 +471,12 @@ class Lot(models.Model):
         choices=[("longue", "Location classique (bail)"), ("courte", "Location courte durée (Airbnb, Booking…)")],
         help_text="Courte durée : suivi dans Courte durée et bloc à compléter dans Finances › Suivi des encaissements",
     )
+    taux_tva = models.CharField(
+        "TVA sur les loyers", max_length=4, blank=True,
+        choices=[("", "Pas de TVA (loyers exonérés)"), ("20", "20 % (local professionnel ou commercial, option)"),
+                 ("10", "10 % (meublé avec services, para-hôtelier)"), ("5.5", "5,5 %")],
+        help_text="Seulement si le propriétaire est une société soumise à la TVA. Les montants encaissés sont TTC : "
+                  "l'appli en retire la TVA collectée (44571), le chiffre d'affaires compte hors taxe.")
     lmnp = models.BooleanField("exploité en LMNP", default=False, help_text="Location meublée non professionnelle : suivi dans Courte durée › Biens en LMNP")
     tourisme_classe = models.BooleanField(
         "meublé de tourisme classé", default=False,
@@ -428,6 +500,15 @@ class Lot(models.Model):
         if self.designation.strip().lower() == self.bien.nom.strip().lower():
             return self.designation  # « Chazay » plutôt que « Chazay – Chazay »
         return f"{self.bien.nom} – {self.designation}"
+
+    @property
+    def surface_affichee(self):
+        """Surface reprise dans le bail et l'annonce : la surface au sol si elle est remplie, sinon la surface Carrez."""
+        return self.surface_sol or self.surface
+
+    @property
+    def libelle_surface(self):
+        return "surface au sol" if self.surface_sol else "surface habitable"
 
     @property
     def bail_actif(self):

@@ -18,7 +18,7 @@ h1 { font-size: 17pt; margin: 0 0 4pt; color: #1f5f5b; }
 <p class="lieu">{{ bien.adresse }}, {{ bien.code_postal }} {{ bien.ville }}</p>
 <div class="chiffres">
   <div><b>{{ a.loyer_cc|floatformat:"-2" }} €</b><small>par mois charges comprises</small></div>
-  {% if lot.surface %}<div><b>{{ lot.surface|floatformat:"-2" }} m²</b><small>surface habitable</small></div>{% endif %}
+  {% if lot.surface_affichee %}<div><b>{{ lot.surface_affichee|floatformat:"-2" }} m²</b><small>{{ lot.libelle_surface }}</small></div>{% endif %}
   {% if a.disponible_le %}<div><b>{{ a.disponible_le|date:"j F Y" }}</b><small>disponible le</small></div>{% endif %}
   {% if lot.classe_dpe %}<div><b>{{ lot.classe_dpe }}{% if lot.classe_ges %} / {{ lot.classe_ges }}{% endif %}</b><small>DPE / GES</small></div>{% endif %}
 </div>

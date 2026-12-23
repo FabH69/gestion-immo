@@ -1,0 +1,54 @@
+/* Règles apprises du relevé (fiche du compte bancaire) : une carte par règle.
+   1re ligne : résumé de la règle + Dupliquer / Supprimer à droite.
+   2e ligne : « Si » (libellé, montant, année) | « Alors » (choix + champs utiles, regles.js masque les autres). */
+#regles-group table { width: 100%; border-collapse: separate; border-spacing: 0; }
+#regles-group thead { display: none; }
+#regles-group tbody { display: block; padding: 4px 8px 8px; }
+#regles-group tr.empty-form { display: none !important; }
+#regles-group tr.form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px;
+                            margin: 8px 0; padding: 10px 14px 12px; background: #fff !important;
+                            border: 1px solid var(--hairline-color, #e2e5e9); border-radius: 10px; }
+#regles-group tr.form-row::before { content: ""; order: 1; flex-basis: 100%; height: 0; }  /* passage à la 2e ligne */
+#regles-group tr.form-row td { display: block; border: 0; padding: 0; order: 2; background: none; }
+
+/* 1re ligne : résumé + actions */
+#regles-group tr.form-row td.original { order: 0; flex: 1 1 auto; align-self: center; }
+#regles-group tr.form-row td.original p { position: static; height: auto; white-space: normal; margin: 0;
+                                          font-size: 13px; font-weight: 600; color: var(--body-fg, #333); }
+#regles-group tr.form-row td.field-dupliquer, #regles-group tr.form-row td.delete {
+  order: 0; align-self: center; display: flex; flex-direction: row-reverse; align-items: center; gap: 5px;
+  font-size: 12px; padding: 3px 9px; border-radius: 6px; cursor: pointer; }
+#regles-group td.field-dupliquer { color: #2e6b9e; background: #eef4fa; }
+#regles-group td.delete { color: #ba2121; background: #fbeeee; }
+#regles-group td.field-dupliquer::before { content: "Dupliquer"; }
+#regles-group td.delete::before { content: "Supprimer"; }
+#regles-group td.field-dupliquer input, #regles-group td.delete input { margin: 0; cursor: pointer; }
+#regles-group td.field-dupliquer .help { display: none; }
+
+/* 2e ligne : titres des champs au-dessus, sur une ligne */
+#regles-group tr.form-row td[class*="field-"]:not(.field-dupliquer)::before {
+  display: block; font-size: 11px; color: var(--body-quiet-color, #666); margin-bottom: 3px; white-space: nowrap; }
+#regles-group td.field-motif::before { content: "Si le libellé contient"; }
+#regles-group td.field-montant::before { content: "et le montant est (facultatif)"; }
+#regles-group td.field-annee::before { content: "seulement en (facultatif)"; }
+#regles-group td.field-action::before { content: "Alors"; }
+#regles-group td.field-bien::before { content: "Bien"; }
+#regles-group td.field-rubrique::before { content: "Catégorie"; }
+#regles-group td.field-bail::before { content: "Bail"; }
+#regles-group td.field-pret::before { content: "Prêt"; }
+#regles-group td.field-associe::before { content: "Associé"; }
+#regles-group td.field-compte_lie::before { content: "Autre compte"; }
+#regles-group td.field-fournisseur::before { content: "Fournisseur"; }
+#regles-group tr.form-row td.field-action { margin-left: 4px; padding-left: 16px; border-left: 2px solid #dfe6ee; }
+
+#regles-group input[name$="-motif"] { width: 11em; }
+#regles-group input[name$="-montant"] { width: 8em; }
+#regles-group input[name$="-annee"] { width: 7em; }
+#regles-group input[name$="-fournisseur"] { width: 10em; }
+#regles-group select { width: auto; max-width: 18em; min-width: 0; }
+#regles-group .related-widget-wrapper-link, #regles-group .related-widget-wrapper .view-related { display: none; }
+#regles-group td.regle-inutile { display: none !important; }
+#regles-group .errorlist { flex-basis: 100%; }
+#regles-group tr.form-row.regle-copie { border-color: #e0b000; box-shadow: 0 0 0 3px #fff3c4; }
+#regles-group tr.form-row.regle-copie td.original p::after { content: "Copie"; margin-left: 8px; padding: 1px 7px;
+  border-radius: 9px; background: #fff3c4; color: #8a6d00; font-size: 11px; font-weight: 600; }

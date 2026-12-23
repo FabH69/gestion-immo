@@ -13,6 +13,7 @@
 <div class="efi-d">
 <div class="titre-liste titre-compta"><h1>Déclarer en EFI · {{ d.titre }} {{ annee }}</h1></div>
 {% include "patrimoine/_onglets_compta.html" %}
+{% include "patrimoine/_plaquette_incomplet.html" with m=calc.incomplet %}
 <div class="info-a">Dans votre <b>espace professionnel impots.gouv</b> (SIRET du dossier) : Déclarer › Déclarer résultat › exercice clos le 31/12/{{ annee }}. Recopiez chaque montant dans la case indiquée (bouton <b>Copier</b>), formulaire par formulaire. Les cases non citées restent vides. Montants arrondis à l'euro.</div>
 {% for bloc in calc.liasse %}
 <h2 style="margin-top:16px">{{ bloc.titre }}</h2>

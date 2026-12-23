@@ -102,31 +102,17 @@ class PrevisionTests(TresorerieBase):
 
 
 class AlertesTests(TresorerieBase):
-    def test_solde_negatif_en_tete_de_l_accueil(self):
-        self.releve(JOUR, "-42.50")
-        items = [i for i in rappels.a_faire(JOUR) if i["genre"] == "tresorerie"]
-        self.assertEqual(len(items), 1)
-        self.assertIn("Solde négatif : −42,50 € au 20/11/2026", items[0]["titre"])
-        self.assertTrue(items[0]["important"])
-        self.assertIn(f"/loyers/tresorerie/?compte={self.compte.pk}", items[0]["url"])
+    """Les soldes négatifs (actuels ou prévus) ne sont plus dans « À faire » : seul le bloc Trésorerie de l'accueil les montre."""
 
-    def test_solde_prevu_negatif(self):
+    def test_solde_negatif_pas_dans_a_faire(self):
+        self.releve(JOUR, "-42.50")
+        self.assertFalse([i for i in rappels.a_faire(JOUR) if "Solde" in i["titre"] and "négatif" in i["titre"]])
+
+    def test_solde_prevu_negatif_pas_dans_a_faire(self):
         self.releve(JOUR, "100")
         OperationPrevue.objects.create(compte=self.compte, libelle="CFE", montant=D("1500"), date=date(2026, 12, 15))
-        items = [i for i in rappels.a_faire(JOUR) if i["genre"] == "tresorerie"]
-        self.assertEqual(len(items), 1)
-        self.assertIn("Solde prévu négatif le 15/12/2026", items[0]["titre"])
-
-    def test_pas_d_alerte_au_dela_de_60_jours_ni_si_positif(self):
-        self.releve(JOUR, "100")
-        OperationPrevue.objects.create(compte=self.compte, libelle="CFE", montant=D("5000"), date=date(2027, 3, 15))
-        self.assertFalse([i for i in rappels.a_faire(JOUR) if i["genre"] == "tresorerie"])
-
-    def test_accueil_affiche_l_alerte(self):
-        self.releve(JOUR, "-42.50")
-        with mock.patch("django.utils.timezone.localdate", return_value=JOUR):
-            r = self.client.get("/admin/")
-        self.assertContains(r, "Solde négatif")
+        self.assertFalse([i for i in rappels.a_faire(JOUR) if "négatif" in i["titre"]])
+        self.assertEqual(len(tresorerie.alertes(JOUR)), 1)  # toujours calculée pour le bloc Trésorerie
 
 
 class PageTresorerieTests(TresorerieBase):

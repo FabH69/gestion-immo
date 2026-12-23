@@ -2,7 +2,8 @@
 {% load static admin_urls tableau_bord %}
 {% comment %}Fiche (bail, locataire, lot) : en-tête, liens vers les fiches liées, barre d'actions, onglets, encart « En bref »
 et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fiche.py.{% endcomment %}
-{% block extrahead %}{{ block.super }}<script src="{% static 'patrimoine/fiche.js' %}" defer></script>{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'patrimoine/fiche.js' %}" defer></script>
+{% if add and not is_popup and opts.model_name == "bail" %}<link rel="stylesheet" href="{% static 'patrimoine/etapes.css' %}"><script src="{% static 'patrimoine/etapes.js' %}" defer></script>{% endif %}{% endblock %}
 {% block bodyclass %}{{ block.super }}{% if fiche %} fiche{% endif %}{% if not is_popup %} barre-fixe{% endif %}{% endblock %}
 
 {% block content_title %}{% if fiche %}

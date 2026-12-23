@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from . import rapprochement, releves
-from .models import (Associe, Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, PieceComptable, Pret,
+from .models import (Associe, Bail, Bien, CompteBancaire, Echeance, LigneReleve, Locataire, Lot, MouvementDepot, Paiement, PieceComptable, Pret,
                      Proprietaire, RegleRapprochement, Versement)
 
 D = Decimal
@@ -77,7 +77,7 @@ class EncaisserLeMoisTests(Base):
 
     def test_menu_avec_aides(self):
         r = self.client.get(self.URL)
-        self.assertContains(r, 'class="menu-aide"', count=6)  # + Trésorerie
+        self.assertContains(r, 'class="menu-aide"', count=7)  # + Trésorerie, Règles de rapprochement
         self.assertContains(r, "Mode saisie : un mois à l&#x27;écran")
 
     def test_releve_accessible_depuis_l_accueil_compta(self):
@@ -90,11 +90,11 @@ class EncaisserLeMoisTests(Base):
         from .templatetags.tableau_bord import _menu
 
         groupes = {titre: [l[1] for l in liens] for titre, liens in _menu()}
-        self.assertIn("Banque", groupes["Ma comptabilité"])
+        self.assertIn("Banque et trésorerie", groupes["Ma comptabilité"])
         loyers = next(l for titre, liens in _menu() for l in liens if l[1] == "Loyers")
         self.assertEqual([s[0] for s in loyers[4]][:2], ["Encaisser le mois", "Paiements reçus"])
         r = self.client.get("/loyers/releve-de-banque/")
-        self.assertContains(r, "Ma comptabilité</a> › Banque › Relevé de banque")
+        self.assertContains(r, "Banque et trésorerie</a> › Relevé de banque")
 
 
 class LectureRelevesTests(TestCase):
@@ -247,7 +247,13 @@ class ImportTests(Base):
 
 
 class RapprochementLoyersTests(Base):
+    def _octobre_regle(self):
+        """Octobre de M. Durand déjà réglé : seul novembre (840 €) reste dû, le virement de novembre est sans ambiguïté
+        (deux loyers de 840 € dus : le plus ancien est proposé, à vérifier)."""
+        Paiement.recu(self.echeance(self.bail, 10), date(2026, 10, 5), D("840"))
+
     def test_nom_et_montant_exact_sur(self):
+        self._octobre_regle()
         p = self.proposer(self.ligne("VIR SEPA M DURAND JEAN", "840"))
         self.assertEqual((p.nature, p.certitude), ("loyer", rapprochement.SURE))
         self.assertEqual(p.parts[0][0], self.echeance(self.bail, 11))
@@ -302,6 +308,7 @@ class RapprochementLoyersTests(Base):
         self.assertEqual(self.echeance(self.bail, 11).statut, Echeance.Statut.A_PAYER)
 
     def test_valider_les_lignes_sures_en_un_clic(self):
+        self._octobre_regle()
         self.ligne("VIR DURAND", "840")
         self.ligne("VIR INCONNU", "12")
         r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}", {"action": "valider_sures"}, follow=True)
@@ -309,6 +316,7 @@ class RapprochementLoyersTests(Base):
         self.assertEqual(LigneReleve.objects.filter(statut="rapprochee").count(), 1)
 
     def test_valider_seulement_les_lignes_sures_cochees(self):
+        self._octobre_regle()
         a = self.ligne("VIR DURAND", "840")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=sures")
         self.assertContains(r, f'name="sures" value="{a.pk}" form="form-sures" checked')
@@ -323,7 +331,21 @@ class RapprochementLoyersTests(Base):
         self.assertContains(r, "1 ligne(s) sûre(s) validée(s)")
         self.assertEqual(LigneReleve.objects.get(pk=a.pk).statut, "rapprochee")
 
+    def test_bouton_valider_sures_seulement_onglets_sures_et_toutes(self):
+        """Le bouton « Valider les lignes sûres » n'apparaît plus dans Non reconnues, À vérifier ni Déjà rapprochées."""
+        self._octobre_regle()
+        self.ligne("VIR DURAND", "840")
+        self.ligne("VIR INCONNU", "12")
+        for onglet in ("aucune", "a_verifier", "faites"):
+            r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet={onglet}")
+            self.assertNotContains(r, 'value="valider_sures"', msg_prefix=onglet)
+            self.assertNotContains(r, 'id="form-sures"', msg_prefix=onglet)
+        for onglet in ("sures", "toutes"):
+            r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet={onglet}")
+            self.assertContains(r, 'value="valider_sures"', msg_prefix=onglet)
+
     def test_ligne_sure_non_cochee_reste_a_traiter(self):
+        self._octobre_regle()
         a = self.ligne("VIR DURAND", "840")
         Pret.objects.create(proprietaire=self.proprio, bien=self.bien, banque="Banque", reference="P123XY", montant=D("10000"),
                             taux=D("2"), duree_mois=120, date_premiere_echeance=date(2026, 1, 5))
@@ -338,7 +360,91 @@ class RapprochementLoyersTests(Base):
         self.ligne("VIR JOHANNEL", "130")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier")
         self.assertContains(r, "Loyers 10/2026 + 11/2026")
-        self.assertContains(r, "Trésorerie (2072)")
+        self.assertNotContains(r, "Trésorerie (2072)")  # pastille de la règle fiscale retirée du relevé (demande du 2026-12-14)
+
+    def _gafsaoui_termine(self):
+        b = self._bail("T1 bis", "Gafsaoui", D("700"), D("70"), 1)
+        b.date_debut, b.date_fin, b.actif = date(2025, 7, 10), date(2026, 3, 20), False
+        b.save()
+        return b
+
+    def test_bail_termine_aujourd_hui_mais_en_cours_a_la_date_du_virement(self):
+        """Bail terminé en 2026 : un virement d'août 2025 est un loyer, pas une « avance (bail terminé) » ; payé en 700 + 70."""
+        b = self._gafsaoui_termine()
+        a = self.ligne("VIR INST Wided Gafsaoui", "700", date(2025, 8, 1))
+        c = self.ligne("VIR INST Wided Gafsaoui", "70", date(2025, 8, 1))
+        pa, pc = self.proposer(a), self.proposer(c)
+        self.assertTrue(pa.titre.startswith("Loyer 08/2025 (en partie)"), pa.titre)
+        self.assertIn("le loyer est complet", pa.pourquoi)
+        self.assertNotIn("Avance", pc.titre)
+        # validées l'une après l'autre avec les propositions affichées : un seul loyer d'août, payé
+        rapprochement.appliquer(a, pa)
+        rapprochement.appliquer(c, pc)
+        e = Echeance.objects.get(bail=b, periode=date(2025, 8, 1))
+        self.assertEqual(e.statut, Echeance.Statut.PAYE)
+
+    def test_deuxieme_virement_reconnu_apres_le_premier(self):
+        b = self._gafsaoui_termine()
+        a = self.ligne("VIR INST Wided Gafsaoui", "700", date(2025, 8, 1))
+        c = self.ligne("VIR INST Wided Gafsaoui", "70", date(2025, 8, 1))
+        rapprochement.appliquer(a, self.proposer(a))
+        p = self.proposer(c)
+        self.assertEqual((p.titre.split(" :")[0], p.bail), ("Loyer 08/2025", b))
+
+    def test_bail_termine_virement_apres_la_fin(self):
+        self._gafsaoui_termine()
+        p = self.proposer(self.ligne("VIR INST Wided Gafsaoui", "770", date(2026, 6, 1)))
+        self.assertNotIn("Loyer", p.titre)
+
+    def test_virement_avant_le_bail_pas_une_avance(self):
+        """Locataire entré en 2026 sur un lot : ses virements de 2025 (autre logement) ne sont pas des avances sur ce bail."""
+        b = self._bail("T1 bis", "Malguid-Auriel", D("700"), D("70"), 5)
+        b.date_debut = date(2026, 3, 20)
+        b.save()
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertNotIn("Avance", p.titre)
+        self.assertIn("Hors bail", p.titre)
+        self.assertIn("ne commence que le 20/03/2026", p.pourquoi)
+        self.assertEqual(p.parts, [])
+        self.assertFalse(p.validable)  # on fait choisir le bail, rien n'est validé tel quel
+
+    def test_virement_hors_bail_va_au_bail_du_meme_montant(self):
+        """Nom reconnu sur un bail qui commence plus tard ; un autre bail (au nom du conjoint) attend 680 € ce mois-là : proposé."""
+        b = self._bail("T1 bis", "Malguid-Auriel", D("700"), D("70"), 5)
+        b.date_debut = date(2026, 3, 20)
+        b.save()
+        studio = self._bail("Studio", "Dupont", D("640"), D("40"), 5)
+        studio.date_debut = date(2025, 1, 1)
+        studio.save()
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertEqual(p.bail, studio)
+        self.assertEqual([e.periode for e, _ in p.parts], [date(2025, 10, 1)])  # loyer d'octobre, créé en validant
+        self.assertIn("ne commence que le 20/03/2026", p.pourquoi)
+        self.assertEqual(p.certitude, rapprochement.VERIFIER)
+
+    def test_loyer_du_mois_a_creer_sur_si_nom_et_montant(self):
+        """Bail saisi après coup : le loyer du mois du virement n'existe pas encore ; nom + montant exact = ligne sûre."""
+        b = self._bail("T1 bis", "Gafsaoui", D("700"), D("70"), 1)
+        b.date_debut = date(2025, 7, 10)
+        b.save()
+        l = self.ligne("VIR INST Wided Gafsaoui", "770", date(2025, 10, 1))
+        p = self.proposer(l)
+        self.assertEqual((p.titre.split(" :")[0], p.certitude), ("Loyer 10/2025", rapprochement.SURE))
+        rapprochement.appliquer(l, p)
+        self.assertEqual(Echeance.objects.get(bail=b, periode=date(2025, 10, 1)).statut, Echeance.Statut.PAYE)
+
+    def test_ancien_bail_du_meme_locataire_prefere_a_son_bail_actif(self):
+        """Le locataire a changé de logement : un virement d'avant le déménagement va sur l'ancien bail (terminé), pas le nouveau."""
+        ancien = self._bail("Studio", "Malguid", D("640"), D("40"), 5)
+        ancien.date_debut, ancien.date_fin, ancien.actif = date(2025, 1, 1), date(2026, 3, 19), False
+        ancien.save()
+        nouveau = Bail.objects.create(lot=Lot.objects.create(bien=self.bien, designation="T1 bis"), type=Bail.Type.NU,
+                                      date_debut=date(2026, 3, 20), loyer_hc=D("700"), charges=D("70"), jour_echeance=5)
+        nouveau.locataires.add(ancien.locataires.get())
+        Echeance.generer_pour_mois(date(2025, 10, 1))
+        p = self.proposer(self.ligne("VIR INST M TRISTAN MALGUID A", "680", date(2025, 10, 6)))
+        self.assertEqual(p.bail, ancien)
+        self.assertTrue(p.titre.startswith("Loyer 10/2025 :") and p.titre.endswith("Studio"), p.titre)
 
 
 class RapprochementDepensesTests(Base):
@@ -432,7 +538,7 @@ class JustificatifTests(Base):
         rapprochement.appliquer(l, self.proposer(l))
         r = self.client.get(f"{self.URL}?compte={self.compte.pk}&onglet=faites")
         self.assertContains(r, "Sans justificatif")
-        self.assertContains(r, "1 sortie sans justificatif")
+        self.assertNotContains(r, "1 sortie sans justificatif")  # plus de phrase en haut du relevé : la pastille de la ligne suffit
         self.assertContains(r, "📎 Joindre la pièce")
         self.joindre(l, self.pdf())
         f.refresh_from_db()
@@ -608,8 +714,8 @@ class TresorerieTests(Base):
         autre = CompteBancaire.objects.create(proprietaire=self.proprio, nom="Livret SCI")
         self.ligne("VIR VERS LIVRET", "500", compte=autre)
         p = self.proposer(self.ligne("VIR LIVRET", "-500"))
-        self.assertEqual(p.nature, "tresorerie")
-        self.assertIn("Livret SCI", p.associe)
+        self.assertEqual((p.nature, p.compte_lie), ("virement", autre))  # même titulaire : virement entre comptes, pas un associé
+        self.assertIn("Livret SCI", p.titre)
 
     def test_regle_apprise(self):
         l = self.ligne("VIR SEPA K GARAGE", "65")
@@ -648,7 +754,7 @@ class RegleFiscaleTests(Base):
         self.assertEqual(fin["total_dettes"], D("300"))
         with mock.patch("django.utils.timezone.localdate", return_value=date(2027, 2, 1)):
             r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&annee=2026")
-        self.assertContains(r, "Au 31/12/2026")
+        self.assertNotContains(r, "Au 31/12/2026")  # bloc « à recevoir et à payer » retiré du relevé (demande du 2026-12-14)
 
 
 class PlusieursComptesTests(Base):
@@ -763,24 +869,27 @@ class ModesSurAccueilCompta(Base):
         from .templatetags.tableau_bord import _menu
 
         dossiers_menu = next(l for l in dict(_menu())["Ma comptabilité"] if l[0] == "dossiers")
-        self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus"])
+        self.assertEqual([s[0] for s in dossiers_menu[4]], ["Toutes les déclarations", "Ma déclaration de revenus",
+                                                          "Revue des comptes", "Juridique"])
 
-    def test_bouton_parametres_sur_chaque_carte(self):
-        r = self.client.get("/comptabilite/")
-        page = r.content.decode()
-        self.assertIn(f'id="dossier-{self.code}"', page)
-        self.assertIn("⚙️ Paramètres", page)
-        carte = page[page.index(f'id="dossier-{self.code}"'):]
-        carte = carte[:carte.index("</section>")]
+    def page(self):
+        return f"/comptabilite/dossier/{self.code}/"
+
+    def test_parametres_dans_l_etape_tresorerie_du_dossier(self):
+        self.assertNotIn("⚙️", self.client.get("/comptabilite/").content.decode())  # Mes dossiers : les tuiles seulement
+        page = self.client.get(self.page()).content.decode()
+        self.assertIn("⚙️ Comptes bancaires du dossier", page)
+        etape = page[page.index('id="etape-tresorerie"'):]
+        etape = etape[:etape.index('class="pc-actions"')]
         for texte in ("Compte SCI", "Compte Roses", f'name="mode_{self.compte.pk}" value="releve" checked',
                       f'name="mode_{self.autre.pk}" value="saisie" checked', f"/loyers/releve-de-banque/?compte={self.compte.pk}",
-                      "/loyers/encaisser-le-mois/", "ajouter à la main"):
-            self.assertIn(texte, carte)
+                      "/loyers/encaisser-le-mois/"):
+            self.assertIn(texte, etape)
 
-    def test_changer_un_compte_revient_sur_la_carte_ouverte(self):
+    def test_changer_un_compte_revient_sur_le_dossier(self):
         r = self.client.post("/comptabilite/modes-des-comptes/", {f"mode_{self.compte.pk}": "releve", f"mode_{self.autre.pk}": "releve",
                                                                   "retour": self.code})
-        self.assertRedirects(r, f"/comptabilite/?ouvert={self.code}#dossier-{self.code}", fetch_redirect_response=False)
+        self.assertRedirects(r, f"/comptabilite/dossier/{self.code}/?ouvert=comptes#etape-tresorerie", fetch_redirect_response=False)
         self.autre.refresh_from_db()
         self.assertEqual(self.autre.mode, "releve")
         r = self.client.get(r.url)
@@ -818,8 +927,8 @@ class ModesSurAccueilCompta(Base):
     def test_sans_compte_tout_en_saisie(self):
         LigneReleve.objects.all().delete()
         CompteBancaire.objects.all().delete()
-        r = self.client.get("/comptabilite/")
-        self.assertContains(r, "aucun compte bancaire pour ce dossier")
+        r = self.client.get(self.page())
+        self.assertContains(r, "Aucun compte bancaire suivi pour ce dossier")
         self.assertContains(r, "Ajouter un compte bancaire")
 
     def test_consultation_seule_ne_peut_pas_changer(self):
@@ -828,9 +937,10 @@ class ModesSurAccueilCompta(Base):
         u = User.objects.create_user("lecteur", "l@l.fr", "x", is_staff=True)
         droits.appliquer(u, {"loyers": droits.CONSULTATION, "compta": droits.CONSULTATION})
         self.client.force_login(u)
-        r = self.client.get("/comptabilite/")
-        self.assertContains(r, "⚙️ Paramètres")
+        r = self.client.get(self.page())
+        self.assertContains(r, "⚙️ Comptes bancaires du dossier")
         self.assertNotContains(r, f'name="mode_{self.compte.pk}"')
+        self.assertNotContains(r, "Valider l'étape")  # consultation : pas de validation des étapes
         r = self.client.post("/comptabilite/modes-des-comptes/", {"tous": "saisie"})
         self.assertEqual(r.status_code, 403)
         self.compte.refresh_from_db()
@@ -984,6 +1094,85 @@ class ReversementConciergerieTests(Base):
         self.assertEqual({x.date_paiement for x in PieceComptable.objects.all()}, {date(2026, 11, 6)})  # facture payée, rien de créé
         self.assertEqual(PieceComptable.objects.count(), 3)
 
+    def test_reversement_dans_l_etat_des_loyers_encaisses(self):
+        """État des loyers encaissés : le logement en courte durée affiche le montant versé par la conciergerie."""
+        from .etats import loyers_encaisses
+        from .models import ReservationLCD
+
+        l = self.ligne("VIR CONCIERGERIE EXEMPLE", "330.00", date(2026, 11, 6))
+        rapprochement.appliquer(l, self.proposer(l))
+
+        def ligne_lot(etat):
+            return next(x for bp in etat["proprietaires"] for bb in bp["biens"] for x in bb["lots"] if x["lot"] == self.lot)
+
+        encaisse = ligne_lot(loyers_encaisses(2026))
+        self.assertTrue(encaisse["lcd"])
+        self.assertEqual((encaisse["mois"][10], encaisse["total"], encaisse["loyers_hc"], encaisse["charges"]),
+                         (D("330.00"), D("330.00"), D("330.00"), 0))  # au mois du virement (novembre), montant reçu
+        regle = ligne_lot(loyers_encaisses(2026, vue="regles"))
+        self.assertEqual((regle["mois"][9], regle["mois"][10]), (D("330.00"), 0))  # vue « loyers réglés » : mois des séjours
+        self.assertEqual(loyers_encaisses(2026, proprietaire=Proprietaire.objects.create(nom="Autre"))["total"]["total"], 0)
+        page = self.client.get("/etats/loyers-encaisses/", {"annee": 2026}).content.decode()
+        self.assertIn("courte durée</span>", page)
+        self.assertIn("330,00", page.replace("\u202f", " ").replace("\xa0", " "))
+        r = self.client.get("/etats/loyers-encaisses/detail/", {"lot": self.lot.pk, "annee": 2026, "mois": 11})
+        self.assertTrue(r.url.startswith("/admin/patrimoine/reservationlcd/?id__in="), r.url)  # clic : les séjours versés
+        self.assertEqual(self.client.get(r.url).status_code, 200)
+        # remise à traiter : l'argent est bien arrivé sur le compte, le montant reste (une seule fois)
+        rapprochement.derapprocher(LigneReleve.objects.get(pk=l.pk))
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("330.00"))
+        self.assertFalse(ReservationLCD.objects.filter(ligne_releve__isnull=False).exists())
+
+    def test_entree_conciergerie_pas_encore_validee_comptee(self):
+        """Chasselay : ce qui arrive de la conciergerie sur le compte compte dans l'état, même pas encore validé."""
+        from .etats import loyers_encaisses
+
+        a_traiter = self.ligne("VIR SEPA CONCIERGERIE SAONE VALLEE", "812.40", date(2026, 7, 6))
+        ignoree = self.ligne("VIR CONCIERGERIE EXEMPLE", "50.00", date(2026, 7, 9))
+        LigneReleve.objects.filter(pk=ignoree.pk).update(statut="ignoree", nature="ignore")
+        self.ligne("PRLV CONCIERGERIE FACTURE", "-90.00", date(2026, 7, 10))  # sortie : la facture, pas un encaissement
+        etat = loyers_encaisses(2026)
+        lcd = next(x for bp in etat["proprietaires"] for bb in bp["biens"] for x in bb["lots"] if x["lot"] == self.lot)
+        self.assertEqual((lcd["mois"][6], lcd["total"], lcd["lcd"]), (D("812.40"), D("812.40"), True))
+        regle = loyers_encaisses(2026, vue="regles")["total"]["mois"]
+        self.assertEqual((regle[5], regle[6]), (D("812.40"), 0))  # vue « loyers réglés » : séjours de juin
+        r = self.client.get("/etats/loyers-encaisses/detail/", {"lot": self.lot.pk, "annee": 2026, "mois": 7})
+        self.assertIn("/loyers/releve-de-banque/?compte=", r.url)  # clic : la ligne sur le relevé
+        self.assertIn("q=812%2C40", r.url)
+        self.assertContains(self.client.get(r.url), "CONCIERGERIE SAONE VALLEE")
+        # une fois validée comme reversement, la ligne n'est pas comptée deux fois
+        rapprochement.appliquer(a_traiter, self.proposer(a_traiter))
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("812.40"))
+
+    def test_logement_en_conciergerie_sans_net_des_plateformes(self):
+        """Logement confié à la conciergerie : l'état montre ce qu'elle verse, pas le net versé par Airbnb / Booking."""
+        from .etats import loyers_encaisses
+        from .models import ReservationLCD
+
+        airbnb = LigneReleve.objects.create(compte=self.compte, date=date(2026, 10, 5), libelle="AIRBNB PAYMENTS", montant=D("280.00"),
+                                            empreinte="airbnb-net", statut="rapprochee", nature="lcd")
+        ReservationLCD.objects.filter(reference="HM1").update(ligne_releve=airbnb)
+        self.assertEqual(loyers_encaisses(2026)["total"]["total"], D("280.00"))  # sans conciergerie : le net de la plateforme
+        self.ligne("VIR CONCIERGERIE SAONE VALLEE", "350.00", date(2026, 11, 6))
+        etat = loyers_encaisses(2026)
+        self.assertEqual(etat["total"]["total"], D("350.00"))
+        self.assertEqual(etat["total"]["mois"][9:11], [0, D("350.00")])
+
+    def test_versement_airbnb_reparti_entre_deux_logements(self):
+        from .etats import versements_courte_duree
+        from .models import ReservationLCD
+
+        autre = Lot.objects.create(bien=self.bien, designation="T2", meuble=True, exploitation="courte")
+        r3 = ReservationLCD.objects.create(lot=autre, plateforme="airbnb", reference="HM3", arrivee=date(2026, 10, 20),
+                                           depart=date(2026, 10, 22), montant_brut=D("100"))
+        l = LigneReleve.objects.create(compte=self.compte, date=date(2026, 10, 25), libelle="AIRBNB PAYMENTS", montant=D("550.00"),
+                                       empreinte="airbnb", statut="rapprochee", nature="lcd")
+        ReservationLCD.objects.filter(reference__in=("HM1", "HM2")).update(ligne_releve=l)
+        ReservationLCD.objects.filter(pk=r3.pk).update(ligne_releve=l)
+        parts = {(lot.designation, mois): m for lot, mois, m in versements_courte_duree(2026)}
+        self.assertEqual(parts, {("Studio", 10): D("458.33"), ("T2", 10): D("91.67")})  # au prorata des séjours, total 550
+        self.assertEqual(versements_courte_duree(2025), [])
+
     def test_repartition_corrigee_a_la_main(self):
         from .models import ReservationLCD
 
@@ -1000,16 +1189,67 @@ class ReversementConciergerieTests(Base):
         self.assertEqual((cree.montant_brut, cree.reference), (D("520.00"), f"RELEVE-{l.pk}"))
         self.assertEqual(PieceComptable.objects.get(piece_mere=None).montant, D("60.00"))
 
+    def test_choix_sans_mois_ni_montants_et_erreur_sous_la_ligne(self):
+        """Choix « reversement de la conciergerie » sans mois saisi : mois précédant le virement, montants proposés ;
+        un montant illisible n'enregistre rien et l'erreur s'affiche sous la ligne, formulaire ouvert."""
+        l = self.ligne("VIR SEPA SAONE VALLEE", "500.00", date(2026, 11, 6))  # libellé sans « conciergerie »
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": "", "brut_conciergerie": "", "commission_conciergerie": "12,3,4"}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual(l.statut, "a_traiter")
+        self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
+        self.assertContains(r, 'class="bq-fenetre bq-changer" id="choix-%s-choisir" aria-labelledby="titre-%s-choisir" data-ouvrir>' % (l.pk, l.pk))
+        self.assertContains(r, 'name="mois_conciergerie" value="2026-10"')
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": ""}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        self.assertNotContains(r, "Pas enregistrée")
+
+    def test_recoder_en_reversement_erreur_sous_la_ligne(self):
+        """« Recoder » une ligne déjà rapprochée en reversement de la conciergerie : un montant illisible laisse la ligne
+        telle quelle et l'erreur s'affiche sous elle ; sans mois, le mois précédant le virement est pris."""
+        l = self.ligne("VIR SEPA SAONE VALLEE", "500.00", date(2026, 11, 6))
+        self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=aucune", {
+            "action": "choisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk, "mois_conciergerie": "2026-09"})
+        l.refresh_from_db()
+        avant = (l.statut, l.nature)
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": "", "commission_conciergerie": "12,3,4"}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), avant)
+        self.assertContains(r, "⚠️ Pas enregistrée : Reversement de la conciergerie : montant « 12,3,4 » illisible pour commission.")
+        r = self.client.post(f"{self.URL}?compte={self.compte.pk}&onglet=faites", {
+            "action": "rechoisir", "ligne": l.pk, "nature": "conciergerie", "lot_conciergerie": self.lot.pk,
+            "mois_conciergerie": ""}, follow=True)
+        l.refresh_from_db()
+        self.assertEqual((l.statut, l.nature), ("rapprochee", "conciergerie"))
+        self.assertNotContains(r, "Pas enregistrée")
+
 
 class CategorieDepenseTests(Base):
     """« Une dépense à créer » : catégorie comptable choisie (lignes 2044/2072 ou rubriques LMNP), retenue par la règle."""
+
+    def test_lignes_foncier_numero_en_tete_et_dans_l_ordre(self):
+        foncier = rapprochement.FAMILLES_DEPENSE["foncier"][1]
+        self.assertEqual([c for c, _ in foncier], ["3", "6", "8", "9", "9b", "10", "11", "12", "13", "14", "15", "17", "non"])
+        for code, libelle in foncier:  # chaque ligne commence par son numéro, plus aucun « (ligne N) » en fin
+            if code != "non":
+                self.assertTrue(libelle.startswith(("9 bis · " if code == "9b" else f"{code} · ")), libelle)
+            self.assertNotIn("(ligne", libelle)
+        self.assertEqual(dict(foncier)["3"], "3 · Remboursement assurance, AirCover (recette)")
+        self.assertEqual(dict(foncier)["6"], "6 · Expertise comptable, syndic, honoraires juridiques, DPE / diagnostics, "
+                                             "frais bancaires, frais de gestion")
+        self.assertEqual(foncier[-1][0], "non")
 
     def test_liste_des_categories_dans_le_choix(self):
         self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune")
         self.assertContains(r, "Catégorie <b class=\"oblig\">*</b>", html=False)
-        self.assertContains(r, "Assurance PNO (ligne 8)")
-        self.assertContains(r, "Charges de copropriété (ligne 13)")
+        self.assertContains(r, "8 · Assurance PNO")
+        self.assertContains(r, "13 · Charges de copropriété")
 
     def test_depense_creee_dans_la_categorie_choisie_et_regle(self):
         l = self.ligne("PRLV SEPA ASSURANCE PNO XYZ", "-45.10")
@@ -1031,9 +1271,8 @@ class CategorieDepenseTests(Base):
         self.assertEqual(PieceComptable.objects.get().rubrique, "electricite")
 
     def test_categories_courantes_en_tete(self):
-        noms = [l for _, l in rapprochement.FAMILLES_DEPENSE["foncier"][1][:3]]
-        self.assertEqual(noms, ["Charges de copropriété (ligne 13)", "Assurance PNO (ligne 8)",
-                                "Expertise comptable, syndic, frais bancaires, frais de gestion (ligne 6)"])
+        foncier = rapprochement.FAMILLES_DEPENSE["foncier"][1]
+        self.assertEqual(dict(foncier)["13"], "13 · Charges de copropriété")
         self.assertEqual([c for c, _ in rapprochement.FAMILLES_DEPENSE["rubrique"][1][:3]], ["copro", "pno", "comptable"])
         lmnp = dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1])  # dépenses suivies d'un meublé de courte durée
         for code in ("commission", "menage", "consommables", "electricite", "eau", "fibre", "taxe_fonciere"):
@@ -1047,7 +1286,7 @@ class CategorieDepenseTests(Base):
                              {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
                               "repartir": "1"})
         piece = PieceComptable.objects.get()
-        retour = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier#ligne-{l.pk}"
+        retour = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=a_verifier&an={l.date.year}#ligne-{l.pk}"
         self.assertEqual(r.url, f"/admin/patrimoine/piececomptable/{piece.pk}/scinder/?next=" + quote(retour, safe="/"))
         r = self.client.post(r.url, {"nb": 2, "bien_0": self.bien.pk, "code_0": "13", "montant_0": "200",
                                      "bien_1": self.bien.pk, "code_1": "6", "montant_1": "100"})
@@ -1092,10 +1331,27 @@ class ChoixGuideTests(Base):
         self.assertIn('data-pour="depense"', html)
         self.assertIn("marque <b>payée à la date du relevé</b>", html)  # explication de « facture déjà saisie »
 
+    def test_facture_deja_saisie_filtree_par_bien(self):
+        """Ligne non reconnue, « une facture déjà saisie » : le champ Bien (facultatif) s'affiche et filtre les factures."""
+        autre = Bien.objects.create(proprietaire=self.proprio, nom="Autre", adresse="2 rue", code_postal="69000", ville="Lyon")
+        f1 = PieceComptable.objects.create(bien=self.bien, date=date(2026, 10, 28), fournisseur="EDF", montant=D("86.40"), ligne="6")
+        f2 = PieceComptable.objects.create(bien=autre, date=date(2026, 10, 20), fournisseur="Plombier", montant=D("300.00"), ligne="4")
+        l = self.ligne("PRLV XYZ", "-11.53")
+        html = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=aucune").content.decode()
+        self.assertIn('<div data-pour="depense avoir facture">', html)  # le bien se montre aussi pour une facture déjà saisie
+        self.assertIn('class="bq-bien-depense" data-requis="depense avoir"', html)  # mais n'y est pas obligatoire
+        self.assertIn(f'<option value="{f1.pk}" data-bien="{self.bien.pk}"', html)
+        self.assertIn(f'<option value="{f2.pk}" data-bien="{autre.pk}"', html)
+        self.assertIn("seules les factures de ce bien sont proposées", html)  # filtre fait côté navigateur
+        # le bien envoyé avec la facture ne gêne pas : c'est la facture choisie qui compte
+        self.choisir(l, nature="facture", bien=self.bien.pk, piece=f2.pk)
+        l.refresh_from_db()
+        self.assertEqual(l.piece, f2)
+
     def test_tresorerie_sans_associe_refusee(self):
         l = self.ligne("VIR APPORT", "1000.00")
         r = self.choisir(l, nature="tresorerie")
-        self.assertIn("indiquez le nom de l'associé", self.messages(r)[0])
+        self.assertIn("choisissez l'associé", self.messages(r)[0])
         r = self.choisir(l, nature="tresorerie", associe="Dupont Marc")
         l.refresh_from_db()
         self.assertEqual(l.associe, "Dupont Marc")
@@ -1150,7 +1406,7 @@ class ChoixGuideTests(Base):
         piece = PieceComptable.objects.create(bien=self.bien, date=date(2026, 1, 23), fournisseur="Inelys", montant=D("1020"),
                                               rubrique="comptable")
         r = self.client.get(f"/admin/patrimoine/piececomptable/{piece.pk}/change/")
-        self.assertContains(r, '<script id="rubriques-a-verifier" type="application/json">["autre", "consommables"]</script>', html=False)
+        self.assertContains(r, '<script id="rubriques-a-verifier" type="application/json">["autre", "consommables", "petit_materiel"]</script>', html=False)
         self.assertContains(r, "aVerifier.indexOf(rubrique.value) >= 0")
 
     def test_liens_vers_la_facture_reviennent_au_releve(self):
@@ -1234,7 +1490,7 @@ class MoisDeDepartTests(Base):
         v.repartir([(e, e.total)])
         p = self.proposer(self.ligne("VIR DURAND", "54.00", jour=date(2026, 12, 2)))
         self.assertEqual(p.versement, v)
-        self.assertIn("ce virement le règle", p.pourquoi)
+        self.assertIn("sans doublon", p.pourquoi)
 
 class FraisBancairesTests(Base):
     def test_lmnp_rubrique_frais_bancaires(self):
@@ -1313,8 +1569,16 @@ class FiltreAnneeTests(Base):
         a = self.ligne("PRLV ANCIEN", "-10.00", jour=date(2025, 3, 2))
         b = self.ligne("PRLV RECENT", "-12.00", jour=date(2026, 3, 2))
         url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
-        r = self.client.get(url)
+        r = self.client.get(url + "&an=toutes")
         self.assertEqual([l.pk for l in r.context["lignes"]], [b.pk, a.pk])
+        # sans « an » : l'année fiscale des autres pages de comptabilité, et les lignes à classer ailleurs signalées
+        self.client.get("/comptabilite/?annee=2025")
+        r = self.client.get(url)
+        self.assertEqual([l.pk for l in r.context["lignes"]], [a.pk])
+        self.assertEqual(r.context["a_classer_ailleurs"], [(2026, 1)])
+        self.assertContains(r, "voir toutes les années")
+        self.client.get(url + "&an=2026")  # choisie sur le relevé : gardée pour toute la comptabilité
+        self.assertEqual(self.client.session["annee_fiscale"], 2026)
         self.assertEqual(r.context["annees"], [2026, 2025])
         self.assertContains(r, "Année des mouvements")
         r = self.client.get(url + "&an=2025")
@@ -1333,14 +1597,14 @@ class RechercheTests(Base):
         a = self.ligne("VIR MME PICOT VIREMENT", "47.00", jour=date(2026, 6, 2))
         b = self.ligne("PRLV EDF", "-47.00", jour=date(2025, 6, 2))
         c = self.ligne("F INT/FRAIS", "-3.27", jour=date(2026, 4, 2))
-        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes"
+        url = f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes&an=toutes"
         pks = lambda r: {l.pk for l in r.context["lignes"]}
         self.assertEqual(pks(self.client.get(url + "&q=picot")), {a.pk})
         self.assertEqual(pks(self.client.get(url + "&q=47")), {a.pk, b.pk})
         self.assertEqual(pks(self.client.get(url + "&q=-3,27")), {c.pk})
         self.assertEqual(pks(self.client.get(url + "&q=47,00&an=2025")), {b.pk})
         r = self.client.get(url + "&q=picot")
-        self.assertContains(r, "onglet=faites&q=picot")
+        self.assertContains(r, "onglet=faites&an=toutes&q=picot")
         r = self.client.post(url + "&q=picot", {"action": "derapprocher", "ligne": a.pk})
         self.assertIn("&q=picot", r["Location"])
 
@@ -1512,3 +1776,204 @@ class PlateformeLCDTests(Base):
         # autre = le reste
         self.assertEqual(lignes, {"commission": D("67.00"), "menage": D("80.00"), "consommables": D("10.00"), "autre": D("43.00")})
         self.assertContains(r, "commission 20 % du revenu net")
+
+
+class RemboursementAssuranceTests(Base):
+    """Rubrique « Remboursement assurance (AirCover) » : indemnité reçue après des dégâts, un produit (758) en LMNP / société,
+    une recette de la ligne 3 de la 2072 / 2044 en location nue ; jamais sur une dépense."""
+
+    def choisir(self, l, **champs):
+        return self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                                {"action": "choisir", "ligne": l.pk, **champs}, follow=True)
+
+    def test_aircover_en_societe_produit_758(self):
+        from . import compta, lmnp
+
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+        l = self.ligne("VIR AIRBNB AIRCOVER DEGATS CANAPE", "420.00", date(2026, 10, 3))
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.rubrique, p.bien), ("avoir", "indemnite_assur", self.bien))
+        rapprochement.appliquer(l, p)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("420.00"), "Remboursement assurance (AirCover)"))
+        self.assertTrue(piece.libelle.startswith("Remboursement d'assurance"))
+        d = compta.detail_bien(self.bien, 2026, 12)
+        self.assertEqual(d["indemnite_assur"][10]["montant"], D("-420.00"))  # vient en déduction des charges du récapitulatif
+        self.assertIn(("Remboursement assurance (AirCover)", D("420.00")),
+                      [(x["libelle"], x["montant"]) for x in lmnp._produits_du_recapitulatif(self.bien, 2026)])
+
+    def test_location_nue_recette_ligne_3(self):
+        from . import annexe2072
+
+        l = self.ligne("VIR ASSURANCE INDEMNITE SINISTRE DEGAT DES EAUX", "900.00")
+        p = self.proposer(l)
+        self.assertEqual((p.nature, p.rubrique), ("avoir", "3"))
+        r = self.choisir(l, nature="avoir", bien=self.bien.pk, rubrique="3", fournisseur="Assureur")
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.ligne), (D("900.00"), "3"))  # recette, pas une dépense négative
+        self.assertEqual(annexe2072.colonne(self.bien, 2026)["valeurs"]["3"], D("900.00"))
+
+    def test_pas_sur_une_depense_et_dans_la_liste(self):
+        d = self.ligne("PRLV X", "-50.00")
+        r = self.choisir(d, nature="depense", bien=self.bien.pk, rubrique="3")
+        self.assertIn("entrée d'argent", str(list(r.context["messages"])[0]))
+        self.assertFalse(PieceComptable.objects.exists())
+        self.assertIn(("3", rapprochement.LIBELLE_ASSURANCE_FONCIER), rapprochement.FAMILLES_DEPENSE["foncier"][1])
+        self.assertIn("indemnite_assur", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+
+
+class PetitMaterielTests(Base):
+    """Rubrique « Petit matériel » (compte 6063) : charge d'achats ; au-delà de 500 €, alerte « peut-être à amortir »."""
+
+    def test_petit_materiel_depuis_le_releve(self):
+        from . import compta, fec, plaquette
+
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        self.bien.refresh_from_db()
+        self.assertIn("petit_materiel", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["petit_materiel"], "Petit matériel")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["petit_materiel"], "achats")
+        l = self.ligne("CB BRICO OUTILLAGE", "-89.90", date(2026, 10, 5))
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                             {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "petit_materiel"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.rubrique), (D("89.90"), "petit_materiel"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["petit_materiel"][10]["montant"], D("89.90"))
+        gros = self.ligne("CB OUTILLAGE PRO", "-650.00")
+        p = rapprochement.Proposition("depense", rapprochement.VERIFIER, "x", bien=self.bien, rubrique="petit_materiel")
+        self.assertTrue(any("amortir" in a for a in rapprochement.controles(gros, p, rapprochement.Contexte(self.compte))))
+        from . import dossiers
+        self.assertEqual(fec.proposer("6063000", "Petit equipement", {"formulaire": "2031"}), "rubrique:petit_materiel")
+
+
+class HonorairesJuridiquesTests(Base):
+    """Rubrique « Honoraires juridiques » (compte 6226 / 6227) ; en location nue : ligne 6 de la 2072 / 2044."""
+
+    def test_honoraires_juridiques(self):
+        from . import compta, dossiers, fec, lecture_factures, plaquette
+
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["honoraires_jur"], "Honoraires juridiques")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["honoraires_jur"], "externes")
+        self.assertIn("honoraires_jur", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        self.assertIn("honoraires juridiques", dict(rapprochement.FAMILLES_DEPENSE["foncier"][1])["6"])
+        lmnp = {"formulaire": "2031"}
+        self.assertEqual(fec.proposer("6227000", "Frais d'actes et de contentieux", lmnp), "rubrique:honoraires_jur")
+        self.assertEqual(fec.proposer("6226000", "Honoraires avocat", lmnp), "rubrique:honoraires_jur")
+        self.assertEqual(fec.proposer("6226000", "Honoraires expert-comptable", lmnp), "rubrique:comptable")
+        self.assertEqual(fec.proposer("6226000", "Diagnostics DPE", lmnp), "rubrique:diagnostics")
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["diagnostics"], "DPE / diagnostics")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["diagnostics"], "externes")
+        self.assertIn("DPE / diagnostics", dict(rapprochement.FAMILLES_DEPENSE["foncier"][1])["6"])
+        self.assertEqual(lecture_factures.analyser("Facture diagnostiqueur : DPE du logement, montant 150,00 euros TTC", True).get("rubrique"), "diagnostics")
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="societe")
+        self.bien.refresh_from_db()
+        l = self.ligne("VIR CABINET AVOCAT HONORAIRES", "-600.00", date(2026, 10, 5))
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "honoraires_jur"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("600.00"), "Honoraires juridiques"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["honoraires_jur"][10]["montant"], D("600.00"))
+
+
+    def test_honoraires_gestion_locative(self):
+        from . import compta, export_fec, fec, lecture_factures, plaquette
+
+        self.assertEqual(PieceComptable.LIBELLES_RUBRIQUES["gestion_loc"], "Honoraires de gestion locative")
+        self.assertEqual(plaquette.RUBRIQUE_POSTE["gestion_loc"], "externes")
+        self.assertEqual(export_fec.COMPTES_RUBRIQUES["gestion_loc"][0], "622610")
+        self.assertIn("gestion_loc", dict(rapprochement.FAMILLES_DEPENSE["rubrique"][1]))
+        lmnp = {"formulaire": "2031"}
+        self.assertEqual(fec.proposer("6226000", "Honoraires gestion locative", lmnp), "rubrique:gestion_loc")
+        self.assertEqual(fec.proposer("6226000", "Honoraires expert-comptable", lmnp), "rubrique:comptable")
+        self.assertEqual(lecture_factures.analyser("Facture honoraires de gestion locative, montant 84,00 euros TTC", True).get("rubrique"),
+                         "gestion_loc")
+        Bien.objects.filter(pk=self.bien.pk).update(comptabilite="lmnp")
+        self.bien.refresh_from_db()
+        l = self.ligne("PRLV AGENCE GESTION LOCATIVE", "-84.00", date(2026, 10, 5))
+        self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+                         {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "gestion_loc"}, follow=True)
+        piece = PieceComptable.objects.get()
+        self.assertEqual((piece.montant, piece.get_rubrique_display()), (D("84.00"), "Honoraires de gestion locative"))
+        self.assertEqual(compta.detail_bien(self.bien, 2026, 12)["gestion_loc"][10]["montant"], D("84.00"))
+
+class BienDuPretTests(Base):
+    """Échéance de prêt reconnue au montant : le bien financé est pré-rempli (plusieurs prêts le même jour)."""
+
+    def setUp(self):
+        super().setUp()
+        self.bien2 = Bien.objects.create(proprietaire=self.proprio, nom="Les Roses", adresse="2 rue", code_postal="69000", ville="Lyon")
+
+    def _pret(self, bien, ref, montant, **kw):
+        return Pret.objects.create(proprietaire=self.proprio, bien=bien, banque="Crédit Mutuel", reference=ref, montant=D(montant),
+                                   taux=D("2"), duree_mois=120, date_premiere_echeance=date(2026, 1, 5), **kw)
+
+    def _montant(self, pret):
+        e = pret.echeancier()[10]
+        return str(-(e["mensualite"] + e["assurance"]))
+
+    def test_chaque_echeance_prend_le_bien_de_son_pret(self):
+        lilas, roses = self._pret(self.bien, "A1", "10000"), self._pret(self.bien2, "B2", "50000")
+        for pret, bien in ((lilas, self.bien), (roses, self.bien2)):
+            p = self.proposer(self.ligne("PRLV CREDIT MUTUEL", self._montant(pret), date(2026, 11, 5)))
+            self.assertEqual((p.nature, p.pret, p.bien), ("pret", pret, bien))
+
+    def test_pret_sans_bien_pris_de_ses_lots_finances(self):
+        from .models import PretLot
+
+        pret = self._pret(None, "C3", "20000")
+        PretLot.objects.create(pret=pret, lot=self.bail.lot)
+        p = self.proposer(self.ligne("PRLV CREDIT MUTUEL", self._montant(pret), date(2026, 11, 5)))
+        self.assertEqual((p.pret, p.bien), (pret, self.bien))
+
+    def test_bien_preselectionne_dans_le_releve(self):
+        roses = self._pret(self.bien2, "B2", "50000")
+        self.ligne("PRLV CREDIT MUTUEL", self._montant(roses), date(2026, 11, 5))
+        html = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}&onglet=toutes").content.decode()
+        self.assertIn(f'<option value="{self.bien2.pk}" selected>Les Roses (Lyon)</option>', html)
+
+
+class NumeroPretCreditMutuelTests(Base):
+    """« ECH PRET CAP+IN 07315 200281 11 » : n° du prêt 10278 07315 00020028111 écrit sans zéros et coupé (SCI ALFAB)."""
+
+    def _pret(self, ref, montant="100000", bien=None, **kw):
+        return Pret.objects.create(proprietaire=self.proprio, bien=bien or self.bien, banque="Crédit Mutuel", reference=ref,
+                                   montant=D(montant), taux=D("2"), duree_mois=240, date_premiere_echeance=date(2024, 2, 5), **kw)
+
+    def test_numero_complet_reconnu_dans_le_libelle_coupe(self):
+        p11, p08 = self._pret("10278 07315 00020028111"), self._pret("10278 07315 00020028108", "50000")
+        for fin, pret in (("11", p11), ("08", p08)):
+            p = self.proposer(self.ligne(f"ECH PRET CAP+IN 07315 200281 {fin}", "-1693.91", date(2025, 12, 6)))
+            self.assertEqual((p.nature, p.certitude, p.pret, p.bien), ("pret", rapprochement.SURE, pret, self.bien))
+
+    def test_numero_saisi_sans_espaces_ni_banque(self):
+        pret = self._pret("00020028111")
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.pret, pret)
+
+    def test_montant_proche_avec_libelle_de_pret(self):
+        pret = self._pret("")
+        e = next(x for x in pret.echeancier() if x["date"].year == 2025 and x["date"].month == 12)
+        m = -(e["mensualite"] + e["assurance"] - D("1.20"))
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 99999", str(m), date(2025, 12, 6)))
+        self.assertEqual((p.nature, p.certitude, p.pret), ("pret", rapprochement.VERIFIER, pret))
+        self.assertIn("montant proche", p.pourquoi)
+        # sans libellé de prêt, pas de rapprochement approximatif
+        self.assertNotEqual(self.proposer(self.ligne("PRLV EDF", str(m), date(2025, 12, 6))).nature, "pret")
+
+    def test_aucun_pret_dit_quoi_faire(self):
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.certitude, rapprochement.AUCUNE)
+        self.assertIn("aucun prêt enregistré", p.titre)
+
+    def test_pret_d_un_bien_hors_du_compte(self):
+        autre = Bien.objects.create(proprietaire=self.proprio, nom="Pontcharra", adresse="2 rue", code_postal="38530", ville="Pontcharra")
+        self.compte.biens.add(self.bien)
+        self._pret("10278 07315 00020028111", bien=autre)
+        p = self.proposer(self.ligne("ECH PRET CAP+IN 07315 200281 11", "-1693.91", date(2025, 12, 6)))
+        self.assertEqual(p.certitude, rapprochement.AUCUNE)
+        self.assertIn("hors de ce compte", p.titre)
+
+    def test_credit_mutuel_seul_n_est_pas_un_pret(self):
+        p = self.proposer(self.ligne("PRLV CREDIT MUTUEL ASSURANCES", "-42.00", date(2025, 12, 6)))
+        self.assertNotIn("prêt", p.titre.lower())

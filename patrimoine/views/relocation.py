@@ -15,8 +15,10 @@ from ..models import PieceCandidature, Candidature, Lot
 from .communs import _pdf
 
 
-PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "visale", "caf", "autre"]
-PIECES_BAIL = ["visa", "assurance", "rib"]
+PIECES_SELECTION = ["identite", "domicile", "activite", "salaires", "impots", "kbis", "bilans", "visale", "caf", "autre"]
+PIECES_PARTICULIER = {"domicile", "activite", "salaires", "impots", "caf"}  # une société joint son Kbis et ses bilans
+PIECES_SOCIETE = {"kbis", "bilans"}
+PIECES_BAIL = ["visa", "assurance"]  # pas de RIB : c'est le bailleur qui transmet le sien
 DOUBLE_CLIC = 120  # secondes : un second envoi aussi rapproché ne redéclenche pas de mail
 
 
@@ -46,7 +48,8 @@ def _remplacer_pieces(request, candidature, types):
 
 def _types_pieces(candidature, types, erreurs):
     libelles = dict(PieceCandidature.Type.choices)
-    return [{"code": c, "libelle": libelles[c], "erreur": erreurs.get(c), "deja": candidature.pieces.filter(type=c).count()}
+    return [{"code": c, "libelle": libelles[c], "erreur": erreurs.get(c), "deja": candidature.pieces.filter(type=c).count(),
+             "pour": "particulier" if c in PIECES_PARTICULIER else "societe" if c in PIECES_SOCIETE else ""}
             for c in types]
 
 
@@ -63,6 +66,54 @@ def _remplacer(formset, anciens, garder_fichier=None):
         obj.pk = None
         obj.candidature = formset.instance
         obj.save()
+
+
+def _garant_etape_1(candidature):
+    """Ce que le candidat a déjà dit de son garant (1re étape ou fiche), pour ne pas le lui faire ressaisir."""
+    c = candidature
+    v = {"lien": c.garant_lien, "profession": c.garant_profession, "revenus_mensuels": c.garant_revenus,
+         "email": c.garant_email, "telephone": c.garant_telephone}
+    mots = c.garant_nom.split()
+    if mots:
+        # « nom et prénom » : le mot tout en majuscules est le nom, sinon le dernier mot
+        nom = [m for m in mots if m.isupper() and len(m) > 1] or mots[-1:]
+        v["nom"] = " ".join(nom)
+        v["prenom"] = " ".join(m for m in mots if m not in nom)
+    v.update(adresse_rue=c.garant_adresse_rue, code_postal=c.garant_code_postal, ville=c.garant_ville)
+    return {k: x for k, x in v.items() if x not in ("", None)}
+
+
+def _normaliser_telephone(numero):
+    chiffres = "".join(c for c in numero or "" if c.isdigit())
+    if chiffres.startswith("33") and len(chiffres) == 11:
+        chiffres = "0" + chiffres[2:]
+    return chiffres
+
+
+def _coordonnees_distinctes(form, cotitulaires, garants):
+    """Chaque signataire (locataire, deuxième titulaire, garants) a son propre e-mail et son propre portable :
+    l'e-mail sert à la signature électronique du bail. Un doublon est signalé sous le champ et bloque l'envoi."""
+    personnes = [("du locataire", form)]
+    personnes += [("du deuxième titulaire", f) for f in cotitulaires.forms if f.has_changed()]
+    if garants is not None:
+        personnes += [("du garant" if i == 0 else "du second garant", f) for i, f in enumerate(garants.forms)
+                      if i == 0 or f.has_changed()]
+    ok = True
+    for champ, normaliser, quoi, suite in (
+            ("email", lambda v: (v or "").strip().lower(), "Cet e-mail",
+             "chaque personne doit avoir le sien (l'e-mail sert à la signature électronique du bail)."),
+            ("telephone", _normaliser_telephone, "Ce numéro", "chaque personne doit avoir son propre portable.")):
+        vus = {}
+        for qui, f in personnes:
+            valeur = normaliser(f.cleaned_data.get(champ))
+            if not valeur:
+                continue
+            if valeur in vus:
+                f.add_error(champ, f"{quoi} est déjà celui {vus[valeur]} : {suite}")
+                ok = False
+            else:
+                vus[valeur] = qui
+    return ok
 
 
 def _initial(objets, champs):
@@ -83,6 +134,9 @@ def candidature_publique(request, jeton):
     if request.method == "POST" and not ferme:
         form = CandidatureForm(request.POST, instance=candidature)
         erreurs_pieces = _verifier_pieces(request, PIECES_SELECTION)
+        if (candidature.type_garantie or request.POST.get("type_garantie")) == "visale" \
+                and not request.FILES.getlist("piece-visale") and not candidature.pieces.filter(type="visale").exists():
+            erreurs_pieces["visale"] = "Joignez votre visa ou votre attestation Visale."
         if form.is_valid() and not erreurs_pieces:
             candidature = form.save(commit=False)
             candidature.statut = Candidature.Statut.RECUE
@@ -100,9 +154,18 @@ def candidature_publique(request, jeton):
     else:
         form = CandidatureForm(instance=candidature)
         erreurs_pieces = {}
+    types_pieces = _types_pieces(candidature, PIECES_SELECTION, erreurs_pieces)
+    # le document Visale se dépose dans le bloc Visale de la garantie, avec le n° de visa
+    piece_visale = next(p for p in types_pieces if p["code"] == "visale")
     return render(request, "patrimoine/candidature_formulaire.html", {
-        "form": form, "types_pieces": _types_pieces(candidature, PIECES_SELECTION, erreurs_pieces), "candidature": candidature,
+        "form": form, "types_pieces": [p for p in types_pieces if p["code"] != "visale"], "piece_visale": piece_visale,
+        "candidature": candidature,
         "lot": lot, "bien": lot.bien, "ferme": ferme, "deja": deja, "loyer_indicatif": candidature.loyer_affiche,
+        "champs_societe": ["denomination", "forme_juridique", "siren", "representant_qualite"],
+        "champs_vous": ["civilite", "prenom", "nom", "email", "telephone"],
+        "champs_situation": ["situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement", "nb_occupants",
+                             "date_entree_souhaitee"],
+        "champs_particulier": ["situation", "employeur", "revenus_mensuels", "cotitulaire_revenus", "aides_logement"],
     })
 
 
@@ -121,15 +184,18 @@ def candidature_bail(request, jeton):
     garants_existants = list(candidature.garants.all())
     cotitulaires_existants = list(candidature.cotitulaires.all())
     vides = {"queryset": candidature.garants.none()}
+    fichiers_garants = [bool(g.piece_identite_fichier) for g in garants_existants]
     if request.method == "POST" and not ferme:
         form = CandidatureBailForm(request.POST, instance=candidature)
-        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants", **vides)
+        garants = GarantsFormSet(request.POST, request.FILES, instance=candidature, prefix="garants",
+                                 fichiers_recus=fichiers_garants, **vides)
         cotitulaires = CotitulairesFormSet(request.POST, instance=candidature, prefix="cotitulaires",
                                            queryset=candidature.cotitulaires.none())
         if avec_garant:
             garants.forms[0].empty_permitted = False
         erreurs_pieces = _verifier_pieces(request, PIECES_BAIL)
-        if form.is_valid() and (not avec_garant or garants.is_valid()) and cotitulaires.is_valid() and not erreurs_pieces:
+        if form.is_valid() and (not avec_garant or garants.is_valid()) and cotitulaires.is_valid() and not erreurs_pieces \
+                and _coordonnees_distinctes(form, cotitulaires, garants if avec_garant else None):
             candidature = form.save(commit=False)
             candidature.complete_le = timezone.now()
             candidature.save()
@@ -149,21 +215,18 @@ def candidature_bail(request, jeton):
                     "email", "telephone", "lien", "profession", "revenus_mensuels", "piece_identite_numero"]
         if garants_existants:
             initial = _initial(garants_existants, champs_g)
-        elif candidature.garant_lien or candidature.garant_revenus:
-            initial = [{"lien": candidature.garant_lien, "profession": candidature.garant_profession,
-                        "revenus_mensuels": candidature.garant_revenus}]
         else:
-            initial = []
-        garants = GarantsFormSet(instance=candidature, prefix="garants", initial=initial, **vides)
+            initial = [_garant_etape_1(candidature)] if _garant_etape_1(candidature) else []
+        garants = GarantsFormSet(instance=candidature, prefix="garants", initial=initial, fichiers_recus=fichiers_garants, **vides)
         cotitulaires = CotitulairesFormSet(instance=candidature, prefix="cotitulaires", queryset=candidature.cotitulaires.none(),
                                            initial=_initial(cotitulaires_existants, ["civilite", "prenom", "nom", "date_naissance",
                                                                                      "lieu_naissance", "email", "telephone"]))
         erreurs_pieces = {}
-    fichiers_garants = [bool(g.piece_identite_fichier) for g in garants_existants]
     return render(request, "patrimoine/candidature_bail.html", {
         "form": form, "garants": garants, "cotitulaires": cotitulaires, "avec_garant": avec_garant, "fichiers_garants": fichiers_garants,
         "types_pieces": _types_pieces(candidature, PIECES_BAIL, erreurs_pieces), "candidature": candidature, "lot": lot,
-        "bien": lot.bien, "ferme": ferme, "deja": deja,
+        "bien": lot.bien, "ferme": ferme, "deja": deja, "cotitulaire_attendu": bool(candidature.cotitulaire_revenus),
+        "champs_societe": ["denomination", "forme_juridique", "siren", "rcs", "siege_rue", "siege_code_postal", "siege_ville"],
     })
 
 
@@ -186,6 +249,38 @@ def creer_bail_candidature(request, pk):
     if nouveau:
         messages.success(request, f"Locataire {locataire} créé avec ses garants et ses pièces. Vérifiez le bail pré-rempli puis enregistrez.")
     return redirect(reverse("admin:patrimoine_bail_add") + "?" + urlencode(c.valeurs_bail(locataire, autres)))
+
+
+def texte_premier_loyer(p):
+    """« Premier loyer (du 26/12/2026 au 31/12/2026, 6 jours sur 31) : 135,48 € (loyer 116,13 € + charges 19,35 €) »."""
+    from ..mails import _montant
+
+    quand = (f"du {p['du']:%d/%m/%Y} au {p['au']:%d/%m/%Y}, {p['jours']} jour{'s' if p['jours'] > 1 else ''} sur {p['nb_jours']}"
+             if p["prorata"] else f"mois complet de {p['periode']:%m/%Y}")
+    detail = f"loyer {_montant(p['loyer_hc'])} + charges {_montant(p['charges'])}" if p["charges"] else "hors charges"
+    return f"Premier loyer ({quand}) : {_montant(p['total'])} ({detail})"
+
+
+@staff_member_required
+@require_POST
+def bail_signe_candidature(request, pk):
+    """Bouton « Bail signé » du suivi du dossier : la signature (électronique, faite hors de l'appli) est notée sur le bail
+    et le premier loyer, au prorata si l'entrée a lieu en cours de mois, est créé tout de suite."""
+    from datetime import datetime
+
+    c = get_object_or_404(Candidature, pk=pk)
+    bail = c.bail_cree()
+    if bail is None:
+        messages.warning(request, "Créez et enregistrez d'abord le bail.")
+        return redirect("admin:patrimoine_candidature_change", pk)
+    try:
+        quand = datetime.strptime(request.POST.get("date_signature", ""), "%Y-%m-%d").date()
+    except ValueError:
+        quand = timezone.localdate()
+    p, _ = bail.marquer_signe(quand)
+    messages.success(request, f"Bail signé le {quand:%d/%m/%Y}. {texte_premier_loyer(p)}, à demander au locataire. "
+                              "Le loyer est créé dans Loyers.")
+    return redirect("admin:patrimoine_candidature_change", pk)
 
 
 @staff_member_required
@@ -236,12 +331,22 @@ def envoyer_lien_candidature(request, pk):
     if email and email != c.email:
         c.email = email
         c.save(update_fields=["email"])
+    lien = mails.lien_candidature(c, request)
+    relance = mails.est_relance(c)  # confirmation déjà envoyée : petit rappel de ce qui est demandé
+    if relance:
+        texte = mails.texte_relance(c, lien)
+        message = (mails.objet_relance(c), texte, None, False, mails.html_texte(texte))
+    else:
+        message = (mails.objet_invitation(c), mails.texte_invitation(c, lien), None, False, mails.html_invitation(c, lien))
     if not email:
         messages.error(request, "Renseignez d'abord l'e-mail du candidat.")
-    elif mails.envoyer([email], mails.objet_invitation(c),
-                       mails.texte_invitation(c, lien := mails.lien_candidature(c, request)),
-                       html=mails.html_invitation(c, lien)):
-        messages.success(request, f"Lien envoyé à {email}.")
+    elif mails.envoyer([email], *message):
+        if relance:
+            from django.utils import timezone
+
+            c.relance_le = timezone.now()  # « Relancer le candidat » du suivi du dossier
+            c.save(update_fields=["relance_le"])
+        messages.success(request, f"Relance envoyée à {email}." if relance else f"Lien envoyé à {email}.")
     else:
         messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
     return redirect("admin:patrimoine_candidature_change", pk)

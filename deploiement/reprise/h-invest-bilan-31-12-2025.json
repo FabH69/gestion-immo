@@ -1,0 +1,97 @@
+{
+  "_source": "Plaquette Dougs 2025 de la SARL H INVEST, bilan au 31/12/2025 (détail des comptes au centime). Total du bilan : 315 852,95 €. Les immobilisations viennent du registre de l'appli (20 fiches, dotations 2025 = Dougs). Choix de Fabien le 05/12/2026 : 2026 part du bilan Dougs.",
+  "societe": "INVEST",
+  "annee": 2026,
+  "total_bilan": "315852.95",
+  "immobilisations_du_registre": true,
+  "lignes": [
+    {
+      "rubrique": "autre_actif",
+      "compte": "275100",
+      "libelle": "275100 Dépôt de garantie versé",
+      "montant": "4152.00"
+    },
+    {
+      "rubrique": "creances",
+      "compte": "418100",
+      "libelle": "418100 Clients – conciergerie, reversement de décembre 2025 à recevoir",
+      "montant": "1349.00"
+    },
+    {
+      "rubrique": "tresorerie",
+      "compte": "512001",
+      "libelle": "512001 Banque (compte courant)",
+      "montant": "947.75",
+      "banque": "courant"
+    },
+    {
+      "rubrique": "tresorerie",
+      "compte": "512002",
+      "libelle": "512002 Banque (compte excédent)",
+      "montant": "4088.06",
+      "banque": "excedent"
+    },
+    {
+      "rubrique": "capitaux",
+      "compte": "101300",
+      "libelle": "101300 Capital social",
+      "montant": "1000.00"
+    },
+    {
+      "rubrique": "capitaux",
+      "compte": "119000",
+      "libelle": "119000 Report à nouveau (perte 2024)",
+      "montant": "-23998.66"
+    },
+    {
+      "rubrique": "capitaux",
+      "compte": "129000",
+      "libelle": "Résultat de l'exercice 2025 (perte)",
+      "montant": "-16793.83"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455001",
+      "libelle": "455001 Compte courant d'associé (Fabien)",
+      "montant": "22017.00"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455003",
+      "libelle": "455003 Compte courant d'associé (Alice)",
+      "montant": "21822.49"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455002",
+      "libelle": "455002 Compte courant d'associé (Clément)",
+      "montant": "418.87"
+    },
+    {
+      "rubrique": "associes",
+      "compte": "455004",
+      "libelle": "455004 Compte courant d'associé (Nathan)",
+      "montant": "418.88"
+    },
+    {
+      "rubrique": "emprunts",
+      "compte": "164001",
+      "libelle": "164001 Emprunt bancaire (intérêts du différé inclus)",
+      "montant": "308098.40",
+      "bien": true
+    },
+    {
+      "rubrique": "depots",
+      "compte": "165000",
+      "libelle": "165000 Dépôts de garantie reçus",
+      "montant": "2600.00",
+      "bien": true
+    },
+    {
+      "rubrique": "dettes",
+      "compte": "408100",
+      "libelle": "408100 Conciergerie : ménage de décembre 2025 à payer",
+      "montant": "269.80"
+    }
+  ]
+}

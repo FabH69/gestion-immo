@@ -4,7 +4,7 @@ recopier en EFI, cases de la 2042-C-PRO) et affectation du résultat.
 
 Sources, sans double saisie :
 - produits : loyers encaissés des lots (paiements, suivi repris, courte durée), comme le bilan LMNP ;
-- charges : rubriques du récapitulatif (factures, réservations, prêts, estimations) ; capital remboursé et achats à
+- charges : rubriques du récapitulatif (factures, réservations, prêts ; aucune estimation) ; capital remboursé et achats à
   amortir n'en sont pas ; dotations du registre des immobilisations ;
 - bilan au 31/12 : s'il existe un bilan d'ouverture de l'année suivante (bilan du comptable), il fait foi. Sinon il se
   calcule à partir de celui de l'année d'avant : immobilisations du registre, soldes des comptes bancaires, capital
@@ -23,13 +23,22 @@ R = LigneBilanOuverture.Rubrique
 
 # postes du compte de résultat → rubriques du récapitulatif
 POSTES = OrderedDict([
-    ("achats", ("Achats (énergie, eau, consommables)", ["electricite", "eau", "consommables"])),
+    ("achats", ("Achats (énergie, eau, consommables, petit matériel)", ["electricite", "eau", "consommables", "petit_materiel"])),
     ("externes", ("Services extérieurs (gestion, ménage, assurance, copropriété, entretien, honoraires…)",
-                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "entretien", "frais_bancaires", "autre"])),
+                  ["commission", "menage", "fibre", "pno", "copro", "comptable", "gestion_loc", "honoraires_jur", "diagnostics", "entretien", "frais_bancaires", "autre",
+                   "assurance_pret"])),  # assurance emprunteur : 616 assurances (charges externes), pas une charge financière
     ("impots", ("Impôts et taxes (taxe foncière, CFE)", ["taxe_fonciere", "impots_taxes"])),
-    ("financieres", ("Intérêts et frais d'emprunt", ["interets_pret", "assurance_pret"])),
+    ("financieres", ("Intérêts des emprunts", ["interets_pret"])),
 ])
 RUBRIQUE_POSTE = {r: p for p, (_, rs) in POSTES.items() for r in rs}
+# produits saisis en factures (montants négatifs dans le récapitulatif) : AirCover / indemnités d'assurance (758, autres
+# produits de gestion courante, 2033-B ligne 230) et intérêts reçus (produits financiers, ligne 280)
+PRODUITS = OrderedDict([
+    ("autres_produits", ("Autres produits (remboursements d'assurance, AirCover, retenues sur dépôts de garantie)",
+                         ["indemnite_assur", "retenue_depot"])),
+    ("produits_financiers", ("Produits financiers (intérêts reçus)", ["produits_fin"])),
+])
+RUBRIQUE_PRODUIT = {r: p for p, (_, rs) in PRODUITS.items() for r in rs}
 DELAI_DEFICIT = 10  # déficits BIC non professionnels : imputables sur les 10 années suivantes
 
 
@@ -55,17 +64,19 @@ def est_sarl(dossier):
 
 # --- compte de résultat ------------------------------------------------------------------------------------------------
 def _recettes_bien(bien, annee):
-    from . import lmnp
+    """Chiffre d'affaires du bien ; société assujettie à la TVA : hors taxe pour les lots dont les loyers y sont soumis."""
+    from . import lmnp, tva
 
     total = ZERO
     for lot in bien.lots.all():
-        if lot.exploitation == "courte":
+        if lmnp.courte_duree_dans_l_annee(lot, annee):
             recettes, _ = lmnp._courte_duree(lot, annee)
             if lmnp._a_un_bail_dans_l_annee(lot, annee):
                 recettes = lmnp._recettes_baux(lot, annee) + recettes
         else:
             recettes = lmnp._recettes_baux(lot, annee)
-        total += sum((Decimal(r["montant"]) for r in recettes), ZERO)
+        ttc = sum((Decimal(r["montant"]) for r in recettes), ZERO)
+        total += tva.hors_taxe(ttc, tva.taux_du_lot(lot, date(annee, 12, 31)))
     return total
 
 
@@ -79,9 +90,18 @@ def _dotations_bien(bien, annee, lmnp_dossier):
     return dot
 
 
-def resultat(dossier, annee):
+def _extourne_fnp(dossier, annee):
+    """Factures non parvenues (408) du bilan d'ouverture de l'année, saisi depuis le bilan du comptable."""
+    lignes = LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee, rubrique=R.DETTES)
+    # sauf la part de la conciergerie (ménage, commission de décembre) : elle est dans le suivi courte durée de l'année d'avant
+    return sum((l.montant for l in lignes if ("408" in l.libelle or "non parvenu" in l.libelle.lower())
+                and "conciergerie" not in l.libelle.lower()), ZERO)
+
+
+def resultat(dossier, annee, ajustements=True):
     """Compte de résultat de l'année : par bien et au total (CA, achats, services extérieurs, impôts, dotations,
-    charges financières, résultats intermédiaires) et le détail par rubrique."""
+    charges financières, résultats intermédiaires) et le détail par rubrique. ajustements=False : sans les écritures
+    d'ajustement selon le comptable (pour les recalculer)."""
     from .compta import detail_bien
     from .models import PieceComptable
 
@@ -94,27 +114,56 @@ def resultat(dossier, annee):
              "dotations": _dotations_bien(bien, annee, est_lmnp(dossier))}
         for p in POSTES:
             b[p] = sum((m for code, m in rub.items() if RUBRIQUE_POSTE[code] == p), ZERO)
+        for p, (_, codes) in PRODUITS.items():
+            b[p] = -sum((sum((c["montant"] for c in d[code].values()), ZERO) for code in codes if code in d), ZERO)
         _soldes(b)
         par_bien.append(b)
         for code, m in rub.items():
             if m:
                 detail[code] = detail.get(code, ZERO) + m
+    # factures non parvenues du bilan d'ouverture repris du comptable (408) : la facture arrive dans l'année et y est
+    # saisie, mais la charge était déjà dans l'exercice d'avant → extourne (sinon comptée deux fois)
+    extourne = _extourne_fnp(dossier, annee)
+    if extourne and par_bien:
+        par_bien[0]["externes"] -= extourne
+        _soldes(par_bien[0])
+    # écritures d'ajustement selon le comptable (année calée sur ses comptes quand des pièces manquent)
+    from .models import AjustementComptable
+
+    ajusts = list(AjustementComptable.objects.filter(dossier=dossier["code"], annee=annee)) if ajustements and par_bien else []
+    for a in ajusts:
+        par_bien[0][a.poste] = par_bien[0].get(a.poste, ZERO) + a.montant
+    if ajusts:
+        _soldes(par_bien[0])
     total = {"ca": sum((b["ca"] for b in par_bien), ZERO), "dotations": sum((b["dotations"] for b in par_bien), ZERO)}
-    for p in POSTES:
+    for p in list(POSTES) + list(PRODUITS):
         total[p] = sum((b[p] for b in par_bien), ZERO)
     _soldes(total)
     ordre = list(RUBRIQUE_POSTE)
     total["detail"] = [{"code": c, "libelle": libelles.get(c, c), "poste": RUBRIQUE_POSTE[c], "montant": detail[c]}
                        for c in sorted(detail, key=ordre.index)]
-    total["vide"] = not total["ca"] and not total["charges"]
+    if extourne and par_bien:
+        total["detail"].append({"code": "extourne_fnp", "libelle": "Extourne des factures non parvenues du bilan d'ouverture (408)",
+                                "poste": "externes", "montant": -extourne})
+    for a in ajusts:
+        if a.poste in POSTES:
+            total["detail"].append({"code": f"ajust_{a.pk}", "libelle": f"Ajustement selon le comptable – {a.libelle}",
+                                    "poste": a.poste, "montant": a.montant})
+    total["ajustements"] = [{"poste": a.poste, "libelle": f"{a.get_poste_display()} : {a.libelle}", "montant": a.montant} for a in ajusts]
+    total["produits_detail"] = [{"code": p, "libelle": lib, "montant": total[p]} for p, (lib, _) in PRODUITS.items() if total[p]]
+    total["vide"] = not total["ca"] and not total["charges"] and not total["produits_exploitation"]
     return {"biens": par_bien, "total": total}
 
 
 def _soldes(x):
     x["valeur_ajoutee"] = x["ca"] - x["achats"] - x["externes"]
     x["ebe"] = x["valeur_ajoutee"] - x["impots"]
-    x["exploitation"] = x["ebe"] - x["dotations"]
-    x["resultat"] = x["exploitation"] - x["financieres"]
+    x.setdefault("autres_produits", ZERO)
+    x.setdefault("produits_financiers", ZERO)
+    x["produits_exploitation"] = x["ca"] + x["autres_produits"]
+    x["exploitation"] = x["ebe"] + x["autres_produits"] - x["dotations"]
+    x["resultat_financier"] = x["produits_financiers"] - x["financieres"]
+    x["resultat"] = x["exploitation"] + x["resultat_financier"]
     x["charges_exploitation"] = x["achats"] + x["externes"] + x["impots"] + x["dotations"]
     x["charges"] = x["charges_exploitation"] + x["financieres"]
     x["caf"] = x["resultat"] + x["dotations"]
@@ -192,6 +241,48 @@ def _depuis_lignes(lignes):
     return b
 
 
+def _factures_a_payer(dossier, fin):
+    from .models import PieceComptable
+
+    qs = (PieceComptable.objects.filter(bien__in=dossiers.biens(dossier), preremplie=False, date__lte=fin, date_paiement__gt=fin)
+          .exclude(rubrique__in=list(PieceComptable.PRODUITS)).exclude(montant=None))
+    return sum((p.montant for p in qs), ZERO)
+
+
+def _creances(dossier, fin):
+    """À recevoir au 31/12 : loyers de l'année payés après le 31/12, et reversement de décembre de la conciergerie
+    (courte durée, versé en janvier) pour son chiffre d'affaires. En face, les charges de décembre retenues par la
+    conciergerie (commission, frais, ménage sans facture) sont à payer. Renvoie (créances, dettes)."""
+    from .models import EncaissementLCD, Paiement, PieceComptable
+
+    biens = dossiers.biens(dossier)
+    loyers = sum((p.montant for p in Paiement.objects.filter(echeance__bail__lot__bien__in=biens, echeance__periode__lte=fin,
+                                                             date__gt=fin)), ZERO)
+    lcd_ca, lcd_charges = ZERO, ZERO
+    for e in EncaissementLCD.objects.filter(lot__bien__in=biens, mois=date(fin.year, 12, 1)).select_related("lot"):
+        lcd_ca += e.ca + e.aircover + e.regul
+        menage_facture = PieceComptable.objects.filter(bien=e.lot.bien, rubrique="menage", preremplie=False,
+                                                       date__year=fin.year, date__month=12).exists()
+        lcd_charges += e.commission + e.frais + (ZERO if menage_facture else e.menage)
+    creances = []
+    if loyers:
+        creances.append({"libelle": "Loyers de l'année payés après le 31/12", "montant": loyers})
+    if lcd_ca:
+        creances.append({"libelle": "Conciergerie : reversement de décembre à recevoir (chiffre d'affaires)", "montant": lcd_ca})
+    dettes = [{"libelle": "Conciergerie : charges de décembre (commission, ménage)", "montant": lcd_charges}] if lcd_charges else []
+    return creances, dettes
+
+
+def _depots_detenus(dossier, fin):
+    """Dépôts de garantie détenus au 31/12 (encaissements − retenues − restitutions), ou None si aucun mouvement."""
+    from .models import MouvementDepot
+
+    ms = list(MouvementDepot.objects.filter(bail__lot__bien__in=dossiers.biens(dossier), date__lte=fin))
+    if not ms:
+        return None
+    return sum((m.montant_signe for m in ms), ZERO)
+
+
 def bilan(dossier, annee, _cache=None):
     """Bilan au 31/12/annee. source : « arrete » (bilan d'ouverture de l'année suivante, celui du comptable),
     « calcule » (à partir de l'année d'avant) ou « vide » (rien avant)."""
@@ -199,9 +290,12 @@ def bilan(dossier, annee, _cache=None):
     if annee in cache:
         return cache[annee]
     reg, tot = amortissements.registre(dossier, annee)
-    reg = [l for l in reg if not l["sortie"]]
-    immo = {"brut": sum((l["valeur"] for l in reg), ZERO), "amort": sum((l["valeur"] - l["vnc"] for l in reg), ZERO),
-            "registre": reg}
+    reg = [l for l in reg if not l["sortie"]] + amortissements.acquises_pas_en_service(dossier, annee)
+    from . import immos_en_cours
+
+    en_cours = immos_en_cours.total_au_31_12(dossier, annee)  # acomptes versés (238) : à l'actif, ni amortis ni en charge
+    immo = {"brut": sum((l["valeur"] for l in reg), ZERO) + en_cours, "amort": sum((l["valeur"] - l["vnc"] for l in reg), ZERO),
+            "registre": reg, "en_cours": en_cours}
     immo["net"] = immo["brut"] - immo["amort"]
     lignes = list(LigneBilanOuverture.objects.filter(dossier=dossier["code"], annee=annee + 1))
     premiere = _premiere_annee(dossier)
@@ -252,6 +346,31 @@ def bilan(dossier, annee, _cache=None):
         dispo = soldes.disponibilites(dossier, annee)
         if dispo and dispo["controles"]:
             b["tresorerie"] = [{"libelle": c.compte.nom, "montant": c.final or ZERO} for c in dispo["controles"]]
+        # dettes fournisseurs : factures datées de l'année ou avant, payées après le 31/12 (les dettes du bilan d'avant
+        # sont soldées dans l'année) ; dépôts de garantie : ce que l'appli détient au 31/12 sur les baux du dossier
+        fin_annee = date(annee, 12, 31)
+        a_payer = _factures_a_payer(dossier, fin_annee)
+        b["dettes"] = [{"libelle": "Factures à payer au 31/12 (fournisseurs)", "montant": a_payer}] if a_payer else []
+        from . import fnp
+
+        non_parvenues = fnp.total(dossier, annee)  # saisies à la clôture (408100)
+        if non_parvenues:
+            b["dettes"].append({"libelle": "Fournisseurs – factures non parvenues (408)", "montant": non_parvenues})
+        # créances : celles du bilan d'avant sont encaissées dans l'année ; restent les loyers et le reversement de décembre
+        b["creances"], dettes_lcd = _creances(dossier, fin_annee)
+        b["dettes"] += dettes_lcd
+        # société assujettie à la TVA : TVA à payer (44551) ou crédit de TVA (44567) au 31/12, à partir de celle du bilan
+        # d'avant (ses lignes de TVA sont remplacées)
+        from . import tva
+
+        position_tva = tva.lignes_bilan(dossier, annee, prec["postes"] if prec is not None else {})
+        if position_tva is not None:
+            dettes_tva, actif_tva = position_tva
+            b["dettes"] += dettes_tva
+            b["autre_actif"] = [x for x in b["autre_actif"] if not tva.est_ligne_tva(x["libelle"])] + actif_tva
+        depots = _depots_detenus(dossier, fin_annee)
+        if depots is not None:
+            b["depots"] = [{"libelle": "Dépôts de garantie reçus des locataires", "montant": depots}] if depots else []
         # emprunts : capital restant dû des prêts de l'appli
         from .fec import _prets
 
@@ -259,6 +378,8 @@ def bilan(dossier, annee, _cache=None):
         if prets:
             fin = date(annee, 12, 31)
             b["emprunts"] = [{"libelle": str(p), "montant": p.capital_restant_du(fin)} for p in prets if p.capital_restant_du(fin)]
+            b["emprunts"] += [{"libelle": f"Intérêts courus non échus – {p}", "montant": p.interets_reportes_au(fin)}
+                              for p in prets if p.interets_reportes_au(fin)]
         b["capitaux"].append({"libelle": "Résultat de l'exercice", "montant": res_n, "genre": "resultat"})
         # équilibre : compte de l'exploitant (LMNP) ou comptes courants d'associés
         actif = immo["net"] + sum((x["montant"] for k in ("financieres", "creances", "autre_actif", "tresorerie") for x in b[k]), ZERO)
@@ -381,7 +502,8 @@ def liasse(dossier, annee, b, res, f):
     page1 = [("Case 1, col. 1" if fiscal >= 0 else "Case 1, col. 2", "Résultat fiscal : " + ("bénéfice" if fiscal >= 0 else "déficit"), abs(fiscal)),
              ("Cadre C 7 " + ("a" if fiscal >= 0 else "b"), "dont BIC non professionnels", abs(fiscal))]
     exploitant = s("associes") if est_lmnp(dossier) else ZERO
-    a = [("028", "Immobilisations corporelles – brut", b["immo"]["brut"]),
+    a = [("028", "Immobilisations corporelles – brut" + (" (y c. en cours et acomptes)" if b["immo"].get("en_cours") else ""),
+          b["immo"]["brut"]),
          ("030", "Immobilisations corporelles – amortissements", b["immo"]["amort"]),
          ("040", "Immobilisations financières (dépôts versés)", s("financieres")),
          ("044", "Total I – brut", b["immo"]["brut"] + s("financieres")),
@@ -405,12 +527,14 @@ def liasse(dossier, annee, b, res, f):
          ("180", "Total général passif", b["total_passif"])]
     benef = t["resultat"] >= 0
     bb = [("218", "Production vendue – services (loyers)", t["ca"]),
-          ("232", "Total des produits d'exploitation", t["ca"]),
+          ("230", "Autres produits (remboursements d'assurance, AirCover)", t["autres_produits"]),
+          ("232", "Total des produits d'exploitation", t["produits_exploitation"]),
           ("242", "Autres charges externes", t["achats"] + t["externes"]),
           ("244", "Impôts, taxes et versements assimilés", t["impots"]),
           ("254", "Dotations aux amortissements", t["dotations"]),
           ("264", "Total des charges d'exploitation", t["charges_exploitation"]),
           ("270", "Résultat d'exploitation", t["exploitation"]),
+          ("280", "Produits financiers", t["produits_financiers"]),
           ("294", "Charges financières", t["financieres"]),
           ("310", "Bénéfice ou perte", t["resultat"]),
           ("312" if benef else "314", "Résultat comptable reporté (" + ("bénéfice" if benef else "déficit") + ")", abs(t["resultat"])),
@@ -431,7 +555,20 @@ def _fr(v):
     return f"{v:,.2f} €".replace(",", "\u202f").replace(".", ",").replace("-", "−")
 
 
-def controles(dossier, annee, b, t=None):
+def incomplet(dossier, annee):
+    """Ce qui reste à saisir avant d'éditer la plaquette de l'année : lignes du relevé pas encore classées (« À vérifier »,
+    « Sûres » ou « Non reconnues ») sur les comptes du dossier, et factures déposées pas encore classées.
+    {"lignes": [{compte, nb, url}], "nb_lignes", "nb_factures", "url_factures", "vide"}."""
+    from . import cloture
+
+    lignes = cloture.lignes_a_classer(dossier, annee)
+    nb_factures = dossiers.a_saisir(dossier).count()
+    nb_lignes = sum(x["nb"] for x in lignes)
+    return {"lignes": lignes, "nb_lignes": nb_lignes, "nb_factures": nb_factures,
+            "url_factures": dossiers.resume_liens(dossier, annee)["lien_a_saisir"], "vide": not nb_lignes and not nb_factures}
+
+
+def controles(dossier, annee, b, t=None, manque=None):
     from . import soldes
 
     out = [{"libelle": "Bilan équilibré (actif = passif)", "ok": abs(b["ecart"]) < 1,
@@ -447,8 +584,23 @@ def controles(dossier, annee, b, t=None):
                     "texte": "sans écart" if ok else ("aucun compte" if not n else "à vérifier")})
     nb_immos = len(b["immo"]["registre"])
     out.append({"libelle": "Registre des immobilisations", "ok": nb_immos > 0, "texte": f"{nb_immos} immobilisation(s)"})
-    nb = dossiers.a_saisir(dossier).count()
-    out.append({"libelle": "Factures à saisir", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à saisir"})
+    from . import immos_en_cours
+
+    if b["immo"].get("en_cours"):
+        reste = len(immos_en_cours.a_decider(dossier, annee))
+        out.append({"libelle": f"Immobilisations en cours au 31/12 ({_fr(b['immo']['en_cours'])})", "ok": reste == 0,
+                    "texte": "décision prise" if not reste else f"{reste} acompte{'s' if reste > 1 else ''} à solder ou garder"})
+    anciens = immos_en_cours.anciens(dossier)
+    if anciens:
+        out.append({"libelle": "Acomptes sur immobilisations de plus de 12 mois", "ok": False,
+                    "texte": f"{len(anciens)} sans facture définitive"})
+    manque = manque or incomplet(dossier, annee)
+    n = manque["nb_lignes"]
+    out.append({"libelle": f"Lignes du relevé de banque {annee} à saisir", "ok": n == 0,
+                "texte": "aucune" if not n else f"{n} à saisir", "url": manque["lignes"][0]["url"] if n else ""})
+    nb = manque["nb_factures"]
+    out.append({"libelle": "Factures à classer", "ok": nb == 0, "texte": "aucune" if not nb else f"{nb} à classer",
+                "url": manque["url_factures"] if nb else ""})
     premiere = _premiere_annee(dossier)
     out.append({"libelle": "Bilan d'ouverture", "ok": premiere is not None,
                 "texte": f"au 31/12/{premiere - 1}" if premiere else "à saisir"})
@@ -478,7 +630,8 @@ def calculer(dossier, annee):
         t = {**t, "resultat": b["resultat"]}
     f = fiscalite(dossier, annee, t)
     resultat_affecte = b["resultat"] if b["source"] == "arrete" else t["resultat"]
-    return {"resultat_affecte": resultat_affecte, "dossier": dossier, "annee": annee, "bilan": b, "bilan_n1": b1, "res": res, "t": t, "t1": t1, "fisc": f,
+    manque = incomplet(dossier, annee)
+    return {"incomplet": manque, "resultat_affecte": resultat_affecte, "dossier": dossier, "annee": annee, "bilan": b, "bilan_n1": b1, "res": res, "t": t, "t1": t1, "fisc": f,
             "cases_2042": cases_2042(dossier, f), "liasse": liasse(dossier, annee, b, t, f),
             "affectation": affectation(dossier, annee, resultat_affecte, b),
-            "alerte_capitaux": alerte_capitaux(dossier, b), "controles": controles(dossier, annee, b, res["total"])}
+            "alerte_capitaux": alerte_capitaux(dossier, b), "controles": controles(dossier, annee, b, res["total"], manque)}

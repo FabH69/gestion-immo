@@ -53,6 +53,23 @@ class CompteBancaire(models.Model):
         help_text="Cochez les biens dont les loyers, factures et prêts passent par ce compte : le relevé ne propose que "
                   "ceux-là. Rien de coché : tous les biens du titulaire. Un même propriétaire peut avoir plusieurs comptes, "
                   "chacun pour un ou plusieurs biens.")
+    validation_auto = models.BooleanField(
+        "valider les lignes sûres toutes seules", default=False,
+        help_text="Après chaque synchro avec la banque, les lignes que l'appli reconnaît à coup sûr (loyer exact, échéance de "
+                  "prêt, règle apprise…) sont validées sans attendre. Elles restent listées dans « À traiter » (validées "
+                  "toutes seules) et chacune s'annule en un clic.")
+    placement = models.BooleanField(
+        "compte de trésorerie (épargne, placement)", default=False,
+        help_text="Compte où vous mettez la trésorerie en trop (livret, compte à terme, compte titres…) : aucun loyer, "
+                  "aucune facture ni aucun prêt n'y passe. Ses mouvements viennent des virements depuis ou vers vos autres "
+                  "comptes (la ligne en face est créée toute seule quand vous rapprochez le virement sur l'autre compte) et "
+                  "de ce que vous ajoutez à la main (intérêts…). Il compte dans la trésorerie et le bilan (disponibilités).")
+    solde_initial = models.DecimalField(
+        "solde de départ", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Solde du compte au soir de la date ci-dessous (lu sur le relevé ou le site de la banque) : l'appli "
+                  "suit ensuite ses mouvements. Indispensable pour un compte qui ne se synchronise pas.")
+    date_solde_initial = models.DateField("solde de départ au", null=True, blank=True,
+                                          help_text="Les lignes de ce jour et d'avant sont dans le solde de départ.")
     actif = models.BooleanField(default=True)
     notes = models.TextField(blank=True)
 
@@ -68,13 +85,25 @@ class CompteBancaire(models.Model):
     def chiffres_iban(self):
         return re.sub(r"\D", "", self.iban or "")
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if (self.solde_initial is None) != (self.date_solde_initial is None):
+            raise ValidationError({"date_solde_initial" if self.date_solde_initial is None else "solde_initial":
+                                   "Indiquez le solde de départ et sa date (ou aucun des deux)."})
+
     def biens_geres(self):
-        """Biens dont le relevé de ce compte est rapproché : ceux cochés, sinon tous ceux du titulaire."""
+        """Biens dont le relevé de ce compte est rapproché : ceux cochés, sinon tous ceux du titulaire (aucun pour un
+        compte de trésorerie)."""
+        if self.placement:
+            return Bien.objects.none()
         coches = self.biens.filter(proprietaire_id=self.proprietaire_id) if self.pk else Bien.objects.none()
         return coches if coches.exists() else self.proprietaire.biens.all()
 
     @property
     def tous_les_biens(self):
+        if self.placement:
+            return False
         return not (self.pk and self.biens.filter(proprietaire_id=self.proprietaire_id).exists())
 
     def associes_geres(self):
@@ -165,12 +194,15 @@ class LigneReleve(models.Model):
         PRET = "pret", "Échéance de prêt"
         DEPENSE = "depense", "Dépense créée"
         AVOIR = "avoir", "Avoir fournisseur (remboursement)"
-        TRESORERIE = "tresorerie", "Mouvement de trésorerie"
+        TRESORERIE = "tresorerie", "Compte courant d'associé (apport ou remboursement)"
         AGENCE = "agence", "Acompte ou solde de l'agence"
         VENTE = "vente", "Vente d'un bien (notaire)"
         DEPOT = "depot", "Dépôt de garantie"
         LCD = "lcd", "Versement de plateforme (courte durée)"
         CONCIERGERIE = "conciergerie", "Reversement de la conciergerie"
+        VIREMENT = "virement", "Mouvement interne de trésorerie"
+        ACOMPTE_IMMO = "acompte_immo", "Acompte sur immobilisation"
+        TVA = "tva", "Paiement ou remboursement de TVA"
         IGNORE = "ignore", "Ignorée"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="lignes")
@@ -190,17 +222,32 @@ class LigneReleve(models.Model):
     bien = models.ForeignKey(Bien, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                              help_text="Virement du notaire : bien vendu")
     associe = models.CharField("associé", max_length=120, blank=True, help_text="Mouvement de trésorerie : qui a apporté ou repris l'argent")
+    parts_associes = models.JSONField("répartition entre associés", default=list, blank=True,
+                                      help_text="Apport ou remboursement réparti entre plusieurs associés : [{associe, montant}] "
+                                                "(montants signés comme la ligne) ; vide = tout pour « associé »")
     agence = models.ForeignKey(AgenceGestion, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                                verbose_name="agence", help_text="Virement d'une agence de gestion : acompte mensuel ou solde du récap "
                                                                 "annuel (trésorerie, pas un loyer)")
     mouvement_depot = models.ForeignKey(MouvementDepot, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                                         verbose_name="dépôt de garantie",
                                         help_text="Dépôt encaissé ou rendu au locataire : hors loyers et hors charges")
+    compte_lie = models.ForeignKey(CompteBancaire, on_delete=models.SET_NULL, null=True, blank=True, related_name="virements_lies",
+                                   verbose_name="autre compte de trésorerie",
+                                   help_text="Virement entre deux comptes du même titulaire : ni recette, ni charge, ni associé")
+    contrepartie = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                     help_text="Virement entre comptes : la ligne en face, sur l'autre compte (créée toute seule "
+                                               "si ce compte n'a pas de relevé)")
+    miroir = models.BooleanField("ligne en face créée par l'appli", default=False, editable=False,
+                                 help_text="Créée sur ce compte en rapprochant un virement sur l'autre compte : elle part si on "
+                                           "dérapproche ce virement, et prend la place de la vraie ligne si un relevé l'apporte")
+    manuelle = models.BooleanField("ajoutée à la main", default=False, editable=False)
     cree = models.BooleanField("créé par le rapprochement", default=False, editable=False,
                                help_text="Le paiement ou la dépense a été créé en validant cette ligne : dérapprocher le supprime")
     date_paiement_avant = models.DateField(null=True, blank=True, editable=False,
                                            help_text="Date de paiement de la facture avant le rapprochement, remise si on dérapproche")
     note = models.CharField(max_length=255, blank=True)
+    validee_auto = models.DateTimeField("validée toute seule le", null=True, blank=True, editable=False,
+                                        help_text="Ligne sûre validée par l'appli après la synchro (option du compte)")
 
     class Meta:
         verbose_name = "ligne de relevé"
@@ -239,6 +286,7 @@ class RegleRapprochement(models.Model):
         DEPENSE = "depense", "Dépense de ce bien"
         PRET = "pret", "Échéance de ce prêt"
         DEPOT = "depot", "Dépôt de garantie de ce bail"
+        VIREMENT = "virement", "Virement depuis ou vers cet autre compte de trésorerie"
         IGNORER = "ignorer", "Ignorer"
 
     compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="regles")
@@ -249,7 +297,16 @@ class RegleRapprochement(models.Model):
     pret = models.ForeignKey(Pret, on_delete=models.CASCADE, null=True, blank=True, verbose_name="prêt")
     rubrique = models.CharField("rubrique ou ligne", max_length=15, blank=True)
     associe = models.CharField("associé", max_length=120, blank=True)
+    compte_lie = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+                                   verbose_name="autre compte")
     fournisseur = models.CharField(max_length=150, blank=True)
+    montant = models.DecimalField(
+        "et le montant est", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Facultatif, avec le signe : -18,40 pour un prélèvement, 650 pour un virement reçu. Sert quand un même "
+                  "libellé concerne plusieurs biens (un montant par bien).")
+    annee = models.PositiveSmallIntegerField(
+        "seulement en", null=True, blank=True,
+        help_text="Facultatif : la règle ne vaut que pour les lignes de cette année (ex. 2025).")
 
     class Meta:
         verbose_name = "règle de rapprochement"
@@ -257,11 +314,32 @@ class RegleRapprochement(models.Model):
         ordering = ["compte", "motif"]
 
     def __str__(self):
-        return f"« {self.motif} » → {self.get_action_display()}"
+        categorie = self.libelle_rubrique
+        conditions = "".join([f" et {self.montant:.2f} €".replace(".", ",") if self.montant is not None else "",
+                              f" en {self.annee}" if self.annee else ""])
+        return f"« {self.motif} »{conditions} → {self.get_action_display()}" + (f" · {categorie}" if categorie else "")
+
+    @property
+    def precision(self):
+        """Une règle avec montant ou année passe avant la règle générale du même libellé."""
+        return (self.montant is not None) + bool(self.annee)
+
+    @property
+    def libelle_rubrique(self):
+        """Catégorie de la dépense choisie sur la règle, telle qu'affichée dans la liste « Catégorie » du relevé."""
+        if self.action != self.Action.DEPENSE or not self.rubrique:
+            return ""
+        from ..rapprochement import libelle_categorie
+
+        return libelle_categorie(self.bien, self.rubrique)
 
     def correspond(self, ligne):
         motif = normaliser(self.motif)
-        return bool(motif) and motif in ligne.texte
+        if not motif or motif not in ligne.texte:
+            return False
+        if self.montant is not None and ligne.montant != self.montant:
+            return False
+        return not self.annee or ligne.date.year == self.annee
 
 
 class ExerciceBancaire(models.Model):

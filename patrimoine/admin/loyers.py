@@ -2,6 +2,7 @@
 from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
@@ -12,6 +13,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from ..models import EncaissementHistorique, Bail, Lot, CompteBancaire, Echeance, LigneReleve, MouvementDepot, OperationPrevue, RegleRapprochement, RevisionLoyer, Paiement, Proprietaire, Versement
+from ..models.loyers import MODES_SAISIE
 from .communs import _page_d_origine, euros_liste
 
 
@@ -151,7 +153,7 @@ class VirementForm(forms.Form):
     bail = forms.ModelChoiceField(label="Locataire et logement", queryset=Bail.objects.none())
     date = forms.DateField(label="Date de réception", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     montant = forms.DecimalField(label="Montant reçu (€)", max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    mode = forms.ChoiceField(label="Mode", choices=Paiement.Mode.choices, initial=Paiement.Mode.VIREMENT)
+    mode = forms.ChoiceField(label="Mode", choices=MODES_SAISIE, initial=Paiement.Mode.VIREMENT)
     part_depot = forms.DecimalField(label="Dont dépôt de garantie (€)", required=False, max_digits=10, decimal_places=2,
                                     min_value=0, help_text="Seulement si ce paiement comprend le dépôt de garantie")
     notes = forms.CharField(label="Note (facultatif)", required=False, max_length=255,
@@ -161,6 +163,10 @@ class VirementForm(forms.Form):
         d = super().clean()
         if d.get("montant") and (d.get("part_depot") or 0) > d["montant"]:
             self.add_error("part_depot", "Le dépôt ne peut pas dépasser le montant reçu.")
+        if d.get("bail") and d.get("date"):
+            hors_bail = d["bail"].erreur_paiement_hors_bail(d["date"])
+            if hors_bail:
+                self.add_error("bail", hors_bail)
         return d
 
     def __init__(self, *args, **kwargs):
@@ -399,11 +405,18 @@ class EcheanceAdmin(admin.ModelAdmin):
     def encaisser(self, obj):
         if not obj.pk:
             return "–"
+        fiche = reverse("admin:patrimoine_echeance_change", args=[obj.pk])
+        lien_nr = reverse("loyer_non_recouvrable", args=[obj.pk]) + "?" + urlencode({"next": _retour_encaisser.get() or fiche})
+        if obj.est_non_recouvrable:
+            return format_html('<span class="pill gris">✗ Non recouvrable</span> {} € annulés le {} ({}). '
+                               '<a class="button annuler" href="{}">Annuler « non recouvrable »</a>',
+                               obj.montant_non_recouvrable, obj.non_recouvrable_le.strftime("%d/%m/%Y"), obj.motif_remise, lien_nr)
         if obj.reste_du <= 0:
             return "Rien à encaisser : ce loyer est soldé."
-        return format_html('<a class="button" href="{}">Encaisser</a> <span class="help">Ouvre le formulaire prérempli avec le reste dû ({} €).</span>',
-                           url_encaisser(obj, _retour_encaisser.get() or reverse("admin:patrimoine_echeance_change", args=[obj.pk])),
-                           obj.reste_du)
+        return format_html('<a class="button" href="{}">Encaisser</a> <a class="button annuler" href="{}" title="Le locataire ne '
+                           'paiera pas : le loyer est annulé (plus un impayé, pas une recette), date et motif gardés">Non recouvrable</a> '
+                           '<span class="help">Encaisser ouvre le formulaire prérempli avec le reste dû ({} €).</span>',
+                           url_encaisser(obj, _retour_encaisser.get() or fiche), lien_nr, obj.reste_du)
 
     @admin.display(description="échéance", ordering="date_exigibilite")
     def echeance_le(self, obj):
@@ -422,6 +435,9 @@ class EcheanceAdmin(admin.ModelAdmin):
             pdf = format_html('{} <a class="lien-action" href="{}?bail={}">Relancer</a>', pdf, reverse("relances_impayes"), obj.bail_id)
         # un simple lien vers le formulaire d'encaissement prérempli (reste dû, aujourd'hui, virement) : un clic pour valider
         retour = reverse("admin:patrimoine_echeance_changelist") + (f"?{self._requete}" if getattr(self, "_requete", "") else "")
+        if obj.date_exigibilite < timezone.localdate():
+            pdf = format_html('{} <a class="lien-action" href="{}?{}" title="Le locataire ne paiera pas : annuler ce loyer">Non recouvrable</a>',
+                              pdf, reverse("loyer_non_recouvrable", args=[obj.pk]), urlencode({"next": retour}))
         return format_html('<a class="bouton-encaisser" href="{}" title="Encaisser le reste dû ({} €) : date, montant et mode modifiables">'
                            'Encaisser</a>{}', url_encaisser(obj, retour), obj.reste_du, pdf)
 
@@ -458,6 +474,9 @@ class EcheanceAdmin(admin.ModelAdmin):
     @admin.display(description="statut", ordering="statut")
     def statut_colore(self, obj):
         if obj.statut == "paye":
+            if obj.est_non_recouvrable:
+                return format_html('<span class="pill gris" title="Déclaré non recouvrable le {} : {} € annulés">✗ Non recouvrable</span>',
+                                   obj.non_recouvrable_le.strftime("%d/%m/%Y"), obj.montant_non_recouvrable)
             if obj.remise:
                 return format_html('<span class="pill ok" title="Soldé avec une remise de {} €">✓ Soldé (remise)</span>', obj.remise)
             return format_html('<span class="pill ok">✓ Payé</span>')
@@ -603,18 +622,19 @@ class VersementAdmin(admin.ModelAdmin):
     @admin.action(description="Affecter aux loyers impayés (du plus ancien au plus récent)")
     def affecter_avance(self, request, queryset):
         """La partie d'un paiement reçu qui ne règle encore aucun loyer (avance) règle les loyers impayés de son bail,
-        du plus ancien au plus récent. Aperçu avant de valider."""
+        du plus ancien au plus récent, jamais plus d'un an après la date du paiement (un virement de 2025 ne règle pas
+        2026). Aperçu avant de valider."""
         propositions = []
         for v in queryset.filter(annule=False).select_related("bail__lot__bien").order_by("date", "pk"):
             avance = v.avance
             if avance > 0:
-                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, avance) if p > 0]
+                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, avance, jusqu_au=v.date, mois_max=12) if p > 0]
                 if parts:
                     propositions.append((v, avance, parts))
         if request.POST.get("appliquer"):
             n = 0
             for v, avance, _ in propositions:
-                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, v.avance) if p > 0]  # recalcul : un paiement précédent a pu régler un loyer
+                parts = [(e, p) for e, p in Versement.repartition_proposee(v.bail, v.avance, jusqu_au=v.date, mois_max=12) if p > 0]  # recalcul : un paiement précédent a pu régler un loyer
                 v.repartir(parts)
                 n += len(parts)
             self.message_user(request, f"{n} loyer(s) réglé(s) avec les paiements reçus cochés.", messages.SUCCESS)
@@ -709,14 +729,23 @@ class VersementAdmin(admin.ModelAdmin):
 
 
 class DepotEnCoursFilter(admin.SimpleListFilter):
-    title = "garanties"
+    """Dépôts « En cours » (encore détenus : solde du bail > 0) par défaut ; « Restitués » ou « Tous » au choix."""
+    title = "dépôts"
     parameter_name = "en_cours"
 
     def lookups(self, request, model_admin):
-        return [("oui", "En cours"), ("non", "Restituées")]
+        return [("oui", "En cours"), ("non", "Restitués"), ("tous", "Tous")]
+
+    def value(self):
+        return super().value() or "oui"
+
+    def choices(self, changelist):
+        for code, libelle in self.lookup_choices:  # pas de « Tous » de Django en tête : En cours est le choix par défaut
+            yield {"selected": self.value() == code, "query_string": changelist.get_query_string({self.parameter_name: code}),
+                   "display": libelle}
 
     def queryset(self, request, queryset):
-        if not self.value():
+        if self.value() not in ("oui", "non"):
             return queryset
         en_cours = [b.pk for b in Bail.objects.prefetch_related("mouvements_depot") if b.depot_detenu > 0]
         return queryset.filter(bail__in=en_cours) if self.value() == "oui" else queryset.exclude(bail__in=en_cours)
@@ -761,7 +790,8 @@ class MouvementDepotAdmin(admin.ModelAdmin):
     @admin.display(description="reçu")
     def recu(self, obj):
         if obj.type == MouvementDepot.Type.ENCAISSEMENT:
-            return format_html('<a class="bouton-recu" href="{}">Créer le reçu</a>', reverse("recu_depot_mouvement", args=[obj.pk]))
+            return format_html('<a class="bouton-recu" href="{}">Créer le reçu</a> <a class="bouton-recu" href="{}">Envoyer</a>',
+                               reverse("recu_depot_mouvement", args=[obj.pk]), reverse("envoyer_recu_depot", args=[obj.bail_id]) + f"?mouvement={obj.pk}&next={reverse('admin:patrimoine_mouvementdepot_changelist')}")
         return "–"
 
     def changelist_view(self, request, extra_context=None):
@@ -796,15 +826,108 @@ class RevisionLoyerAdmin(admin.ModelAdmin):
                            f"{reverse('revision_loyer', args=[obj.bail_id])}?revision={obj.pk}", reverse("lettre_revision", args=[obj.pk]))
 
 
+class RegleRapprochementForm(forms.ModelForm):
+    """Règle du relevé : pour « Dépense de ce bien », la catégorie se choisit dans la même liste que sur le relevé
+    (rubrique en LMNP / société, « N · libellé » de la 2044 / 2072 en location nue) et l'emporte sur la facture jointe."""
+
+    class Meta:
+        model = RegleRapprochement
+        fields = "__all__"
+
+    def __init__(self, *args, biens=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .. import rapprochement
+
+        choix = rapprochement.categories_regle(biens)
+        actuel = self.instance.rubrique if self.instance.pk else ""
+        codes = {c for g, liste in choix[1:] for c, _ in liste}
+        if actuel and actuel not in codes:
+            choix.append((actuel, rapprochement.libelle_categorie(self.instance.bien, actuel)))
+        self.fields["rubrique"] = forms.ChoiceField(
+            label="catégorie", choices=choix, required=False,
+            help_text="Pour « Dépense de ce bien » : catégorie de la dépense créée (elle l'emporte sur la lecture de la "
+                      "facture jointe). La changer recode aussi les dépenses déjà créées par cette règle.")
+
+    def clean(self):
+        donnees = super().clean()
+        from .. import rapprochement
+
+        if donnees.get("action") == RegleRapprochement.Action.DEPENSE:
+            erreur = rapprochement.erreur_categorie_regle(donnees.get("bien"), donnees.get("rubrique"))
+            if erreur:
+                self.add_error("rubrique", erreur)
+        return donnees
+
+
+def _recoder_regle(request, regle):
+    from .. import rapprochement
+
+    faites, laissees = rapprochement.recoder_depenses_regle(regle)
+    if faites or laissees:
+        texte = f"Règle « {regle.motif} » : {faites} dépense(s) déjà créée(s) passée(s) en « {regle.libelle_rubrique} »"
+        if laissees:
+            texte += f", {laissees} laissée(s) telle(s) quelle(s) (année déclarée ou clôturée, ou facture scindée)"
+        messages.success(request, texte + ".")
+
+
+class RegleInlineForm(RegleRapprochementForm):
+    """Sur la fiche du compte : case « Dupliquer » à côté de « Supprimer ». Cochée, regles.js demande confirmation puis
+    enregistre la fiche : la copie est créée juste sous l'originale."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["montant"].widget.attrs["placeholder"] = "ex. -18,40"
+        self.fields["annee"].widget.attrs["placeholder"] = "ex. 2025"
+
+    dupliquer = forms.BooleanField(
+        label="dupliquer", required=False, widget=forms.CheckboxInput(attrs={"class": "regle-dupliquer"}),
+        help_text="À l'enregistrement, une copie de la règle (mêmes champs, catégorie et bien compris) est ajoutée juste "
+                  "en dessous, pour la modifier.")
+
+
+def _dupliquer_regles(request, formset):
+    """Copie chaque règle cochée « Dupliquer » (pas celles cochées « Supprimer »), juste après l'originale."""
+    supprimees = set(formset.deleted_forms)
+    for f in formset.forms:
+        if f in supprimees or not f.instance.pk or not f.cleaned_data.get("dupliquer"):
+            continue
+        copie = RegleRapprochement.objects.get(pk=f.instance.pk)
+        copie.pk = None
+        copie.save()
+        request.regle_dupliquee = copie.pk
+        messages.success(request, f"Règle « {copie.motif} » dupliquée : la copie (surlignée) est juste en dessous, modifiez-la.")
+
+
 class RegleRapprochementInline(admin.TabularInline):
     model = RegleRapprochement
+    form = RegleInlineForm
     extra = 0
-    fields = ["motif", "action", "bail", "bien", "pret", "associe", "fournisseur"]
+    fk_name = "compte"
+    fields = ["motif", "montant", "annee", "action", "bien", "rubrique", "bail", "pret", "associe", "compte_lie", "fournisseur",
+              "dupliquer"]
+
+    def get_queryset(self, request):  # une copie (mêmes libellé, montant, année) juste sous l'originale
+        return super().get_queryset(request).order_by("motif", "montant", "annee", "pk")
     verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
 
+    class Media:
+        css = {"all": ["patrimoine/regles.css"]}
+        js = ["patrimoine/regles.js"]
+
     def get_formset(self, request, obj=None, **kwargs):
-        """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire)."""
+        """L'associé d'une règle se choisit dans la liste des associés du titulaire (fiche du propriétaire) ; la catégorie
+        dans les listes des biens du compte."""
         formset = super().get_formset(request, obj, **kwargs)
+        if obj:
+            from ..models import Bien
+
+            biens = list(obj.biens.all()) or list(Bien.objects.filter(proprietaire=obj.proprietaire))
+
+            class AvecBiens(formset):
+                def get_form_kwargs(self, index):
+                    return {**super().get_form_kwargs(index), "biens": biens}
+
+            formset = AvecBiens
         noms = list(obj.noms_associes) if obj else []
         deja = list(obj.regles.exclude(associe="").values_list("associe", flat=True)) if obj else []
         choix = [("", "–")] + [(n, n) for n in dict.fromkeys(noms + deja)]
@@ -911,9 +1034,26 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     form = CompteBancaireForm
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
     list_filter = ["mode", "proprietaire"]
-    fields = ["proprietaire", "nom", "banque", "iban", "biens", "mode", "associes", "regle_fiscale_detail", "actif", "notes"]
+    fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "validation_auto", "associes", "solde_initial", "date_solde_initial",
+              "regle_fiscale_detail", "actif"]
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
+
+    def save_formset(self, request, form, formset, change):
+        super().save_formset(request, form, formset, change)
+        if formset.model is RegleRapprochement:  # catégorie d'une règle changée : dépenses déjà créées recodées
+            for f in formset.forms:
+                if f.instance.pk and f.has_changed() and {"rubrique", "bien"} & set(f.changed_data):
+                    _recoder_regle(request, f.instance)
+            _dupliquer_regles(request, formset)
+
+    def response_change(self, request, obj):
+        """Après « Dupliquer » : on reste sur la fiche, positionné sur la copie (regles.js la met en évidence)."""
+        reponse = super().response_change(request, obj)
+        copie = getattr(request, "regle_dupliquee", None)
+        if copie and "_continue" in request.POST and reponse.status_code == 302:
+            reponse["Location"] = reponse["Location"].split("#")[0] + f"#regle-{copie}"
+        return reponse
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("proprietaire").prefetch_related("biens")
@@ -925,6 +1065,8 @@ class CompteBancaireAdmin(admin.ModelAdmin):
 
     @admin.display(description="suivi")
     def mode_court(self, obj):
+        if obj.placement:
+            return "Trésorerie (sans relevé)" if not obj.imports.exists() else "Trésorerie"
         return "Relevé de banque" if obj.mode == CompteBancaire.Mode.RELEVE else "Saisie"
 
     @admin.display(description="règle fiscale")
@@ -943,6 +1085,37 @@ class CompteBancaireAdmin(admin.ModelAdmin):
         if not n:
             return "–"
         return format_html('<a href="{}?compte={}">{} à traiter</a>', reverse("releve_banque"), obj.pk, n)
+
+
+@admin.register(RegleRapprochement)
+class RegleRapprochementAdmin(admin.ModelAdmin):
+    """Règles apprises sur le relevé (« Retenir » en validant ou en changeant une ligne) : voir, corriger, supprimer.
+    Une ligne dont le libellé contient le motif est proposée en sûre avec ce choix."""
+    list_display = ["motif", "montant", "annee", "action", "cible", "compte", "nb_lignes"]
+    list_display_links = ["motif"]
+    list_filter = ["compte", "action"]
+    search_fields = ["motif", "fournisseur", "associe"]
+    form = RegleRapprochementForm
+    fields = ["compte", "motif", ("montant", "annee"), "action", "bail", "bien", "rubrique", "pret", "associe", "compte_lie", "fournisseur"]
+    list_select_related = ["compte", "bail__lot__bien", "bien", "pret", "compte_lie"]
+
+    @admin.display(description="pour")
+    def cible(self, obj):
+        cible = obj.bail or obj.bien or obj.pret or obj.compte_lie or obj.associe or obj.fournisseur or "–"
+        return f"{cible} · {obj.libelle_rubrique}" if obj.libelle_rubrique else cible
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "rubrique" in form.changed_data or "bien" in form.changed_data:
+            _recoder_regle(request, obj)
+
+    @admin.display(description="lignes reconnues")
+    def nb_lignes(self, obj):
+        return sum(1 for l in obj.compte.lignes.only("libelle", "detail", "montant", "date") if obj.correspond(l))
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = {**(extra_context or {}), "title": "Règles apprises sur le relevé"}
+        return super().changelist_view(request, extra_context)
 
 
 @admin.register(OperationPrevue)

@@ -114,3 +114,108 @@ class ControlesRapidesTests(TestCase):
         self.assertEqual(controles.nombre_a_traiter(self.user), 9)  # gardée en mémoire
         self.client.post("/notes/enregistrer/", {"texte": "note"})
         self.assertNotEqual(controles.nombre_a_traiter(self.user), 9)  # recalculée après l'envoi d'un formulaire
+
+
+class MemoPageTests(TestCase):
+    """Calculs gardés le temps d'une page : réutilisés dans la page, jamais périmés après un enregistrement."""
+
+    def setUp(self):
+        from . import memo_page
+
+        self.memo_page = memo_page
+        self.appels = 0
+        proprio = Proprietaire.objects.create(nom="SCI M", type=Proprietaire.Type.SCI_IR)
+        self.bien = Bien.objects.create(proprietaire=proprio, nom="Immeuble", adresse="1 rue", code_postal="69000", ville="Lyon")
+
+        @memo_page.par_page
+        def calcul(bien, annee):
+            self.appels += 1
+            return {"lignes": [annee]}
+
+        self.calcul = calcul
+
+    def test_hors_page_recalcule_a_chaque_appel(self):
+        self.calcul(self.bien, 2025)
+        self.calcul(self.bien, 2025)
+        self.assertEqual(self.appels, 2)
+
+    def test_dans_une_page_un_seul_calcul_et_copie_modifiable(self):
+        jeton = self.memo_page._memo.set({})
+        try:
+            a = self.calcul(self.bien, 2025)
+            a["lignes"].append("modifié par l'appelant")
+            b = self.calcul(self.bien, 2025)
+            self.calcul(self.bien, 2026)
+        finally:
+            self.memo_page._memo.reset(jeton)
+        self.assertEqual(self.appels, 2)  # 2025 une fois, 2026 une fois
+        self.assertEqual(b, {"lignes": [2025]})
+
+    def test_oublie_apres_un_enregistrement(self):
+        jeton = self.memo_page._memo.set({})
+        try:
+            self.calcul(self.bien, 2025)
+            self.bien.nom = "Immeuble renommé"
+            self.bien.save()
+            self.calcul(self.bien, 2025)
+        finally:
+            self.memo_page._memo.reset(jeton)
+        self.assertEqual(self.appels, 2)
+
+
+class PretRapideTests(TestCase):
+    def setUp(self):
+        from .models import Pret
+
+        proprio = Proprietaire.objects.create(nom="SCI P", type=Proprietaire.Type.SCI_IR)
+        self.pret = Pret.objects.create(proprietaire=proprio, banque="Banque", montant=Decimal("100000"), taux=Decimal("2"),
+                                        duree_mois=120, date_premiere_echeance=date(2024, 1, 5), assurance_mensuelle=Decimal("10"))
+
+    def test_tableau_de_la_banque_lu_une_fois(self):
+        from . import tableaux_amortissement as ta
+
+        ta.enregistrer(self.pret, [{"rang": 1, "date": date(2024, 1, 5), "capital": Decimal("800"), "interets": Decimal("160"),
+                                    "assurance": Decimal("10"), "restant": Decimal("99200")}])
+        with CaptureQueriesContext(connection) as q:
+            self.pret.mensualite_totale, self.pret.echeancier(), self.pret.assurance_appliquee
+        self.assertEqual(len(q), 1)
+        self.assertEqual(self.pret.echeancier()[0]["capital"], Decimal("800"))
+        self.pret.lignes.all().delete()
+        self.pret.oublier_lignes_banque()
+        self.assertEqual(len(self.pret.echeancier()), 120)  # retour au calcul
+
+    def test_echeancier_recalcule_si_une_condition_change(self):
+        avant = self.pret.echeancier()
+        avant[0]["capital"] = Decimal("0")  # la copie rendue peut être modifiée sans toucher la mémoire
+        self.assertNotEqual(self.pret.echeancier()[0]["capital"], Decimal("0"))
+        self.pret.duree_mois = 60
+        self.assertEqual(len(self.pret.echeancier()), 60)
+
+
+class SourcesLoyersPartageesTests(TestCase):
+    """Dans une page, les loyers de la 2072 de tous les biens sont lus d'un coup : même résultat que bien par bien."""
+
+    def test_meme_resultat_qu_bien_par_bien(self):
+        from . import annexe2072, memo_page
+
+        proprio = Proprietaire.objects.create(nom="SCI S", type=Proprietaire.Type.SCI_IR)
+        biens = []
+        for i in range(2):
+            bien = Bien.objects.create(proprietaire=proprio, nom=f"Immeuble {i}", adresse="1 rue", code_postal="69000", ville="Lyon")
+            bail = Bail.objects.create(lot=Lot.objects.create(bien=bien, designation="Apt", surface=30), type=Bail.Type.NU,
+                                       date_debut=date(2025, 1, 1), loyer_hc=Decimal("600"), charges=Decimal("50"))
+            bail.locataires.add(Locataire.objects.create(nom=f"Locataire {i}"))
+            for m in (1, 2):
+                e = Echeance.objects.create(bail=bail, periode=date(2025, m, 1), loyer_hc=Decimal("600"), charges=Decimal("50"),
+                                            date_exigibilite=date(2025, m, 1))
+                v = Versement.objects.create(bail=bail, date=date(2025, m, 5), montant=Decimal("700"))
+                v.repartir([(e, Decimal("650"))])
+            biens.append(bien)
+        seul = [annexe2072.loyers_detailles(b, 2025) for b in biens]
+        with memo_page.calcul():
+            with CaptureQueriesContext(connection) as q:
+                ensemble = [annexe2072.loyers_detailles(b, 2025) for b in biens]
+        self.assertEqual([[(l["libelle"], l["montant"]) for l in x] for x in seul],
+                         [[(l["libelle"], l["montant"]) for l in x] for x in ensemble])
+        self.assertTrue(seul[0])
+        self.assertLess(len(q), 12)

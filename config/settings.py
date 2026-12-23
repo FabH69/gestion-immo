@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "patrimoine",
     "commandes",  # commandes groupées de balles de tennis (/balles/)
     "simulateurs",  # simulateurs publics, sans compte (/simulateurs/)
+    "blog",  # site public : page d'accueil kozilou.fr et blog (/, /blog/)
 ]
 
 MIDDLEWARE = [
@@ -53,6 +54,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "patrimoine.connexion_protegee.ConnexionProtegeeMiddleware",  # 5 mots de passe faux → 15 min d'attente
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "patrimoine.base_essai.ComptesProtegesMiddleware",
@@ -62,6 +64,7 @@ MIDDLEWARE = [
     "patrimoine.loyers_auto.LoyersAutomatiquesMiddleware",
     "patrimoine.tache_quotidienne.TacheQuotidienneMiddleware",
     "patrimoine.controles.OublierApresModificationMiddleware",
+    "patrimoine.memo_page.MemoPageMiddleware",  # en dernier : après les loyers automatiques, juste autour de la vue
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -94,6 +97,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # Sur le VPS (disque local), journal WAL : les pages restent rapides pendant la sauvegarde de nuit.
+        # Pas sur PythonAnywhere (disque réseau, WAL déconseillé).
+        "OPTIONS": {"timeout": 20, **({"init_command": "PRAGMA journal_mode=WAL;"} if os.environ.get("DJANGO_SQLITE_WAL") == "1" else {})},
     },
     # Base de test (bouton « Mode test ») : fichier à part, la vraie base n'y est jamais mêlée (patrimoine/base_essai.py)
     "essai": {
@@ -141,6 +147,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
 LOGIN_URL = "/admin/login/"
+# lien « Mot de passe oublié ? » valable 24 heures (l'invitation, 7 jours : patrimoine/comptes.py)
+PASSWORD_RESET_TIMEOUT = 24 * 3600
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
@@ -157,10 +165,58 @@ MEDIA_ROOT = BASE_DIR / "media"
 PRIVE_ROOT = BASE_DIR / "prive"
 # sauvegardes automatiques (les 7 dernières) : Paramètres › Sauvegardes
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
-SAUVEGARDE_AUTO = CHARGER_MODELES = "test" not in sys.argv  # pas de sauvegarde automatique pendant les tests
-LOYERS_AUTO = "test" not in sys.argv  # loyers du mois créés automatiquement (pas pendant les tests)
-TACHE_QUOTIDIENNE_AUTO = "test" not in sys.argv  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
+# Hébergement : « pythonanywhere » (par défaut) ou « vps » (kozilou.fr, deploiement/vps/). Sur le VPS, la sauvegarde,
+# les loyers du jour, les mails des rappels, les calendriers et la synchro bancaire tournent la nuit (minuteur systemd,
+# commande taches_de_nuit) au lieu de la première page ouverte.
+HEBERGEMENT = os.environ.get("DJANGO_HEBERGEMENT", "pythonanywhere")
+TACHES_PAR_LA_PAGE = "test" not in sys.argv and HEBERGEMENT != "vps"
+SAUVEGARDE_AUTO = TACHES_PAR_LA_PAGE  # pas de sauvegarde automatique pendant les tests
+CHARGER_MODELES = "test" not in sys.argv
+LOYERS_AUTO = TACHES_PAR_LA_PAGE  # loyers du mois créés automatiquement (pas pendant les tests)
+TACHE_QUOTIDIENNE_AUTO = TACHES_PAR_LA_PAGE  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
+# sauvegardes gardées sur le serveur (PythonAnywhere : 3, quota disque ; VPS : 14)
+SAUVEGARDES_A_GARDER = int(os.environ.get("DJANGO_SAUVEGARDES_A_GARDER", "3"))
+
+# Sur le VPS, plusieurs processus servent l'appli : cache partagé sur disque (compteur des mots de passe faux…)
+if os.environ.get("DJANGO_CACHE_DOSSIER"):
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+                          "LOCATION": os.environ["DJANGO_CACHE_DOSSIER"]}}
+
+# Envoi des mails par un serveur SMTP (Brevo sur le VPS : smtp-relay.brevo.com) au lieu du Gmail de Paramètres › Mails.
+# Les mails partent de MAIL_ADRESSE_ENVOI (adresse du domaine, ex. contact@kozilou.fr) ; les réponses vont à l'adresse
+# de Paramètres › Mails.
+MAIL_SMTP_HOTE = os.environ.get("MAIL_SMTP_HOTE", "")
+MAIL_SMTP_PORT = int(os.environ.get("MAIL_SMTP_PORT", "587"))
+MAIL_SMTP_IDENTIFIANT = os.environ.get("MAIL_SMTP_IDENTIFIANT", "")
+MAIL_SMTP_MOT_DE_PASSE = os.environ.get("MAIL_SMTP_MOT_DE_PASSE", "")
+MAIL_ADRESSE_ENVOI = os.environ.get("MAIL_ADRESSE_ENVOI", "")
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+
+# Bouton « Conserver » (chevauchement de baux) : garde le loyer de l'ancien locataire jusqu'à la date de fin de son bail
+# alors que le nouveau est déjà entré. Contraire à l'art. 15 de la loi de 1989 : à mettre à False (ou retirer) dans la
+# version commercialisable de l'appli. Voir VERSION_COMMERCIALE.md.
+OPTION_CONSERVER_LOYER_PREAVIS = os.environ.get("OPTION_CONSERVER_LOYER_PREAVIS", "1") == "1"
+
+
+# Site public : mentions légales (kozilou.fr/mentions-legales/) et politique de confidentialité (kozilou.fr/confidentialite/).
+# L'identité de l'éditeur reste à choisir (nom avec adresse de domiciliation, ou société) : à régler par variables
+# d'environnement sur le serveur. Tant qu'elle est vide, les pages affichent « à compléter » et un bandeau aux administrateurs.
+SITE_EDITEUR = {
+    "nom": os.environ.get("EDITEUR_NOM", ""),  # ex. « Fabien X, entrepreneur individuel » ou « Kozilou SAS »
+    "statut": os.environ.get("EDITEUR_STATUT", ""),  # ex. « SAS au capital de 1 000 € »
+    "immatriculation": os.environ.get("EDITEUR_IMMATRICULATION", ""),  # ex. « SIRET 123 456 789 00012 » ou « RCS Lyon 123 456 789 »
+    "adresse": os.environ.get("EDITEUR_ADRESSE", ""),  # adresse du siège ou de domiciliation
+    "telephone": os.environ.get("EDITEUR_TELEPHONE", ""),
+    "directeur_publication": os.environ.get("EDITEUR_DIRECTEUR_PUBLICATION", ""),
+    "email": os.environ.get("EDITEUR_EMAIL", "contact@kozilou.fr"),
+}
+SITE_HEBERGEUR = {
+    "nom": os.environ.get("HEBERGEUR_NOM", "OVH SAS"),
+    "adresse": os.environ.get("HEBERGEUR_ADRESSE", "2 rue Kellermann, 59100 Roubaix, France"),
+    "telephone": os.environ.get("HEBERGEUR_TELEPHONE", "1007"),
+    "site": os.environ.get("HEBERGEUR_SITE", "https://www.ovhcloud.com"),
+}

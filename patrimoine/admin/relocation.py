@@ -289,27 +289,33 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     date_hierarchy = "recue_le"
     navigation_par = "mois"
     inlines = [GarantCandidatureInline, CotitulaireCandidatureInline, PieceCandidatureInline]
-    list_display = ["candidat", "bien", "statut", "revenus_mensuels", "taux_effort", "type_garantie", "recue_le"]
+    list_display = ["candidat", "bien", "statut", "revenus", "taux_effort", "type_garantie", "garant_3_fois", "recue_le"]
     list_filter = ["statut", BienCandidatureFilter]
     list_select_related = ["lot__bien"]
-    readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "suite"]
+    readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "garant_3_fois", "suite"]
     actions = ["retenir", "refuser"]
 
     def get_fieldsets(self, request, obj=None):
         if obj is None:
-            return [(None, {"fields": ["lot", "loyer_cc", "type_garantie", "email"],
-                            "description": "Choisissez le logement et le type de caution : un lien personnel sera créé pour le candidat. "
+            return [(None, {"fields": ["lot", "type_personne", ("prenom", "nom"), "denomination", "email", "loyer_cc", "type_garantie"],
+                            "description": "Choisissez le logement, indiquez le nom du candidat pour le retrouver dans la liste, "
+                                           "et le type de caution : un lien personnel sera créé pour le candidat. "
                                            "Avec « Garant », le formulaire lui demandera l'identité du ou des garants (adresse, date et lieu "
                                            "de naissance, n° de pièce d'identité et copie)."})]
         anciens = {"adresse_actuelle"} if not obj.adresse_actuelle else set()
+        if not obj.est_societe:
+            anciens |= set(Candidature.CHAMPS_SOCIETE)
         # garant résumé de la 1re étape (lien, revenus, profession) : seulement les champs remplis
-        anciens |= {f.name for f in Candidature._meta.fields if f.name.startswith("garant_") and getattr(obj, f.name) in ("", None)}
+        anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
-                    if f.name not in {"id", "lot", "loyer_cc", "jeton", "statut", "cree_le", "recue_le", "complete_le", "locataire",
-                                      "consentement", *anciens}]
-        haut = ["lot", "loyer_cc", "lien_a_envoyer", "statut", "recue_le", "taux_effort", "suite"]
-        if obj.statut == Candidature.Statut.RETENUE:
-            haut.insert(5, "complete_le")
+                    if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
+                                      "locataire", "consentement", "confirmation_envoyee_le", "retenue_le", "relance_le", *anciens}]
+        # statut, dates et boutons de suite : dans la colonne « Suivi du dossier » (gabarit candidature/change_form.html)
+        haut = ["lot", "loyer_cc", "lien_a_envoyer", "taux_effort"]
+        if obj.type_garantie == "garant":
+            haut.append("garant_3_fois")
+        if obj.statut == Candidature.Statut.RETENUE and obj.type_garantie == "visale":
+            haut.append("visale_faite_le")  # date corrigible à la main (le bouton « C'est fait » met celle du jour)
         return [
             (None, {"fields": haut}),
             ("Réponses du candidat", {"fields": reponses}),
@@ -325,11 +331,36 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
 
     @admin.display(description="candidat", ordering="nom")
     def candidat(self, obj):
-        return f"{obj.prenom} {obj.nom}".strip() or "(non remplie)"
+        personne = f"{obj.prenom} {obj.nom}".strip()
+        if obj.est_societe and obj.denomination.strip():
+            return f"{obj.denomination.strip()} ({personne})" if personne else obj.denomination.strip()
+        return personne or "(non remplie)"
 
     @admin.display(description="bien", ordering="lot__bien__nom")
     def bien(self, obj):
         return str(obj.lot)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("garants")
+
+    @admin.display(description="revenus du foyer", ordering="revenus_mensuels")
+    def revenus(self, obj):
+        total = obj.revenus_foyer
+        if total is None:
+            return "Société (Kbis, bilans)" if obj.est_societe else "–"
+        if obj.cotitulaire_revenus:
+            return format_html('{} € <span style="color:#666">({} + {})</span>', f"{total:.0f}",
+                               f"{obj.revenus_mensuels or 0:.0f}", f"{obj.cotitulaire_revenus:.0f}")
+        return f"{total:.0f} €"
+
+    @admin.display(description="garant ≥ 3 × le loyer")
+    def garant_3_fois(self, obj):
+        fois = obj.garant_multiple(obj.loyer_affiche)
+        if fois is None:
+            return "–"
+        ok = fois >= 3
+        return format_html('<strong style="color:{}">{} {} × le loyer</strong>', "#2e7d32" if ok else "#c62828",
+                           "✔" if ok else "✘", f"{fois:.1f}".replace(".", ","))
 
     @admin.display(description="taux d'effort")
     def taux_effort(self, obj):
@@ -351,8 +382,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             envoi = format_html(
                 ' <button type="submit" class="button default" formaction="{}" formnovalidate>Envoyer le lien par mail depuis l\'appli</button>',
                 reverse("envoyer_lien_candidature", args=[obj.pk]))
-        etape = ("<p><strong>2e étape – dossier de bail</strong> (état civil, adresse, autres titulaires, garants détaillés, "
-                 "Visale, assurance, RIB)</p>") if obj.statut == Candidature.Statut.RETENUE else ""
+        etape = ("<p><strong>2e étape – dossier de bail</strong> (état civil, adresse, deuxième titulaire, garants détaillés, "
+                 "Visale, assurance)</p>") if obj.statut == Candidature.Statut.RETENUE else ""
         return format_html(
             '{}<input type="text" value="{}" readonly style="width:100%;max-width:560px" onclick="this.select()"> '
             '<p><a class="button" href="{}">Préparer le mail dans Outlook (mis en forme)</a> '
@@ -376,6 +407,121 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         self.request_courante = request
         return super().get_form(request, obj, **kwargs)
 
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj is not None:
+            context["suivi"] = self.suivi_dossier(request, obj)
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def suivi_dossier(self, request, obj):
+        """Étapes du dossier (colonne « Suivi du dossier ») : ce qui est fait avec sa date, l'étape en cours en orange
+        avec ses boutons, les étapes à venir en gris."""
+        from .. import mails
+
+        S = Candidature.Statut
+        retenue = obj.statut == S.RETENUE
+        ici = reverse("admin:patrimoine_candidature_change", args=[obj.pk])
+        bouton = lambda url, texte, principal=False, confirmer="": format_html(
+            '<button type="submit" class="button{}" formaction="{}" formnovalidate{}>{}</button>',
+            " default" if principal else "", url,
+            format_html(' onclick="return confirm(\'{}\')"', confirmer) if confirmer else "", texte)
+        lien = lambda url, texte, principal=False: format_html('<a class="button{}" href="{}">{}</a>', " default" if principal else "", url, texte)
+        etapes = []
+
+        def etape(cle, titre, icone, fait, quand=None, detail="", actions=(), attente=""):
+            etapes.append({"cle": cle, "titre": titre, "icone": icone, "fait": fait, "quand": quand, "detail": detail,
+                           "actions": mark_safe(" ".join(str(a) for a in actions)), "attente": attente})
+
+        etape("lien", "Lien créé", "✉️", True, obj.cree_le, "Lien personnel du formulaire de candidature")
+        taux = obj.taux_effort(obj.loyer_affiche)
+        etape("recue", "Dossier reçu", "📥", bool(obj.recue_le), obj.recue_le,
+              "1re étape remplie" + (f" · taux d'effort {taux} %" if taux is not None else ""))
+        if obj.statut == S.REFUSEE:
+            etape("refusee", "Non retenu", "✖️", True, None, "Une autre candidature a été retenue pour ce logement, ou ce dossier a été écarté.")
+            return self._suivi_final(etapes, obj)
+        etape("retenue", "Candidat retenu", "⭐", retenue, obj.retenue_le,
+              "Statut passé à « Retenue »" if retenue else "Les autres candidatures du logement passeront en « non retenue »",
+              [bouton(reverse("admin:patrimoine_candidature_retenir", args=[obj.pk]), "Retenir ce candidat", True,
+                      "Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue ». Vous relirez "
+                      "ensuite le message de confirmation avant de l\\'envoyer.")] if obj.statut == S.RECUE else ())
+        lien_conf = reverse("admin:patrimoine_candidature_confirmation", args=[obj.pk])
+        etape("confirmation", "Confirmation envoyée", "📨", bool(obj.confirmation_envoyee_le), obj.confirmation_envoyee_le,
+              "Mail avec l'adresse, la date d'entrée, le dépôt, le RIB et le lien du dossier de bail",
+              [lien(lien_conf, "Revoir le message")] if obj.confirmation_envoyee_le else
+              [lien(lien_conf, "Préparer le message de confirmation", True)] if retenue else ())
+        actions, attente = [], ""
+        if retenue and not obj.complete_le:
+            url = mails.lien_candidature(obj, request)
+            if mails.est_relance(obj):  # le rappel s'ouvre d'abord : relu et modifiable avant l'envoi
+                actions.append(lien(reverse("admin:patrimoine_candidature_relance", args=[obj.pk]), "Relancer le candidat", True))
+            elif ParametresMail.objects.filter(pk=1).exists():
+                actions.append(bouton(reverse("envoyer_lien_candidature", args=[obj.pk]), "Relancer le candidat", True,
+                                      "Renvoyer au candidat le lien de son dossier de bail par mail ?"))
+            else:
+                mailto = (f"mailto:{obj.email}?subject={quote(mails.objet_invitation(obj))}"
+                          f"&body={quote(mails.texte_invitation(obj, url))}")
+                actions.append(lien(mailto, "Relancer le candidat", True))
+            actions.append(format_html('<button type="button" class="button copier-lien" data-lien="{}">Copier le lien</button>', url))
+            depuis = obj.relance_le or obj.confirmation_envoyee_le or obj.retenue_le
+            if depuis:
+                jours = (timezone.localdate() - timezone.localtime(depuis).date()).days
+                attente = ("Relancé" if obj.relance_le else "En attente du candidat") + (
+                    " aujourd'hui" if jours == 0 else " hier" if jours == 1 else f" depuis {jours} jours")
+            else:
+                attente = "En attente du candidat"
+        etape("complet", "Dossier de bail complété", "📝", bool(obj.complete_le), obj.complete_le,
+              "2e étape : état civil, adresse, garants, assurance, RIB", actions, attente)
+        if obj.type_garantie == "visale":
+            etape("visale", "Contrat Visale complété", "🛡️", bool(obj.visale_faite_le), obj.visale_faite_le,
+                  "Sur visale.fr, avant la signature du bail",
+                  [bouton(reverse("visale_faite", args=[obj.pk]) + "?next=" + quote(ici), "C'est fait", False,
+                          "Le contrat Visale est bien complété sur visale.fr ?")] if retenue and not obj.visale_faite_le else ())
+        creer = reverse("creer_bail_candidature", args=[obj.pk])
+        if obj.locataire_id:
+            detail = format_html('Locataire : <a href="{}">{}</a>', reverse("admin:patrimoine_locataire_change", args=[obj.locataire_id]), obj.locataire)
+            actions = [bouton(creer, "Rouvrir le bail pré-rempli")]
+        else:
+            detail = "Le locataire et le bail sont créés depuis le dossier, à vérifier avant d'enregistrer"
+            actions = ([bouton(creer, "Créer le bail", True)] if obj.complete_le else
+                       [bouton(creer, "Créer le bail sans attendre", False,
+                               "Le candidat n\\'a pas encore complété son dossier de bail. Créer le bail quand même ?")]) if retenue else []
+        etape("bail", "Bail créé", "🔑", bool(obj.locataire_id), None, detail, actions)
+        self._etape_signature(etape, obj, bouton)
+        return self._suivi_final(etapes, obj)
+
+    @staticmethod
+    def _etape_signature(etape, obj, bouton):
+        """« Bail signé » : la signature électronique est faite hors de l'appli ; le bouton la note et calcule le premier
+        loyer (au prorata si l'entrée a lieu en cours de mois), créé aussitôt dans Loyers."""
+        from ..views.relocation import texte_premier_loyer
+
+        bail = obj.bail_cree()
+        if bail is None:
+            etape("signe", "Bail signé", "✍️", False, None, "Après la création du bail : signature, puis calcul du premier loyer")
+            return
+        loyers = reverse("admin:patrimoine_echeance_changelist") + f"?bail={bail.pk}&reglement=tous"
+        if bail.signe_le:
+            detail = format_html('{}. <a href="{}">Voir le loyer</a>', texte_premier_loyer(bail.premier_loyer()), loyers)
+            etape("signe", "Bail signé", "✍️", True, bail.signe_le, detail)
+            return
+        champ = format_html('<input type="date" name="date_signature" value="{}" aria-label="Date de signature" '
+                            'style="margin-right:6px">', timezone.localdate().isoformat())
+        etape("signe", "Bail signé", "✍️", False, None,
+              "Signature électronique faite de votre côté : notez-la ici, le premier loyer est calculé aussitôt. "
+              f"{texte_premier_loyer(bail.premier_loyer())}.",
+              [champ, bouton(reverse("bail_signe_candidature", args=[obj.pk]), "Bail signé", True,
+                             "Le bail est bien signé ? Le premier loyer va être créé dans Loyers.")])
+
+    @staticmethod
+    def _suivi_final(etapes, obj):
+        courante = next((e for e in etapes if not e["fait"]), None)
+        for e in etapes:
+            e["etat"] = "faite" if e["fait"] else ("courante" if e is courante else "a-venir")
+            e["avec_heure"] = hasattr(e["quand"], "hour")  # visale_faite_le n'est qu'une date
+            if e["avec_heure"]:
+                e["quand"] = timezone.localtime(e["quand"])
+        return {"etapes": etapes, "faites": sum(e["fait"] for e in etapes), "total": len(etapes), "statut": obj.get_statut_display(),
+                "refusee": obj.statut == Candidature.Statut.REFUSEE}
+
     def response_add(self, request, obj, post_url_continue=None):
         return redirect("admin:patrimoine_candidature_change", obj.pk)
 
@@ -388,22 +534,95 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         return self._retenir(request, recues[0])
 
     def _retenir(self, request, candidature):
-        """1re étape terminée : le candidat est retenu et reçoit le lien de la 2e étape (dossier de bail)."""
+        """1re étape terminée : le candidat est retenu ; le message de confirmation (avec le lien de la 2e étape)
+        s'ouvre pré-rempli pour être relu et modifié avant l'envoi."""
+        candidature.retenir()
+        self.message_user(request, "Candidat retenu, les autres candidatures du logement sont passées en « non retenue ». "
+                                   "Relisez le message de confirmation puis envoyez-le.", messages.SUCCESS)
+        return redirect("admin:patrimoine_candidature_confirmation", candidature.pk)
+
+    def confirmation_vue(self, request, pk):
+        """Message de confirmation au candidat retenu : pré-rempli, modifiable, envoyé depuis l'appli (ou préparé dans
+        la messagerie si les Paramètres › Mails ne sont pas remplis)."""
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import render
+        from django.utils import timezone
+
         from .. import mails
 
-        candidature.retenir()
-        envoye = bool(candidature.email and ParametresMail.objects.filter(pk=1).exists() and mails.envoyer(
-            [candidature.email], mails.objet_invitation(candidature),
-            mails.texte_invitation(candidature, lien := mails.lien_candidature(candidature, request)),
-            html=mails.html_invitation(candidature, lien)))
-        suite = (f"le lien pour compléter son dossier de bail a été envoyé à {candidature.email}." if envoye else
-                 "envoyez-lui le lien de la 2e étape ci-dessous (mail ou copier-coller).")
-        self.message_user(request, f"Candidat retenu, les autres candidatures du logement sont passées en « non retenue » ; {suite}",
-                          messages.SUCCESS if envoye else messages.WARNING)
-        return redirect("admin:patrimoine_candidature_change", candidature.pk)
+        c = get_object_or_404(Candidature.objects.select_related("lot__bien__proprietaire"), pk=pk)
+        if not self.has_change_permission(request, c):
+            raise PermissionDenied
+        if c.statut != Candidature.Statut.RETENUE:
+            messages.warning(request, "Retenez d'abord ce candidat.")
+            return redirect("admin:patrimoine_candidature_change", pk)
+        lien = mails.lien_candidature(c, request)
+        email = request.POST.get("email", c.email).strip()
+        objet = request.POST.get("objet", mails.objet_confirmation(c))
+        texte = request.POST.get("texte", mails.texte_confirmation(c, lien))
+        envoi_possible = ParametresMail.objects.filter(pk=1).exists()
+        if request.method == "POST":
+            if not email:
+                messages.error(request, "Indiquez l'e-mail du candidat.")
+            elif mails.envoyer([email], objet, texte, html=mails.html_texte(texte)):
+                if email != c.email:
+                    c.email = email
+                c.confirmation_envoyee_le = timezone.now()
+                c.save(update_fields=["email", "confirmation_envoyee_le"])
+                messages.success(request, f"Message de confirmation envoyé à {email}.")
+                return redirect("admin:patrimoine_candidature_change", pk)
+            else:
+                messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
+        manque = [n for n, v in [("date de début du bail", c.date_debut_proposee()), ("dépôt de garantie", c.depot_propose())]
+                 if not v]
+        return render(request, "admin/patrimoine/candidature/confirmation.html", {
+            **self.admin_site.each_context(request), "title": "Message de confirmation au candidat retenu", "opts": self.model._meta,
+            "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": envoi_possible, "manque": manque,
+            "avec_garant": c.type_garantie == "garant",
+        })
+
+    def relance_vue(self, request, pk):
+        """Rappel au candidat retenu qui n'a pas complété son dossier de bail : pré-rempli, relu et modifiable avant
+        l'envoi (ou préparé dans la messagerie si les Paramètres › Mails ne sont pas remplis)."""
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import render
+        from django.utils import timezone
+
+        from .. import mails
+
+        c = get_object_or_404(Candidature.objects.select_related("lot__bien__proprietaire"), pk=pk)
+        if not self.has_change_permission(request, c):
+            raise PermissionDenied
+        if c.statut != Candidature.Statut.RETENUE:
+            messages.warning(request, "Retenez d'abord ce candidat.")
+            return redirect("admin:patrimoine_candidature_change", pk)
+        email = request.POST.get("email", c.email).strip()
+        objet = request.POST.get("objet", mails.objet_relance(c))
+        texte = request.POST.get("texte") or mails.texte_relance(c, mails.lien_candidature(c, request))
+        if request.method == "POST":
+            if not email:
+                messages.error(request, "Indiquez l'e-mail du candidat.")
+            elif mails.envoyer([email], objet, texte, html=mails.html_texte(texte)):
+                c.email = email
+                c.relance_le = timezone.now()
+                c.save(update_fields=["email", "relance_le"])
+                messages.success(request, f"Relance envoyée à {email}.")
+                return redirect("admin:patrimoine_candidature_change", pk)
+            else:
+                messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
+        return render(request, "admin/patrimoine/candidature/confirmation.html", {
+            **self.admin_site.each_context(request), "title": "Relance du candidat retenu", "opts": self.model._meta,
+            "c": c, "email": email, "objet": objet, "texte": texte, "envoi_possible": ParametresMail.objects.filter(pk=1).exists(),
+            "fil": "Relance", "bouton_envoi": "Envoyer la relance",
+            "aide": "Rappel pré-rempli : ce qui reste demandé au candidat (état civil, adresse, garant s'il y en a un, assurance, "
+                    "RIB) et le lien de son dossier de bail. Modifiez-le librement avant de l'envoyer.",
+        })
 
     def get_urls(self):
-        return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir")] + super().get_urls()
+        return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir"),
+                path("<int:pk>/relance/", self.admin_site.admin_view(self.relance_vue), name="patrimoine_candidature_relance"),
+                path("<int:pk>/confirmation/", self.admin_site.admin_view(self.confirmation_vue),
+                     name="patrimoine_candidature_confirmation")] + super().get_urls()
 
     def retenir_vue(self, request, pk):
         from django.core.exceptions import PermissionDenied
@@ -421,14 +640,24 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         if obj.statut == Candidature.Statut.RECUE:
             return format_html(
                 '<button type="submit" class="button default" formaction="{}" formnovalidate '
-                'onclick="return confirm(\'Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue » '
-                'et il recevra le lien pour compléter son dossier de bail.\')">Retenir ce candidat</button>'
-                '<p class="help">Passe les autres candidatures du logement en « non retenue » et envoie au candidat le lien de la 2e étape '
-                '(état civil, garants détaillés, assurance, RIB). Le bail se crée ensuite d\'ici.</p>',
+                'onclick="return confirm(\'Retenir ce candidat ? Les autres candidatures du logement passeront en « non retenue ». '
+                'Vous relirez ensuite le message de confirmation avant de l\\\'envoyer.\')">Retenir ce candidat</button>'
+                '<p class="help">Passe les autres candidatures du logement en « non retenue », puis ouvre le message de confirmation '
+                'pré-rempli (date de début, dépôt de garantie, IBAN, assurance, lien de la 2e étape, garant compris), à relire avant '
+                'l\'envoi. Le bail se crée ensuite d\'ici.</p>',
                 reverse("admin:patrimoine_candidature_retenir", args=[obj.pk]))
         if obj.statut != Candidature.Statut.RETENUE:
             return "–"
         bouton = reverse("creer_bail_candidature", args=[obj.pk])
+        lien_conf = reverse("admin:patrimoine_candidature_confirmation", args=[obj.pk])
+        confirmation = format_html(
+            '<p>{} <a class="button" href="{}">{}</a></p>',
+            f"Message de confirmation envoyé le {timezone.localtime(obj.confirmation_envoyee_le):%d/%m/%Y à %H:%M}."
+            if obj.confirmation_envoyee_le else "Message de confirmation pas encore envoyé.",
+            lien_conf, "Revoir le message" if obj.confirmation_envoyee_le else "Préparer le message de confirmation")
+        return format_html("{}{}", confirmation, self._suite_bail(obj, bouton))
+
+    def _suite_bail(self, obj, bouton):
         if obj.locataire_id:
             return format_html(
                 'Locataire créé : <a href="{}">{}</a>. <button type="submit" class="button" formaction="{}" formnovalidate>'

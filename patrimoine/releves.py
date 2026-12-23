@@ -184,6 +184,11 @@ def lire_csv(contenu):
             break
     if entete is None:
         raise ReleveIllisible("Colonnes non reconnues : il faut au moins une date, un libellé et un montant (ou débit et crédit).")
+    # toutes les colonnes de détail (référence ET informations complémentaires, ex. « Vers 18715 00200 08004448282 42 ») :
+    # le numéro du compte de destination sert à reconnaître les virements entre vos comptes
+    noms = [normaliser(c).lower() for c in rangees[entete]]
+    details = [j for j, n in enumerate(noms) if n in COLONNES["detail"] and j not in
+               {v for k, v in colonnes.items() if k != "detail"}]
     releve = Releve("CSV")
     for r in rangees[entete + 1:]:
         val = lambda cle: r[colonnes[cle]] if cle in colonnes and colonnes[cle] < len(r) else ""
@@ -197,7 +202,8 @@ def lire_csv(contenu):
             if debit is None and credit is None:
                 continue
             m = (credit or 0) - abs(debit or 0)
-        releve.lignes.append(Ligne(d, val("libelle").strip() or "Opération", Decimal(m), val("detail").strip()))
+        detail = " ".join(r[j].strip() for j in details if j < len(r) and r[j].strip())
+        releve.lignes.append(Ligne(d, val("libelle").strip() or "Opération", Decimal(m), detail))
     return releve
 
 

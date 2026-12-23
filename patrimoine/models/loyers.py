@@ -28,6 +28,9 @@ def _oublier_paiements(paiement):
             getattr(objet, "_prefetched_objects_cache", {}).pop("paiements", None)
 
 
+MOTIF_NON_RECOUVRABLE = "Non recouvrable"
+
+
 class Echeance(models.Model):
     """Loyer dû pour un mois donné sur un bail (ou somme à part : régularisation annuelle des charges)."""
 
@@ -55,6 +58,11 @@ class Echeance(models.Model):
                                  help_text="Partie du loyer que vous ne demandez plus (geste commercial, impayé abandonné) : "
                                            "elle solde le loyer sans encaissement")
     motif_remise = models.CharField("motif de la remise", max_length=255, blank=True)
+    non_recouvrable_le = models.DateField("déclaré non recouvrable le", null=True, blank=True, editable=False,
+                                          help_text="Loyer que le locataire ne paiera pas (parti sans payer, insolvable) : il "
+                                                    "est annulé, ce n'est plus un impayé ni une recette")
+    montant_non_recouvrable = models.DecimalField("montant non recouvrable (€)", max_digits=10, decimal_places=2, default=0,
+                                                  editable=False)
 
     class Meta:
         verbose_name = "loyer"
@@ -93,6 +101,38 @@ class Echeance(models.Model):
         return "avis-echeance", "Avis d'échéance"
 
     @property
+    def est_non_recouvrable(self):
+        return self.non_recouvrable_le is not None
+
+    def declarer_non_recouvrable(self, motif="", le=None):
+        """Bouton « Non recouvrable » : le reste dû est abandonné (remise « Non recouvrable : motif »), avec la date. Le loyer
+        n'est plus un impayé ; aucune recette n'est créée (les déclarations ne comptent que l'argent reçu) ; ce qui a déjà
+        été payé reste payé. Rien n'est supprimé : on peut revenir en arrière (reprendre_non_recouvrable)."""
+        reste = self.reste_du
+        if reste <= 0 or self.est_non_recouvrable:
+            return False
+        motif = (motif or "").strip()
+        self.remise = (self.remise or 0) + reste
+        self.montant_non_recouvrable = reste
+        self.non_recouvrable_le = le or date.today()
+        self.motif_remise = (f"{MOTIF_NON_RECOUVRABLE} : {motif}" if motif else MOTIF_NON_RECOUVRABLE)[:255]
+        self.save(update_fields=["remise", "montant_non_recouvrable", "non_recouvrable_le", "motif_remise"])
+        self.mettre_a_jour_statut()
+        return True
+
+    def reprendre_non_recouvrable(self):
+        """Annule la déclaration « non recouvrable » (erreur, le locataire finit par payer) : le loyer redevient dû."""
+        if not self.est_non_recouvrable:
+            return False
+        self.remise = max(Decimal(0), (self.remise or 0) - self.montant_non_recouvrable)
+        if self.motif_remise.startswith(MOTIF_NON_RECOUVRABLE):
+            self.motif_remise = ""
+        self.montant_non_recouvrable, self.non_recouvrable_le = 0, None
+        self.save(update_fields=["remise", "montant_non_recouvrable", "non_recouvrable_le", "motif_remise"])
+        self.mettre_a_jour_statut()
+        return True
+
+    @property
     def fin_periode(self):
         return self.periode.replace(day=calendar.monthrange(self.periode.year, self.periode.month)[1])
 
@@ -125,10 +165,9 @@ class Echeance(models.Model):
                 continue
             mois = max(premier, plancher, bail.date_debut.replace(day=1))
             while mois < courant and not (bail.date_fin and mois > bail.date_fin):
-                fin = mois.replace(day=calendar.monthrange(mois.year, mois.month)[1])
                 loyer, charges = bail.montants_du_mois(mois)
                 e, cree = cls.objects.get_or_create(bail=bail, periode=mois, nature=cls.Nature.LOYER, defaults={
-                    "loyer_hc": loyer, "charges": charges, "date_exigibilite": mois.replace(day=min(bail.jour_echeance, fin.day))})
+                    "loyer_hc": loyer, "charges": charges, "date_exigibilite": bail.date_exigibilite_du_mois(mois)})
                 if cree:
                     Versement.imputer_avances(e)
                     crees += 1
@@ -143,7 +182,6 @@ class Echeance(models.Model):
         crees = 0
         baux = Bail.objects.filter(actif=True, date_debut__lte=fin).exclude(date_fin__lt=periode)
         for bail in baux:
-            jour = min(bail.jour_echeance, fin.day)
             loyer, charges = bail.montants_du_mois(periode)
             echeance, cree = cls.objects.get_or_create(
                 bail=bail,
@@ -152,7 +190,7 @@ class Echeance(models.Model):
                 defaults={
                     "loyer_hc": loyer,
                     "charges": charges,
-                    "date_exigibilite": periode.replace(day=jour),
+                    "date_exigibilite": bail.date_exigibilite_du_mois(periode),
                 },
             )
             crees += cree
@@ -193,6 +231,11 @@ class ModePaiement(models.TextChoices):
     ESPECES = "especes", "Espèces"
     CAF = "caf", "CAF / APL"
     AGENCE = "agence", "Encaissé par l'agence"
+    DEPOT = "depot", "Retenue sur le dépôt de garantie"
+
+
+# modes proposés à la saisie d'un paiement : la retenue sur le dépôt se fait depuis « Restituer le dépôt »
+MODES_SAISIE = [c for c in ModePaiement.choices if c[0] != ModePaiement.DEPOT]
 
 
 class Versement(models.Model):
@@ -238,12 +281,13 @@ class Versement(models.Model):
         return self.montant - self.montant_reparti - (self.part_depot or 0) - (self.rembourse or 0)
 
     def annuler(self, motif=""):
-        """Annule le paiement : ses parts sont retirées des loyers (qui redeviennent à payer), sa part de dépôt aussi."""
+        """Annule le paiement : ses parts sont retirées des loyers (qui redeviennent à payer), sa part de dépôt aussi
+        (retenue sur le dépôt : le dépôt redevient détenu)."""
         self.paiements.all().delete()
         getattr(self, "_prefetched_objects_cache", {}).pop("paiements", None)
-        self.mouvements_depot.all().delete()
         self.annule, self.motif_annulation = True, motif or self.motif_annulation
         self.save(update_fields=["annule", "motif_annulation"])
+        self.mouvements_depot.all().delete()
 
     def enregistrer_depot(self):
         """Crée le mouvement « encaissement » du dépôt de garantie pour la part de dépôt de ce paiement."""
@@ -253,13 +297,18 @@ class Versement(models.Model):
                                           justification=f"Part du paiement du {self.date:%d/%m/%Y}")
 
     @staticmethod
-    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None):
+    def repartition_proposee(bail, montant, exclure_versement=None, priorite=None, jusqu_au=None, mois_max=2):
         """[(loyer, part)] : le montant couvre d'abord le loyer choisi (bouton « Encaisser » d'une ligne), puis le loyer
-        non soldé le plus ancien, puis le suivant…"""
+        non soldé le plus ancien, puis le suivant… jusqu_au : date du virement (relevé), pas de loyer plus de 2 mois après."""
         from decimal import Decimal
         reste = Decimal(montant)
         parts = []
         echeances = list(bail.echeances.exclude(statut=Echeance.Statut.PAYE).order_by("periode", "nature"))
+        if jusqu_au is not None:
+            limite = jusqu_au.replace(day=1)
+            for _ in range(mois_max):
+                limite = (limite.replace(day=28) + timedelta(days=4)).replace(day=1)
+            echeances = [e for e in echeances if e.periode <= limite]
         if priorite is not None:
             echeances.sort(key=lambda e: e.pk != priorite.pk)
         for e in echeances:
@@ -280,8 +329,10 @@ class Versement(models.Model):
 
     @classmethod
     def imputer_avances(cls, echeance):
-        """Nouveau loyer : utilise les avances (trop-perçus) du bail, de la plus ancienne à la plus récente."""
-        for v in cls.objects.filter(bail=echeance.bail, annule=False).order_by("date", "pk"):
+        """Nouveau loyer : utilise les avances (trop-perçus) du bail, de la plus ancienne à la plus récente. Jamais une avance
+        reçue plus d'un an avant le loyer : c'est une erreur à regarder (Contrôles › avances non utilisées), pas un loyer payé."""
+        plancher = echeance.periode.replace(year=echeance.periode.year - 1)
+        for v in cls.objects.filter(bail=echeance.bail, annule=False, date__gte=plancher).order_by("date", "pk"):
             du = echeance.reste_du
             if du <= 0:
                 break
@@ -350,6 +401,15 @@ class MouvementDepot(models.Model):
     montant = models.DecimalField("montant (€)", max_digits=10, decimal_places=2, help_text="Toujours positif")
     mode = models.CharField(max_length=20, choices=Paiement.Mode.choices, default=Paiement.Mode.VIREMENT)
     justification = models.CharField("motif", max_length=255, blank=True, help_text="Motif de la retenue (ex. casse d'une lampe) et justificatif : devis ou facture")
+    motif_retenue = models.CharField("retenue pour", max_length=12, blank=True, choices=[
+        ("impayes", "Loyers ou charges impayés"), ("degradations", "Dégradations, remise en état")],
+        help_text="Impayés : la retenue paie les loyers dus (recette loyer) ; dégradations : produit (compte 758) en LMNP "
+                  "ou société, recette ligne 3 de la 2072 / 213 de la 2044 en location nue")
+    restitution = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="retenues",
+                                    editable=False, help_text="Restitution saisie en même temps que cette retenue")
+    piece = models.ForeignKey("PieceComptable", on_delete=models.SET_NULL, null=True, blank=True, related_name="retenues_depot",
+                              editable=False, verbose_name="produit en compta",
+                              help_text="Retenue pour dégradations : produit ou recette créé dans la compta du bien")
 
     class Meta:
         verbose_name = "mouvement de dépôt de garantie"
@@ -362,6 +422,28 @@ class MouvementDepot(models.Model):
     @property
     def montant_signe(self):
         return self.montant if self.type == self.Type.ENCAISSEMENT else -self.montant
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if self.type == self.Type.ENCAISSEMENT and self.bail_id and self.date:
+            hors_bail = self.bail.erreur_paiement_hors_bail(self.date)
+            if hors_bail:
+                raise ValidationError({"bail": hors_bail})
+
+
+@receiver(post_delete, sender=MouvementDepot)
+def _retenue_supprimee(sender, instance, **kwargs):
+    """Retenue supprimée (ou sa restitution, ou la ligne du relevé) : le paiement des loyers qu'elle faisait et le produit
+    créé en compta disparaissent avec elle."""
+    if instance.type != MouvementDepot.Type.RETENUE:
+        return
+    if instance.versement_id:
+        Versement.objects.filter(pk=instance.versement_id, mode=ModePaiement.DEPOT, annule=False).delete()
+    if instance.piece_id:
+        from .finances import PieceComptable
+        piece = PieceComptable.objects.filter(pk=instance.piece_id).first()
+        if piece and not piece.est_verrouillee():
+            piece.delete()
 
 
 class EncaissementHistorique(models.Model):

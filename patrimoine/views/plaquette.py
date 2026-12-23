@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from .. import dossiers, plaquette as pq, plaquette_pdf
+from .. import dossiers, immos_en_cours, plaquette as pq, plaquette_pdf
 from ..declarations import annee_fiscale
 from ..models import ClotureExercice, EditionPlaquette
 
@@ -56,9 +56,17 @@ def plaquette(request, code):
     if request.method == "POST":
         action = request.POST.get("action")
         calc = pq.calculer(dossier, annee)
+        if action == "editer" and not calc["incomplet"]["vide"] and not request.POST.get("quand_meme"):
+            m = calc["incomplet"]
+            reste = [f"{m['nb_lignes']} ligne{'s' if m['nb_lignes'] > 1 else ''} du relevé de banque"] if m["nb_lignes"] else []
+            reste += [f"{m['nb_factures']} facture{'s' if m['nb_factures'] > 1 else ''}"] if m["nb_factures"] else []
+            messages.error(request, f"Plaquette {annee} non éditée : {' et '.join(reste)} encore à saisir. Saisissez-les d'abord, "
+                                    "ou cochez « Éditer quand même un projet » (le PDF sera marqué « Provisoire »).")
+            return redirect(ici)
         if action == "editer":
             parties = [p for p, _ in plaquette_pdf.PARTIES if request.POST.get("partie_" + p)]
             ctx = plaquette_pdf.contexte(calc, parties, request.POST.get("commentaire"))
+            ctx["provisoire"] = not calc["incomplet"]["vide"]
             from weasyprint import HTML
 
             pdf = HTML(string=render_to_string("patrimoine/plaquette_pdf.html", ctx)).write_pdf()
@@ -66,6 +74,18 @@ def plaquette(request, code):
             ed = EditionPlaquette(dossier=code, annee=annee, parties=",".join(parties))
             ed.fichier.save(nom, ContentFile(pdf), save=True)
             return FileResponse(ed.fichier.open("rb"), content_type="application/pdf", filename=nom)
+        if action == "garder_en_cours":
+            reste = immos_en_cours.a_decider(dossier, annee)
+            ids = {x for v in request.POST.getlist("acomptes") for x in v.split(",")}  # un chantier coché : tous ses acomptes
+            choisis = [a for a in reste if str(a.pk) in ids]
+            immos_en_cours.garder_en_cours(choisis, annee)
+            messages.success(request, f"{len(choisis)} acompte(s) gardé(s) en immobilisations en cours au 31/12/{annee}.")
+            return redirect(ici + "#immos-en-cours")
+        if action == "affectation" and immos_en_cours.a_decider(dossier, annee):
+            n = len(immos_en_cours.a_decider(dossier, annee))
+            messages.error(request, f"Affectation non validée : {n} acompte{'s' if n > 1 else ''} sur immobilisation encore en cours au "
+                                    f"31/12/{annee}. Pour chacun, créez l'immo (bien en service) ou gardez-le en cours, puis validez.")
+            return redirect(ici + "#immos-en-cours")
         if action == "affectation":
             try:
                 valider_affectation(dossier, annee, request.POST, calc["resultat_affecte"])
@@ -88,7 +108,7 @@ def plaquette(request, code):
          "onglets": dossiers.onglets(dossier, "plaquette", annee), "libelle_regime": dossier["titre"],
          "calc": calc, "parties": plaquette_pdf.PARTIES, "par_defaut": plaquette_pdf.PAR_DEFAUT,
          "commentaire": plaquette_pdf.commentaire_propose(calc), "aff": aff, "lmnp": pq.est_lmnp(dossier),
-         "cloture": aff["cloture"], "editions": EditionPlaquette.objects.filter(dossier=code)[:10],
+         "cloture": aff["cloture"], "en_cours_a_decider": immos_en_cours.chantiers(immos_en_cours.a_decider(dossier, annee)), "editions": EditionPlaquette.objects.filter(dossier=code)[:10],
          "annees": list(range(timezone.localdate().year, timezone.localdate().year - 6, -1))}
     from .compta import _annees
 

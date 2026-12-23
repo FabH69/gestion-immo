@@ -95,6 +95,9 @@ def _trimestre_texte(bail):
     if not numero:
         m = re.search(r"T([1-4])", bail.indice_reference or "")
         numero = m.group(1) if m else ""
+    if not annee and numero and bail.irl_date_parution:
+        # l'IRL du trimestre paraît le mois qui suit ; celui du 4e trimestre paraît en janvier de l'année suivante
+        annee = str(bail.irl_date_parution.year - (1 if numero == "4" and bail.irl_date_parution.month <= 3 else 0))
     if not numero:
         return ""
     return f"{numero}{'er' if numero == '1' else 'e'} trimestre {annee}".strip()
@@ -148,7 +151,7 @@ CHAMPS = [
     ]),
     ("Paragraphes conditionnels", [
         ("SI Zone_tendue", "Écrire {SI Zone_tendue} seul sur une ligne, le paragraphe, puis {FIN SI} : gardé seulement si le bien est en zone tendue ou encadré"),
-        ("SI Complément_loyer", "Idem, gardé seulement s'il y a un complément de loyer ; aussi {SI Loyer_précédent}, {SI Garants}, {SI Clause_particulière}, {SI Meublé}, {SI Colocation}"),
+        ("SI Complément_loyer", "Idem, gardé seulement s'il y a un complément de loyer ; aussi {SI Loyer_précédent}, {SI Garants}, {SI Clause_particulière}, {SI Meublé}, {SI Colocation}, {SI Révision} (révision annuelle prévue), {SI Dépôt} (dépôt de garantie demandé), {SI Avec_charges} (charges mensuelles)"),
     ]),
     ("Bail", [
         ("Type_Bail", "Location nue, meublée…"), ("Date_début_Bail", "Date de prise d'effet"), ("Date_fin_Bail", "Date de fin (si connue)"),
@@ -159,7 +162,12 @@ CHAMPS = [
         ("Mode_charges", "Provisions, forfait…"), ("Dépôt_Gar", "Dépôt de garantie"), ("Dépôt_Gar_lettres", "Dépôt de garantie en lettres"),
         ("Jour_paiement", "Jour d'échéance du loyer"), ("IRL_Ref", "Valeur de l'IRL de référence (ex. 145,77)"),
         ("IRL_Ref_Période", "Trimestre de l'IRL de référence (ex. 3e trimestre 2025)"), ("IRL_Trimestre", "Trimestre seul (ex. 3e trimestre)"),
-        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux"),
+        ("IRL_Date_parution", "Date de parution de l'IRL de référence (ex. 15/10/2025)"),
+        ("IRL_Publication", "« , publié le 15/10/2025 » à coller après l'indice ; vide si la date de parution n'est pas saisie"),
+        ("Date_revision", "Date anniversaire de révision (ex. 25 février)"),
+        ("Dépôt_mois", "Dépôt de garantie en mois de loyer, en lettres (ex. deux mois)"),
+        ("Dépôt_mois_texte", "« , soit deux mois de loyer hors charges » à coller après le montant du dépôt ; vide si ce n'est pas un nombre entier de mois"),
+        ("Préavis_bailleur", "Bail de garage : préavis du bailleur (ex. un mois)"), ("Préavis_locataire", "Bail de garage : préavis du locataire (ex. deux mois)"), ("Nb_exemplaire_bail", "Nombre d'exemplaires originaux : bailleur + locataires + garants"),
     ]),
     ("Locataires", [
         ("Locataires", "Tous les locataires : « Monsieur Paul DURAND et Madame Léa MARTIN »"),
@@ -167,15 +175,28 @@ CHAMPS = [
         ("Civilité_Loc", "Monsieur / Madame (1er locataire)"), ("Nom_Loc", "Nom du 1er locataire"), ("Prénom_Loc", "Prénom"),
         ("Date_naissance_loc", "Date de naissance"), ("lieu_naissance_loc", "Lieu de naissance"), ("Nationalité_Loc", "Nationalité"),
         ("Email_Loc", "E-mail"), ("Tel_Loc", "Téléphone"), ("Adresse_actuelle_Loc", "Adresse avant l'entrée ou après le départ"),
-        ("Nom_Loc2", "Nom du 2e locataire (colocation) ; idem Prénom_Loc2, Civilité_Loc2, Date_naissance_loc2…"),
+        ("Nom_Loc2", "Nom du 2e locataire (colocation) ; idem Prénom_Loc2, Civilité_Loc2, Date_naissance_loc2… et Nom_Loc3, Nom_Loc4, Nom_Loc5 jusqu'à 5 colocataires"),
+        ("Nb_colocataires", "Colocation : nombre de colocataires du bail (vide s'il n'y a qu'un locataire)"),
+        ("Part_loyer_coloc", "Colocation : part indicative de chacun, loyer charges comprises ÷ nombre de colocataires"),
+        ("SI Colocation3", "Paragraphe gardé s'il y a au moins 3 colocataires ; idem {SI Colocation4}, {SI Colocation5}"),
+        ("SI Locataire_société", "Paragraphe gardé seulement si le locataire est une société ; {SI Locataire_particulier} pour l'inverse"),
+        ("Dénomination_Loc", "Locataire société : dénomination (vide pour un particulier)"),
+        ("Forme_juridique_Loc", "Société : forme juridique (SARL, SAS…)"), ("SIREN_Loc", "Société : SIREN (123 456 789)"),
+        ("RCS_Loc", "Société : n° RCS (ex. RCS Lyon 123 456 789)"), ("Siège_Loc", "Société : adresse du siège social"),
+        ("Représentant_Loc", "Société : représentant légal avec sa qualité (Monsieur Jean DUPONT, gérant)"),
+        ("Qualité_représentant_Loc", "Société : qualité du représentant (gérant, président…)"),
+        ("Occupant", "Société : personne logée (salarié, dirigeant), saisie sur le bail ; {SI Occupant} pour la clause"),
     ]),
     ("Garants", [
         ("Garants", "Tous les garants : « Monsieur Paul DURAND et Madame Marie DURAND »"),
         ("Garants_identite", "Identité complète de chaque garant (né le… à…, demeurant…)"),
         ("Garants_signatures", "Noms des garants pour les signatures"),
         ("Civilité_Garant", "Monsieur / Madame (1er garant)"), ("Nom_Garant", "Nom du 1er garant"), ("Prénom_Garant", "Prénom"),
-        ("Date_naissance_Garant", "Date de naissance"), ("Lieu_naissance_Garant", "Lieu de naissance"), ("Adresse_Garant", "Adresse"),
-        ("Lien_Garant", "Lien avec le locataire"), ("Nom_Garant2", "Nom du 2e garant ; idem Prénom_Garant2, Adresse_Garant2…"),
+        ("Date_naissance_Garant", "Date de naissance"), ("Lieu_naissance_Garant", "Lieu de naissance"), ("Adresse_Garant", "Adresse complète"),
+        ("Rue_Garant", "N° et rue"), ("CP_Garant", "Code postal"), ("Ville_Garant", "Ville"),
+        ("Montant_engagement", "Montant maximum de l'engagement de la caution (saisi sur le garant, sinon loyer CC × durée)"),
+        ("Montant_engagement_lettres", "Le même montant en lettres"), ("Durée_engagement", "« indéterminée » ou « de 36 mois »"),
+        ("Lien_Garant", "Lien avec le locataire"), ("Nom_Garant2", "Nom du 2e garant ; idem Prénom_Garant2, Adresse_Garant2, Rue_Garant2, CP_Garant2, Ville_Garant2…"),
     ]),
     ("État des lieux et compteurs", [
         ("Type_EDL", "Entrée ou Sortie"), ("Case_Entrée", "☒ si état des lieux d'entrée, ☐ sinon"), ("Case_Sortie", "☒ si sortie, ☐ sinon"),
@@ -191,22 +212,43 @@ CHAMPS = [
 ]
 
 
+def mois_en_lettres(n):
+    """2 → « deux mois » ; 0 ou vide → «  »."""
+    return f"{nombre_en_lettres(n)} mois" if n else ""
+
+
+def depot_en_mois(bail):
+    """Nombre de mois du dépôt : celui saisi sur le bail, sinon déduit du montant s'il fait un nombre entier de mois de loyer."""
+    if bail.depot_mois:
+        return bail.depot_mois
+    loyer = bail.loyer_initial or bail.loyer_hc
+    if loyer and bail.depot_garantie and (bail.depot_garantie / loyer) == int(bail.depot_garantie / loyer):
+        return int(bail.depot_garantie / loyer)
+    return None
+
+
+def nombre_exemplaires(locataires, garants):
+    """Un original par partie qui signe : le bailleur, chaque locataire et chaque garant (caution)."""
+    return 1 + max(len(locataires), 1) + len(garants)
+
+
 def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     """Toutes les valeurs des champs pour ce bail (garants : liste à utiliser, sinon ceux du bail)."""
     aujourdhui = aujourdhui or date.today()
     lot, bien = bail.lot, bail.lot.bien
     proprio = bien.proprietaire
     locataires = list(bail.locataires.all())
+    garants_du_bail = list(bail.garants.all()) or [g for l in locataires for g in l.garants.filter(bail__isnull=True)]
     if garants is None:
-        garants = list(bail.garants.all()) or [g for l in locataires for g in l.garants.filter(bail__isnull=True)]
+        garants = garants_du_bail
     v = {
-        "Propriétaire": proprio.nom, "Représentant": proprio.representant, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
+        "Propriétaire": proprio.nom_bailleur, "Représentant": proprio.representant_bailleur, "Adresse_Propr": proprio.adresse.replace("\n", ", "),
         "Adresse_Prop": proprio.adresse.replace("\n", ", "), "CP_Prop": proprio.code_postal, "Ville_Prop": proprio.ville,
         "Ville_Propr": proprio.ville, "SIRET": proprio.siret, "Email_Prop": proprio.email, "Tel_Prop": proprio.telephone,
         "IBAN": proprio.iban,
         "Adresse": bien.adresse, "Adresse_Appart": bien.adresse, "CP": bien.code_postal, "CP_Appart": bien.code_postal,
         "Ville": bien.ville, "Ville_Appart": bien.ville, "Désignation": lot.designation, "Type_Logement": lot.get_type_display(),
-        "Étage": lot.etage, "Superficie": montant(lot.surface) if lot.surface else "", "Nb_Pièce": lot.nb_pieces or "",
+        "Étage": lot.etage, "Superficie": montant(lot.surface_affichee) if lot.surface_affichee else "", "Nb_Pièce": lot.nb_pieces or "",
         "Type_Chauffage": lot.chauffage, "Type_eau": lot.eau_chaude, "Année_construction": lot.annee_construction,
         "Équipements": lot.equipements.replace("\n", ", "), "Annexes": lot.annexes.replace("\n", ", "), "DPE": lot.classe_dpe,
         "Type_Bail": bail.get_type_display(), "Date_début_Bail": date_fr(bail.date_debut), "Date_fin_Bail": date_fr(bail.date_fin),
@@ -215,7 +257,9 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "Dépôt_Gar": montant(bail.depot_garantie), "Dépôt_Gar_lettres": euros_en_lettres(bail.depot_garantie),
         "Jour_paiement": "1er" if bail.jour_echeance == 1 else bail.jour_echeance, "IRL_Ref": str(bail.irl_valeur or "").replace(".", ","),
         "IRL_Ref_Période": _trimestre_texte(bail), "IRL_Trimestre": re.sub(r"\s*\d{4}$", "", _trimestre_texte(bail)),
-        "Date_revision": f"{bail.date_debut.day} {MOIS[bail.date_debut.month - 1]}", "Nb_exemplaire_bail": 2,
+        "IRL_Date_parution": date_fr(bail.irl_date_parution) if bail.irl_date_parution else "",
+        "IRL_Publication": f", publié le {date_fr(bail.irl_date_parution)}" if bail.irl_date_parution else "",
+        "Date_revision": f"{bail.date_debut.day} {MOIS[bail.date_debut.month - 1]}", "Nb_exemplaire_bail": nombre_exemplaires(locataires, garants_du_bail),
         "Date_jour": date_longue(aujourdhui), "Date_jour_courte": date_fr(aujourdhui),
     }
     v["IRL de référence"], v["IRL référence Période"] = v["IRL_Ref"], v["IRL_Ref_Période"]
@@ -263,6 +307,14 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
         "Zone_tendue": "Oui" if bien.zone_tendue or bien.encadrement_loyers else "",
         "Meublé": "Oui" if bail.type in ("meuble", "etudiant", "mobilite") else "",
         "Colocation": "Oui" if len(locataires) > 1 else "",
+        **{f"Colocation{n}": "Oui" if len(locataires) >= n else "" for n in (3, 4, 5)},
+        "Nb_colocataires": len(locataires) if len(locataires) > 1 else "",
+        "Part_loyer_coloc": montant(bail.loyer_cc / len(locataires)) if len(locataires) > 1 and bail.loyer_cc else "",
+        "Révision": "Oui" if bail.revision_annuelle else "",
+        "Dépôt": "Oui" if bail.depot_garantie else "", "Avec_charges": "Oui" if bail.charges else "",
+        "Dépôt_mois": mois_en_lettres(depot_en_mois(bail)),
+        "Dépôt_mois_texte": f", soit {mois_en_lettres(depot_en_mois(bail))} de loyer hors charges" if depot_en_mois(bail) else "",
+        "Préavis_bailleur": mois_en_lettres(bail.preavis_bailleur_mois or 1), "Préavis_locataire": mois_en_lettres(bail.preavis_locataire_mois or 2),
     })
     try:
         from .documents import duree_texte
@@ -278,24 +330,45 @@ def valeurs(bail, garants=None, type_edl=None, aujourdhui=None):
     except Exception:
         v["Durée_bail"] = ""
 
-    v["Locataires"] = " et ".join(" ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
-    v["Locataires_identite"] = " et ".join(_personne(l) for l in locataires)
-    for i, l in enumerate(locataires[:4], start=1):
+    v["Locataires"] = " et ".join(f"la société {l.nom_societe}" if l.est_societe else
+                                  " ".join(x for x in (CIVILITES.get(l.civilite, ""), l.prenom, l.nom.upper()) if x) for l in locataires)
+    v["Locataires_identite"] = " et ".join(l.identite_societe if l.est_societe else _personne(l) for l in locataires)
+    societe = next((l for l in locataires if l.est_societe), None)
+    v.update({"Locataire_société": "Oui" if societe else "", "Locataire_particulier": "" if societe else "Oui", "Dénomination_Loc": societe.nom_societe if societe else "",
+              "Forme_juridique_Loc": societe.forme_juridique if societe else "", "SIREN_Loc": societe.siren_formate if societe else "",
+              "RCS_Loc": societe.rcs_texte if societe else "", "Siège_Loc": societe.siege_complet if societe else "",
+              "Représentant_Loc": societe.representant if societe else "",
+              "Qualité_représentant_Loc": societe.representant_qualite if societe else "",
+              "Occupant": bail.occupant if societe else ""})
+    from .models import Locataire
+
+    for i in range(1, 6):  # jusqu'à 5 colocataires dans le bail ; champs vides au-delà du nombre de locataires
         s = "" if i == 1 else str(i)
+        l = locataires[i - 1] if len(locataires) >= i else Locataire()
         v.update({f"Civilité_Loc{s}": CIVILITES.get(l.civilite, ""), f"Nom_Loc{s}": l.nom, f"Prénom_Loc{s}": l.prenom,
                   f"Date_naissance_loc{s}": date_fr(l.date_naissance), f"lieu_naissance_loc{s}": l.lieu_naissance,
                   f"Nationalité_Loc{s}": l.nationalite, f"Email_Loc{s}": l.email, f"Tel_Loc{s}": l.telephone,
                   f"Adresse_actuelle_Loc{s}": l.adresse_actuelle.replace("\n", " ")})
 
+    g1 = garants[0] if garants else None
+    engagement = g1.montant_garanti() if g1 and g1.bail_id else None
+    if g1 and not engagement and bail.loyer_cc:
+        engagement = bail.loyer_cc * (g1.duree_mois or bail.duree_mois)
+    v["Montant_engagement"] = montant(engagement) if engagement else ""
+    v["Montant_engagement_lettres"] = euros_en_lettres(engagement) if engagement else ""
+    v["Durée_engagement"] = (f"de {g1.duree_mois} mois" if g1.duree_mois else "indéterminée") if g1 else ""
+    v["Nb_garants"] = len(garants)
     v["Garants"] = " et ".join(" ".join(x for x in (CIVILITES.get(g.civilite, ""), g.prenom, g.nom.upper()) if x) for g in garants)
-    v["Garants_identite"] = " ET ".join(_personne(g, g.adresse) for g in garants)
+    v["Garants_identite"] = " ET ".join(_personne(g, g.adresse_complete) for g in garants)
     v["Garants_signatures"] = "          ".join(f"{g.prenom} {g.nom.upper()}".strip() for g in garants)
     for i in (1, 2):
         s = "" if i == 1 else "2"
         g = garants[i - 1] if len(garants) >= i else None
         v.update({f"Civilité_Garant{s}": CIVILITES.get(g.civilite, "") if g else "", f"Nom_Garant{s}": g.nom if g else "",
                   f"Prénom_Garant{s}": g.prenom if g else "", f"Date_naissance_Garant{s}": date_fr(g.date_naissance) if g else "",
-                  f"Lieu_naissance_Garant{s}": g.lieu_naissance if g else "", f"Adresse_Garant{s}": g.adresse.replace("\n", " ") if g else "",
+                  f"Lieu_naissance_Garant{s}": g.lieu_naissance if g else "", f"Adresse_Garant{s}": g.adresse_complete.replace("\n", " ") if g else "",
+                  f"Rue_Garant{s}": g.adresse_rue if g else "", f"CP_Garant{s}": g.code_postal if g else "",
+                  f"Ville_Garant{s}": g.ville if g else "",
                   f"Lien_Garant{s}": g.lien if g else ""})
 
     # état des lieux et compteurs

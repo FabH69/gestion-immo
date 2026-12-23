@@ -3,7 +3,9 @@
 {% block content %}
 <form method="post" class="module fiche-compacte contacter" style="max-width:760px;padding:18px 20px">{% csrf_token %}
   <input type="hidden" name="retour" value="{{ retour }}">
-  <p><b>À :</b> {{ locataire }} &lt;{{ locataire.email }}&gt;</p>
+  {% if bail %}<input type="hidden" name="bail" value="{{ bail.pk }}">{% endif %}
+  {% if locataire.email %}<p><b>À :</b> {{ locataire }} &lt;{{ locataire.email }}&gt;{% if bail %} <span class="petit-d">· {{ bail.lot }}</span>{% endif %}</p>
+  {% else %}<p class="errornote">{{ locataire }} n'a pas d'adresse mail enregistrée : <a href="{{ url_fiche }}">ajoutez-la sur sa fiche</a>, vous reviendrez ici ensuite. Vous pouvez aussi copier le message ci-dessous pour l'envoyer autrement (SMS, courrier).</p>{% endif %}
   <p><label for="motif"><b>Motif</b></label><br>
     <select id="motif" name="motif">
       <option value="">— choisir un motif —</option>
@@ -12,7 +14,7 @@
   <p><label for="sujet"><b>Sujet</b></label><br><input type="text" id="sujet" name="sujet" value="{{ sujet }}" style="width:100%" required></p>
   <p><label for="message"><b>Message</b></label><br><textarea id="message" name="message" rows="14" style="width:100%" required>{{ message }}</textarea></p>
   <div class="submit-row" style="justify-content:flex-start">
-    <input type="submit" class="default" value="Envoyer le mail">
+    <input type="submit" class="default" value="Envoyer le mail"{% if not locataire.email %} disabled{% endif %}>
     <a class="button annuler" href="{{ retour }}">Annuler</a>
   </div>
   {{ motifs|json_script:"motifs-contact" }}
@@ -26,7 +28,7 @@
     if (!m) return;
     sujet.value = m.sujet; message.value = m.message;
   });
-  // motif choisi par le lien (ex. « Demander » l'attestation d'assurance depuis la fiche du bail)
+  // motif choisi par le lien (ex. « Demander » l'attestation d'assurance depuis l'accueil ou la fiche du bail)
   if (choix.value && !sujet.value && !message.value) choix.dispatchEvent(new Event('change'));
 })();
 </script>

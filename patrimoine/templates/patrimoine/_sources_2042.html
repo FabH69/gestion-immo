@@ -1,0 +1,1 @@
+{% if liste %}<p class="petit-d sources-2042">Vient de : {% for x in liste %}<a href="{{ x.url }}">{{ x.titre }} ({{ x.cerfa }})</a> <span class="pill-d {{ x.etat }}">{{ x.libelle }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}

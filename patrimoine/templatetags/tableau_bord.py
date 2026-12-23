@@ -10,14 +10,87 @@ register = template.Library()
 def bloc_a_faire(context):
     """Accueil : le résumé de la page À faire, une ligne par type (le détail est sur la page À faire)."""
     aujourdhui = timezone.localdate()
-    relocation = bool((context.get("droits") or {}).get("relocation"))
-    items = a_faire(aujourdhui, avec_taches=relocation)
-    genres = (context.get("choix_accueil") or {}).get("a_faire")
-    if genres is not None:  # types choisis dans « Personnaliser l'accueil » ; un rappel important reste toujours affiché
-        items = [i for i in items if i.get("genre", "rappels") in genres or i.get("important")]
+    items = _items_a_faire(context, aujourdhui)
     return {"nb_a_faire": len(items), "nb_retard": sum(i["en_retard"] for i in items), "csrf_token": context.get("csrf_token"),
             "groupes": a_faire_groupes(items, aujourdhui), "modifiable": (context.get("droits") or {}).get("outils") == "modification",
             "request": context.get("request")}
+
+
+def _items_a_faire(context, aujourdhui):
+    """Lignes « À faire » de l'utilisateur, avec les types choisis dans « Personnaliser l'accueil »."""
+    relocation = bool((context.get("droits") or {}).get("relocation"))
+    items = a_faire(aujourdhui, avec_taches=relocation)
+    genres = (context.get("choix_accueil") or {}).get("a_faire")
+    if genres is not None:  # un rappel important reste toujours affiché
+        items = [i for i in items if i.get("genre", "rappels") in genres or i.get("important")]
+    return items
+
+
+@register.inclusion_tag("admin/_bandeau_accueil.html", takes_context=True)
+def bandeau_accueil(context, tb, bandeau):
+    """Haut de l'accueil, façon « le point du mois » : anneau des loyers reçus, phrase « N choses demandent votre attention »,
+    chiffres clés choisis et boutons des actions rapides."""
+    droits = context.get("droits") or {}
+    attention = None
+    if droits.get("outils") or droits.get("relocation"):
+        aujourdhui = timezone.localdate()
+        attention = sum(1 for g in a_faire_groupes(_items_a_faire(context, aujourdhui), aujourdhui) if g["retard"])
+    user = context.get("user")
+    choix = (context.get("choix_accueil") or {}).get("chiffres") or []
+    return {"tb": tb, "droits": droits, "user": user, "attention": attention, "choix": choix,
+            "chiffres": "chiffres" in bandeau, "actions": "actions" in bandeau,
+            "anneau": "chiffres" in bandeau and droits.get("loyers") and tb["nb_echeances"],
+            "angle": int(tb["nb_payes"] * 360 / tb["nb_echeances"]) if tb["nb_echeances"] else 0,
+            "choix_accueil": context.get("choix_accueil"), "libelles_accueil": context.get("libelles_accueil")}
+
+
+@register.inclusion_tag("patrimoine/_bloc_semaine.html", takes_context=True)
+def bloc_semaine(context, nombre=6):
+    """Accueil, bloc « Cette semaine » : ce qui tombe dans les 7 prochains jours (rappels, visites, tâches d'entrée et de sortie,
+    révisions…), jour par jour, sans les retards (ils sont dans « À faire »)."""
+    from datetime import time, timedelta
+
+    aujourdhui = timezone.localdate()
+    fin = aujourdhui + timedelta(days=6)
+    items = sorted((i for i in _items_a_faire(context, aujourdhui) if aujourdhui <= i["date"] <= fin),
+                   key=lambda i: (i["date"], i.get("heure") is None, i.get("heure") or time.min))
+    jours = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+    lignes = [{"jour": "Aujourd'hui" if i["date"] == aujourdhui else f"{jours[i['date'].weekday()]} {i['date'].day}",
+               "titre": i["titre"], "categorie": i["categorie"], "detail": i.get("detail") or "", "url": i["url"],
+               "heure": i.get("heure_texte") if i.get("heure") else ""} for i in items]
+    return {"lignes": lignes[:nombre], "autres": max(0, len(lignes) - nombre)}
+
+
+@register.inclusion_tag("patrimoine/_alerte_visale.html", takes_context=True)
+def alerte_visale(context):
+    """Accueil, tout en haut et en rouge : contrat Visale à compléter sur visale.fr avant la signature du bail.
+    Toujours affiché (non masquable) tant que « C'est fait » n'est pas cliqué ; il faut le droit Location."""
+    from patrimoine.models import Candidature
+
+    droit = (context.get("droits") or {}).get("relocation")
+    request = context.get("request")
+    return {"candidatures": list(Candidature.visale_a_completer()) if droit else [], "csrf_token": context.get("csrf_token"),
+            "modifiable": droit == "modification", "ici": request.get_full_path() if request else ""}
+
+
+@register.inclusion_tag("patrimoine/_premiers_pas.html", takes_context=True)
+def premiers_pas(context):
+    """Accueil : guide de première connexion (fenêtre de bienvenue, carte « Vos premiers pas », visite en bulles)."""
+    from patrimoine import premiers_pas as guide
+
+    request, user = context.get("request"), context.get("user")
+    droits = context.get("droits") or {}
+    params = request.GET if request else {}
+    etat = guide.etat(user)
+    return {
+        "bienvenue": params.get("bienvenue") == "1" or guide.ouvrir_bienvenue(user),
+        "visite": params.get("visite") == "1", "etapes_visite": guide.visite(droits),
+        "carte": guide.carte(user, droits), "plan": guide.etapes(user, droits),
+        "profils": guide.PROFILS, "logements": guide.LOGEMENTS,
+        "profil": etat.get("profil") or "direct", "nb_logements": etat.get("logements") or "1",
+        "prenom": (user.first_name if user is not None else "") or "", "csrf_token": context.get("csrf_token"),
+        "droits": droits,
+    }
 
 
 @register.inclusion_tag("patrimoine/_taches_changement.html", takes_context=True)
@@ -46,7 +119,7 @@ def bloc_taches_changement(context, par_changement=6):
 
 @register.inclusion_tag("patrimoine/_compta_a_faire.html", takes_context=True)
 def bloc_compta(context):
-    """Accueil : ce qui reste à faire en comptabilité (factures à saisir par dossier…), avec un lien vers le dossier.
+    """Accueil : ce qui reste à faire en comptabilité, une ligne par dossier avec une pastille par sujet.
     Sans le droit Comptabilité, rien n'est affiché ; quand tout est à jour, le bloc le dit en une ligne."""
     from patrimoine import dossiers
     from patrimoine.declarations import annee_fiscale
@@ -55,11 +128,21 @@ def bloc_compta(context):
     if not (context.get("droits") or {}).get("compta") or request is None:
         return {"visible": False}
     annee = annee_fiscale(request)
-    lignes = dossiers.a_faire(annee)
-    genres = (context.get("choix_accueil") or {}).get("compta")
-    if genres is not None:  # lignes choisies dans « Personnaliser l'accueil »
-        lignes = [l for l in lignes if l.get("genre") in genres]
-    return {"visible": True, "lignes": lignes, "annee": annee, "request": request}
+    genres = (context.get("choix_accueil") or {}).get("compta")  # pastilles choisies dans « Personnaliser l'accueil »
+    lignes = dossiers.a_faire(annee, genres)
+    return {"visible": True, "lignes": lignes, "annee": annee, "request": request, "total": sum(l["total"] for l in lignes)}
+
+
+@register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)
+def bloc_tresorerie(context):
+    """Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi."""
+    from patrimoine import tresorerie
+
+    if not (context.get("droits") or {}).get("loyers"):
+        return {"visible": False}
+    choix = (context.get("choix_accueil") or {}).get("tresorerie")
+    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()),
+            "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
 
 
 @register.simple_tag(takes_context=True)
@@ -92,6 +175,12 @@ def libelle_ajouter(nom):
 def nb_filtres_actifs(filtres):
     """Nombre de filtres réglés autrement que sur « Tous » (affiché sur le bouton « Filtres » du téléphone)."""
     return sum(1 for f in filtres or () if not f.get("tous", True))
+
+
+@register.filter
+def filtres_menu(filtres, menu=True):
+    """Filtres regroupés sous le bouton « Filtre » (menu=True) ou affichés à part (menu=False)."""
+    return [f for f in filtres or () if bool(f.get("menu")) == bool(menu)]
 
 
 @register.filter
@@ -157,6 +246,7 @@ ICONES = {
     "chaudiere": '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-7.5z"/>',
     "declarations": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15l2.5 2.5L16 12"/>',
     "dossiers": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "a_traiter": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
     "saisie": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     "evolution": '<path d="M4 20V10M10 20V6M16 20v-8M22 20H2"/><path d="m3 7 6-4 6 5 6-4"/>',
     "juridique": '<path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
@@ -217,8 +307,9 @@ def _menu():
             ("cles", "Changements de locataire", a("changementlocataire"), [a("changementlocataire")], []),
         ]),
         ("Courte durée", [
-            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd")],
-             [("Calendrier", r("lcd_calendrier")), ("Suivi mensuel", r("suivi_lcd")), ("Réservations", a("reservationlcd")),
+            ("lcd", "Gérer mon bien", r("lcd_accueil"), [r("lcd_accueil"), r("suivi_lcd"), a("reservationlcd"), a("chargelcd"), a("parametreslcd"), a("facturesejour"), r("comparatif_lcd"), r("lcd_versements")],
+             [("Calendrier", r("lcd_calendrier")), ("Suivi mensuel", r("suivi_lcd")), ("Versements par mois", r("lcd_versements")), ("Réservations", a("reservationlcd")),
+              ("Factures de séjour", a("facturesejour")),
               ("Charges mensuelles", a("chargelcd")), ("Frais de gestion", a("parametreslcd")), ("Comparatif location nue", r("comparatif_lcd"))]),
         ]),
         ("Argent", [
@@ -240,14 +331,17 @@ def _menu():
         # Un seul menu en bas : les outils et les réglages (entrées de droits différents, filtrées une à une)
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
-             [a("modeledocument"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
-              r("toutes_les_tables")],
-             [("Modèles location", a("modeledocument"), "outils"), ("Modèles d'annonces", a("modeleannonce"), "outils"),
+             [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
+              r("sauvegardes"), a("parametresmail"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
+              r("toutes_les_tables"), "/admin/blog/"],
+             [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
+              ("Modèles d'annonces", a("modeleannonce"), "outils"),
               ("Liste des champs", r("liste_champs"), "outils"), ("Sites utiles", a("siteutile"), "outils"),
               ("Import Excel", r("import_excel"), "biens"), ("Contrôles", r("controles"), "outils"),
               ("Balles", r("balles:accueil"), "balles"),
+              ("Articles du blog", r("admin:blog_article_changelist"), ADMIN),
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
+              ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),
               ("Mot de passe", r("admin:password_change"), ADMIN), ("Toutes les tables", r("toutes_les_tables"))]),
         ]),
@@ -260,6 +354,8 @@ AIDES_MENU = {
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
+    "Règles de rapprochement": "Ce que l'appli a appris en cochant « Retenir » sur le relevé : un libellé de banque et ce qu'il "
+                                "faut en faire (fournisseur, rubrique, bien). Supprimer une règle ne touche pas aux lignes déjà rangées.",
     "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
                   "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "
                   "passe sous zéro est signalé sur l'accueil.",
@@ -275,7 +371,7 @@ AIDES_MENU = {
 
 def _menu_compta():
     """Mes dossiers (accueil : une carte par dossier, chacune avec son bouton Paramètres ; pas de sous-lien par dossier,
-    les pages des dossiers et des déclarations y sont rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Évolution des dépenses (plusieurs années)
+    les pages des dossiers et des déclarations y sont rattachées), Toutes les factures (saisie de tous les dossiers mélangés), Revue des comptes (recettes et dépenses sur plusieurs années)
     et Réglages fiscaux."""
     from django.urls import reverse as r
 
@@ -290,24 +386,29 @@ def _menu_compta():
     prefixes += [f"{u}?dossier={d['code']}" for d in liste for u in (factures, importer)]
     recurrentes = r("admin:patrimoine_depenserecurrente_changelist")
     sous_saisie = [("Toutes les factures", factures), ("À classer", f"{factures}?a_codifier=oui"), ("Ajouter des factures", importer),
-                   ("Dépenses récurrentes", recurrentes)]
+                   ("Dépenses récurrentes", recurrentes), ("Reçues (plateforme)", r("factures_recues"))]
     from patrimoine.views.compta import lots_conciergerie
 
     if lots_conciergerie().exists():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
-    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes, [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus"))]),
-            ("saisie", "Toutes les factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
-            ("evolution", "Évolution des dépenses", r("evolution_depenses"), [r("evolution_depenses")], []),
-            # juridique des sociétés : rapport de gestion, assemblée annuelle, PV, calendrier
-            ("juridique", "Juridique", r("juridique"), [r("juridique")], []),
-            # banque : relevés et rapprochement (loyers, factures, prêts, apports d'associés), rangés avec la comptabilité
-            ("banque", "Banque", r("releve_banque"), [r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
-                                                      r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
-                                                      r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")],
+    # Ma comptabilité en 4 entrées : Mes dossiers (onglet « À traiter » dans chaque dossier, déclarations, évolution,
+    # juridique), Factures,
+    # Banque et trésorerie (une carte par compte, relevé, prévision), Réglages compta
+    banque = [r("banque_tresorerie"), r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
+              r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
+              r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")]
+    regles = r("admin:patrimoine_reglerapprochement_changelist")
+    return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("a_traiter"), r("evolution_depenses"), r("juridique")],
+             [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
+              ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
+            ("saisie", "Factures", factures, [factures, conciergerie, recurrentes, r("factures_recues")], sous_saisie),
+            ("banque", "Banque et trésorerie", r("banque_tresorerie"), banque,
              [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
-            ("regimes", "Réglages fiscaux", r("regimes_fiscaux"), [r("regimes_fiscaux")], [])]
+            ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles, r("facture_electronique")],
+             [("Réglages fiscaux", r("regimes_fiscaux")), ("Règles de rapprochement", regles, "loyers"),
+              ("Facture électronique", r("facture_electronique"), "admin")])]
 
 
 def _parametres_de_la_page(request):
@@ -353,7 +454,10 @@ def menu_lateral(context):
     aujourdhui = timezone.localdate()
     pastilles = {
         "Loyers": Echeance.objects.exclude(statut=Echeance.Statut.PAYE).filter(date_exigibilite__lt=aujourdhui).count(),
-        "Candidatures": Candidature.objects.filter(statut=Candidature.Statut.RECUE).count(),
+        # dossiers à étudier (1re étape reçue) + dossiers de bail reçus qui attendent « Créer le bail »
+        "Candidatures": Candidature.objects.filter(statut=Candidature.Statut.RECUE).count()
+                        + Candidature.objects.filter(statut=Candidature.Statut.RETENUE, complete_le__isnull=False,
+                                                     locataire__isnull=True).count(),
     }
     from patrimoine import compta, droits
 
@@ -362,18 +466,35 @@ def menu_lateral(context):
     module_du_lien = {"biens": "biens", "locataires": "locataires", "baux": "baux", "loyers": "loyers",
                       "candidatures": "relocation", "annonces": "relocation", "cles": "relocation", "lcd": "lcd",
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
-                      "dossiers": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
+                      "dossiers": "compta", "a_traiter": "compta", "saisie": "compta", "banque": "loyers", "evolution": "compta", "juridique": "compta", "regimes": "compta",
                       "rappels": "outils"}
+    from patrimoine import mode_simple
+
+    simple = mode_simple.actif(user)
     groupes, actif_trouve = [], False
     for titre, liens in _menu():
         lignes = []
         for ico, libelle, url, prefixes, sous in liens:
             if ico in module_du_lien and not acces.get(module_du_lien[ico]):
                 continue
+            if simple and ico in mode_simple.ENTREES_EXPERTES:
+                continue
+            if simple and ico == "encaissements":
+                # le suivi des encaissements fait doublon avec Loyers : on garde l'état des loyers encaissés, en entrée directe
+                if not acces.get("etats"):
+                    continue
+                from django.urls import reverse
+
+                libelle, url, sous = "État des loyers encaissés", reverse("etat_loyers_encaisses"), []
+            if simple:
+                sous = [s for s in sous if s[0] not in mode_simple.SOUS_LIENS_EXPERTS
+                        or (len(s) >= 3 and s[2] == ADMIN)]
             actif = any(_correspond(p, chemin, params) for p in prefixes)
             pastille = pastilles.get(libelle)
-            if ico == "dossiers":
-                pastille = compta.a_codifier().count()  # factures importées pas encore saisies
+            if ico == "dossiers":  # « À traiter » est dans chaque dossier : le compte de ce qui reste est sur Mes dossiers
+                from patrimoine import a_traiter
+
+                pastille = a_traiter.nombre(banque=bool(acces.get("loyers")), factures=bool(acces.get("compta")))
             if ico == "regimes":
                 from patrimoine import regimes
 
@@ -392,13 +513,16 @@ def menu_lateral(context):
                     pastille = controles.nombre_a_traiter(user)  # contrôles qui ont au moins une ligne
             lignes.append({"icone": icone(ico), "libelle": libelle, "url": url, "actif": actif and not actif_trouve,
                            "pastille": pastille, "pastille_douce": ico in ("dossiers", "reglages"),
-                           "pastille_titre": "factures à saisir" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages" else "",
+                           "pastille_titre": "lignes de relevé et factures à classer" if ico == "dossiers" else "contrôles à regarder" if ico == "reglages"
+                           else "dossiers à étudier et dossiers de bail reçus" if ico == "candidatures" else "",
                            "sous": sous_liens})
             actif_trouve |= actif
         if lignes:
             groupes.append({"titre": titre, "liens": lignes})
-    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if acces.get("outils") else [], "sites_visibles": bool(acces.get("outils")),
-            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test")}
+    sites = bool(acces.get("outils")) and not simple
+    return {"groupes": groupes, "user": context.get("user"), "liens_utiles": sites_utiles() if sites else [], "sites_visibles": sites,
+            "csrf_token": context.get("csrf_token"), "mode_test": context.get("mode_test"), "mode_simple": simple,
+            "chemin": request.get_full_path() if request else ""}
 
 
 # --- Tableau de bord : chiffres clés ------------------------------------------------------------------------------
@@ -466,7 +590,7 @@ def _donnees_tableau_de_bord():
     }
 
 
-JOURS_IMPAYE = 10  # un loyer est un vrai impayé après 10 jours de retard (avant, c'est souvent un virement en route)
+JOURS_IMPAYE = 5  # un loyer est un vrai impayé après 5 jours de retard (avant, c'est souvent un virement en route)
 
 
 def _courte_duree_mensuelle(aujourdhui):
@@ -489,13 +613,23 @@ def _courte_duree_mensuelle(aujourdhui):
     return (total / 12).quantize(Decimal(1))
 
 
-# Accueil, « À faire » : une ligne par type (libellé au singulier, au pluriel, bouton)
+# Accueil, « À faire » : une ligne par type (libellé au singulier, au pluriel, bouton). Libellés courts : la ligne tient
+# sur une ligne dans la colonne de droite, le bouton dit déjà ce qu'il faut faire.
 TYPES_A_FAIRE = {
-    "Loyer": ("loyer non réglé", "loyers non réglés", "Relancer"),
-    "Révision": ("révision de loyer à faire", "révisions de loyer à faire", "Traiter"),
-    "Assurance": ("attestation d'assurance à demander", "attestations d'assurance à demander", "Demander"),
-    "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
+    "Loyer": ("loyer impayé", "loyers impayés", "Relancer"),  # plus de 5 jours de retard
+    "Révision": ("révision de loyer", "révisions de loyer", "Traiter"),
+    "Assurance": ("attestation d'assurance", "attestations d'assurance", "Demander"),
+    "Chaudière": ("entretien de chaudière", "entretiens de chaudière", "Demander"),
+    "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
+    "Envoi": ("envoi automatique à valider", "envois automatiques à valider", "Valider"),
+}
+
+
+# Accueil, « À faire » : petite icône de couleur devant chaque ligne (type → icône, teinte)
+ICONES_A_FAIRE = {
+    "Loyer": ("€", "rouge"), "Révision": ("↗", "orange"), "Assurance": ("✉", "bleu"), "Chaudière": ("🔥", "orange"),
+    "Congé": ("✎", "orange"), "Entrée et sortie": ("⇄", "bleu"), "Envoi": ("✈", "bleu"),
 }
 
 
@@ -516,8 +650,9 @@ def a_faire_groupes(items, aujourdhui):
             a_heure = f" à {heure_courte(i['heure'])}" if i.get("heure") else ""
             quand = (f"aujourd'hui{a_heure}" if jours == 0 else f"en retard depuis le {i['date']:%d/%m}" if jours < 0
                      else f"le {i['date']:%d/%m/%Y}{a_heure}, dans {jours} jour{'s' if jours > 1 else ''}")
-            titre = i["titre"] if i.get("important") else f"{i['categorie']} : {i['titre']}"
-            lignes.append({"categorie": i["categorie"], "titre": titre, "detail": " · ".join(x for x in (i["detail"], quand) if x),
+            # titre seul sur la 1re ligne ; la date (en rouge si en retard) puis la catégorie du rappel saisi sur la 2e
+            precisions = (i["detail"],) if i.get("important") else (i["categorie"], i["detail"])
+            lignes.append({"categorie": i["categorie"], "titre": i["titre"], "detail": " · ".join(x for x in precisions if x), "quand": quand,
                            "url": i["url"], "bouton": "Ouvrir", "nombre": 1, "retard": int(i["en_retard"]), "date": i["date"],
                            "heure": i.get("heure"), "important": bool(i.get("important")), "action": i.get("action")})
             continue
@@ -530,7 +665,7 @@ def a_faire_groupes(items, aujourdhui):
             titre = f"{categorie} : {liste[0]['titre']}" if n == 1 else f"{n} rappels « {categorie} »"
         plus_ancien = min(i["date"] for i in liste)
         detail = (liste[0]["detail"] if n == 1 else
-                  f"le plus ancien du {plus_ancien:%d/%m/%Y}" if plus_ancien < aujourdhui else f"à partir du {plus_ancien:%d/%m/%Y}")
+                  f"depuis le {plus_ancien:%d/%m/%Y}" if plus_ancien < aujourdhui else f"à partir du {plus_ancien:%d/%m/%Y}")
         encaisser = ne_pas_reviser = None
         if categorie == "Révision" and n == 1:
             ne_pas_reviser = liste[0].get("ne_pas_reviser")  # « soit on révise, soit ça repart pour un an »
@@ -538,6 +673,8 @@ def a_faire_groupes(items, aujourdhui):
             url = reverse("relances_impayes")
             # le locataire a peut-être payé : « Encaisser » ouvre le formulaire prérempli (un loyer) ou la liste à encaisser
             encaisser = liste[0].get("encaisser") if n == 1 else reverse("admin:patrimoine_echeance_changelist") + "?retard=oui"
+        elif categorie == "Envoi":
+            url = reverse("envois_a_valider")
         elif n == 1:
             url, bouton = liste[0]["url"], bouton if categorie in TYPES_A_FAIRE else "Ouvrir"
         else:
@@ -546,6 +683,8 @@ def a_faire_groupes(items, aujourdhui):
                        "retard": sum(1 for i in liste if i["en_retard"]), "date": plus_ancien, "encaisser": encaisser,
                        "ne_pas_reviser": ne_pas_reviser,
                        "detail_url": reverse("a_faire") + f"?type={liste[0].get('genre', '')}"})
+    for l in lignes:
+        l["icone"], l["teinte"] = ICONES_A_FAIRE.get(l["categorie"], ("🔔", "bleu"))
     return sorted(lignes, key=lambda l: (not l.get("important"), not l["retard"], l["date"],
                                          l.get("heure") is not None, l.get("heure") or time.min))
 
@@ -578,6 +717,8 @@ def filtres_haut(cl):
     ceux de `filtres_par_cartes` non plus (on les choisit en cliquant sur les cartes de totaux), mais « Effacer » les retire."""
     caches = set(getattr(cl.model_admin, "filtres_caches", ())) | set(getattr(cl.model_admin, "filtres_par_cartes", ()))
     en_liste = set(getattr(cl.model_admin, "filtres_en_liste", ()))
+    dans_menu = set(getattr(cl.model_admin, "filtres_dans_menu", ()))
+    a_droite = set(getattr(cl.model_admin, "filtres_a_droite", ()))
     filtres = []
     for spec in cl.filter_specs:
         if caches & set(spec.expected_parameters()):
@@ -600,8 +741,18 @@ def filtres_haut(cl):
             from urllib.parse import parse_qsl, urlencode
             for c in choix:
                 c["url"] = "?" + urlencode([(k, v) for k, v in parse_qsl(c["url"].lstrip("?")) if k != "bien"])
+        menu = bool(dans_menu & set(spec.expected_parameters())) or chemin in dans_menu
+        if menu:
+            # libellés courts dans le menu : « SCI à l'IR (revenus fonciers, déclaration 2072) » → « SCI à l'IR »
+            import re
+            for c in choix:
+                c["libelle"] = re.sub(r"\s*\(.*\)$", "", c["libelle"]) or c["libelle"]
         filtres.append({"titre": titre[:1].upper() + titre[1:], "choix": choix, "boutons": len(choix) <= 5 and chemin not in en_liste and getattr(spec, "parameter_name", None) not in en_liste,
-                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix), "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False)})
+                        "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix),
+                        "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False) or chemin in a_droite,
+                        # regroupé sous le bouton « Filtre » (sous la recherche) au lieu d'une barre de boutons à part
+                        "menu": menu,
+                        "actif_libelle": next((c["libelle"] for c in choix[1:] if c["actif"]), "")})
     return filtres
 
 

@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'regimes_fiscaux' %}">Réglages compta</a> › Facture électronique</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">Depuis le 1<sup>er</sup> septembre 2026, les factures de vos fournisseurs arrivent par une <b>plateforme agréée</b>. L'appli se branche sur <b>Super PDP</b> (plateforme immatriculée par la DGFiP) : chaque jour, elle va chercher les factures reçues par chaque propriétaire et les range dans <a href="{{ request.scheme }}://{{ request.get_host }}{% url 'admin:patrimoine_piececomptable_changelist' %}?a_codifier=oui">Factures › À classer</a>, avec numéro, fournisseur, date et montants lus dans la facture.</p>
+{% if nb_a_ranger %}<p class="bq-intro"><a class="button" href="{% url 'factures_recues' %}">{{ nb_a_ranger }} facture{{ nb_a_ranger|pluralize }} reçue{{ nb_a_ranger|pluralize }} attend{{ nb_a_ranger|pluralize:"ent" }} le choix du bien</a></p>{% endif %}
+
+<div class="bq-carte"><h2>1. Créer le compte Super PDP (une fois par société, 10 minutes)</h2>
+<ol>
+  <li>Allez sur <a href="https://app.superpdp.com" target="_blank" rel="noopener">app.superpdp.com</a> et créez un compte pour la société (SCI, SARL, ou vous-même en nom propre), avec son SIREN. Super PDP vérifie l'identité et la société (2 € HT une fois).</li>
+  <li>Inscrivez la société dans l'<b>annuaire</b> (menu <b>Annuaire</b> › <b>Inscrire</b>) : c'est ce qui dit à vos fournisseurs d'envoyer leurs factures chez Super PDP.</li>
+  <li>Menu <b>Développeurs</b> › <b>Applications</b> › <b>Créer une application</b>. Nom : « gestion immo ». Droits : <code>invoice:read</code>, <code>invoice:write</code>, <code>company:read</code>. Pas d'adresse de retour.</li>
+  <li>Copiez le <b>Client ID</b> et le <b>Client Secret</b> (le secret ne s'affiche qu'une fois) et collez-les ci-dessous, sur la ligne du bon propriétaire. Ne les envoyez à personne, ni par mail ni dans une discussion.</li>
+  <li>Commencez en <b>Test</b> avec l'application du bac à sable, puis passez en <b>Production</b> avec celle des vraies factures.</li>
+</ol>
+<p class="bq-regle">Prix : l'accès par API coûte 0,01 € HT par facture, avec un minimum de 10 € HT par an et par compte.</p></div>
+
+<div class="bq-carte"><h2>2. Une connexion par propriétaire</h2>
+{% for p in proprietaires %}{% with c=p.connexion %}
+<form method="post" class="pa-ligne" style="border-top:1px solid var(--hairline-color,#ddd);padding:10px 0">{% csrf_token %}
+  <input type="hidden" name="proprietaire" value="{{ p.pk }}">
+  <h3 style="margin:0 0 6px">{{ p.nom }} <span class="bq-regle">{{ p.get_type_display }}{% if p.siren %} · SIREN {{ p.siren }}{% endif %}</span>
+    {% if c.societe %}<span class="bq-etat ok">Connectée : {{ c.societe }}{% if c.siren %} ({{ c.siren }}){% endif %}</span>{% elif c %}<span class="bq-etat orange">Enregistrée, à tester</span>{% endif %}</h3>
+  <p><label>Client ID<br><input name="client_id" value="{{ c.client_id|default:'' }}" size="40" autocomplete="off"></label>
+     <label>Client Secret<br><input type="password" name="client_secret" size="40" autocomplete="new-password" placeholder="{% if c.client_secret %}enregistré – laissez vide pour le garder{% endif %}"></label>
+     <label>Environnement<br><select name="environnement">{% for v, l in environnements %}<option value="{{ v }}"{% if c.environnement == v or not c and forloop.first %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+     <label><input type="checkbox" name="actif" value="1"{% if not c or c.actif %} checked{% endif %}> relève automatique chaque jour</label></p>
+  <button type="submit" class="button" name="action" value="enregistrer">Enregistrer</button>
+  {% if c %}<button type="submit" class="button" name="action" value="tester" formnovalidate>Tester</button>
+  <button type="submit" class="button" name="action" value="relever" formnovalidate>Relever maintenant</button>
+  <button type="submit" class="button" name="action" value="supprimer" formnovalidate onclick="return confirm('Supprimer la connexion de {{ p.nom|escapejs }} ?')">Supprimer</button>
+  <span class="bq-regle">{% if c.derniere_releve %}Dernière relève le {{ c.derniere_releve|date:"d/m/Y à H:i" }}.{% endif %} {{ c.dernier_message }}</span>{% endif %}
+</form>{% endwith %}
+{% empty %}<p>Ajoutez d'abord vos propriétaires (SCI, SARL, nom propre).</p>{% endfor %}
+<p class="bq-regle">Le secret reste dans la base de l'appli et ne s'affiche jamais. Il permet seulement de lire les factures reçues par la société et de leur donner le statut « Prise en charge ».</p></div>
+
+<div class="bq-carte"><h2>3. Ce que fait l'appli</h2>
+<ul>
+  <li>Relève automatique {% if sur_vps %}chaque nuit (avec les mails des rappels et la synchro des banques){% else %}une fois par jour, à la première page ouverte{% endif %}, ou à la demande avec « Relever maintenant ».{% if tache.debut %} Dernier passage le {{ tache.debut|date:"d/m/Y à H:i" }}.{% endif %}</li>
+  <li>La facture va dans le bien du propriétaire s'il n'en a qu'un, sinon dans le bien des factures précédentes du même fournisseur. Sinon, elle attend dans <a href="{% url 'factures_recues' %}">Factures reçues</a> que vous choisissiez le bien.</li>
+  <li>Jamais de doublon : une facture déjà présente (même fichier ou même numéro chez le même fournisseur) n'est pas recréée.</li>
+  <li>Le fournisseur reçoit le statut « Prise en charge ».</li>
+</ul>
+{% if not sur_vps %}<p class="bq-regle">Hébergement PythonAnywhere gratuit : demandez l'ajout de <code>{{ domaine }}</code> à la liste blanche (documentation : https://www.superpdp.tech/openapi/).</p>{% endif %}</div>
+{% endblock %}

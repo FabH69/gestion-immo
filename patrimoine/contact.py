@@ -6,12 +6,40 @@ def _euros(montant):
     return f"{montant:,.2f} €".replace(",", " ").replace(".", ",")
 
 
-def motifs(locataire):
+def est_garage(bail):
+    """Garage ou parking loué seul : pas d'assurance habitation, mais la responsabilité civile (et le véhicule) du locataire."""
+    from .models import Bail, Lot
+
+    return bool(bail) and (bail.type == Bail.Type.PARKING or bail.lot.type in (Lot.Type.GARAGE, Lot.Type.PARKING))
+
+
+def assurance_a_demander(bail):
+    """Ce qu'on demande au locataire selon son bail : assurance habitation, ou assurance du garage (bail de garage :
+    « Le LOCATAIRE assure son véhicule et sa responsabilité civile… Il en justifie… chaque année à sa demande »)."""
+    from .models import Bail
+
+    if est_garage(bail):
+        return "attestation d'assurance (responsabilité civile et véhicule)"
+    if bail and bail.type in (Bail.Type.COMMERCIAL, Bail.Type.PROFESSIONNEL):
+        return "attestation d'assurance des locaux"
+    return "attestation d'assurance habitation"
+
+
+def bail_du_locataire(locataire, bail_pk=None):
+    """Bail concerné : celui demandé (s'il est bien à ce locataire), sinon le bail en cours, sinon le dernier."""
+    baux = locataire.baux.select_related("lot__bien")
+    if bail_pk and str(bail_pk).isdigit():
+        bail = baux.filter(pk=int(bail_pk)).first()
+        if bail:
+            return bail
+    return baux.filter(actif=True).first() or baux.order_by("-date_debut").first()
+
+
+def motifs(locataire, bail=None):
     from . import mails
     from .models import Echeance
 
-    bail = locataire.baux.filter(actif=True).select_related("lot__bien").first() or \
-        locataire.baux.select_related("lot__bien").order_by("-date_debut").first()
+    bail = bail or bail_du_locataire(locataire)
     logement = f"{bail.lot} ({bail.lot.bien.adresse}, {bail.lot.bien.ville})" if bail else "votre logement"
     r = mails.reglage()
     signature = f"\n\nCordialement\n{r.nom_expediteur}" if r and r.nom_expediteur else "\n\nCordialement"
@@ -29,8 +57,10 @@ def motifs(locataire):
 
     liste = [
         ("loyer", "Relance de loyer impayé", "Loyer impayé", texte_impaye),
-        ("assurance", "Attestation d'assurance", "Attestation d'assurance habitation",
-         f"Comme chaque année, merci de nous transmettre votre attestation d'assurance habitation à jour pour {logement}."),
+        ("assurance", "Attestation d'assurance", ("Attestation d'assurance du garage" if est_garage(bail) else
+                                                     assurance_a_demander(bail)[:1].upper() + assurance_a_demander(bail)[1:]),
+         f"Comme le prévoit votre bail, merci de nous transmettre votre {assurance_a_demander(bail)} pour {logement}, "
+         "en cours de validité. Il vous suffit de répondre à ce mail en joignant l'attestation."),
         ("revision", "Révision annuelle du loyer", "Révision annuelle de votre loyer",
          f"Conformément à votre bail, le loyer de {logement} est révisé chaque année selon l'indice de référence des loyers (IRL). "
          "Vous recevrez le détail du nouveau montant, applicable à la prochaine échéance."),
