@@ -140,7 +140,8 @@ class MouvementDepotInline(admin.TabularInline):
     @admin.display(description="reçu")
     def recu(self, obj):
         if obj.pk and obj.type == MouvementDepot.Type.ENCAISSEMENT:
-            return format_html('<a class="bouton-recu" href="{}">Créer le reçu</a>', reverse("recu_depot_mouvement", args=[obj.pk]))
+            return format_html('<a class="bouton-recu" href="{}">Créer le reçu</a> <a class="bouton-recu" href="{}">Envoyer</a>',
+                               reverse("recu_depot_mouvement", args=[obj.pk]), reverse("envoyer_recu_depot", args=[obj.bail_id]) + f"?mouvement={obj.pk}")
         return "–"
 
 

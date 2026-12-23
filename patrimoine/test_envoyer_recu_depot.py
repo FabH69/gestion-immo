@@ -72,3 +72,21 @@ class EnvoyerRecuDepotTests(TestCase):
         r = self.client.get(f"/baux/{self.bail.pk}/recu-depot-garantie.docx?format=pdf")
         self.assertEqual(r["Content-Type"], "application/pdf")
         self.assertTrue(pdf.called)
+
+    def test_depuis_la_liste_des_depots(self, _pdf):
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x")
+        m = MouvementDepot.objects.create(bail=self.bail, date=date(2025, 1, 1), montant=Decimal("1200"))
+        liste = "/admin/patrimoine/mouvementdepot/"
+        page = self.client.get(liste + "?en_cours=tous").content.decode()
+        lien = f"{self.url}?mouvement={m.pk}&amp;next={liste}"
+        self.assertIn(lien, page)
+        page = self.client.get(lien.replace("&amp;", "&")).content.decode()
+        self.assertIn(f'name="next" value="{liste}"', page)
+        r = self.client.post(self.url, {"emails": "lea@exemple.fr", "objet": "o", "texte": "t", "mouvement": m.pk, "next": liste})
+        self.assertRedirects(r, liste, fetch_redirect_response=False)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_next_externe_ignore(self, _pdf):
+        ParametresMail.objects.create(adresse="proprio@gmail.com", mot_de_passe="x")
+        r = self.client.post(self.url, {"emails": "lea@exemple.fr", "objet": "o", "texte": "t", "next": "https://pirate.example/"})
+        self.assertRedirects(r, f"/admin/patrimoine/bail/{self.bail.pk}/change/", fetch_redirect_response=False)
