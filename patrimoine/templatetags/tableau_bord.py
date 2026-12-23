@@ -56,7 +56,7 @@ def bloc_semaine(context, nombre=6):
                    key=lambda i: (i["date"], i.get("heure") is None, i.get("heure") or time.min))
     jours = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
     lignes = [{"jour": "Aujourd'hui" if i["date"] == aujourdhui else f"{jours[i['date'].weekday()]} {i['date'].day}",
-               "titre": i["titre"], "categorie": i["categorie"], "detail": i.get("detail") or "", "url": i["url"],
+               "titre": i["titre"], "categorie": i.get("etiquette") or i["categorie"], "detail": i.get("detail") or "", "url": i["url"],
                "heure": i.get("heure_texte") if i.get("heure") else ""} for i in items]
     return {"lignes": lignes[:nombre], "autres": max(0, len(lignes) - nombre)}
 
@@ -651,7 +651,7 @@ def a_faire_groupes(items, aujourdhui):
             quand = (f"aujourd'hui{a_heure}" if jours == 0 else f"en retard depuis le {i['date']:%d/%m}" if jours < 0
                      else f"le {i['date']:%d/%m/%Y}{a_heure}, dans {jours} jour{'s' if jours > 1 else ''}")
             # titre seul sur la 1re ligne ; la date (en rouge si en retard) puis la catégorie du rappel saisi sur la 2e
-            precisions = (i["detail"],) if i.get("important") else (i["categorie"], i["detail"])
+            precisions = (i["detail"],) if i.get("important") else (i.get("etiquette") or i["categorie"], i["detail"])
             lignes.append({"categorie": i["categorie"], "titre": i["titre"], "detail": " · ".join(x for x in precisions if x), "quand": quand,
                            "url": i["url"], "bouton": "Ouvrir", "nombre": 1, "retard": int(i["en_retard"]), "date": i["date"],
                            "heure": i.get("heure"), "important": bool(i.get("important")), "action": i.get("action")})
