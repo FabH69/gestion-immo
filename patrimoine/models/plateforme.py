@@ -15,7 +15,7 @@ def _chemin_recue(instance, nom):
 
 
 class ConnexionPlateforme(models.Model):
-    """Application Super PDP d'un propriétaire : identifiant et secret créés sur app.superpdp.com › Développeurs ›
+    """Application Super PDP d'un propriétaire : identifiant et secret créés sur superpdp.tech/app › Développeurs ›
     Applications. Une application = une société (son SIREN), d'où une connexion par propriétaire."""
 
     class Environnement(models.TextChoices):

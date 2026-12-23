@@ -203,7 +203,7 @@ class PagesPlateformeTests(TestCase):
 
     def test_reglage_secret_jamais_affiche_et_garde_si_vide(self):
         url = reverse("facture_electronique")
-        self.assertContains(self.client.get(url), "app.superpdp.com")
+        self.assertContains(self.client.get(url), "https://www.superpdp.tech/app/users/create")
         self.client.post(url, {"action": "enregistrer", "proprietaire": self.sci.pk, "client_id": "id-1",
                                "client_secret": "tres-secret", "environnement": "sandbox", "actif": "1"})
         c = ConnexionPlateforme.objects.get()
