@@ -576,7 +576,7 @@ class RappelsEtRevisionTests(TestCase):
 
         proprio = Proprietaire.objects.create(nom="M. et Mme", type=Proprietaire.Type.NOM_PROPRE)
         rp = Bien.objects.create(proprietaire=proprio, nom="Résidence principale", adresse="89 av", code_postal="69290", ville="Grézieu",
-                                 residence_principale=True)
+                                 residence_principale=True, regime_fiscal="non_loue")
         loc = Bien.objects.create(proprietaire=proprio, nom="Pollionnay", adresse="1 rue", code_postal="69290", ville="Pollionnay")
         for bien, montant in ((rp, 82000), (loc, 70000)):
             Pret.objects.create(proprietaire=proprio, bien=bien, banque="CM", montant=Decimal(montant), taux=Decimal("2"), duree_mois=120,
@@ -586,6 +586,20 @@ class RappelsEtRevisionTests(TestCase):
         self.assertEqual(bloc["groupes"][1]["montant"], Decimal(82000))
         page = self.client.get("/etats/endettement/?date=2026-11-07")
         self.assertContains(page, "Sous-total résidence principale")
+
+    def test_endettement_bien_locatif_coche_residence_principale_reste_locatif(self):
+        """Immeuble d'une SCI (2072) coché « résidence principale » par erreur : son prêt reste dans le locatif."""
+        from .etats import endettement
+        from .models import Pret
+
+        sci = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
+        immeuble = Bien.objects.create(proprietaire=sci, nom="Immeuble Pontcharra", adresse="1 rue", code_postal="38530",
+                                       ville="Pontcharra", residence_principale=True)
+        Pret.objects.create(proprietaire=sci, bien=immeuble, banque="Crédit Mutuel", montant=Decimal(298556), taux=Decimal("2.6"),
+                            duree_mois=228, date_premiere_echeance=date(2024, 2, 5))
+        bloc = next(b for b in endettement(date(2026, 12, 23))["blocs"] if b["proprietaire"] == sci)
+        self.assertEqual([g["libelle"] for g in bloc["groupes"]], [""])
+        self.assertNotContains(self.client.get("/etats/endettement/?date=2026-12-23"), "Sous-total résidence principale")
 
     def test_import_factures_en_masse_puis_codification(self):
         import tempfile

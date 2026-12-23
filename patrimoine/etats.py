@@ -199,7 +199,9 @@ def endettement(a_date, proprietaire=None):
             total[c] += ligne[c]
     for bloc in blocs.values():
         # Personne physique : prêts de la résidence principale séparés du locatif, avec un sous-total chacun.
-        rp = [l for l in bloc["lignes"] if l["pret"].bien and l["pret"].bien.residence_principale]
+        # Même règle que « Ma maison » et le tableau de bord : un bien suivi dans une comptabilité locative (2072, 2044,
+        # LMNP, société) reste locatif même si la case « résidence principale » est cochée sur sa fiche.
+        rp = [l for l in bloc["lignes"] if l["pret"].bien and l["pret"].bien.est_maison]
         if rp:
             locatif = [l for l in bloc["lignes"] if l not in rp]
             bloc["groupes"] = [{"libelle": libelle, "lignes": lignes, **{c: sum((l[c] for l in lignes), Decimal(0)) for c in cles}}

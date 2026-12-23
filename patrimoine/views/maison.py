@@ -30,7 +30,7 @@ def ma_maison(request):
 def maison_entretien_fait(request, pk):
     """« ✓ Fait » sur un entretien : le rappel passe à l'échéance suivante (ou se ferme), puis la facture de
     l'entretien s'ouvre pré-remplie (catégorie Entretien) ; « Enregistrer » ramène à la page."""
-    rappel = get_object_or_404(Rappel, pk=pk, bien__residence_principale=True)
+    rappel = get_object_or_404(Rappel, pk=pk, bien__residence_principale=True, bien__comptabilite="")
     JournalFait.objects.create(titre=rappel.titre, detail=str(rappel.bien), categorie=rappel.get_categorie_display(),
                                url=reverse("admin:patrimoine_rappel_change", args=[pk]))
     rappel.marquer_fait()
