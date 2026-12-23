@@ -383,6 +383,17 @@ a.ligne-carte:hover { background: var(--selected-bg); text-decoration: none; }
 .ligne-carte .lc-texte small { color: var(--body-quiet-color); font-size: 12.5px; }
 .avatar-rond { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--selected-bg); color: var(--primary); font-weight: 600; font-size: 12px; }
 .carte-vide { padding: 14px 16px; color: var(--body-quiet-color); margin: 0; }
+/* Bloc « Comptabilité à faire » : une ligne par dossier, une pastille par sujet */
+.total-carte { margin-left: 8px; background: var(--ambre, #F0A23A); color: var(--encre, #13293D); border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.ligne-dossier a { text-decoration: none; }
+.ligne-dossier .ld-titre { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; color: var(--body-fg); }
+.ligne-dossier .ld-titre:hover { text-decoration: none; } .ligne-dossier .ld-titre:hover b { text-decoration: underline; }
+.ligne-dossier .puces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.ligne-dossier .puces .pill { font-size: 11.5px; padding: 2px 9px; white-space: normal; }
+.ligne-dossier .puces a.pill:hover { text-decoration: none; filter: brightness(.96); }
+.ligne-dossier .ld-fleche { flex: none; color: var(--ambre-texte, #A7651A); font-size: 20px; padding: 0 2px; }
+.ligne-dossier .ld-fleche:hover { text-decoration: none; }
+@media (max-width: 600px) { .ligne-dossier .ld-titre { flex-direction: column; } }
 .dashboard .a-faire { margin-bottom: 0 !important; }
 /* Accueil personnalisable : blocs rangés en sections (pleine largeur ou deux colonnes) */
 .entete-accueil { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; }
