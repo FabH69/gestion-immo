@@ -107,14 +107,14 @@ def factures_recues(request):
                     messages.warning(request, f"« {recue} » : {recue.message}")
         return redirect("factures_recues")
     a_ranger = list(FactureRecue.objects.filter(etat=FactureRecue.Etat.A_RANGER)
-                    .select_related("connexion__proprietaire").order_by("recue_le", "pk"))
+                    .select_related("connexion__proprietaire", "proprietaire").order_by("recue_le", "pk"))
     biens_par_proprio = {}
     for b in Bien.objects.filter(vendu=False).order_by("nom"):
         biens_par_proprio.setdefault(b.proprietaire_id, []).append(b)
     for r in a_ranger:
-        r.biens = biens_par_proprio.get(r.connexion.proprietaire_id, [])
+        r.biens = biens_par_proprio.get(r.destinataire.pk, [])
     autres = (FactureRecue.objects.exclude(etat=FactureRecue.Etat.A_RANGER)
-              .select_related("connexion__proprietaire", "piece__bien")[:50])
+              .select_related("connexion__proprietaire", "proprietaire", "piece__bien")[:50])
     contexte = {**admin.site.each_context(request), "title": "Factures reçues de la plateforme", "a_ranger": a_ranger,
                 "autres": autres, "connexions": ConnexionPlateforme.objects.filter(actif=True).count(),
                 "url_reglages": reverse("facture_electronique"),

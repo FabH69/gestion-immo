@@ -46,6 +46,7 @@ urlpatterns = [
     path("rappels/<str:type_rappel>/<int:pk>/fait/", views.rappel_fait, name="rappel_fait"),
     path("rappels/<str:type_rappel>/<int:pk>/ne-plus-rappeler/", views.ne_plus_rappeler, name="ne_plus_rappeler"),
     path("baux/<int:pk>/ne-pas-reviser/", views.ne_pas_reviser, name="ne_pas_reviser"),
+    path("baux/<int:pk>/assurance-non-disponible/", views.assurance_non_disponible, name="assurance_non_disponible"),
     path("a-faire/", views.a_faire, name="a_faire"),
     path("controles/", views.controles, name="controles"),
     path("controles/ecarter/", views.controle_ignorer, name="controle_ignorer"),

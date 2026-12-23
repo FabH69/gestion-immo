@@ -199,6 +199,10 @@ class Bail(models.Model):
     date_derniere_revision = models.DateField("dernière révision", null=True, blank=True)
     date_attestation_assurance = models.DateField("dernière attestation d'assurance reçue", null=True, blank=True)
     rappel_assurance = models.BooleanField("rappel annuel de l'attestation d'assurance", default=True)
+    assurance_non_disponible = models.DateField(
+        "attestation non disponible pour l'échéance du", null=True, blank=True,
+        help_text="Rempli par le bouton « Non disponible » : l'attestation n'est pas demandée pour cette échéance "
+                  "(ni rappel, ni envoi automatique). Elle sera redemandée à l'échéance suivante. Videz la date pour la redemander.")
     # envois automatiques, réglés bail par bail (tout éteint par défaut) ; délais et textes communs dans Paramètres
     quittance_auto = models.CharField("quittance", max_length=10, choices=MODES_ENVOI, default="eteint")
     avis_auto = models.CharField("avis d'échéance", max_length=10, choices=MODES_ENVOI, default="eteint")

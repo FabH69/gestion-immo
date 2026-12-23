@@ -82,7 +82,7 @@ def contenu(dossier_code=None, banque=True, factures=True):
 
         recues = FactureRecue.objects.filter(etat=FactureRecue.Etat.A_RANGER)
         if choisi:
-            recues = recues.filter(connexion__proprietaire_id__in=choisi.get("proprietaires_biens", set()))
+            recues = recues.filter(proprietaire_id__in=choisi.get("proprietaires_biens", set()))
         res["nb_recues"] = recues.count()
     res["sures_jumelees"] = [l for l in res["jumelees"] if l.prop.certitude == rapprochement.SURE and l.prop.validable]
     res["total_tous"] = nombre(banque, factures)

@@ -5,7 +5,8 @@ accès OAuth2 « client_credentials », comme une clé d'API). L'appli :
 1. demande un jeton (valable une trentaine de minutes) ;
 2. liste les factures reçues (direction « in »), page par page ;
 3. télécharge chaque nouvelle facture (Factur-X, UBL ou CII) et la lit avec factures_electroniques ;
-4. la range en pièce comptable « à codifier » si le bien est connu : un seul bien au propriétaire, ou le bien des
+4. l'affecte au propriétaire dont le SIREN est l'adresse électronique de l'acheteur (repli : celui de la connexion),
+   puis la range en pièce comptable « à codifier » si le bien est connu : un seul bien au propriétaire, ou le bien des
    factures précédentes du même fournisseur. Sinon elle attend dans « Factures reçues » qu'on choisisse le bien ;
 5. renvoie au fournisseur le statut « Prise en charge » (fr:204).
 
@@ -145,16 +146,26 @@ def _nom_fichier(identifiant, contenu):
     return f"facture-{identifiant}.pdf" if contenu[:5] == b"%PDF-" else f"facture-{identifiant}.xml"
 
 
-def bien_pour(connexion, donnees):
+def proprietaire_pour(siren):
+    """Propriétaire dont le SIRET commence par ce SIREN (adresse électronique de l'acheteur), s'il est le seul."""
+    from .models import Proprietaire
+
+    if not siren:
+        return None
+    trouves = [p for p in Proprietaire.objects.exclude(siret="") if siren_du_proprietaire(p) == siren]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def bien_pour(proprietaire, donnees):
     """Bien où ranger la facture : le seul bien (non vendu) du propriétaire, sinon le bien de la dernière facture du
     même fournisseur chez ce propriétaire. None : à choisir à la main."""
     from .models import Bien, PieceComptable
 
-    biens = Bien.objects.filter(proprietaire=connexion.proprietaire, vendu=False)
+    biens = Bien.objects.filter(proprietaire=proprietaire, vendu=False)
     ids = list(biens.values_list("pk", flat=True)[:2])
     if len(ids) == 1:
         return biens.first()
-    pieces = PieceComptable.objects.filter(bien__proprietaire=connexion.proprietaire, bien__vendu=False)
+    pieces = PieceComptable.objects.filter(bien__proprietaire=proprietaire, bien__vendu=False)
     if donnees.get("siren"):
         precedente = pieces.filter(siren_fournisseur=donnees["siren"]).order_by("-date", "-pk").first()
     elif donnees.get("fournisseur"):
@@ -197,8 +208,8 @@ def ranger(recue, bien):
     piece.notes = "\n".join(filter(None, [piece.notes, f"Reçue par Super PDP (n° {recue.id_plateforme})."]))
     with transaction.atomic():
         piece.save()
-        recue.etat, recue.piece, recue.message = FactureRecue.Etat.RANGEE, piece, ""
-        recue.save(update_fields=["etat", "piece", "message"])
+        recue.etat, recue.piece = FactureRecue.Etat.RANGEE, piece  # le message (SIREN inconnu…) reste visible
+        recue.save(update_fields=["etat", "piece"])
     return piece
 
 
@@ -244,6 +255,12 @@ def relever(connexion):
             recue.numero, recue.fournisseur = donnees["numero"], donnees["fournisseur"]
             recue.siren_fournisseur, recue.date_facture = donnees["siren"] or "", donnees["date"]
             recue.montant_ttc = donnees["montant_ttc"]
+            recue.siren_destinataire = donnees.get("siren_acheteur") or ""
+            # affectation par le SIREN de l'adresse électronique du destinataire (repli : propriétaire de la connexion)
+            recue.proprietaire = proprietaire_pour(recue.siren_destinataire) or connexion.proprietaire
+            if recue.siren_destinataire and recue.siren_destinataire != siren_du_proprietaire(recue.proprietaire):
+                recue.message = (f"SIREN destinataire {recue.siren_destinataire} : aucun propriétaire avec ce SIRET, "
+                                 f"affectée à {connexion.proprietaire.nom}.")
         else:
             recue.etat = FactureRecue.Etat.ILLISIBLE
             recue.message = recue.message or "Fichier sans données de facture électronique lisibles."
@@ -252,7 +269,7 @@ def relever(connexion):
         connues.add(identifiant)
         bilan["nouvelles"] += 1
         if lu:
-            bien = bien_pour(connexion, donnees)
+            bien = bien_pour(recue.proprietaire, donnees)
             if bien:
                 try:
                     if ranger(recue, bien):

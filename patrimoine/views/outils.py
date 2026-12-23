@@ -163,6 +163,29 @@ def ne_pas_reviser(request, pk):
     return _retour(request)
 
 
+@staff_member_required
+@require_POST
+def assurance_non_disponible(request, pk):
+    """Bouton « Non disponible » de l'attestation d'assurance : elle n'est pas demandée pour l'échéance en cours (plus de ligne
+    dans À faire, plus d'envoi automatique) et revient à l'échéance suivante. Trace dans « Déjà fait »."""
+    from .. import droits
+    from ..rappels import _ajouter_mois, echeance_assurance
+
+    bail = get_object_or_404(Bail, pk=pk)
+    if droits.niveau(request.user, "outils") != droits.MODIFICATION and not request.user.has_perm("patrimoine.change_bail"):
+        messages.error(request, "Vous n'avez pas le droit de modifier ce bail.")
+        return _retour(request)
+    echeance = echeance_assurance(bail, timezone.localdate())
+    Bail.objects.filter(pk=pk).update(assurance_non_disponible=echeance)
+    suivante = _ajouter_mois(echeance, 12)
+    JournalFait.objects.create(titre=f"Attestation d'assurance non disponible (échéance du {echeance:%d/%m/%Y})",
+                               detail=f"{_lieu(bail)} · redemandée le {suivante:%d/%m/%Y}", categorie="Assurance",
+                               url=reverse("admin:patrimoine_bail_change", args=[pk]))
+    messages.success(request, f"{_lieu(bail)} : attestation d'assurance notée non disponible, elle ne sera pas demandée cette année. "
+                              f"Elle sera redemandée le {suivante:%d/%m/%Y}.")
+    return _retour(request)
+
+
 @require_POST
 def tache_faite(request, pk):
     """Case à cocher du bloc « Entrées et sorties de locataires » de l'accueil."""
