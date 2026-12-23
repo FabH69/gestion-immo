@@ -50,7 +50,7 @@
 </script>{% endif %}{% endif %}{{ block.super }}{% endblock %}
 {% block object-tools-items %}{% if original and not annee_verrouillee %}{% url 'admin:patrimoine_piececomptable_scinder' original.pk as url_scinder %}<li><a href="{% garde_retour url_scinder %}">{% if original.piece_mere_id or original.parts.exists %}Modifier la répartition{% else %}Scinder la facture{% endif %}</a></li>{% endif %}{{ block.super }}{% endblock %}
 {% block admin_change_form_document_ready %}{{ block.super }}
-{{ regimes_des_biens|json_script:"regimes-des-biens" }}{{ durees_immo|json_script:"durees-immo" }}{{ rubriques_a_verifier|json_script:"rubriques-a-verifier" }}
+{{ regimes_des_biens|json_script:"regimes-des-biens" }}{{ associes_des_biens|json_script:"associes-des-biens" }}{{ durees_immo|json_script:"durees-immo" }}{{ rubriques_a_verifier|json_script:"rubriques-a-verifier" }}
 <style>
   .alerte-immo { border-radius: 12px; padding: 12px 16px; margin: 0 0 14px; background: var(--orange-c, #fdf0dc); color: var(--orange, #9a5a00); }
   .alerte-immo b { font-weight: 700; } .alerte-immo .boutons { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -110,6 +110,33 @@
   }
   bien.addEventListener("change", montrer);
   montrer();
+})();
+</script>
+<script>
+(function () {
+  // « Payée par un associé » : seulement les associés du propriétaire du bien choisi (tous, groupés, tant qu'aucun bien n'est choisi)
+  var donnees = JSON.parse(document.getElementById("associes-des-biens").textContent);
+  var bien = document.getElementById("id_bien"), qui = document.getElementById("id_payee_par_associe");
+  if (!bien || !qui || bien.tagName !== "SELECT" || qui.tagName !== "SELECT") return;
+  var premier = qui.options[0] ? qui.options[0].cloneNode(true) : null;
+  function remplir() {
+    var actuel = qui.value, p = donnees.biens[bien.value], ids = p ? [p] : donnees.ordre, vu = false;
+    qui.innerHTML = "";
+    if (premier) qui.appendChild(premier.cloneNode(true));
+    ids.forEach(function (id) {
+      var noms = donnees.associes[id] || [];
+      if (!noms.length) return;
+      var parent = qui;
+      if (!p) { parent = document.createElement("optgroup"); parent.label = donnees.titres[id] || ""; qui.appendChild(parent); }
+      noms.forEach(function (n) { var o = new Option(n, n); if (n === actuel) vu = true; parent.appendChild(o); });
+    });
+    if (actuel && !vu) {  // associé retiré depuis ou d'un autre propriétaire : gardé visible pour ne rien perdre en silence
+      var o = new Option(actuel + (p ? " (pas associé de ce propriétaire)" : ""), actuel); qui.appendChild(o);
+    }
+    qui.value = actuel;
+  }
+  bien.addEventListener("change", remplir);
+  remplir();
 })();
 </script>
 {% endblock %}

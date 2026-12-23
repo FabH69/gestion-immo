@@ -33,7 +33,7 @@ Saisissez montant, date et bien dans le tableau, puis « Enregistrer ma saisie �
     <summary class="addlink">Ajouter</summary>
     <ul role="menu">
       <li><a href="{{ lien_import }}" role="menuitem"><b>Déposer des factures</b><span>PDF, photo ou facture électronique, une ou plusieurs</span></a></li>
-      {% if has_add_permission %}<li><a href="{% url 'admin:patrimoine_piececomptable_add' %}" role="menuitem"><b>Saisir sans justificatif</b><span>Frais bancaires, petite dépense sans facture</span></a></li>
+      {% if has_add_permission %}<li><a href="{% url 'admin:patrimoine_piececomptable_add' %}{% if dossier %}?dossier={{ dossier.code|urlencode }}{% endif %}" role="menuitem"><b>Saisir sans justificatif</b><span>Frais bancaires, petite dépense sans facture</span></a></li>
       <li><a href="{% url 'admin:patrimoine_depenserecurrente_add' %}" role="menuitem"><b>Dépense récurrente</b><span>Assurance, copropriété, abonnement : créée à chaque échéance</span></a></li>{% endif %}
     </ul>
   </details></li>
