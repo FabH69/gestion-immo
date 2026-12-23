@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.utils import timezone
 
 from .communs import _ajouter_mois, _chemin_piece, stockage_prive
 from .biens import Lot
@@ -303,6 +304,10 @@ class Candidature(InfosSociete):
         "contrat Visale complété sur visale.fr le", null=True, blank=True,
         help_text="Garantie Visale : tant que cette date est vide, l'accueil affiche en rouge, tout en haut, "
                   "« Compléter le contrat sur le site Visale avant la signature du bail ».")
+    archivee_le = models.DateTimeField("archivée le", null=True, blank=True, editable=False,
+                                       help_text="Dossier conclu (bail créé et signé, dépôt de garantie reçu) : rangé dans les archives")
+    hors_archives = models.BooleanField(default=False, editable=False,
+                                        help_text="Ressortie des archives à la main : n'y retourne plus toute seule")
 
     class Meta:
         ordering = ["-cree_le"]
@@ -415,6 +420,50 @@ class Candidature(InfosSociete):
         if not self.locataire_id:
             return None
         return Bail.objects.filter(locataires=self.locataire_id, lot_id=self.lot_id).order_by("-date_debut", "-pk").first()
+
+    def reste_avant_archives(self):
+        """Ce qui manque pour ranger ce dossier dans les archives (liste vide : il est conclu).
+        Conclu = candidat retenu, bail créé, contrat Visale complété s'il y en a un, bail signé (bouton « Bail signé »,
+        ou bail déjà commencé), dépôt de garantie reçu en entier (rien à attendre si le bail n'en prévoit pas)."""
+        if self.statut != self.Statut.RETENUE:
+            return ["candidat retenu"]
+        bail = self.bail_cree()
+        if bail is None:
+            return ["bail créé"]
+        reste = []
+        if self.type_garantie == "visale" and not self.visale_faite_le:
+            reste.append("contrat Visale complété")
+        if not bail.signe_le and not (bail.date_debut and bail.date_debut <= timezone.localdate()):
+            reste.append("bail signé")
+        if bail.depot_garantie > 0:
+            recu = sum((m.montant for m in bail.mouvements_depot.all() if m.type == "encaissement"), Decimal(0))
+            if recu < bail.depot_garantie:
+                reste.append("dépôt de garantie reçu" + (f" ({recu:.2f} € sur {bail.depot_garantie:.2f} €)".replace(".", ",") if recu else ""))
+        return reste
+
+    def archiver(self, avec_non_retenues=True):
+        """Range le dossier dans les archives, avec les candidatures non retenues du même logement (même vague)."""
+        maintenant = timezone.now()
+        self.archivee_le, self.hors_archives = maintenant, False
+        self.save(update_fields=["archivee_le", "hors_archives"])
+        if avec_non_retenues and self.statut == self.Statut.RETENUE:
+            Candidature.objects.filter(lot_id=self.lot_id, statut=self.Statut.REFUSEE, archivee_le__isnull=True, hors_archives=False,
+                                       cree_le__lte=self.retenue_le or maintenant).update(archivee_le=maintenant)
+
+    def ressortir_des_archives(self):
+        self.archivee_le, self.hors_archives = None, True
+        self.save(update_fields=["archivee_le", "hors_archives"])
+
+    @classmethod
+    def archiver_conclues(cls):
+        """Archive les dossiers conclus (retenu, bail créé et signé, dépôt reçu), anciens compris. Renvoie leur nombre."""
+        n = 0
+        for c in (cls.objects.filter(statut=cls.Statut.RETENUE, locataire__isnull=False, archivee_le__isnull=True, hors_archives=False)
+                  .select_related("lot")):
+            if not c.reste_avant_archives():
+                c.archiver()
+                n += 1
+        return n
 
     def creer_locataire(self):
         """Crée le locataire (et ses garants) à partir du dossier retenu. Une seule fois : ensuite, renvoie celui déjà créé."""

@@ -38,3 +38,8 @@
   .suivi-grille { display: flex; flex-direction: column; gap: 14px; }
   .suivi-dossier { position: static; }
 }
+
+/* archives : dossier conclu rangé, ou ce qui manque avant d'y aller */
+.suivi-archives { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hairline-color, #e5e5e5); font-size: 13px; }
+.suivi-archives p { margin: 4px 0 8px; color: var(--body-quiet-color, #666); }
+.suivi-archives.archivee { background: var(--darkened-bg, #f6f4ef); border: 1px solid var(--hairline-color, #e5e5e5); border-radius: 10px; padding: 10px 12px; }

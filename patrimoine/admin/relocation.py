@@ -284,16 +284,86 @@ class BienCandidatureFilter(admin.SimpleListFilter):
         return queryset.filter(lot__bien_id=self.value()) if self.value() else queryset
 
 
+class CandidatureArchivesFilter(admin.SimpleListFilter):
+    """« En cours » par défaut ; les dossiers conclus (bail créé et signé, dépôt reçu) et les non retenus de la même
+    vague vont dans « Archives », d'où on peut les ressortir."""
+    title = "dossiers"
+    parameter_name = "etat"
+
+    def lookups(self, request, model_admin):
+        return [("en_cours", "En cours"), ("archives", "Archives")]
+
+    def value(self):
+        return super().value() or "en_cours"
+
+    def choices(self, changelist):
+        qs = changelist.model_admin.model.objects
+        nombres = {"en_cours": qs.filter(archivee_le__isnull=True).count(), "archives": qs.filter(archivee_le__isnull=False).count()}
+        for code, libelle in self.lookup_choices:
+            yield {"selected": self.value() == code, "query_string": changelist.get_query_string({self.parameter_name: code}),
+                   "display": f"{libelle} · {nombres[code]}"}
+
+    def queryset(self, request, queryset):
+        return queryset.filter(archivee_le__isnull=self.value() != "archives")
+
+
 @admin.register(Candidature)
 class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     date_hierarchy = "recue_le"
     navigation_par = "mois"
     inlines = [GarantCandidatureInline, CotitulaireCandidatureInline, PieceCandidatureInline]
     list_display = ["candidat", "bien", "statut", "revenus", "taux_effort", "type_garantie", "garant_3_fois", "recue_le"]
-    list_filter = ["statut", BienCandidatureFilter]
+    list_filter = [CandidatureArchivesFilter, "statut", BienCandidatureFilter]
     list_select_related = ["lot__bien"]
     readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "garant_3_fois", "suite"]
-    actions = ["retenir", "refuser"]
+    actions = ["retenir", "refuser", "archiver", "ressortir"]
+
+    def changelist_view(self, request, extra_context=None):
+        n = Candidature.archiver_conclues()
+        if n:
+            self.message_user(request, f"{n} dossier{'s' if n > 1 else ''} conclu{'s' if n > 1 else ''} (bail créé et signé, dépôt de "
+                                       f"garantie reçu) rangé{'s' if n > 1 else ''} dans les archives, avec les candidatures non "
+                                       "retenues du même logement.", messages.INFO)
+        return super().changelist_view(request, extra_context)
+
+    @admin.action(description="Ranger dans les archives")
+    def archiver(self, request, queryset):
+        n = 0
+        for c in queryset.filter(archivee_le__isnull=True):
+            c.archiver(avec_non_retenues=False)
+            n += 1
+        self.message_user(request, f"{n} candidature{'s' if n > 1 else ''} rangée{'s' if n > 1 else ''} dans les archives.", messages.SUCCESS)
+
+    @admin.action(description="Ressortir des archives")
+    def ressortir(self, request, queryset):
+        n = 0
+        for c in queryset.filter(archivee_le__isnull=False):
+            c.ressortir_des_archives()
+            n += 1
+        self.message_user(request, f"{n} candidature{'s' if n > 1 else ''} ressortie{'s' if n > 1 else ''} des archives "
+                                   "(elle n'y retournera plus toute seule).", messages.SUCCESS)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        archives = request.GET.get("etat") == "archives"
+        actions.pop("archiver" if archives else "ressortir", None)
+        return actions
+
+    def archives_vue(self, request, pk):
+        """Bouton de la fiche : ranger dans les archives ou en ressortir."""
+        from django.core.exceptions import PermissionDenied
+
+        c = get_object_or_404(Candidature, pk=pk)
+        if request.method != "POST" or not self.has_change_permission(request, c):
+            raise PermissionDenied
+        if c.archivee_le:
+            c.ressortir_des_archives()
+            messages.success(request, "Candidature ressortie des archives : elle est de nouveau dans la liste « En cours » "
+                                      "et n'ira plus toute seule dans les archives.")
+        else:
+            c.archiver(avec_non_retenues=False)
+            messages.success(request, "Candidature rangée dans les archives (liste des candidatures › Archives).")
+        return redirect("admin:patrimoine_candidature_change", pk)
 
     def get_fieldsets(self, request, obj=None):
         if obj is None:
@@ -309,7 +379,8 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
                     if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
-                                      "locataire", "consentement", "confirmation_envoyee_le", "retenue_le", "relance_le", *anciens}]
+                                      "locataire", "consentement", "confirmation_envoyee_le", "retenue_le", "relance_le",
+                                      "archivee_le", "hors_archives", *anciens}]
         # statut, dates et boutons de suite : dans la colonne « Suivi du dossier » (gabarit candidature/change_form.html)
         haut = ["lot", "loyer_cc", "lien_a_envoyer", "taux_effort"]
         if obj.type_garantie == "garant":
@@ -519,8 +590,17 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             e["avec_heure"] = hasattr(e["quand"], "hour")  # visale_faite_le n'est qu'une date
             if e["avec_heure"]:
                 e["quand"] = timezone.localtime(e["quand"])
+        if obj.archivee_le:
+            archives = {"titre": f"📦 Archivée le {timezone.localtime(obj.archivee_le):%d/%m/%Y}", "texte": "Dossier conclu, rangé dans les archives.",
+                        "bouton": "Ressortir des archives"}
+        else:
+            reste = obj.reste_avant_archives() if obj.statut == Candidature.Statut.RETENUE else []
+            archives = {"titre": "", "bouton": "Ranger dans les archives",
+                        "texte": ("Ira dans les archives une fois : " + ", ".join(reste) + "." if reste and not obj.hors_archives else
+                                  "Ressortie des archives à la main : n'y retourne plus toute seule." if obj.hors_archives else "")}
+        archives["url"] = reverse("admin:patrimoine_candidature_archives", args=[obj.pk])
         return {"etapes": etapes, "faites": sum(e["fait"] for e in etapes), "total": len(etapes), "statut": obj.get_statut_display(),
-                "refusee": obj.statut == Candidature.Statut.REFUSEE}
+                "refusee": obj.statut == Candidature.Statut.REFUSEE, "archives": archives}
 
     def response_add(self, request, obj, post_url_continue=None):
         return redirect("admin:patrimoine_candidature_change", obj.pk)
@@ -621,6 +701,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     def get_urls(self):
         return [path("<int:pk>/retenir/", self.admin_site.admin_view(self.retenir_vue), name="patrimoine_candidature_retenir"),
                 path("<int:pk>/relance/", self.admin_site.admin_view(self.relance_vue), name="patrimoine_candidature_relance"),
+                path("<int:pk>/archives/", self.admin_site.admin_view(self.archives_vue), name="patrimoine_candidature_archives"),
                 path("<int:pk>/confirmation/", self.admin_site.admin_view(self.confirmation_vue),
                      name="patrimoine_candidature_confirmation")] + super().get_urls()
 

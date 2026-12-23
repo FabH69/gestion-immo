@@ -21,6 +21,11 @@
       </li>
     {% endfor %}
     </ol>
+    <div class="suivi-archives{% if suivi.archives.titre %} archivee{% endif %}">
+      {% if suivi.archives.titre %}<b>{{ suivi.archives.titre }}</b>{% endif %}
+      {% if suivi.archives.texte %}<p>{{ suivi.archives.texte }}</p>{% endif %}
+      <button type="submit" class="button" formaction="{{ suivi.archives.url }}" formnovalidate>{{ suivi.archives.bouton }}</button>
+    </div>
   </aside>
 </div>
 <script>
