@@ -420,7 +420,7 @@ class RappelsEtRevisionTests(TestCase):
         # même jour : la journée d'abord, puis les rendez-vous par heure
         self.assertEqual([i["titre"] for i in items], ["Sans heure", "Visite", "Artisan"])
         self.assertEqual([i["heure_texte"] for i in items], ["", "9h", "14h30"])
-        details = [g["detail"] for g in a_faire_groupes(items, date(2026, 12, 1))]
+        details = [g["quand"] for g in a_faire_groupes(items, date(2026, 12, 1))]
         self.assertEqual(details, ["le 03/12/2026, dans 2 jours", "le 03/12/2026 à 9h, dans 2 jours", "le 03/12/2026 à 14h30, dans 2 jours"])
         # formulaire : champ heure à côté de la date, facultatif
         page = self.client.get("/admin/patrimoine/rappel/add/").content.decode()

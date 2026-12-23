@@ -1050,7 +1050,27 @@ table.etat tr.bien td { background: var(--creme) !important; color: var(--encre)
   font-size: 14px; font-weight: 700; background: #E8EEF5; color: var(--encre); float: left; }
 .icone-a-faire.rouge { background: #FBE9E7; color: #C0392B; }
 .icone-a-faire.orange { background: #FDF1DE; color: #A7651A; }
-.a-faire tr.groupe-a-faire th .detail { margin-left: 40px; }
+/* « À faire » : chaque ligne tient sur deux lignes fixes (titre, puis retard · lot – locataire), coupées par « … » si la colonne est étroite */
+.a-faire { container-type: inline-size; }
+.a-faire tr.groupe-a-faire { display: flex; align-items: center; }  /* chaque ligne prend toute la place laissée par ses boutons */
+.module.a-faire > table, .module.a-faire > table > tbody, .module.a-faire > table > caption { display: block; width: 100%; box-sizing: border-box; }
+.a-faire tr.groupe-a-faire { border-bottom: 1px solid var(--hairline-color); }
+.a-faire tr.groupe-a-faire > th, .a-faire tr.groupe-a-faire > td { border: 0; }
+.a-faire tr.groupe-a-faire th { flex: 1; min-width: 0; }
+.a-faire tr.groupe-a-faire td.action-groupe { flex: none; }
+.a-faire .ligne-a-faire { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.a-faire .ligne-a-faire .icone-a-faire { float: none; margin: 0; flex: none; }
+.a-faire .laf-texte { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.a-faire .laf-titre, .a-faire .laf-texte .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.a-faire .laf-texte .detail { font-size: 12.5px; }
+.a-faire .laf-retard { color: #c62828; font-weight: 600; }
+@container (max-width: 640px) { .a-faire td.action-groupe .lien-detail { display: none !important; } }
+@media (max-width: 767px) {
+  .dashboard .module.a-faire table td.action-groupe a.button, .a-faire td.action-groupe .bouton-fait { padding: 6px 9px; font-size: 12px; }
+  .dashboard .module.a-faire table tr.groupe-a-faire th { padding-left: 0; }
+  .dashboard .module.a-faire table td.action-groupe a.button + a.button { margin-left: 2px; }
+  .a-faire .ligne-a-faire { gap: 10px; }
+}
 /* « Cette semaine » */
 .bloc-semaine .ligne-semaine { display: flex; gap: 10px; align-items: baseline; padding: 9px 16px; border-top: 1px solid var(--hairline-color);
   color: var(--body-fg) !important; text-decoration: none; }

@@ -4,6 +4,7 @@ from datetime import time, timedelta
 from django.urls import reverse
 from django.utils import timezone
 
+from .contact import assurance_a_demander
 from .models.outils import heure_courte
 from .models import Bail, Echeance, JournalFait, Rappel, RevisionLoyer, Tache, _ajouter_mois
 
@@ -83,6 +84,36 @@ GENRES = [("loyers", "Loyers"), ("revisions", "Révisions"), ("assurances", "Ass
           ("conges", "Congés pour vente"), ("envois", "Envois à valider"), ("rappels", "Mes rappels")]
 
 
+def lieu_court(bail):
+    """Précision courte d'une ligne « À faire » : nom du lot et nom de famille du locataire (« Garage Saint Pierre – JOHANNEL »),
+    sans civilité ni prénom ; une société garde sa dénomination."""
+    noms = ", ".join(str(l) if l.est_societe and l.denomination.strip() else l.nom for l in bail.locataires.all())
+    lot = bail.lot.designation.strip() or str(bail.lot)
+    return f"{lot} – {noms}" if noms else lot
+
+
+def _url_demander(bail, motif):
+    """« Demander » ouvre le mail au locataire, motif choisi et texte rempli, à relire avant l'envoi (bouton « Contacter »).
+    Sans locataire sur le bail, on ouvre le bail. Le retour (accueil ou page À faire) est ajouté par la page qui affiche le lien."""
+    locataires = list(bail.locataires.all())
+    locataire = next((l for l in locataires if l.email), locataires[0] if locataires else None)
+    if not locataire:
+        return reverse("admin:patrimoine_bail_change", args=[bail.pk])
+    return reverse("admin:patrimoine_locataire_contacter", args=[locataire.pk]) + f"?motif={motif}&bail={bail.pk}"
+
+
+def _demandes_envoyees(aujourdhui):
+    """Demandes d'attestation déjà envoyées depuis l'appli (dernière date par bail), pour « demandée le … »."""
+    import re
+
+    demandes = {}
+    for j in JournalFait.objects.filter(titre__endswith="demandée", date__gte=aujourdhui - timedelta(days=366)).order_by("date"):
+        m = re.search(r"/bail/(\d+)/", j.url)
+        if m:
+            demandes[(j.categorie, int(m.group(1)))] = j.date
+    return demandes
+
+
 def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     limite = aujourdhui + timedelta(days=horizon_jours)
     items = []
@@ -101,9 +132,9 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     reglages_envois = ReglagesEnvois.objects.filter(pk=1).first()
     irl_actif = reglages_envois.irl_actif if reglages_envois else True
     baux = Bail.objects.filter(actif=True).select_related("lot__bien__proprietaire").prefetch_related("locataires", "revisions_reportees")
+    demandes = _demandes_envoyees(aujourdhui)
     for bail in baux:
-        noms = ", ".join(str(l) for l in bail.locataires.all())
-        lieu = f"{bail.lot} – {noms}" if noms else str(bail.lot)
+        lieu = lieu_court(bail)
 
         revision = bail.prochaine_revision(aujourdhui)
         if revision and bail.rappel_revision and irl_actif:
@@ -114,8 +145,9 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
 
         echeance = _anniversaire_recent(bail.date_attestation_assurance or bail.date_debut, aujourdhui)
         if bail.rappel_assurance:
-            ajouter(echeance, "Demander l'attestation d'assurance habitation", lieu, "Assurance",
-                    reverse("admin:patrimoine_bail_change", args=[bail.pk]),
+            demandee = demandes.get(("Assurance", bail.pk))
+            ajouter(echeance, f"Demander l'{assurance_a_demander(bail)}", lieu + (f" · demandée le {demandee:%d/%m}"
+                    if demandee and demandee >= echeance else ""), "Assurance", _url_demander(bail, "assurance"),
                     action=reverse("rappel_fait", args=["assurance", bail.pk]),
                     stop=reverse("ne_plus_rappeler", args=["assurance", bail.pk]), genre="assurances")
 
@@ -132,8 +164,9 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
 
         if bail.lot.chaudiere_gaz:
             echeance = _anniversaire_recent(bail.lot.date_entretien_chaudiere or bail.date_debut, aujourdhui)
-            ajouter(echeance, "Demander l'attestation d'entretien de la chaudière", lieu, "Chaudière",
-                    reverse("admin:patrimoine_lot_change", args=[bail.lot.pk]),
+            demandee = demandes.get(("Chaudière", bail.pk))
+            ajouter(echeance, "Demander l'attestation d'entretien de la chaudière", lieu + (f" · demandée le {demandee:%d/%m}"
+                    if demandee and demandee >= echeance else ""), "Chaudière", _url_demander(bail, "chaudiere"),
                     action=reverse("rappel_fait", args=["chaudiere", bail.lot.pk]), genre="chaudieres")
 
     # DPE : fin de validité (prévenu 6 mois avant) et date d'interdiction de louer selon la classe (prévenu 1 an avant)
@@ -160,11 +193,10 @@ def a_faire(aujourdhui, horizon_jours=PREAVIS_JOURS, avec_taches=False):
     from .admin.loyers import url_encaisser
 
     for e in impayes:
-        noms = ", ".join(str(l) for l in e.bail.locataires.all())
         titre = (f"Régularisation des charges {e.periode:%m/%Y} non réglée" if e.est_regularisation
                  else f"Loyer de {e.periode:%m/%Y} non réglé")
         ajouter(e.date_exigibilite, f"{titre} : {e.reste_du:.2f} €".replace(".", ","),
-                f"{e.bail.lot} – {noms}" if noms else str(e.bail.lot), "Loyer",
+                lieu_court(e.bail), "Loyer",
                 reverse("admin:patrimoine_echeance_change", args=[e.pk]), genre="loyers", encaisser=url_encaisser(e))
 
     for rappel in Rappel.objects.filter(fait=False, actif=True).select_related("bien"):

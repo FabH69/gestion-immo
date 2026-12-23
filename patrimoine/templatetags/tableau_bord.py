@@ -616,12 +616,13 @@ def _courte_duree_mensuelle(aujourdhui):
     return (total / 12).quantize(Decimal(1))
 
 
-# Accueil, « À faire » : une ligne par type (libellé au singulier, au pluriel, bouton)
+# Accueil, « À faire » : une ligne par type (libellé au singulier, au pluriel, bouton). Libellés courts : la ligne tient
+# sur une ligne dans la colonne de droite, le bouton dit déjà ce qu'il faut faire.
 TYPES_A_FAIRE = {
-    "Loyer": ("loyer non réglé", "loyers non réglés", "Relancer"),
-    "Révision": ("révision de loyer à faire", "révisions de loyer à faire", "Traiter"),
-    "Assurance": ("attestation d'assurance à demander", "attestations d'assurance à demander", "Demander"),
-    "Chaudière": ("attestation d'entretien de chaudière", "attestations d'entretien de chaudière", "Demander"),
+    "Loyer": ("loyer impayé", "loyers impayés", "Relancer"),  # plus de 5 jours de retard
+    "Révision": ("révision de loyer", "révisions de loyer", "Traiter"),
+    "Assurance": ("attestation d'assurance", "attestations d'assurance", "Demander"),
+    "Chaudière": ("entretien de chaudière", "entretiens de chaudière", "Demander"),
     "Congé": ("congé pour vente à délivrer", "congés pour vente à délivrer", "Voir le bail"),
     "Entrée et sortie": ("tâche d'entrée ou de sortie", "tâches d'entrée et de sortie", "Voir"),
     "Envoi": ("envoi automatique à valider", "envois automatiques à valider", "Valider"),
@@ -652,8 +653,9 @@ def a_faire_groupes(items, aujourdhui):
             a_heure = f" à {heure_courte(i['heure'])}" if i.get("heure") else ""
             quand = (f"aujourd'hui{a_heure}" if jours == 0 else f"en retard depuis le {i['date']:%d/%m}" if jours < 0
                      else f"le {i['date']:%d/%m/%Y}{a_heure}, dans {jours} jour{'s' if jours > 1 else ''}")
-            titre = i["titre"] if i.get("important") else f"{i['categorie']} : {i['titre']}"
-            lignes.append({"categorie": i["categorie"], "titre": titre, "detail": " · ".join(x for x in (i["detail"], quand) if x),
+            # titre seul sur la 1re ligne ; la date (en rouge si en retard) puis la catégorie du rappel saisi sur la 2e
+            precisions = (i["detail"],) if i.get("important") else (i["categorie"], i["detail"])
+            lignes.append({"categorie": i["categorie"], "titre": i["titre"], "detail": " · ".join(x for x in precisions if x), "quand": quand,
                            "url": i["url"], "bouton": "Ouvrir", "nombre": 1, "retard": int(i["en_retard"]), "date": i["date"],
                            "heure": i.get("heure"), "important": bool(i.get("important")), "action": i.get("action")})
             continue
@@ -666,7 +668,7 @@ def a_faire_groupes(items, aujourdhui):
             titre = f"{categorie} : {liste[0]['titre']}" if n == 1 else f"{n} rappels « {categorie} »"
         plus_ancien = min(i["date"] for i in liste)
         detail = (liste[0]["detail"] if n == 1 else
-                  f"le plus ancien du {plus_ancien:%d/%m/%Y}" if plus_ancien < aujourdhui else f"à partir du {plus_ancien:%d/%m/%Y}")
+                  f"depuis le {plus_ancien:%d/%m/%Y}" if plus_ancien < aujourdhui else f"à partir du {plus_ancien:%d/%m/%Y}")
         encaisser = ne_pas_reviser = None
         if categorie == "Révision" and n == 1:
             ne_pas_reviser = liste[0].get("ne_pas_reviser")  # « soit on révise, soit ça repart pour un an »
