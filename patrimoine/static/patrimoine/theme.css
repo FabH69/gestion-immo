@@ -285,6 +285,14 @@ body:not(.login) #user-tools { margin-left: auto; padding: 0; }
 .menu-sous a { color: var(--lateral-quiet) !important; padding: 5px 10px; font-size: 13px; }
 .menu-sous a:hover, .menu-sous a.actif { color: #fff !important; }
 .menu-sites { margin-top: -2px; }
+.menu-mode-simple { margin: 12px 8px 0; }
+.menu-guide { margin: 12px 8px 0; }
+.menu-guide button { width: 100%; text-align: left; font: 600 12.5px var(--font-family-primary); padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  background: none; border: 0; color: var(--ambre, #F0A23A); }
+.menu-guide button:hover { background: rgba(255,255,255,.08); }
+.menu-mode-simple button { width: 100%; font: 500 12px var(--font-family-primary); padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--lateral-quiet); border: 1px solid rgba(255,255,255,.18); }
+.menu-mode-simple button:hover { color: #fff; background: rgba(255,255,255,.08); }
 .menu-mode-test { margin: 12px 8px 0; }
 .menu-mode-test button { width: 100%; font: 600 13px var(--font-family-primary); padding: 8px 10px; border-radius: 8px; cursor: pointer;
   background: transparent; color: #fdba74; border: 1px dashed #fdba74; }
@@ -375,7 +383,26 @@ a.ligne-carte:hover { background: var(--selected-bg); text-decoration: none; }
 .ligne-carte .lc-texte small { color: var(--body-quiet-color); font-size: 12.5px; }
 .avatar-rond { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--selected-bg); color: var(--primary); font-weight: 600; font-size: 12px; }
 .carte-vide { padding: 14px 16px; color: var(--body-quiet-color); margin: 0; }
+/* Bloc « Comptabilité à faire » : une ligne par dossier, une pastille par sujet */
+.total-carte { margin-left: 8px; background: var(--ambre, #F0A23A); color: var(--encre, #13293D); border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.ligne-dossier a { text-decoration: none; }
+.ligne-dossier .ld-titre { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; color: var(--body-fg); }
+.ligne-dossier .ld-titre:hover { text-decoration: none; } .ligne-dossier .ld-titre:hover b { text-decoration: underline; }
+.ligne-dossier .puces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.ligne-dossier .puces .pill { font-size: 11.5px; padding: 2px 9px; white-space: normal; }
+.ligne-dossier .puces a.pill:hover { text-decoration: none; filter: brightness(.96); }
+.ligne-dossier .ld-fleche { flex: none; color: var(--ambre-texte, #A7651A); font-size: 20px; padding: 0 2px; }
+.ligne-dossier .ld-fleche:hover { text-decoration: none; }
+@media (max-width: 600px) { .ligne-dossier .ld-titre { flex-direction: column; } }
 .dashboard .a-faire { margin-bottom: 0 !important; }
+/* Accueil personnalisable : blocs rangés en sections (pleine largeur ou deux colonnes) */
+.entete-accueil { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; }
+.lien-personnaliser { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500;
+  white-space: nowrap; padding: 6px 12px; border: 1px solid var(--hairline-color); border-radius: 999px; background: var(--body-bg); }
+.lien-personnaliser:hover { border-color: var(--primary); text-decoration: none; }
+.accueil .colonne-accueil > .module, .accueil .section-accueil > .module { margin-bottom: 20px !important; }
+.colonne-accueil .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1201px) { .section-accueil .kpis { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
 @media (max-width: 1200px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1023px) { .grille-accueil { grid-template-columns: minmax(0, 1fr); } .kpi-v { font-size: 21px; } .kpis { gap: 10px; } .kpi { padding: 12px 14px; } }
 
@@ -482,7 +509,7 @@ a.ligne-carte:hover { background: var(--selected-bg); text-decoration: none; }
 .filtres-droite { justify-content: flex-end; flex: 0 1 auto; margin-left: auto; }
 @media (max-width: 767px) { .titre-liste .outils-droite { width: 100%; flex-wrap: wrap; } .titre-liste .outils-droite #toolbar { flex: 1 1 auto; } .titre-liste .outils-droite #toolbar input[type=text] { width: 100%; } .filtres-droite { margin-left: 0; justify-content: flex-start; } }
 /* Fiche lot : case surface plus étroite */
-.identite-lot #id_surface, .identite-lot #id_nb_pieces { width: 7em; }
+.identite-lot #id_surface, .identite-lot #id_surface_sol, .identite-lot #id_nb_pieces { width: 7em; }
 @media (min-width: 1024px) { .titre-liste { flex-wrap: nowrap; } .titre-liste ul.object-tools { flex-wrap: nowrap; white-space: nowrap; } }
 .identite-lot .flex-container { flex-wrap: wrap; gap: 0 4px; }
 .identite-lot .fieldBox + .fieldBox label { width: auto !important; min-width: 0 !important; padding-right: 8px !important; }
@@ -555,10 +582,19 @@ a.ligne-carte:hover { background: var(--selected-bg); text-decoration: none; }
 .a-faire form.ne-plus-rappeler { display: inline; margin: 0; }
 .a-faire form.ne-plus-rappeler button { background: none; border: 0; padding: 2px 0 0; color: var(--body-quiet-color); font: inherit; font-size: .78rem; font-weight: 500; text-decoration: underline; cursor: pointer; }
 .a-faire form.ne-plus-rappeler button:hover { color: var(--primary); }
+/* « Ne pas réviser cette année » : à côté de « Réviser » (page À faire) et du bouton du bloc À faire de l'accueil */
+.a-faire form.ne-pas-reviser { display: inline; margin: 0 0 0 8px; }
+.a-faire form.ne-pas-reviser button { background: none; border: 0; padding: 0; color: var(--link-fg); font: inherit; font-size: .82rem; text-decoration: underline; cursor: pointer; }
+.a-faire .bouton-ne-pas-reviser { background: var(--body-bg) !important; color: var(--body-fg) !important; border: 1px solid var(--hairline-color) !important; }
+.bouton-bref.secondaire { background: none; color: var(--body-quiet-color); font-family: inherit; font-weight: 500; cursor: pointer; }
 
 /* Listes : chiffres clés sous le titre (dépôts de garantie), lien secondaire discret dans la barre de titre */
 .kpis-liste { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin: 4px 0 8px; }
 .aide-liste { color: var(--body-quiet-color); font-size: .82rem; margin: 0 0 12px; }
+/* cartes de totaux qui servent de filtre (dépôts de garantie) : la carte choisie est mise en évidence */
+.kpis-filtres .kpi { cursor: pointer; }
+.kpis-filtres .kpi.actif { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--body-bg)); }
+.kpis-filtres .kpi.actif .kpi-l { color: var(--primary); font-weight: 600; }
 .titre-liste .object-tools li.lien-discret a:link, .titre-liste .object-tools li.lien-discret a:visited { background: transparent; color: var(--primary); border: 1px solid var(--border-color); }
 
 /* Listes : la barre d'actions n'apparaît que si une ligne est cochée, avec un bouton par action */
@@ -735,6 +771,7 @@ a.bouton-action.principale:hover { background: var(--secondary); color: #fff; }
 .fiche-bref h2 { font-size: 16px; margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--hairline-color); background: none; color: var(--body-loud-color);
   text-transform: none; letter-spacing: 0; font-weight: 600; }
 .ligne-bref { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--hairline-color); }
+.ligne-bref .boutons-bref { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; }
 .ligne-bref:last-child { border-bottom: 0; }
 .ligne-bref > div { min-width: 0; }
 .ligne-bref .etiquette { display: block; font-size: 12.5px; color: var(--body-quiet-color); }
@@ -878,4 +915,220 @@ input.champ-heure { width: 9em; }
 /* Annonce : « Loyer mensuel charges comprises » sur une seule ligne */
 @media (min-width: 768px) {
   fieldset.conditions-annonce .flex-container > label:not(.inline):not(.vCheckboxLabel) { width: 270px; white-space: nowrap; }
+}
+
+/* Accueil, bloc Trésorerie */
+.bloc-treso .treso-a-saisir { background: var(--orange-c); }
+.bloc-treso .treso-nb { font-size: 26px; font-weight: 700; color: var(--orange); min-width: 34px; text-align: center; }
+.bloc-treso .treso-titulaire { border-top: 1px solid var(--hairline-color); }
+.bloc-treso .treso-tit-nom { display: flex; justify-content: space-between; padding: 9px 16px 2px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--body-quiet-color); }
+.bloc-treso .treso-compte { padding-top: 8px; padding-bottom: 8px; border-bottom: 0; }
+.bloc-treso .treso-solde { font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bloc-treso .treso-solde.negatif { color: var(--rouge); }
+.bloc-treso .treso-orange { color: var(--orange); font-style: normal; font-weight: 600; }
+.bloc-treso small.treso-alerte { color: var(--rouge); font-weight: 600; }
+.bloc-treso small.treso-gris { font-style: italic; }
+.bloc-treso .lc-texte b .pill { padding: 1px 7px; font-size: 10.5px; vertical-align: 2px; }
+
+/* Accueil : alerte Visale, toujours en tête et en rouge */
+.alerte-visale { border: 2px solid var(--rouge); background: var(--rouge-c); color: var(--rouge); border-radius: 10px; padding: 12px 16px; margin: 0 0 20px; }
+.alerte-visale-titre { font-weight: 700; font-size: 1.05rem; margin: 0 0 8px; }
+.alerte-visale ul { list-style: none; margin: 0; padding: 0; }
+.alerte-visale li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid rgba(200,70,61,.25); }
+.alerte-visale li a:not(.button) { color: inherit; }
+.alerte-visale-actions { display: flex; gap: 8px; align-items: center; }
+.alerte-visale-actions form { margin: 0; }
+
+/* ============================================================================================================
+   Couleurs Kozilou (décembre 2026) : mêmes couleurs que le site public kozilou.fr.
+   Encre #13293D, ambre #F0A23A (jamais en texte sur fond clair), fond crème #F6F4EF, titres en Manrope.
+   Seules les couleurs et les polices changent ; la mise en page reste la même.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --encre: #13293D; --encre-fonce: #0A1724; --ambre: #F0A23A; --ambre-texte: #A7651A; --creme: #FBFAF7; --craie: #F6F4EF; --ardoise: #5B6B78;
+  --primary: #13293D; --secondary: #0A1724; --accent: #F0A23A; --primary-fg: #fff;
+  --body-fg: #1C2B38; --body-bg: #ffffff; --body-quiet-color: #5B6B78; --body-loud-color: #13293D;
+  --link-fg: #1F4A6E; --link-hover-color: #13293D; --link-selected-fg: #13293D;
+  --breadcrumbs-fg: #5B6B78; --breadcrumbs-link-fg: #1F4A6E; --breadcrumbs-bg: #F6F4EF;
+  --hairline-color: #E9E5DC; --border-color: #DCD7CC; --darkened-bg: #F6F4EF; --selected-bg: #ECEFF3; --selected-row: #FDF3E1;
+  --button-bg: #13293D; --button-hover-bg: #0A1724; --default-button-bg: #13293D; --default-button-hover-bg: #0A1724;
+  --object-tools-bg: #ECEFF3; --object-tools-fg: #13293D; --object-tools-hover-bg: #13293D;
+  --lateral-bg: #13293D; --lateral-fg: #DCE3EA; --lateral-quiet: #8C9DAD;
+  --font-titre: "Manrope", "Inter", -apple-system, "Segoe UI", sans-serif;
+}
+#content h1, #content h2, .module h2, .module caption, .logo-lateral, #site-name { font-family: var(--font-titre); letter-spacing: -.02em; }
+#content h1 { font-weight: 800; }
+/* logo : maison sur carré ambre, texte encre */
+.logo-lateral .logo, #site-name .logo { background: var(--ambre); color: var(--encre); }
+.menu-pastille.douce, .onglets-page .compte { background: var(--ambre); color: var(--encre); }
+.menu-entree.actif { background: rgba(240, 162, 58, .16); }
+.menu-entree.actif .icone { color: var(--ambre); }
+#changelist table thead th { background: var(--creme); }
+.login #header { background: var(--encre); }
+.doc-bail .doc-titre { color: var(--encre); }
+.doc-type { background: #ECEFF3; color: var(--encre); }
+input:focus, textarea:focus, select:focus { outline-color: rgba(240, 162, 58, .45); border-color: var(--encre); }
+
+/* Bouton « Filtre » sous la recherche : filtres regroupés dans un menu (Biens : propriétaire, régime fiscal) */
+.menu-filtres { position: relative; }
+.menu-filtres summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+.menu-filtres summary::-webkit-details-marker { display: none; }
+.panneau-filtres { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-width: min(420px, 90vw); padding: 12px 14px;
+  background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; gap: 12px; }
+.section-filtre .titre-section { display: block; font-size: .78rem; font-weight: 600; color: var(--body-quiet-color); margin-bottom: 6px; }
+.choix-filtre { display: flex; flex-wrap: wrap; gap: 4px; }
+.choix-filtre .chip { padding: 4px 12px; font-size: .85rem; }
+.filtres-choisis { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.filtres-choisis .chip { padding: 3px 10px; font-size: .8rem; }
+@media (max-width: 767px) { .panneau-filtres { right: auto; left: 0; } .filtres-choisis { justify-content: flex-start; } }
+/* liste avec bouton « Filtre » : pas de second bouton « Filtres » sur téléphone, la barre reste affichée */
+@media (max-width: 767px) { body.change-list:not(.filtres-ouverts) .barre-liste.toujours-visible { display: flex; } }
+/* Envois automatiques (fiche du bail, Paramètres) : boutons poussoirs Éteint / Me demander / Envoyer seul */
+.envois-auto-bail div.radiolist, .boutons-envoi { display: inline-flex !important; width: max-content !important; flex-wrap: nowrap; border: 1px solid #C9C2B4; border-radius: 10px; overflow: hidden; padding: 0 !important; margin: 4px 0 0 !important; list-style: none; background: #fff; }
+.envois-auto-bail div.radiolist > div, .envois-auto-bail div.radiolist > li, .boutons-envoi > span { margin: 0 !important; padding: 0 !important; list-style: none; }
+.envois-auto-bail div.radiolist label, .boutons-envoi label { display: block !important; float: none !important; width: auto !important; min-width: 0 !important; margin: 0 !important; padding: 7px 14px !important; font-size: 13px !important; font-weight: 600 !important; line-height: 1.3 !important; color: var(--body-quiet-color); cursor: pointer; white-space: nowrap; border-left: 1px solid #C9C2B4; }
+.envois-auto-bail div.radiolist > :first-child label, .boutons-envoi > :first-child label { border-left: 0; }
+.envois-auto-bail div.radiolist input, .boutons-envoi input { position: absolute; opacity: 0; pointer-events: none; }
+.envois-auto-bail div.radiolist label:has(input:checked), .boutons-envoi label:has(input:checked) { background: #E9E6E0; color: var(--encre, #13293D); }
+.envois-auto-bail div.radiolist label:has(input[value="demander"]:checked), .boutons-envoi label:has(input[value="demander"]:checked) { background: var(--ambre, #F0A23A); color: var(--encre, #13293D); }
+.envois-auto-bail div.radiolist label:has(input[value="seul"]:checked), .boutons-envoi label:has(input[value="seul"]:checked) { background: var(--encre, #13293D); color: #fff; }
+.envois-auto-bail div.radiolist label:has(input:focus-visible), .boutons-envoi label:has(input:focus-visible) { outline: 2px solid var(--ambre, #F0A23A); outline-offset: -2px; }
+@media (max-width: 767px) {
+  .envois-auto-bail div.radiolist, .boutons-envoi { display: flex !important; width: 100% !important; }
+  .envois-auto-bail div.radiolist > *, .boutons-envoi > span { flex: 1; } .envois-auto-bail div.radiolist label, .boutons-envoi label { text-align: center; padding: 8px 4px !important; font-size: 12px !important; }
+}
+
+/* ============================================================================================================
+   Version plus claire (décembre 2026, choix de Fabien « 2 · Bandeaux + boutons clairs ») :
+   bandeaux de propriétaire des états en sable avec un filet ambre, boutons pleins bleu-gris clair,
+   bouton principal (Enregistrer, Ajouter…) en ambre. Le menu de gauche reste foncé.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --clair-bouton: #E9EEF4; --clair-bouton-survol: #DCE4EE; --clair-bouton-bord: #D3DCE6; --sable: #F3EEE4; --sable-bord: #E2DACB;
+  --button-fg: #13293D; --button-bg: var(--clair-bouton); --button-hover-bg: var(--clair-bouton-survol);
+  --default-button-bg: #F0A23A; --default-button-hover-bg: #E3922A;
+}
+table.etat tr.proprio td { background: var(--sable) !important; color: var(--encre) !important; border-top: 1px solid var(--sable-bord) !important; }
+table.etat tr.proprio td:first-child { box-shadow: inset 3px 0 0 var(--ambre); }
+table.etat tr.proprio td * { color: var(--encre) !important; }
+table.etat tr.bien td { background: var(--creme) !important; color: var(--encre) !important; }
+.button, input[type=submit], input[type=button], .submit-row input, a.button, #content .button, #content a.button {
+  background: var(--clair-bouton); color: var(--encre) !important; border: 1px solid var(--clair-bouton-bord); }
+.button:hover, input[type=submit]:hover, input[type=button]:hover, a.button:hover { background: var(--clair-bouton-survol); color: var(--encre) !important; }
+.button.default, input[type=submit].default, .submit-row input.default, #content .submit-row input[type=submit].default {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.button.default:hover, input[type=submit].default:hover { background: #E3922A !important; }
+.object-tools a.addlink, .object-tools li:last-child a.addlink, a.bouton-action.principale, #changelist-form .actions .actions-boutons .button.principal,
+#fenetre-selection .button.principal, .panneau-enregistrer {
+  background: var(--ambre) !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.object-tools a:hover, a.bouton-action.principale:hover { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; border-color: var(--clair-bouton-bord) !important; }
+.object-tools a.addlink:hover, .object-tools li:last-child a.addlink:hover { background: #E3922A !important; border-color: #E3922A !important; }
+.chip.actif { background: #FFF1DB !important; border-color: var(--ambre) !important; color: var(--encre) !important; }
+.bouton-encaisser:hover, .bq-onglet.actif, .droits-modules .choix-droit label:has(input:checked) { background: var(--clair-bouton-survol); color: var(--encre); border-color: var(--clair-bouton-bord); }
+.object-tools li.bascule-vue a.actif { background: var(--clair-bouton-survol) !important; color: var(--encre) !important; }
+
+/* ============================================================================================================
+   Accueil en bandeau (décembre 2026, version A3) : en haut, « le point du mois » sur fond encre (anneau des loyers
+   reçus, phrase, chiffres clés) avec les actions rapides ; dessous, À faire et Comptabilité à gauche,
+   Trésorerie, Cette semaine et Notes à droite.
+   ============================================================================================================ */
+.bandeau-accueil { background: var(--encre); color: #fff; border-radius: 20px; padding: 22px 26px 18px; margin: 0 0 20px; }
+.bandeau-haut { display: flex; gap: 26px; align-items: center; }
+.anneau { --angle: 0deg; flex: none; width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; text-decoration: none;
+  background: conic-gradient(var(--ambre) 0 var(--angle), rgba(255,255,255,.14) var(--angle) 360deg); }
+.anneau span { width: 88px; height: 88px; border-radius: 50%; background: var(--encre); display: grid; place-content: center; text-align: center; color: #fff; }
+.anneau b { font: 800 22px var(--font-titre); }
+.anneau small { font-size: 11px; color: #9FB3C8; }
+.bandeau-texte { flex: 1; min-width: 0; }
+.bandeau-sur { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: #9FB3C8; }
+#content .bandeau-accueil h1 { color: #fff; font-size: 23px; margin: 4px 0 0; padding: 0; line-height: 1.25; }
+.bandeau-chiffres { display: flex; flex-wrap: wrap; gap: 8px 30px; margin-top: 14px; }
+.bandeau-chiffres a { color: #fff !important; text-decoration: none; }
+.bandeau-chiffres b { display: block; font: 800 20px var(--font-titre); }
+.bandeau-chiffres b.alerte { color: #F4B860; }
+.bandeau-chiffres span { display: block; font-size: 12px; color: #9FB3C8; }
+.bandeau-personnaliser { align-self: flex-start; color: #9FB3C8 !important; font-size: 12.5px; white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
+.bandeau-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); }
+.bandeau-actions a { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 13.5px;
+  color: #fff !important; text-decoration: none; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
+.bandeau-actions a:hover { background: rgba(255,255,255,.16); }
+.bandeau-actions a.principale { background: var(--ambre); border-color: var(--ambre); color: var(--encre) !important; }
+.bandeau-actions a.principale:hover { background: #E3922A; }
+.bandeau-actions a.bandeau-choisir { width: 38px; justify-content: center; padding: 8px 0; background: transparent; border-style: dashed; color: #9FB3C8 !important; }
+.bandeau-vide { color: #9FB3C8; font-size: 13px; align-self: center; }
+/* « À faire » : petite icône de couleur devant chaque ligne */
+.icone-a-faire { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; margin-right: 10px; vertical-align: middle;
+  font-size: 14px; font-weight: 700; background: #E8EEF5; color: var(--encre); float: left; }
+.icone-a-faire.rouge { background: #FBE9E7; color: #C0392B; }
+.icone-a-faire.orange { background: #FDF1DE; color: #A7651A; }
+/* « À faire » : chaque ligne tient sur deux lignes fixes (titre, puis retard · lot – locataire), coupées par « … » si la colonne est étroite */
+.a-faire { container-type: inline-size; }
+.a-faire tr.groupe-a-faire { display: flex; align-items: center; }  /* chaque ligne prend toute la place laissée par ses boutons */
+.module.a-faire > table, .module.a-faire > table > tbody, .module.a-faire > table > caption { display: block; width: 100%; box-sizing: border-box; }
+.a-faire tr.groupe-a-faire { border-bottom: 1px solid var(--hairline-color); }
+.a-faire tr.groupe-a-faire > th, .a-faire tr.groupe-a-faire > td { border: 0; }
+.a-faire tr.groupe-a-faire th { flex: 1; min-width: 0; }
+.a-faire tr.groupe-a-faire td.action-groupe { flex: none; }
+.a-faire .ligne-a-faire { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.a-faire .ligne-a-faire .icone-a-faire { float: none; margin: 0; flex: none; }
+.a-faire .laf-texte { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.a-faire .laf-titre, .a-faire .laf-texte .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.a-faire .laf-texte .detail { font-size: 12.5px; }
+.a-faire .laf-retard { color: #c62828; font-weight: 600; }
+@container (max-width: 640px) { .a-faire td.action-groupe .lien-detail { display: none !important; } }
+@media (max-width: 767px) {
+  .dashboard .module.a-faire table td.action-groupe a.button, .a-faire td.action-groupe .bouton-fait { padding: 6px 9px; font-size: 12px; }
+  .dashboard .module.a-faire table tr.groupe-a-faire th { padding-left: 0; }
+  .dashboard .module.a-faire table td.action-groupe a.button + a.button { margin-left: 2px; }
+  .a-faire .ligne-a-faire { gap: 10px; }
+}
+/* « Cette semaine » */
+.bloc-semaine .ligne-semaine { display: flex; gap: 10px; align-items: baseline; padding: 9px 16px; border-top: 1px solid var(--hairline-color);
+  color: var(--body-fg) !important; text-decoration: none; }
+.bloc-semaine .ligne-semaine:hover { background: var(--darkened-bg); }
+.bloc-semaine .jour { flex: none; width: 74px; font-weight: 700; color: var(--encre); font-size: 13px; }
+.bloc-semaine .quoi { flex: 1; min-width: 0; font-size: 13px; }
+.bloc-semaine .quoi small { display: block; color: var(--body-quiet-color); font-size: 12px; }
+.bloc-semaine .heure { flex: none; padding: 1px 8px; border-radius: 999px; background: #E8EEF5; color: var(--link-fg); font-size: 12px; font-weight: 600; }
+@media (max-width: 767px) {
+  .bandeau-accueil { padding: 18px 16px 14px; border-radius: 16px; }
+  .bandeau-haut { flex-direction: column; align-items: flex-start; gap: 14px; position: relative; }
+  .bandeau-personnaliser { position: absolute; top: 0; right: 0; }
+  #content .bandeau-accueil h1 { font-size: 20px; }
+  .bandeau-chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .bandeau-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .bandeau-actions a { justify-content: center; text-align: center; padding: 9px 10px; font-size: 13px; }
+  .bandeau-actions a.bandeau-choisir { width: auto; }
+}
+
+/* Fiche locataire, onglet Documents : chaque document rangé devient une carte compacte (le tableau à 5 colonnes
+   débordait à côté de l'encart de droite : colonne Fichier et case Supprimer coupées). */
+#documents-group .tabular { overflow: visible; }
+#documents-group table, #documents-group tbody { display: block; width: 100%; border: 0; }
+#documents-group thead { display: none; }
+#documents-group tbody tr.form-row:not(.empty-form) { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) 170px; gap: 8px 14px;
+  padding: 12px 14px; border-bottom: 1px solid var(--hairline-color); align-items: start; background: none; }
+#documents-group tbody tr.form-row td { display: block; padding: 0; border: 0; min-width: 0; background: none; }
+#documents-group tbody tr.form-row td.original { display: none; }
+#documents-group td.field-type::before, #documents-group td.field-titre::before, #documents-group td.field-date::before, #documents-group td.field-fichier::before {
+  display: block; margin-bottom: 3px; font-size: .75rem; font-weight: 600; color: var(--body-quiet-color); }
+#documents-group td.field-type::before { content: "Type"; }
+#documents-group td.field-titre::before { content: "Titre"; }
+#documents-group td.field-date::before { content: "Date"; }
+#documents-group td.field-fichier::before { content: "Fichier"; }
+#documents-group td.field-fichier { grid-column: 1 / 3; }
+#documents-group td.delete { grid-column: 3; align-self: end; display: flex !important; align-items: center; gap: 6px; font-size: .85rem; color: var(--body-quiet-color); }
+#documents-group td.delete input[type=checkbox]::after { content: none; }
+#documents-group td.delete:has(input[type=checkbox])::after { content: "Supprimer"; white-space: nowrap; }
+#documents-group select, #documents-group input.vTextField { width: 100% !important; max-width: none; box-sizing: border-box; }
+#documents-group input.vDateField { width: 100%; max-width: 130px; box-sizing: border-box; }
+#documents-group p.date, #documents-group p.file-upload { margin: 0; padding: 0; }
+#documents-group p.file-upload { overflow-wrap: anywhere; font-size: .85rem; line-height: 1.7; }
+#documents-group p.file-upload input[type=file] { max-width: 100%; }
+#documents-group .timezonewarning { display: none; }
+#documents-group tbody tr.add-row, #documents-group tbody tr.row-form-errors { display: block; }
+#documents-group tbody tr.add-row td, #documents-group tbody tr.row-form-errors td { display: block; }
+@media (max-width: 640px) {
+  #documents-group tbody tr.form-row:not(.empty-form) { grid-template-columns: minmax(0, 1fr); }
+  #documents-group td.field-fichier, #documents-group td.delete { grid-column: 1; }
 }

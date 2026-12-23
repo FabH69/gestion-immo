@@ -1,0 +1,30 @@
+{% extends "blog/base.html" %}
+{% block titre %}Votre guide est prêt | Kozilou{% endblock %}
+{% block tete %}<meta name="robots" content="noindex">{% endblock %}
+{% block style %}
+  .merci { max-width: 720px; margin: 0 auto; padding: 40px 0 0; text-align: center; }
+  .merci h1 { font-size: 2.4rem; line-height: 1.1; margin: 10px 0 14px; font-weight: 800; }
+  .merci p { color: var(--gris); font-size: 1.08rem; }
+  .merci .btn { margin: 14px 0 8px; font-size: 1.05rem; padding: 15px 26px; }
+  .suite { margin-top: 44px; text-align: left; }
+  .suite h2 { font-size: 1.4rem; margin: 0 0 16px; font-weight: 800; text-align: center; }
+  .suite .grille { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 860px) { .suite .grille { grid-template-columns: 1fr; } }
+{% endblock %}
+{% block contenu %}
+<section class="merci">
+  <span class="lab ambre">Merci{% if prenom %} {{ prenom }}{% endif %} !</span>
+  <h1>Votre guide est prêt.</h1>
+  <p>Le téléchargement démarre en cliquant sur le bouton. Gardez le PDF sous la main, et imprimez les check-lists de la fin pour vos visites.</p>
+  <a class="btn btn-ambre" href="{% url 'guide_investisseur_pdf' %}">Télécharger le guide (PDF)</a>
+  <p class="meta">Le lien reste valable dans ce navigateur. Sur un autre appareil, il suffira de laisser à nouveau votre e-mail.</p>
+</section>
+<section class="suite">
+  <h2>Pour aller plus loin, sans attendre</h2>
+  <div class="grille">
+    <a class="carte" href="/blog/avant-d-investir-objectifs-et-profil/"><span class="lab ambre">Étape 1</span><h3>Définir ses objectifs et son profil</h3><p>Le point de départ de tout projet réussi.</p></a>
+    <a class="carte" href="/blog/questions-avant-visite-investissement-locatif/"><span class="lab ambre">Étape 4</span><h3>Les questions à poser avant de visiter</h3><p>Pour ne plus perdre de demi-journées.</p></a>
+    <a class="carte" href="/simulateurs/rentabilite/"><span class="lab ambre">Simulateur gratuit</span><h3>Calculer la rentabilité d'un bien</h3><p>Rendement, cash-flow et impôt, selon plusieurs régimes.</p></a>
+  </div>
+</section>
+{% endblock %}

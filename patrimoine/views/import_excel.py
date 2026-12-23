@@ -43,3 +43,4 @@ def import_excel_page(request):
         **admin.site.each_context(request), "title": "Importer des données depuis Excel",
         "onglets": import_excel.onglets(), "resultat": resultat, "nom_fichier": nom_fichier,
     })
+

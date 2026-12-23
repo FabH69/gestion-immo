@@ -1,0 +1,7 @@
+{% extends "admin/auth/user/add_form.html" %}
+{# Paramètres › Utilisateurs › Ajouter : texte d'introduction adapté à l'invitation par mail (patrimoine/comptes.py) #}
+{% block form_top %}
+  {% if not is_popup %}
+    <p>Indiquez l'identifiant et l'adresse mail de la personne. Par défaut, elle reçoit une invitation par mail pour choisir elle-même son mot de passe.</p>
+  {% endif %}
+{% endblock %}

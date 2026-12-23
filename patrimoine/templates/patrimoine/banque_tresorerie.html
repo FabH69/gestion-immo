@@ -1,0 +1,59 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.bt-sous { color: var(--body-quiet-color); margin: 0 0 14px; }
+.bt-titulaire { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--body-quiet-color); font-weight: 600; margin: 18px 0 8px; }
+.bt-cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.bt-carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bt-carte .h { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.bt-carte .nom { font-weight: 700; }
+.bt-solde { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+.bt-solde.neg { color: var(--rouge); }
+.bt-ligne { font-size: .84rem; padding: 6px 0; border-top: 1px solid var(--hairline-color); }
+.bt-ligne b { font-weight: 600; }
+.bt-ligne ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.bt-ligne li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.bt-boutons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.bt-boutons .button { padding: 4px 10px; font-size: .8rem; }
+.neg { color: var(--rouge); } .pos { color: var(--ok); }
+@media (max-width: 700px) { .bt-cartes { grid-template-columns: 1fr; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Banque et trésorerie</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>Banque et trésorerie</h1>
+  <ul class="object-tools"><li><a href="{% url 'releve_banque' %}">Relevé de banque</a></li><li><a href="{% url 'tresorerie_prevision' %}">Prévision détaillée</a></li>{% if peut_modifier %}<li><a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ request.path|urlencode }}" class="addlink">Ajouter un compte</a></li>{% endif %}</ul></div>
+<p class="bt-sous">Une carte par compte : le solde à la date des dernières lignes, ce qui reste à classer, l'année mois par mois et le point bas des {{ horizon }} prochains jours.</p>
+{% if nb_a_classer or nb_loyers %}<div class="a-faire-d" role="status"><b>À faire</b>
+  {% if nb_a_classer %}<a href="{% url 'a_traiter' %}"><b>{{ nb_a_classer }} ligne{{ nb_a_classer|pluralize }}</b> de relevé à classer</a>{% endif %}
+  {% if nb_loyers %}<a href="{% url 'a_traiter' %}#loyers-pas-vus"><b>{{ nb_loyers }} loyer{{ nb_loyers|pluralize }}</b> pas vu{{ nb_loyers|pluralize }} sur le relevé</a>{% endif %}</div>{% endif %}
+
+{% for t in titulaires %}
+<div class="bt-titulaire">{{ t.nom }}</div>
+<div class="bt-cartes">
+  {% for c in t.cartes %}{% with k=c.compte %}
+  <section class="bt-carte" id="compte-{{ k.pk }}" aria-label="{{ k.nom }}">
+    <div class="h"><div><div class="nom">{{ k.nom }}</div><div class="petit-d">{{ k.banque|default:"" }}{% if k.placement %} · placement{% elif k.mode == "releve" %} · relevé de banque{% else %} · saisie{% endif %}{% if k.validation_auto %} · sûres validées toutes seules{% endif %}</div></div>
+      {% if c.a_classer %}<a class="pill-d todo" href="{% url 'releve_banque' %}?compte={{ k.pk }}">{{ c.a_classer }} à classer</a>{% elif c.solde %}<span class="pill-d ok">À jour</span>{% endif %}</div>
+    {% if c.solde %}<div><div class="bt-solde{% if c.solde.negatif %} neg{% endif %}">{{ c.solde.solde|euros:2 }}</div>
+      <div class="petit-d">au {{ c.solde.date|date:"d/m/Y" }}{% if c.synchro %} · synchro du {{ c.synchro|date:"d/m H:i" }}{% endif %}{% if c.retard %} · <b class="neg">rien de nouveau depuis plus d'une semaine</b>{% endif %}</div></div>
+    {% else %}<p class="petit-d">Solde inconnu : importez un relevé ou indiquez le solde de départ sur la fiche du compte.</p>{% endif %}
+    {% if c.mois %}<div class="mois-d" title="Mois par mois : vert rapproché, orange lignes à classer, rouge écart de solde">{% for m in c.mois %}<span class="{{ m.etat }}" title="{{ m.nom }}">{{ m.mois }}</span>{% endfor %}</div>{% endif %}
+    {% if c.prevision and c.prevision.mouvements %}<div class="bt-ligne">
+      {% if c.negatif %}<b class="neg">Passe sous zéro le {{ c.negatif.date|date:"d/m" }}</b> ({{ c.negatif.solde|euros:0 }}) après « {{ c.negatif.libelle|truncatechars:40 }} »
+      {% else %}Dans {{ horizon }} jours : {{ c.prevision.solde_final|euros:0 }}{% if c.plus_bas %} · point bas {{ c.plus_bas.1|euros:0 }} le {{ c.plus_bas.0|date:"d/m" }}{% endif %}{% endif %}</div>{% endif %}
+    {% if c.loyers_pas_vus %}<div class="bt-ligne" id="loyers-{{ k.pk }}"><b>Loyers pas vus sur le relevé</b><ul>{% for l in c.loyers_pas_vus %}
+      <li><span>{{ l.bail.lot }} · {{ l.locataires|truncatechars:30 }} <span class="petit-d">dû le {{ l.echeance.date_exigibilite|date:"d/m" }}</span></span><a href="{% url 'relances_impayes' %}?bail={{ l.bail.pk }}" class="neg">{{ l.reste|euros:0 }} · relancer</a></li>{% endfor %}</ul></div>{% endif %}
+    {% if c.passees or c.prochaines %}<div class="bt-ligne"><b>Opérations prévues</b><ul>
+      {% for x in c.passees|slice:":2" %}<li><span>✓ {{ x.operation.libelle|truncatechars:34 }} <span class="petit-d">vue le {{ x.ligne.date|date:"d/m" }}</span></span><span class="{% if x.ligne.montant < 0 %}neg{% else %}pos{% endif %}">{{ x.ligne.montant|euros:0 }}</span></li>{% endfor %}
+      {% for m in c.prochaines %}<li><span>{{ m.libelle|truncatechars:34 }} <span class="petit-d">le {{ m.date|date:"d/m" }}</span></span><span class="{% if m.montant < 0 %}neg{% else %}pos{% endif %}">{{ m.montant|euros:0 }}</span></li>{% endfor %}</ul></div>{% endif %}
+    <div class="bt-boutons">{% if not k.placement %}<a class="button default" href="{% url 'releve_banque' %}?compte={{ k.pk }}">Relevé</a>{% endif %}
+      <a class="button" href="{% url 'tresorerie_prevision' %}?compte={{ k.pk }}">Prévision</a>
+      <a class="button" href="{% url 'admin:patrimoine_operationprevue_add' %}?compte={{ k.pk }}&next={{ request.path|urlencode }}">+ Opération prévue</a>
+      <a class="button" href="{% url 'admin:patrimoine_comptebancaire_change' k.pk %}?next={{ request.path|urlencode }}">Fiche</a></div>
+  </section>
+  {% endwith %}{% endfor %}
+</div>
+{% empty %}<p>Aucun compte bancaire. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}">Ajouter un compte</a> pour suivre son solde et importer ses relevés.</p>
+{% endfor %}
+{% endblock %}

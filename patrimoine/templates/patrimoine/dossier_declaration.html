@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+.cl-barre { height: 8px; border-radius: 99px; background: var(--darkened-bg); overflow: hidden; margin: 6px 0 4px; }
+.cl-barre i { display: block; height: 100%; background: var(--primary); }
+.cl-etape { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--hairline-color); }
+.cl-rond { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; }
+.cl-rond.ok { background: var(--ok-c); color: var(--ok); }
+.cl-rond.todo { background: var(--orange-c); color: var(--orange); }
+.cl-rond.vide, .cl-rond.info { background: var(--darkened-bg); color: var(--body-quiet-color); }
+.cl-t { font-weight: 600; font-size: .92rem; }
+.cl-d { font-size: .82rem; color: var(--body-quiet-color); }
+.cl-etape form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+.cl-etape form input[type=date] { font: inherit; font-size: .85rem; padding: 3px 6px; }
+@media (max-width: 600px) { .cl-etape { grid-template-columns: 30px 1fr; } .cl-etape > :last-child { grid-column: 2; justify-self: start; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ d.url }}">{{ d.titre }}</a> › Déclaration {{ annee }}</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ d.titre }} · Déclarer {{ annee }}</h1>
+  <label class="petit-d">Changer de dossier
+    <select class="choix-dossier-d" onchange="if(this.value)window.location.href=this.value">{% for x in dossiers %}<option value="{% url 'dossier_declaration' x.code %}?annee={{ annee }}"{% if x.code == d.code %} selected{% endif %}>{{ x.titre }} ({{ x.cerfa }})</option>{% endfor %}</select></label></div>
+<p class="petit-d">{{ d.sous_titre }} · {{ d.cerfa }} · après la clôture, de haut en bas.</p>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+<section class="bloc-d">
+  <h2>{{ faites }} étape{{ faites|pluralize }} sur {{ a_compter }} terminée{{ faites|pluralize }}</h2>
+  <div class="cl-barre"><i style="width:{% widthratio faites a_compter 100 %}%"></i></div>
+  {% for e in etapes %}
+  <div class="cl-etape" id="etape-{{ e.code }}"><div class="cl-rond {{ e.etat }}">{% if e.etat == "ok" %}✓{% else %}{{ forloop.counter }}{% endif %}</div>
+    <div><div class="cl-t">{{ e.titre }}</div><div class="cl-d">{{ e.texte }}</div></div>
+    <div>{% if e.formulaire %}{% if peut_modifier %}
+      {% if d.declaree %}<form method="post" action="{% url 'declarations' %}">{% csrf_token %}
+        <input type="hidden" name="action" value="decocher"><input type="hidden" name="annee" value="{{ annee }}"><input type="hidden" name="declaration" value="{{ d.declaree.pk }}"><input type="hidden" name="retour" value="{{ retour }}">
+        <button class="button" onclick="return confirm('Décocher rouvre la saisie de ce dossier (déclaration rectificative). Continuer ?')">Décocher</button></form>
+      {% else %}<form method="post" action="{% url 'declarations' %}">{% csrf_token %}
+        <input type="hidden" name="action" value="cocher"><input type="hidden" name="annee" value="{{ annee }}"><input type="hidden" name="formulaire" value="{{ d.formulaire }}"><input type="hidden" name="proprietaire" value="{{ d.proprietaire.pk|default:'' }}"><input type="hidden" name="retour" value="{{ retour }}">
+        <input type="date" name="date" value="{{ aujourdhui|date:'Y-m-d' }}" required aria-label="Date de la déclaration"><button class="button{% if e.etat == 'todo' %} default{% endif %}">Cocher</button></form>{% endif %}
+      {% elif d.declaree %}<span class="pill-d ok">Fait</span>{% endif %}
+    {% elif e.url %}<a class="{% if e.etat == 'todo' %}button default{% else %}button{% endif %}" href="{{ e.url }}">{{ e.bouton }}</a>{% endif %}</div></div>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -7,7 +7,7 @@ from django.db import models
 
 from .communs import _ajouter_mois, _chemin_piece, stockage_prive
 from .biens import Lot
-from .location import Bail, DocumentLocataire, Garant, Locataire, TYPES_GARANTIE
+from .location import Bail, DocumentLocataire, Garant, InfosSociete, Locataire, TYPES_GARANTIE
 
 
 CLOTURER_BAIL = "cloturer_bail"
@@ -57,11 +57,23 @@ class ChangementLocataire(models.Model):
         dates = lambda c: (c.date_conge, c.date_depart, c.date_arrivee)
         dates_changees = not nouveau and dates(ChangementLocataire.objects.get(pk=self.pk)) != dates(self)
         super().save(*args, **kwargs)
+        self.reporter_date_sur_bail()
         if nouveau:
             self.creer_taches()
         elif dates_changees:
             # Ne touche pas aux dates ajustées à la main tant que les dates de référence ne bougent pas.
             self.recalculer_echeances()
+
+    def reporter_date_sur_bail(self):
+        """Départ de tout le bail : sa date de fin suit le départ prévu (plus besoin d'aller la mettre dans le bail avant
+        de créer celui du suivant) ; plus de loyers après. Le bail reste « en cours » jusqu'à la tâche « Clôturer le bail »
+        (prorata du dernier mois, rappel Visale). Un colocataire seul : le bail continue."""
+        bail = self.bail_sortant
+        if bail is None or self.locataire_sortant_id or not self.date_depart or self.termine:
+            return
+        if bail.date_fin != self.date_depart:
+            bail.date_fin = self.date_depart
+            bail.save()
 
     def _date_reference(self, reference):
         return {"conge": self.date_conge or self.date_depart, "depart": self.date_depart, "arrivee": self.date_arrivee}[reference]
@@ -144,7 +156,8 @@ class ChangementLocataire(models.Model):
             bail.locataires.add(self.locataire_sortant)
             return f"{self.locataire_sortant} est de nouveau sur le bail de {self.lot}."
         if not bail.actif and bail.date_fin == self.date_fin_bail:
-            bail.date_fin, bail.actif = None, True
+            # la date de fin reste celle du départ prévu (reporter_date_sur_bail) ; sans départ prévu, plus de fin
+            bail.date_fin, bail.actif = self.date_depart, True
             bail.save(update_fields=["date_fin", "actif"])
             return f"Bail de {self.lot} rouvert."
         return ""
@@ -219,7 +232,7 @@ class TacheParDefaut(models.Model):
         return self.libelle
 
 
-class Candidature(models.Model):
+class Candidature(InfosSociete):
     """Dossier rempli par un candidat locataire via un lien personnel (sans compte)."""
 
     class Statut(models.TextChoices):
@@ -233,6 +246,13 @@ class Candidature(models.Model):
     statut = models.CharField(max_length=10, choices=Statut.choices, default=Statut.ENVOYEE)
     cree_le = models.DateTimeField("créée le", auto_now_add=True)
     recue_le = models.DateTimeField("reçue le", null=True, blank=True)
+    complete_le = models.DateTimeField("dossier de bail complété le", null=True, blank=True,
+                                       help_text="Seconde étape, remplie par le candidat retenu (état civil, garants détaillés, assurance, RIB)")
+    locataire = models.ForeignKey(Locataire, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                  verbose_name="locataire créé", editable=False)
+    loyer_cc = models.DecimalField("loyer affiché au candidat (€ charges comprises)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                   help_text="Montant indiqué en haut du formulaire et utilisé pour le taux d'effort. "
+                                             "Vide : celui du lot (loyer proposé, sinon loyer du bail en cours).")
     # Réponses du candidat
     civilite = models.CharField("civilité", max_length=10, blank=True, choices=[("M.", "M."), ("Mme", "Mme")])
     nom = models.CharField(max_length=100, blank=True)
@@ -251,25 +271,50 @@ class Candidature(models.Model):
     ])
     employeur = models.CharField(max_length=150, blank=True)
     revenus_mensuels = models.DecimalField("revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cotitulaire_revenus = models.DecimalField(
+        "revenus nets mensuels de l'autre titulaire du bail (€)", max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Conjoint ou colocataire qui signera aussi le bail. Laissez vide si vous louez seul. "
+                  "Le taux d'effort est calculé sur les revenus du foyer.")
+    aides_logement = models.DecimalField("aides au logement (€ par mois)", max_digits=10, decimal_places=2, null=True, blank=True,
+                                         help_text="APL ou ALS versée par la CAF, si vous en touchez (ou montant estimé par le simulateur CAF)")
     nb_occupants = models.PositiveSmallIntegerField("nombre d'occupants", null=True, blank=True)
     date_entree_souhaitee = models.DateField("date d'entrée souhaitée", null=True, blank=True)
     type_garantie = models.CharField("garantie", max_length=20, blank=True, choices=TYPES_GARANTIE,
                                      help_text="Choisie avant l'envoi : avec « Garant », le formulaire demande l'identité du ou des garants")
+    visale_numero = models.CharField("Visale : n° de visa", max_length=30, blank=True)
+    visale_validite = models.DateField("Visale : visa valable jusqu'au", null=True, blank=True)
+    visale_montant_max = models.DecimalField("Visale : loyer maximum garanti (€ charges comprises)", max_digits=10, decimal_places=2,
+                                             null=True, blank=True)
+    confirmation_envoyee_le = models.DateTimeField("message de confirmation envoyé le", null=True, blank=True, editable=False)
+    retenue_le = models.DateTimeField("retenue le", null=True, blank=True, editable=False)
+    relance_le = models.DateTimeField("dernière relance du dossier de bail le", null=True, blank=True, editable=False)
     garant_nom = models.CharField("garant : nom et prénom", max_length=200, blank=True)
     garant_lien = models.CharField("garant : lien", max_length=100, blank=True)
     garant_email = models.EmailField("garant : e-mail", blank=True)
     garant_telephone = models.CharField("garant : téléphone", max_length=20, blank=True)
-    garant_adresse = models.TextField("garant : adresse", blank=True)
+    garant_adresse_rue = models.CharField("garant : n° et rue", max_length=255, blank=True)
+    garant_code_postal = models.CharField("garant : code postal", max_length=10, blank=True)
+    garant_ville = models.CharField("garant : ville", max_length=100, blank=True)
     garant_profession = models.CharField("garant : profession", max_length=100, blank=True)
     garant_revenus = models.DecimalField("garant : revenus nets mensuels (€)", max_digits=10, decimal_places=2, null=True, blank=True)
     message = models.TextField(blank=True)
     consentement = models.BooleanField(default=False)
+    visale_faite_le = models.DateField(
+        "contrat Visale complété sur visale.fr le", null=True, blank=True,
+        help_text="Garantie Visale : tant que cette date est vide, l'accueil affiche en rouge, tout en haut, "
+                  "« Compléter le contrat sur le site Visale avant la signature du bail ».")
 
     class Meta:
         ordering = ["-cree_le"]
 
+    @classmethod
+    def visale_a_completer(cls):
+        """Candidats retenus avec la garantie Visale dont le contrat n'est pas encore complété sur visale.fr."""
+        return cls.objects.filter(statut=cls.Statut.RETENUE, type_garantie="visale", visale_faite_le__isnull=True) \
+            .select_related("lot__bien").order_by("cree_le")
+
     def __str__(self):
-        qui = f"{self.prenom} {self.nom}".strip() or "(non remplie)"
+        qui = (self.denomination.strip() if self.est_societe else "") or f"{self.prenom} {self.nom}".strip() or "(non remplie)"
         return f"{qui} – {self.lot}"
 
     def save(self, *args, **kwargs):
@@ -279,11 +324,36 @@ class Candidature(models.Model):
             self.jeton = secrets.token_urlsafe(24)
         super().save(*args, **kwargs)
 
-    def taux_effort(self, loyer_cc):
-        """Part du loyer dans les revenus du candidat (en %)."""
-        if not self.revenus_mensuels or not loyer_cc:
+    @property
+    def loyer_affiche(self):
+        """Loyer charges comprises montré au candidat : celui saisi sur la candidature, sinon celui du lot."""
+        return self.loyer_cc or self.lot.loyer_reference
+
+    @property
+    def revenus_foyer(self):
+        """Revenus nets mensuels du candidat et de l'autre titulaire du bail (conjoint, colocataire)."""
+        if not self.revenus_mensuels and not self.cotitulaire_revenus:
             return None
-        return round(loyer_cc / self.revenus_mensuels * 100)
+        return (self.revenus_mensuels or 0) + (self.cotitulaire_revenus or 0)
+
+    def taux_effort(self, loyer_cc):
+        """Part du loyer, aides au logement déduites, dans les revenus du foyer (en %)."""
+        revenus = self.revenus_foyer
+        if not revenus or not loyer_cc:
+            return None
+        return round(max(loyer_cc - (self.aides_logement or 0), 0) / revenus * 100)
+
+    @property
+    def revenus_garants(self):
+        """Revenus nets mensuels des garants : ceux détaillés à la 2e étape, sinon le total donné à la 1re."""
+        detail = [g.revenus_mensuels for g in self.garants.all() if g.revenus_mensuels]
+        return sum(detail) if detail else self.garant_revenus
+
+    def garant_multiple(self, loyer_cc):
+        """Combien de fois le loyer charges comprises les garants gagnent (None sans garant ou sans revenus)."""
+        if self.type_garantie != "garant" or not loyer_cc or not self.revenus_garants:
+            return None
+        return self.revenus_garants / loyer_cc
 
     @property
     def adresse_complete(self):
@@ -291,16 +361,75 @@ class Candidature(models.Model):
             return f"{self.adresse_rue}\n{self.adresse_code_postal} {self.adresse_ville}".strip()
         return self.adresse_actuelle
 
+    @property
+    def detail_visale(self):
+        """Résumé du visa Visale (repris dans « précisions sur la garantie » du bail)."""
+        morceaux = []
+        if self.visale_numero:
+            morceaux.append(f"Visa n° {self.visale_numero}")
+        if self.visale_validite:
+            morceaux.append(f"valable jusqu'au {self.visale_validite:%d/%m/%Y}")
+        if self.visale_montant_max:
+            morceaux.append(f"loyer max {self.visale_montant_max:.0f} €")
+        return ", ".join(morceaux)[:200]
+
+    def date_debut_proposee(self):
+        """Début du bail proposé : date d'entrée souhaitée par le candidat, sinon disponibilité de la dernière annonce."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        return self.date_entree_souhaitee or (annonce.disponible_le if annonce else None)
+
+    def loyer_hc_propose(self):
+        """Loyer hors charges : celui de la dernière annonce, sinon loyer affiché moins les charges du dernier bail."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        if annonce:
+            return annonce.loyer_cc - annonce.charges
+        dernier = Bail.objects.filter(lot=self.lot).order_by("-date_debut").first()
+        if self.loyer_affiche and dernier:
+            return self.loyer_affiche - dernier.charges
+        return dernier.loyer_hc if dernier else None
+
+    def depot_propose(self):
+        """Dépôt de garantie : 1 mois de loyer hors charges (2 en meublé), ou celui de la dernière annonce."""
+        annonce = self.lot.annonces.order_by("-pk").first()
+        if annonce and annonce.depot_garantie:
+            return annonce.depot_garantie
+        hc = self.loyer_hc_propose()
+        return hc * (2 if self.lot.meuble else 1) if hc else None
+
+    def compte_du_bien(self):
+        """Compte bancaire où verser le dépôt : celui qui gère ce bien, sinon un compte du propriétaire sans bien coché."""
+        from .banque import CompteBancaire
+
+        bien = self.lot.bien
+        comptes = CompteBancaire.objects.filter(actif=True, placement=False, proprietaire_id=bien.proprietaire_id).exclude(iban="")
+        return comptes.filter(biens=bien).first() or comptes.filter(biens__isnull=True).first()
+
+    def iban_depot(self):
+        compte = self.compte_du_bien()
+        iban = (compte.iban if compte else "") or (self.lot.bien.proprietaire.iban if self.lot.bien.proprietaire_id else "")
+        iban = iban.replace(" ", "").upper()
+        return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+
+    def bail_cree(self):
+        """Bail créé depuis ce dossier : celui du locataire créé, sur le logement de la candidature (le plus récent)."""
+        if not self.locataire_id:
+            return None
+        return Bail.objects.filter(locataires=self.locataire_id, lot_id=self.lot_id).order_by("-date_debut", "-pk").first()
+
     def creer_locataire(self):
-        """Crée le locataire (et ses garants) à partir du dossier retenu."""
+        """Crée le locataire (et ses garants) à partir du dossier retenu. Une seule fois : ensuite, renvoie celui déjà créé."""
+        if self.locataire_id:
+            return self.locataire
         locataire = Locataire.objects.create(
             civilite=self.civilite, nom=self.nom, prenom=self.prenom, email=self.email, telephone=self.telephone,
-            date_naissance=self.date_naissance, lieu_naissance=self.lieu_naissance, adresse_actuelle=self.adresse_complete,
+            date_naissance=self.date_naissance, lieu_naissance=self.lieu_naissance,
+            adresse_actuelle="" if self.est_societe else self.adresse_complete,
+            type_personne=self.type_personne, **{c: getattr(self, c) for c in self.CHAMPS_SOCIETE},
         )
         for g in self.garants.all():
             Garant.objects.create(
                 locataire=locataire, civilite=g.civilite, nom=g.nom, prenom=g.prenom, date_naissance=g.date_naissance,
-                lieu_naissance=g.lieu_naissance, adresse=g.adresse_complete, email=g.email, telephone=g.telephone, lien=g.lien,
+                lieu_naissance=g.lieu_naissance, adresse_rue=g.adresse_rue, code_postal=g.code_postal, ville=g.ville, email=g.email, telephone=g.telephone, lien=g.lien,
                 profession=g.profession, revenus_mensuels=g.revenus_mensuels, piece_identite_numero=g.piece_identite_numero,
                 piece_identite_fichier=g.piece_identite_fichier.name,
             )
@@ -308,37 +437,52 @@ class Candidature(models.Model):
             prenom, _, nom = self.garant_nom.strip().partition(" ")
             Garant.objects.create(
                 locataire=locataire, prenom=prenom if nom else "", nom=nom or prenom, lien=self.garant_lien,
-                email=self.garant_email, telephone=self.garant_telephone, adresse=self.garant_adresse,
+                email=self.garant_email, telephone=self.garant_telephone,
+                adresse_rue=self.garant_adresse_rue, code_postal=self.garant_code_postal, ville=self.garant_ville,
                 profession=self.garant_profession, revenus_mensuels=self.garant_revenus,
             )
         # pièces du dossier rangées dans les documents du locataire (même fichier, pas de copie)
-        types = {PieceCandidature.Type.IDENTITE: DocumentLocataire.Type.IDENTITE}
+        types = {PieceCandidature.Type.IDENTITE: DocumentLocataire.Type.IDENTITE,
+                 PieceCandidature.Type.ASSURANCE: DocumentLocataire.Type.ASSURANCE,
+                 PieceCandidature.Type.RIB: DocumentLocataire.Type.AUTRE,
+                 PieceCandidature.Type.VISA: DocumentLocataire.Type.CAUTION}
         for piece in self.pieces.all():
             DocumentLocataire.objects.create(locataire=locataire, type=types.get(piece.type, DocumentLocataire.Type.JUSTIFICATIF),
                                              titre=piece.get_type_display()[:150], fichier=piece.fichier.name)
         self.statut = self.Statut.RETENUE
-        self.save(update_fields=["statut"])
+        self.locataire = locataire
+        self.save(update_fields=["statut", "locataire"])
         return locataire
 
+    def creer_cotitulaires(self):
+        """Autres titulaires du bail (conjoint, colocataire) saisis à la seconde étape : un locataire chacun."""
+        return [Locataire.objects.create(civilite=c.civilite, nom=c.nom, prenom=c.prenom, email=c.email, telephone=c.telephone,
+                                         date_naissance=c.date_naissance, lieu_naissance=c.lieu_naissance,
+                                         adresse_actuelle=self.adresse_complete)
+                for c in self.cotitulaires.all()]
+
     def retenir(self):
-        """Dossier retenu : locataire, garants et pièces créés, autres candidatures du logement non retenues,
-        tâche « choisir le locataire » cochée. Renvoie le locataire."""
-        locataire = self.creer_locataire()
+        """Dossier retenu (1re étape) : statut « Retenue », autres candidatures du logement non retenues,
+        tâche « choisir le locataire » cochée. Le locataire sera créé avec le bail, après la seconde étape."""
+        from django.utils import timezone
+
+        self.statut = self.Statut.RETENUE
+        self.retenue_le = timezone.now()
+        self.save(update_fields=["statut", "retenue_le"])
         Candidature.objects.filter(lot=self.lot, statut__in=[self.Statut.ENVOYEE, self.Statut.RECUE]).exclude(pk=self.pk) \
             .update(statut=self.Statut.REFUSEE)
         for t in Tache.objects.filter(changement__lot=self.lot, changement__termine=False, faite=False,
                                       libelle__istartswith="Étudier les dossiers"):
             t.faite = True
             t.save()
-        return locataire
 
-    def valeurs_bail(self, locataire):
+    def valeurs_bail(self, locataire, autres=()):
         """Valeurs proposées pour le nouveau bail (reprises de la dernière annonce du logement, sinon du lot)."""
         lot = self.lot
         annonce = lot.annonces.order_by("-pk").first()
         meuble = lot.meuble
-        valeurs = {"lot": lot.pk, "locataires": locataire.pk, "type": Bail.Type.MEUBLE if meuble else Bail.Type.NU}
-        debut = self.date_entree_souhaitee or (annonce.disponible_le if annonce else None)
+        valeurs = {"lot": lot.pk, "locataires": ",".join(str(x.pk) for x in [locataire, *autres]), "type": Bail.Type.MEUBLE if meuble else Bail.Type.NU}
+        debut = self.date_debut_proposee()
         if debut:
             valeurs["date_debut"] = debut.strftime("%d/%m/%Y")
         if annonce:
@@ -348,6 +492,10 @@ class Candidature(models.Model):
                            mode_charges="forfait" if annonce.charges_forfait else ("provision" if annonce.charges else "aucune"))
         if self.type_garantie:
             valeurs["type_garantie"] = self.type_garantie
+        if self.type_garantie == "visale" and self.detail_visale:
+            valeurs["detail_garantie"] = self.detail_visale
+        if self.pieces.filter(type=PieceCandidature.Type.ASSURANCE).exists():
+            valeurs["date_attestation_assurance"] = date.today().strftime("%d/%m/%Y")
         return valeurs
 
 
@@ -385,6 +533,27 @@ class GarantCandidature(models.Model):
         return f"{self.adresse_rue}\n{self.code_postal} {self.ville}"
 
 
+class CotitulaireCandidature(models.Model):
+    """Autre titulaire du bail (conjoint, colocataire), saisi par le candidat retenu à la seconde étape."""
+
+    candidature = models.ForeignKey(Candidature, on_delete=models.CASCADE, related_name="cotitulaires")
+    civilite = models.CharField("civilité", max_length=10, blank=True, choices=[("M.", "M."), ("Mme", "Mme")])
+    prenom = models.CharField("prénom", max_length=100)
+    nom = models.CharField(max_length=100)
+    date_naissance = models.DateField("date de naissance")
+    lieu_naissance = models.CharField("lieu de naissance", max_length=100)
+    email = models.EmailField("e-mail", blank=True)
+    telephone = models.CharField("téléphone", max_length=20, blank=True)
+
+    class Meta:
+        verbose_name = "autre titulaire du bail"
+        verbose_name_plural = "autres titulaires du bail (conjoint, colocataire)"
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"{self.civilite} {self.prenom} {self.nom}".strip()
+
+
 class Annonce(models.Model):
     """Annonce de location prête à copier sur Leboncoin (ou tout autre site)."""
 
@@ -417,8 +586,8 @@ class Annonce(models.Model):
             morceaux.append(f"{lot.nb_pieces} pièce{'s' if lot.nb_pieces > 1 else ''}")
         if lot.meuble:
             morceaux.append("meublé")
-        if lot.surface:
-            morceaux.append(f"{lot.surface:.0f} m²")
+        if lot.surface_affichee:
+            morceaux.append(f"{lot.surface_affichee:.0f} m²")
         morceaux.append(f"– {lot.bien.ville}")
         return " ".join(morceaux)[:100]
 
@@ -435,7 +604,7 @@ class Annonce(models.Model):
     def mentions_manquantes(self):
         lot = self.lot
         manque = []
-        if not lot.surface:
+        if not lot.surface_affichee:
             manque.append("surface habitable")
         if not lot.classe_dpe:
             manque.append("classe énergie (DPE)")
@@ -479,6 +648,13 @@ class PieceCandidature(models.Model):
         ACTIVITE = "activite", "Situation professionnelle (contrat de travail, attestation employeur, carte d'étudiant…)"
         SALAIRES = "salaires", "3 derniers bulletins de salaire (ou justificatifs de ressources)"
         IMPOTS = "impots", "Dernier avis d'imposition"
+        KBIS = "kbis", "Extrait Kbis de moins de 3 mois (société)"
+        BILANS = "bilans", "Derniers bilans ou liasse fiscale (société)"
+        VISALE = "visale", "Attestation Visale (si le candidat a la garantie Visale)"
+        CAF = "caf", "Attestation ou simulation CAF (aide au logement)"
+        VISA = "visa", "Visa certifié Visale (à demander sur visale.fr pour ce logement)"
+        ASSURANCE = "assurance", "Attestation d'assurance habitation (à fournir au plus tard à la remise des clés)"
+        RIB = "rib", "RIB (pour le paiement du loyer)"
         AUTRE = "autre", "Autre ressource (bourse, pension, aides au logement…)"
 
     candidature = models.ForeignKey(Candidature, on_delete=models.CASCADE, related_name="pieces")

@@ -1,0 +1,25 @@
+{
+  "_source": "Écran « Mes immobilisations » du cabinet pour le LMNP (Chazay + Chasselay), collé par Fabien le 13/12/2026 : une fiche par immobilisation, cumul des exercices précédents (= au 31/12/2025) et amortissement de l'exercice courant 2026. Total : cumul 19 389,17 €, dotation 2026 10 545,60 €.",
+  "dossier": "2031",
+  "annee_reprise": 2026,
+  "remplace": ["23874.98", "2469.97"],
+  "total_anterieurs": "19389.17",
+  "total_dotations": {"2026": "10545.60"},
+  "immobilisations": [
+    {"bien": "Chasselay", "designation": "Terrain 24 place du Vieux Marché", "categorie": "terrain", "valeur": "22366.00", "duree": 0, "date_achat": "2024-04-01", "mise_en_service": "2024-04-01", "anterieurs": "0"},
+    {"bien": "Chasselay", "designation": "Bâtiment 24 place du Vieux Marché", "categorie": "gros_oeuvre", "valeur": "89464.00", "duree": 25, "date_achat": "2024-04-01", "mise_en_service": "2024-04-01", "anterieurs": "6262.48", "dotations": {"2026": "3568.68"}},
+    {"bien": "Chasselay", "designation": "Mobilier 24 place du Vieux Marché", "categorie": "mobilier", "valeur": "1170.00", "duree": 7, "date_achat": "2024-04-01", "mise_en_service": "2024-04-01", "anterieurs": "292.50", "dotations": {"2026": "166.68"}},
+    {"bien": "Chasselay", "designation": "Frais de notaire Chasselay", "categorie": "frais", "valeur": "6860.96", "duree": 25, "date_achat": "2024-04-01", "mise_en_service": "2024-04-01", "anterieurs": "480.27", "dotations": {"2026": "273.72"}},
+    {"bien": "Chazay", "designation": "Terrain 7 place du Marché", "categorie": "terrain", "valeur": "18600.00", "duree": 0, "date_achat": "2023-10-20", "mise_en_service": "2024-02-25", "anterieurs": "0"},
+    {"bien": "Chazay", "designation": "Constructions – bâtiment 7 place du Marché", "categorie": "gros_oeuvre", "valeur": "74400.00", "duree": 25, "date_achat": "2023-10-20", "mise_en_service": "2024-02-25", "anterieurs": "5505.60", "dotations": {"2026": "2967.72"}},
+    {"bien": "Chazay", "designation": "Frais de notaire Chazay", "categorie": "frais", "valeur": "8401.30", "duree": 10, "date_achat": "2023-10-20", "mise_en_service": "2024-02-25", "anterieurs": "1554.24", "dotations": {"2026": "837.84"}},
+    {"bien": "Chazay", "designation": "Mobilier", "categorie": "mobilier", "valeur": "1777.01", "duree": 7, "date_achat": "2023-10-20", "mise_en_service": "2024-02-25", "anterieurs": "469.64", "dotations": {"2026": "253.20"}},
+    {"bien": "Chazay", "designation": "Facture Castorama", "categorie": "mobilier", "valeur": "648.98", "duree": 7, "date_achat": "2024-02-27", "mise_en_service": "2024-02-27", "anterieurs": "171.00", "dotations": {"2026": "92.40"}},
+    {"bien": "Chazay", "designation": "Facture So Tech", "categorie": "mobilier", "valeur": "43.98", "duree": 10, "date_achat": "2023-12-09", "mise_en_service": "2024-02-25", "anterieurs": "8.14", "dotations": {"2026": "4.44"}},
+    {"bien": "Chazay", "designation": "Facture Leroy Merlin n° 1", "categorie": "agencements", "valeur": "923.14", "duree": 10, "date_achat": "2023-12-16", "mise_en_service": "2024-02-25", "anterieurs": "170.78", "dotations": {"2026": "92.04"}},
+    {"bien": "Chazay", "designation": "Facture Leroy Merlin n° 2", "categorie": "agencements", "valeur": "58.26", "duree": 10, "date_achat": "2023-12-16", "mise_en_service": "2024-02-25", "anterieurs": "10.78", "dotations": {"2026": "5.88"}},
+    {"bien": "Chazay", "designation": "Facture Leroy Merlin n° 3", "categorie": "agencements", "valeur": "1365.48", "duree": 10, "date_achat": "2023-11-23", "mise_en_service": "2024-02-25", "anterieurs": "252.62", "dotations": {"2026": "136.20"}},
+    {"bien": "Chazay", "designation": "Facture A Plaisantin n° 4", "categorie": "agencements", "valeur": "20618.40", "duree": 10, "date_achat": "2024-01-16", "mise_en_service": "2024-01-16", "anterieurs": "4037.77", "dotations": {"2026": "2056.08"}},
+    {"bien": "Chazay", "designation": "Facture A Plaisantin n° 5", "categorie": "agencements", "valeur": "909.70", "duree": 10, "date_achat": "2024-02-05", "mise_en_service": "2024-02-05", "anterieurs": "173.35", "dotations": {"2026": "90.72"}}
+  ]
+}

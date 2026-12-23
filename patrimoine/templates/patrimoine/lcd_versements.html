@@ -1,0 +1,73 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'lcd_accueil' %}">Gérer mon bien</a> › Versements par mois</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.carte h2 { margin: 0 0 10px; font-size: 1.02rem; background: none; color: var(--body-fg); padding: 0; text-transform: none; letter-spacing: 0; }
+.barre-v { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.barre-v label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; color: var(--body-quiet-color); font-weight: 600; }
+.boutons-v { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.defile { overflow-x: auto; }
+table.vers { border-collapse: collapse; width: 100%; font-size: .84rem; font-variant-numeric: tabular-nums; }
+table.vers th, table.vers td { padding: 6px 7px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--hairline-color); }
+table.vers th:first-child, table.vers td:first-child, table.vers td.txt, table.vers th.txt { text-align: left; }
+table.vers thead th { color: var(--body-quiet-color); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
+table.vers tr.sejour td { color: var(--body-quiet-color); font-size: .78rem; }
+table.vers tr.sejour td:first-child { padding-left: 22px; }
+table.vers tr.total-m td { font-weight: 700; border-top: 2px solid var(--border-color); background: var(--darkened-bg); }
+table.vers td.net, table.vers th.net { font-weight: 700; }
+.ecart-v { color: #b45309; }
+.note-v { font-size: .8rem; color: var(--body-quiet-color); margin: 6px 0 0; }
+@media print {
+  #barre-laterale, #barre-onglets, #header, .breadcrumbs, .barre-v, .pas-imprime { display: none !important; }
+  .carte { border: 0; padding: 0; page-break-inside: avoid; }
+  table.vers { font-size: 9pt; }
+}
+</style>{% endblock %}
+{% block content %}
+<h1>Versements courte durée par mois{% if lot %} · {{ lot }}{% endif %}</h1>
+<div class="carte">
+  <form method="get" class="barre-v">
+    <label>Logement<select name="lot" onchange="this.form.submit()">{% for l in lots %}<option value="{{ l.pk }}"{% if l == lot %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label>Année<select name="annee" onchange="this.form.submit()">{% for a in annees %}<option{% if a == annee %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+    <label>Mois de versement<select name="mois" onchange="this.form.submit()"><option value="">Toute l'année</option>{% for n, nom in noms_mois %}<option value="{{ n }}"{% if n == mois %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></label>
+    <noscript><button type="submit" class="button">Afficher</button></noscript>
+    {% if lot %}<div class="boutons-v"><a class="button" href="?lot={{ lot.pk }}&amp;annee={{ annee }}{% if mois %}&amp;mois={{ mois }}{% endif %}&amp;format=csv">Télécharger (CSV / Excel)</a><button type="button" class="button" onclick="window.print()">Imprimer / PDF</button></div>{% endif %}
+  </form>
+  <p class="note-v">Rangé par mois de versement, comme le comptable : date de la ligne du relevé de banque rapprochée, sinon date « versée le » de l'export Airbnb ou Booking. Net calculé = brut − commission − frais de paiement − taxe de séjour − frais retenus par la conciergerie.</p>
+</div>
+
+{% if not lot %}<p>Aucun logement en courte durée.</p>
+{% else %}
+{% for m in mois_liste %}
+<section class="carte">
+  <h2>Versé en {{ m.libelle }} · {{ m.versements|length }} versement{{ m.versements|length|pluralize }}, net {{ m.totaux.net|floatformat:"2g" }} €</h2>
+  <div class="defile">
+  <table class="vers">
+    <thead><tr><th>Versement</th><th class="txt">Source</th><th>Nuits</th><th>Brut</th><th>Commission plateforme</th><th>Frais de paiement</th><th>Taxe de séjour</th><th>Frais conciergerie</th><th class="net">Net calculé</th><th>Reçu en banque</th><th>Écart</th></tr></thead>
+    <tbody>
+    {% for v in m.versements %}
+      <tr><td>{{ v.date|date:"d/m/Y" }}</td><td class="txt">{{ v.source }}{% if v.ligne %} · {{ v.ligne.compte }}{% endif %}</td><td>{{ v.nuits }}</td>
+        <td>{{ v.brut|floatformat:"2g" }}</td><td>{{ v.commission|floatformat:"2g" }}</td><td>{{ v.frais|floatformat:"2g" }}</td><td>{{ v.taxe|floatformat:"2g" }}</td>
+        <td>{% if v.conciergerie %}<span title="{% for nom, montant in v.detail_conciergerie %}{{ nom }} {{ montant|floatformat:'2g' }} €{% if not forloop.last %} · {% endif %}{% endfor %}">{{ v.conciergerie|floatformat:"2g" }}</span>{% else %}0,00{% endif %}</td>
+        <td class="net">{{ v.net|floatformat:"2g" }}</td>
+        <td>{% if v.recu is not None %}{{ v.recu|floatformat:"2g" }}{% elif v.partage %}<span title="Virement partagé avec un autre logement">partagé</span>{% else %}<span class="note-v">pas sur le relevé</span>{% endif %}</td>
+        <td>{% if v.ecart %}<span class="ecart-v">{{ v.ecart|floatformat:"2g" }}</span>{% elif v.ecart is not None %}0,00{% endif %}</td></tr>
+      {% for x in v.reservations %}<tr class="sejour"><td>{{ x.get_plateforme_display }} {{ x.reference }}</td><td class="txt">{{ x.voyageur|default:"—" }} · {{ x.arrivee|date:"d/m" }} → {{ x.depart|date:"d/m/Y" }}</td><td>{{ x.nuits }}</td>
+        <td>{{ x.montant_brut|floatformat:"2g" }}</td><td>{{ x.commission|floatformat:"2g" }}</td><td>{{ x.frais_service|floatformat:"2g" }}</td><td>{{ x.taxe_sejour|floatformat:"2g" }}</td><td></td><td>{{ x.net|floatformat:"2g" }}</td><td></td><td></td></tr>{% endfor %}
+    {% endfor %}
+      <tr class="total-m"><td>Total {{ m.libelle }}</td><td class="txt">{{ m.totaux.nb }} séjour{{ m.totaux.nb|pluralize }}</td><td>{{ m.totaux.nuits }}</td>
+        <td>{{ m.totaux.brut|floatformat:"2g" }}</td><td>{{ m.totaux.commission|floatformat:"2g" }}</td><td>{{ m.totaux.frais|floatformat:"2g" }}</td><td>{{ m.totaux.taxe|floatformat:"2g" }}</td>
+        <td>{{ m.totaux.conciergerie|floatformat:"2g" }}</td><td class="net">{{ m.totaux.net|floatformat:"2g" }}</td><td>{{ m.totaux.recu|floatformat:"2g" }}</td><td></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+{% empty %}<p>Aucun versement{% if mois %} ce mois-là{% endif %} en {{ annee }} pour ce logement.</p>
+{% endfor %}
+{% if non_versees %}<section class="carte pas-imprime">
+  <h2>Séjours {{ annee }} pas encore versés ({{ non_versees|length }})</h2>
+  <p class="note-v">Ni rapprochés d'une ligne du relevé, ni datés « versée le » dans l'export. Rapprochez le virement sur le relevé de banque pour les ranger dans leur mois de versement.</p>
+  <ul>{% for x in non_versees %}<li>{{ x }} · brut {{ x.montant_brut|floatformat:"2g" }} €</li>{% endfor %}</ul>
+</section>{% endif %}
+{% endif %}
+{% endblock %}

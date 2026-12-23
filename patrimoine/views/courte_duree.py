@@ -7,6 +7,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from ..admin.communs import garder_origine as _garder_origine
 from ..models import Lot
 
 
@@ -38,7 +39,7 @@ def suivi_lcd(request):
     if request.method == "POST" and lot and request.POST.get("action") == "charges_excel":
         n = lcd.reprendre_charges_excel(lot)
         messages.success(request, f"{lot} : charges mensuelles remplacées par le détail de l'Excel de suivi ({n} lignes).")
-        return redirect(f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}#charges")
+        return redirect(_garder_origine(request, f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}#charges"))
 
     if request.method == "POST" and lot:
         fichiers = request.FILES.getlist("fichiers")
@@ -52,7 +53,7 @@ def suivi_lcd(request):
             else:
                 messages.success(request, f"{f.name} ({plateforme.label if hasattr(plateforme, 'label') else plateforme}) : "
                                           f"{creees} réservation(s) ajoutée(s), {maj} mise(s) à jour, {ignorees} ligne(s) ignorée(s).")
-        return redirect(f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}")
+        return redirect(_garder_origine(request, f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}"))
 
     contexte = {**admin.site.each_context(request), "title": "Suivi location courte durée", "lots": lots_lcd or lots, "lot": lot, "annee": annee,
                 "annees": range(aujourdhui.year - 3, aujourdhui.year + 2)}
@@ -72,3 +73,65 @@ def suivi_lcd(request):
             nb_reservations=lot.reservations_lcd.filter(arrivee__year=annee).count(),
         )
     return render(request, "patrimoine/suivi_lcd.html", contexte)
+
+
+@staff_member_required
+def facture_sejour_pdf(request, pk):
+    """Facture de séjour au format PDF, sur le modèle fourni (logo Airbnb ou Booking.com dans le cadre Séjour)."""
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import get_object_or_404
+    from django.template.loader import render_to_string
+
+    from .. import factures_sejour
+    from ..champs import euros_en_lettres
+    from ..models import FactureSejour
+    from .communs import _pdf
+
+    if not request.user.has_perm("patrimoine.view_facturesejour"):
+        raise PermissionDenied
+    f = get_object_or_404(FactureSejour, pk=pk)
+    lignes = list(f.lignes.all())
+    total = sum((l.montant for l in lignes), Decimal("0"))
+    siren = factures_sejour.identifiant_loueur(f.loueur_siren) if f.loueur_siren else ""
+    adresse = ", ".join(x.strip() for x in f.loueur_adresse.splitlines() if x.strip())
+    pied = " · ".join(filter(None, [f.loueur_nom, f.loueur_activite, adresse, siren])).replace('"', "'").replace("\\", "")
+    reglement = f.reglement
+    if reglement.startswith("Facture acquittée"):
+        from django.utils.html import format_html
+        reglement_html = format_html("<b>Facture acquittée</b>{}", reglement[len("Facture acquittée"):])
+    else:
+        reglement_html = reglement
+    contexte = {"f": f, "lignes": lignes, "total": total, "total_lettres": euros_en_lettres(total), "siren_loueur": siren,
+                "pied": pied, "logo": factures_sejour.logo_data_uri(f.plateforme), "reglement_html": reglement_html}
+    return _pdf(render_to_string("patrimoine/facture_sejour_pdf.html", contexte), f"Facture {f.numero} {f.client_nom}")
+
+
+@staff_member_required
+def lcd_versements(request):
+    """Courte durée › Récap des versements par mois de versement (pour le comptable) : écran imprimable et CSV."""
+    from django.http import HttpResponse
+
+    from .. import lcd_versements as lv
+
+    lots = Lot.objects.select_related("bien").order_by("bien__nom", "designation")
+    lots_lcd = [l for l in lots if l.exploitation == "courte" or l.reservations_lcd.exists()]
+    choisi = request.GET.get("lot", "")
+    lot = next((l for l in lots_lcd if str(l.pk) == choisi), lots_lcd[0] if lots_lcd else None)
+    aujourdhui = timezone.localdate()
+    a, m = request.GET.get("annee", ""), request.GET.get("mois", "")
+    annee = int(a) if a.isdigit() and aujourdhui.year - 15 <= int(a) <= aujourdhui.year + 1 else aujourdhui.year
+    mois = int(m) if m.isdigit() and 1 <= int(m) <= 12 else None
+    if lot and request.GET.get("format") == "csv":
+        reponse = HttpResponse(content_type="text/csv; charset=utf-8")
+        nom = f"versements-{lot.bien.nom}-{lot.designation}-{annee}{f'-{mois:02d}' if mois else ''}".replace(" ", "-")
+        reponse["Content-Disposition"] = f'attachment; filename="{nom}.csv"'
+        reponse.write("\ufeff")  # Excel reconnaît l'UTF-8
+        csv.writer(reponse, delimiter=";").writerows(lv.lignes_csv(lot, annee, mois))
+        return reponse
+    contexte = {**admin.site.each_context(request), "title": "Récap des versements courte durée", "lots": lots_lcd, "lot": lot,
+                "annee": annee, "mois": mois, "annees": range(aujourdhui.year - 3, aujourdhui.year + 1),
+                "noms_mois": list(enumerate(lv.MOIS, 1))}
+    if lot:
+        r = lv.versements(lot, annee, mois)
+        contexte.update(mois_liste=r["mois"], non_versees=r["non_versees"], totaux=r["totaux"])
+    return render(request, "patrimoine/lcd_versements.html", contexte)

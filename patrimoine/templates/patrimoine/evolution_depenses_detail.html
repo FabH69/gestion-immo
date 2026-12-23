@@ -1,0 +1,105 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}
+table.tab-det { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.tab-det th { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--body-quiet-color); padding: 6px 8px; border-bottom: 1px solid var(--border-color); background: none; text-align: left; }
+table.tab-det td { padding: 8px; border-bottom: 1px solid var(--hairline-color); vertical-align: top; }
+table.tab-det .mt { text-align: right; white-space: nowrap; }
+table.tab-det tr.total-det td { font-weight: 700; border-top: 2px solid var(--border-color); }
+.sans-releve { color: var(--body-quiet-color); font-size: .82rem; }
+details.corriger { display: inline-block; }
+details.corriger summary { cursor: pointer; font-size: .82rem; color: var(--link-fg); list-style: none; white-space: nowrap; }
+details.corriger summary::-webkit-details-marker { display: none; }
+details.corriger[open] { display: block; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--darkened-bg); }
+details.corriger form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; }
+details.corriger select { max-width: 220px; }
+details.corriger .button.supprimer { background: var(--rouge); color: #fff; }
+.doublon { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: .76rem; background: #fff1e0; color: #8a4b00; }
+.verrou-det { font-size: .8rem; color: var(--body-quiet-color); }
+@media (max-width: 767px) { details.corriger select { max-width: 100%; flex: 1 1 100%; } table.tab-det .bien-det { display: none; } table.tab-det td, table.tab-det th { padding: 7px 4px; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ retour }}">Revue des comptes</a> › Détail</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ libelle }} · {{ periode }} {{ annee }}</h1></div>
+<p><a href="{{ retour }}">← Retour à la revue {% if vue == "mois" %}mois par mois{% else %}par année{% endif %}</a> · {{ perimetre }}</p>
+
+{% if est_recette %}
+<section class="bloc-d">
+  <h2>Recettes{% if recettes %} ({{ recettes|length }}){% endif %}</h2>
+  {% if recettes %}
+  <div style="overflow-x:auto">
+  <table class="tab-det">
+    <thead><tr><th>Date</th><th>Recette</th><th class="bien-det">Bien</th><th>Relevé de banque</th><th class="mt">Montant</th><th>Corriger</th></tr></thead>
+    <tbody>
+    {% for r in recettes %}<tr>
+      <td>{% if r.type == "lcd" or r.type == "historique" %}{{ r.date|date:"m/Y" }}{% else %}{{ r.date|date:"d/m/Y" }}{% endif %}</td>
+      <td>{% if r.type == "piece" %}<a href="{% url 'admin:patrimoine_piececomptable_change' r.piece.pk %}?next={{ ici|urlencode }}">{{ r.libelle|default:"Recette" }}</a>{% elif r.url %}<a href="{{ r.url }}{% if r.type != 'lcd' %}?next={{ ici|urlencode }}{% endif %}">{{ r.libelle }}</a>{% else %}{{ r.libelle }}{% endif %}
+        {% if r.double and r.type == "versement" %}<br><span class="doublon" title="Même locataire, même montant, à quelques jours d'écart">⚠ doublon possible</span>{% endif %}
+        {% if r.type == "piece" and r.double %}<br><span class="doublon">⚠ doublon possible avec la pièce du {{ r.double.date_paiement|default:r.double.date|date:"d/m/Y" }}</span>{% endif %}</td>
+      <td class="bien-det">{{ r.bien.nom }}</td>
+      <td>{% if r.type == "piece" %}{% for x in r.piece.lignes_releve.all %}{{ x.date|date:"d/m/Y" }} · {{ x.compte }}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="sans-releve">pas rapprochée</span>{% endfor %}{% elif r.releve %}{% for x in r.releve %}<a href="{% url 'releve_banque' %}?compte={{ x.compte_id }}&amp;an={{ x.date.year }}&amp;onglet=toutes&amp;q={{ x.montant|stringformat:'s'|cut:'-' }}">{{ x.date|date:"d/m/Y" }} · {{ x.compte }}</a>{% if not forloop.last %}<br>{% endif %}{% endfor %}{% elif r.type == "versement" %}<span class="sans-releve">saisi à la main</span>{% else %}<span class="sans-releve">—</span>{% endif %}</td>
+      <td class="mt">{{ r.montant|floatformat:"2g" }} €</td>
+      <td>{% if r.type == "piece" %}{% include "patrimoine/_revue_corriger_piece.html" with l=r %}
+        {% elif r.type == "versement" and r.versement_id %}{% if r.verrou %}<span class="verrou-det" title="{{ r.verrou }}">🔒 verrouillé</span>
+        {% elif peut_supprimer_paiement %}<details class="corriger"><summary>Corriger ▾</summary>
+          <form method="post" action="{% url 'revue_comptes_corriger' %}" data-confirmer="Supprimer ce paiement de {{ r.montant|floatformat:'2g' }} € du {{ r.date|date:'d/m/Y' }} ? Les loyers qu'il réglait redeviennent à payer.">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ ici }}"><input type="hidden" name="action" value="supprimer_versement"><input type="hidden" name="pk" value="{{ r.versement_id }}">
+            <button type="submit" class="button supprimer">Supprimer ce paiement (doublon)</button></form>
+          <p class="verrou-det">Le bien d'un loyer suit son bail : pour le changer, ouvrez le paiement.</p></details>{% endif %}
+        {% else %}<span class="verrou-det">{% if r.type == "lcd" %}voir le suivi{% elif r.type == "historique" %}suivi repris{% endif %}</span>{% endif %}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p>Aucune recette pour cette case.</p>{% endif %}
+</section>
+{% else %}
+
+<section class="bloc-d">
+  <h2>Factures{% if lignes %} ({{ lignes|length }}){% endif %}</h2>
+  {% if lignes %}
+  <div style="overflow-x:auto">
+  <table class="tab-det">
+    <thead><tr><th>Date</th><th>Facture</th><th class="bien-det">Bien</th><th>Relevé de banque</th><th class="mt">Montant</th><th>Corriger</th></tr></thead>
+    <tbody>
+    {% for l in lignes %}<tr>
+      <td>{{ l.piece.date_paiement|default:l.piece.date|date:"d/m/Y" }}</td>
+      <td><a href="{% url 'admin:patrimoine_piececomptable_change' l.piece.pk %}?next={{ ici|urlencode }}">{% if l.piece.fournisseur %}{{ l.piece.fournisseur }} – {% endif %}{{ l.piece.libelle|default:"Facture" }}</a>{% if l.piece.fichier %} 📎{% endif %}
+        {% if l.double %}<br><span class="doublon" title="Même bien, même montant, à moins de 20 jours d'écart">⚠ doublon possible avec la facture du {{ l.double.date_paiement|default:l.double.date|date:"d/m/Y" }}</span>{% endif %}</td>
+      <td class="bien-det">{{ l.bien.nom }}</td>
+      <td>{% for r in l.releve %}<a href="{% url 'releve_banque' %}?compte={{ r.compte_id }}&amp;an={{ r.date.year }}&amp;onglet=toutes&amp;q={{ r.montant|stringformat:'s'|cut:'-' }}">{{ r.date|date:"d/m/Y" }} · {{ r.compte }}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="sans-releve">pas rapprochée</span>{% endfor %}</td>
+      <td class="mt">{{ l.montant|floatformat:"2g" }} €</td>
+      <td>{% include "patrimoine/_revue_corriger_piece.html" %}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p>Aucune facture pour cette case.</p>{% endif %}
+</section>
+
+{% if autres %}
+<section class="bloc-d">
+  <h2>Autres sources</h2>
+  <table class="tab-det">
+    <thead><tr><th>Bien</th><th>D'où vient le montant</th><th class="mt">Montant</th></tr></thead>
+    <tbody>
+    {% for a in autres %}<tr><td>{{ a.bien.nom }}</td>
+      <td>{% for libelle, url in a.sources %}{% if url %}<a href="{{ url }}">{{ libelle }}</a>{% else %}{{ libelle }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}Écart d'arrondi ou montant déclaré à l'année{% endfor %}</td>
+      <td class="mt">{{ a.montant|floatformat:"2g" }} €</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endif %}
+
+<table class="tab-det"><tbody><tr class="total-det"><td>Total de la case</td><td class="mt">{{ total|floatformat:"2g" }} €</td></tr></tbody></table>
+<script>
+document.addEventListener("submit", function (e) {
+  var f = e.target;
+  if (!f.dataset || !f.dataset.confirmer || f.dataset.ok || !window.confirmerSuppression) return;
+  e.preventDefault();
+  window.confirmerSuppression(f.dataset.confirmer, function () { f.dataset.ok = "1"; f.submit(); });
+});
+</script>
+{% endblock %}

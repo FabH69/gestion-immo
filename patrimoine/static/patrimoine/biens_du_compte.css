@@ -1,0 +1,20 @@
+/* Fiche compte bancaire : « biens gérés sur ce compte » en blocs compacts par propriétaire */
+.biens-du-compte { flex: 1; min-width: 0; max-width: 980px; }
+.bc-groupe { border: 1px solid var(--hairline-color); border-radius: 10px; padding: 6px 10px 8px; margin-bottom: 8px; }
+.bc-titre { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13px; color: var(--body-quiet-color); margin-bottom: 4px; }
+.bc-tout, .bc-voir-tout { background: none; border: 0; padding: 0; color: var(--link-fg); font-size: 12.5px; cursor: pointer; font-weight: 400; }
+.bc-tout:hover, .bc-voir-tout:hover { text-decoration: underline; }
+.bc-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 2px 14px; }
+.bc-bien { display: flex; align-items: baseline; gap: 6px; padding: 3px 4px; border-radius: 6px; cursor: pointer;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400 !important; width: auto !important;
+           float: none !important; min-width: 0; color: var(--body-fg) !important; }
+.bc-bien:hover { background: var(--darkened-bg); }
+.bc-bien input { margin: 0; flex: none; position: relative; top: 1px; }
+.bc-bien span { overflow: hidden; text-overflow: ellipsis; }
+.bc-bien small { color: var(--body-quiet-color); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.bc-bien:has(input:checked) { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.bc-autres { margin: 2px 0 0; }
+@media (max-width: 767px) {
+  .bc-grille { grid-template-columns: 1fr; gap: 0; }
+  .bc-bien { padding: 7px 4px; }
+}

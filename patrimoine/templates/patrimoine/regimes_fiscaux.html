@@ -20,7 +20,7 @@ table.regimes .pastille-regime.a-verifier { background: #fff4e0; color: #5c3a00;
 .legende-seuils td, .legende-seuils th { text-align: left !important; white-space: normal !important; }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Comptabilité › Réglages fiscaux</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Réglages fiscaux</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Réglages fiscaux : régime de chaque bien – revenus {{ annee }}</h1></div>
 <div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>

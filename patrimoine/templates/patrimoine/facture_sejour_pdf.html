@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 1.6cm 1.7cm 2cm;
+    @bottom-center { content: "{{ pied }}"; font-family: "DejaVu Sans", sans-serif; font-size: 7pt; color: #8a9396; } }
+  body { font-family: "DejaVu Sans", sans-serif; font-size: 9pt; color: #222; }
+  .entete { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26pt; }
+  h1 { font-size: 22pt; letter-spacing: 4pt; color: #23565c; margin: 0 0 6pt; }
+  .num b { font-weight: bold; }
+  .gris { color: #7c8b8e; }
+  .loueur { text-align: right; line-height: 1.45; }
+  .loueur .nom { font-weight: bold; font-size: 10.5pt; }
+  .blocs { display: flex; gap: 12pt; margin-bottom: 24pt; }
+  .bloc { flex: 1; background: #f2f4f4; padding: 12pt 14pt; line-height: 1.5; position: relative; }
+  .titre-bloc { font-size: 7pt; letter-spacing: 1.5pt; text-transform: uppercase; color: #23565c; font-weight: bold; margin-bottom: 8pt; }
+  .logo { position: absolute; top: 10pt; right: 12pt; max-height: 22pt; max-width: 90pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th { background: #23565c; color: #fff; font-size: 7pt; letter-spacing: 1.2pt; text-transform: uppercase; padding: 6pt 8pt; text-align: right; }
+  th.g, td.g { text-align: left; }
+  td { padding: 8pt; border-bottom: 1px solid #dde2e3; text-align: right; vertical-align: top; }
+  td .detail { font-size: 7pt; color: #7c8b8e; margin-top: 2pt; }
+  tr.total td { border: none; }
+  td.libtotal { background: #f2f4f4; color: #23565c; font-weight: bold; font-size: 8pt; text-align: center; }
+  td.montotal { background: #f2f4f4; color: #23565c; font-weight: bold; font-size: 13pt; }
+  .lettres { font-style: italic; color: #7c8b8e; font-size: 8pt; margin: 14pt 0 16pt; }
+  .reglement { border-left: 3px solid #23565c; padding: 4pt 0 4pt 12pt; line-height: 1.6; margin-bottom: 30pt; }
+  .mentions { font-size: 7pt; color: #7c8b8e; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="entete">
+    <div>
+      <h1>FACTURE</h1>
+      <div class="num"><span class="gris">N°</span> <b>{{ f.numero }}</b></div>
+      <div><span class="gris">Date d'émission :</span> {{ f.date_emission|date:"d/m/Y" }}</div>
+    </div>
+    <div class="loueur">
+      <div class="nom">{{ f.loueur_nom }}</div>
+      {% if f.loueur_activite %}<div class="gris">{{ f.loueur_activite }}</div>{% endif %}
+      {% if f.loueur_adresse %}<div>{{ f.loueur_adresse|linebreaksbr }}</div>{% endif %}
+      {% if f.loueur_siren %}<div style="margin-top:4pt">{{ siren_loueur }}</div>{% endif %}
+      {% if f.loueur_email %}<div>{{ f.loueur_email }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="blocs">
+    <div class="bloc">
+      <div class="titre-bloc">Facturé à</div>
+      <b>{{ f.client_nom }}</b>
+      {% if f.client_adresse %}<div>{{ f.client_adresse|linebreaksbr }}</div>{% endif %}
+      {% if f.client_siren %}<div><span class="gris">SIREN du client :</span> {{ f.client_siren }}</div>{% endif %}
+    </div>
+    <div class="bloc">
+      {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+      <div class="titre-bloc">Séjour</div>
+      {% if f.logement %}<b>{{ f.logement }}</b>{% endif %}
+      {% if f.logement_adresse %}<div>{{ f.logement_adresse }}</div>{% endif %}
+      {% if f.arrivee %}<div><span class="gris">Arrivée :</span> {{ f.arrivee|date:"d/m/Y" }}</div>{% endif %}
+      {% if f.depart %}<div><span class="gris">Départ :</span> {{ f.depart|date:"d/m/Y" }}</div>{% endif %}
+      {% if f.nuits %}<div><span class="gris">Durée :</span> {{ f.nuits }} nuit{{ f.nuits|pluralize }} · {{ f.voyageurs }} voyageur{{ f.voyageurs|pluralize }}</div>{% endif %}
+      {% if f.reference or f.plateforme != "direct" %}<div><span class="gris">Réservation :</span> {% if f.plateforme == "direct" %}directe{% else %}{{ f.get_plateforme_display }}{% endif %}{% if f.reference %} n° {{ f.reference }}{% endif %}</div>
+      {% else %}<div><span class="gris">Réservation :</span> directe</div>{% endif %}
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th class="g">Désignation</th><th>Quantité</th><th>Prix unitaire</th><th>Montant</th></tr></thead>
+    <tbody>
+      {% for l in lignes %}
+      <tr><td class="g">{{ l.designation }}{% if l.detail %}<div class="detail">{{ l.detail }}</div>{% endif %}</td>
+        <td>{{ l.quantite_affichee }}</td><td>{{ l.prix_unitaire|floatformat:"2g" }} €</td><td>{{ l.montant|floatformat:"2g" }} €</td></tr>
+      {% endfor %}
+      <tr class="total"><td></td><td></td><td class="libtotal">TOTAL TTC</td><td class="montotal">{{ total|floatformat:"2g" }} €</td></tr>
+    </tbody>
+  </table>
+
+  <p class="lettres">Arrêtée la présente facture à la somme de {{ total_lettres }}.</p>
+
+  {% if f.reglement or f.reglement_virement %}
+  <div class="reglement">
+    <div class="titre-bloc" style="margin-bottom:4pt">Règlement</div>
+    {% if f.reglement %}<div>{{ reglement_html }}</div>{% endif %}
+    {% if f.reglement_virement %}<div class="gris">Si règlement par virement : {{ f.reglement_virement }}</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if f.mentions %}<div class="mentions">{{ f.mentions|linebreaksbr }}</div>{% endif %}
+</body>
+</html>

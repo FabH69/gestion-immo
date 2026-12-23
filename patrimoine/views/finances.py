@@ -12,6 +12,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from weasyprint import HTML
+from django.db.models import Q
+
 from ..etats import endettement, loyers_encaisses
 from ..models import Echeance, Lot, Pret, Proprietaire
 from .communs import _etat_csv, _pdf, annees_disponibles
@@ -23,9 +25,10 @@ def etat_loyers_encaisses(request):
     proprietaire = None
     if request.GET.get("proprietaire"):
         proprietaire = get_object_or_404(Proprietaire, pk=request.GET["proprietaire"])
-    etat = loyers_encaisses(annee, proprietaire)
+    vue = "regles" if request.GET.get("vue") == "regles" else "encaissements"
+    etat = loyers_encaisses(annee, proprietaire, vue)
     suffixe = slugify(proprietaire.nom) if proprietaire else "tous"
-    nom_fichier = f"loyers-encaisses-{annee}-{suffixe}"
+    nom_fichier = f"{'loyers-regles' if vue == 'regles' else 'loyers-encaisses'}-{annee}-{suffixe}"
     format_ = request.GET.get("format")
 
     if format_ == "csv":
@@ -43,7 +46,17 @@ def etat_loyers_encaisses(request):
         response = HttpResponse(HTML(string=html).write_pdf(), content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{nom_fichier}.pdf"'
         return response
-    return render(request, "patrimoine/etat_loyers.html", {**admin.site.each_context(request), **contexte, "liens": True, "title": f"Loyers encaissés en {annee}" + (f" – {proprietaire.nom}" if proprietaire else "")})
+    contexte["annees_a_encaisser"] = annees_loyers_a_encaisser(proprietaire)
+    return render(request, "patrimoine/etat_loyers.html", {**admin.site.each_context(request), **contexte, "liens": True, "title": f"{'Loyers réglés' if vue == 'regles' else 'Loyers encaissés'} en {annee}" + (f" – {proprietaire.nom}" if proprietaire else "")})
+
+
+def annees_loyers_a_encaisser(proprietaire=None):
+    """Années passées dont au moins un loyer déjà exigible n'est pas entièrement encaissé (ni soldé par une remise)."""
+    echeances = Echeance.objects.exclude(statut=Echeance.Statut.PAYE).filter(
+        date_exigibilite__lte=timezone.localdate(), periode__year__lt=timezone.localdate().year)
+    if proprietaire:
+        echeances = echeances.filter(bail__lot__bien__proprietaire=proprietaire)
+    return sorted({d.year for d in echeances.dates("periode", "year")}, reverse=True)
 
 
 @staff_member_required
@@ -56,12 +69,42 @@ def etat_loyers_detail(request):
     from ..models import EncaissementHistorique
 
     lot, annee, mois = int(request.GET["lot"]), int(request.GET["annee"]), int(request.GET["mois"])
-    ids = list(Echeance.objects.filter(bail__lot_id=lot, paiements__date__year=annee, paiements__date__month=mois)
+    if request.GET.get("vue") == "regles":  # vue « loyers réglés » : le loyer de ce mois-là
+        echeances = Echeance.objects.filter(bail__lot_id=lot, periode__year=annee, periode__month=mois, paiements__isnull=False)
+    else:
+        echeances = Echeance.objects.filter(bail__lot_id=lot, paiements__date__year=annee, paiements__date__month=mois)
+    ids = list(echeances
                .distinct().order_by("periode").values_list("pk", flat=True))
     if len(ids) == 1:
         return redirect("admin:patrimoine_echeance_change", ids[0])
     if ids:
         return redirect(reverse("admin:patrimoine_echeance_changelist") + "?" + urlencode({"id__in": ",".join(map(str, ids)), "reglement": "tous"}))
+    from ..models import ReservationLCD
+
+    # courte durée : les séjours dont le virement (plateforme ou conciergerie) compte ce mois-là
+    sejours = ReservationLCD.objects.filter(lot_id=lot, ligne_releve__nature__in=("lcd", "conciergerie"),
+                                            ligne_releve__statut="rapprochee", ligne_releve__montant__gt=0)
+    if request.GET.get("vue") == "regles":
+        sejours = sejours.filter(arrivee__year=annee, arrivee__month=mois)
+    else:
+        sejours = sejours.filter(ligne_releve__date__year=annee, ligne_releve__date__month=mois)
+    ids = list(sejours.order_by("arrivee").values_list("pk", flat=True))
+    if ids:
+        return redirect(reverse("admin:patrimoine_reservationlcd_changelist") + "?" + urlencode({"id__in": ",".join(map(str, ids))}))
+    # entrée « CONCIERGERIE … » du relevé sans réservation rattachée : la ligne du relevé (vue réglés : mois suivant)
+    from datetime import date as _date
+
+    from ..models import LigneReleve
+
+    jour = _date(annee, mois, 1)
+    if request.GET.get("vue") == "regles":
+        jour = _date(annee + (mois == 12), mois % 12 + 1, 1)
+    ligne = (LigneReleve.objects.filter(montant__gt=0, date__year=jour.year, date__month=jour.month, reservations_lcd=None)
+             .filter(Q(libelle__icontains="concierg") | Q(detail__icontains="concierg") | Q(nature__in=("lcd", "conciergerie")))
+             .exclude(statut="ignoree").select_related("compte").order_by("date").first())
+    if ligne:
+        return redirect(reverse("releve_banque") + "?" + urlencode({"compte": ligne.compte_id, "an": ligne.date.year, "onglet": "toutes",
+                                                                    "q": f"{ligne.montant:.2f}".replace(".", ",")}))
     h = EncaissementHistorique.objects.filter(lot_id=lot, mois__year=annee, mois__month=mois).first()
     if h:
         return redirect("admin:patrimoine_encaissementhistorique_change", h.pk)
@@ -214,7 +257,41 @@ def biens_lmnp(request):
     contexte = {**admin.site.each_context(request), "title": f"Bilan LMNP (2031) – {annee}", "annee": annee,
                 "annees": annees_disponibles(), **lmnp.bilan(annee, lot.pk if lot else None), "onglets": onglets("lmnp", "2031"),
                 "libelle_regime": "LMNP", "lien_regime": reverse("compta_lmnp"), "lots_lmnp": lots, "lot_choisi": lot}
+    from .. import dossiers, droits, soldes
+
+    dossier = dossiers.trouver("2031")
+    if dossier and droits.niveau(request.user, "loyers") != droits.AUCUN:  # solde des comptes du LMNP au bilan
+        contexte["disponibilites"] = soldes.disponibilites(dossier, annee)
     return render(request, "patrimoine/lmnp.html", contexte)
+
+
+@staff_member_required
+def bloquer_saisie_bien(request):
+    """Bouton « Bloquer la saisie » / « Débloquer » d'un seul bien pour une année (annexe 2072, dossier comptable).
+    La date de transmission reste sur la déclaration de la SCI (« Déclaration effectuée le … »)."""
+    from django.http import Http404
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    from ..models import Bien, SaisieBloquee
+
+    if request.method != "POST":
+        raise Http404
+    bien = get_object_or_404(Bien, pk=request.POST.get("bien"))
+    try:
+        annee = int(request.POST.get("annee", ""))
+    except ValueError:
+        raise Http404
+    if request.POST.get("action") == "debloquer":
+        SaisieBloquee.debloquer(bien, annee)
+        messages.success(request, f"Saisie {annee} de {bien.nom} débloquée : ses factures sont de nouveau modifiables.")
+    else:
+        SaisieBloquee.bloquer(bien, annee)
+        messages.success(request, f"Saisie {annee} de {bien.nom} bloquée : ses factures et les attestations de ses prêts "
+                                  "ne peuvent plus changer. Les autres biens restent modifiables.")
+    retour = request.POST.get("retour", "")
+    if not url_has_allowed_host_and_scheme(retour, allowed_hosts={request.get_host()}):
+        retour = reverse("annexe_2072") + f"?sci={bien.proprietaire_id}&annee={annee}"
+    return redirect(retour)
 
 
 @staff_member_required
@@ -238,6 +315,11 @@ def annexe_2072(request):
                 "biens_sci": biens_sci, "biens": biens, "choisis": [b.pk for b in biens], **annexe2072.annexe(biens, annee)}
     contexte["cadre_i"] = annexe2072.part_personnelle(contexte["resultat"], sci.pourcentage_detention if sci else 100)
     contexte["tous_les_biens"] = len(biens) == len(biens_sci)
+    from ..models import SaisieBloquee
+
+    bloquees = SaisieBloquee.bloquees(annee)
+    for c in contexte["colonnes"]:  # bouton « Bloquer la saisie » au-dessus de chaque immeuble (écran seulement)
+        c["blocage"] = bloquees.get(c["bien"].pk)
     if request.GET.get("format") == "pdf":
         return _pdf(render_to_string("patrimoine/annexe_2072_pdf.html", contexte), f"2072-S-A1 {annee} {sci.nom if sci else ''}")
     from .compta import onglets

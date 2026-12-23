@@ -1,0 +1,99 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block extrastyle %}{{ block.super }}<style>{% include "patrimoine/_style_dossiers.css" %}{% include "patrimoine/_style_amortissements.css" %}
+.tva-periodes td.etat { font-size: .82rem; white-space: nowrap; }
+.tva-periodes tr.choisie td { background: var(--selected-row, var(--darkened-bg)); }
+.tva-ok { color: var(--ok); } .tva-retard { color: var(--orange); font-weight: 600; }
+.tva-lignes td.num { font-weight: 700; width: 52px; color: var(--body-quiet-color); }
+.tva-lignes tr.gras td { font-weight: 700; }
+.tva-grille { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; }
+.tva-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.tva-form label { display: block; font-size: .8rem; color: var(--body-quiet-color); margin-bottom: 2px; }
+.tva-form .champ-a { width: 100%; box-sizing: border-box; }
+.tva-form .large { grid-column: 1 / -1; }
+.tva-detail summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+@media (max-width: 800px) { .tva-grille { grid-template-columns: 1fr; } .kpi-a { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .tva-periodes .cache-tel { display: none; } }
+</style>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ d.url }}">{{ d.titre }}</a> › TVA {{ annee }}</div>{% endblock %}
+{% block content %}
+<div class="titre-liste titre-compta"><h1>{{ d.titre }} · TVA {{ annee }}</h1></div>
+<div class="barre-compta">{% boutons_annees annees annee "civil" %}</div>
+{% include "patrimoine/_onglets_compta.html" %}
+
+{% if not assujetti %}
+<div class="info-a">{{ p.nom }} n'est pas soumise à la TVA dans l'appli. Si elle l'est (locaux professionnels ou commerciaux avec option, meublé avec services…), choisissez son <b>régime de TVA</b> sur la <a href="{{ fiche_proprietaire }}">fiche du propriétaire</a>, puis le <b>taux de TVA des loyers</b> sur chaque lot concerné.</div>
+{% else %}
+
+<div class="info-a"><b>{{ p.get_tva_regime_display }}</b>{% if p.tva_numero %} · n° {{ p.tva_numero }}{% endif %}{% if p.tva_depuis %} · assujettie depuis le {{ p.tva_depuis|date:"d/m/Y" }}{% endif %} · <a href="{{ fiche_proprietaire }}">modifier</a><br>
+Les factures comptent <b>hors taxe</b> et leur TVA va en <b>TVA déductible</b> (44566, 44562 pour une immobilisation) : renseignez le champ « TVA (€) » de chaque facture. Les loyers des lots soumis à la TVA sont encaissés TTC : la TVA en est retirée en <b>TVA collectée</b> (44571). Chaque déclaration donne la <b>TVA à payer</b> (44551) ou un <b>crédit de TVA</b> (44567) ; le prélèvement de la DGFiP se classe au relevé en « paiement de TVA ».</div>
+
+{% for a in alertes %}<div class="alerte-a">{{ a }}</div>{% endfor %}
+
+<div class="kpi-a">
+  <div><span>TVA collectée {{ annee }}</span><b>{{ collectee|euros:2 }}</b></div>
+  <div><span>TVA déductible {{ annee }}</span><b>{{ deductible|euros:2 }}</b></div>
+  <div><span>Payée à l'État en {{ annee }} (relevé)</span><b>{{ paye|euros:2 }}</b></div>
+  <div><span>Au bilan du 31/12/{{ annee }}</span><b>{% if dette %}{{ dette|euros:2 }} à payer{% elif credit_bilan %}{{ credit_bilan|euros:2 }} de crédit{% else %}0 €{% endif %}</b></div>
+</div>
+
+<section class="bloc-d">
+  <h2>Déclarations {{ annee }} ({% if ca12 %}CA12{% else %}CA3{% endif %})</h2>
+  <table class="liste-d tva-periodes"><thead><tr><th>Période</th><th style="text-align:right">Collectée</th><th style="text-align:right">Déductible</th><th style="text-align:right" class="cache-tel">Crédit reporté</th><th style="text-align:right">À payer / crédit</th><th class="cache-tel">À déposer avant</th><th>Suivi</th></tr></thead><tbody>
+  {% for x in decl %}<tr{% if choisie and x.cle == choisie.cle %} class="choisie"{% endif %}>
+    <td><a href="{{ ici }}&periode={{ x.cle }}">{{ x.libelle }}</a></td>
+    <td class="m">{{ x.brute|euros:2 }}</td>
+    <td class="m">{{ x.deductible_periode|euros:2 }}</td>
+    <td class="m cache-tel">{{ x.credit_reporte|euros:2 }}</td>
+    <td class="m">{% if x.credit %}<span class="tva-ok">crédit {{ x.credit|euros:2 }}</span>{% else %}<b>{{ x.due|euros:2 }}</b>{% endif %}</td>
+    <td class="cache-tel">{{ x.echeance|date:"d/m/Y" }}</td>
+    <td class="etat">{% if x.en_cours %}en cours{% elif x.faite and x.faite.deposee_le %}<span class="tva-ok">✓ déposée le {{ x.faite.deposee_le|date:"d/m/Y" }}</span>{% elif x.en_retard %}<span class="tva-retard">à déposer</span>{% else %}à déposer{% endif %}{% if x.paye %}<br>payé {{ x.paye|euros:2 }}{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="7">Aucune période en {{ annee }}{% if p.tva_depuis %} (assujettie depuis le {{ p.tva_depuis|date:"d/m/Y" }}){% endif %}.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+{% if choisie %}
+<div class="tva-grille">
+<section class="bloc-d">
+  <h2>{{ choisie.libelle }} · à recopier sur impots.gouv.fr ({% if ca12 %}3517-S-SD, CA12{% else %}3310-CA3-SD{% endif %})</h2>
+  <table class="liste-d tva-lignes"><tbody>
+  {% for x in choisie.lignes %}<tr{% if x.gras %} class="gras"{% endif %}><td class="num">{{ x.num }}</td><td>{{ x.lib }}</td>
+    <td class="m">{% if x.base is not None %}{{ x.base|euros:0 }} / {% endif %}{{ x.m|euros:0 }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="petit-d">Montants arrondis à l'euro, comme sur la déclaration. TVA collectée sur les loyers encaissés dans la période (exigible à l'encaissement) ; TVA déductible des factures payées dans la période (à défaut, datées de la période).{% if ca12 %} Numéros de ligne de la CA12 donnés seulement quand ils sont sûrs : suivez les libellés.{% endif %}</p>
+  {% if choisie.sans_tva %}<div class="alerte-a">{{ choisie.sans_tva|length }} facture{{ choisie.sans_tva|length|pluralize }} de la période sans TVA renseignée (champ « TVA (€) » vide) : si le fournisseur a facturé de la TVA, indiquez-la pour la déduire.
+    <ul>{% for f in choisie.sans_tva|slice:":8" %}<li><a href="{% url 'admin:patrimoine_piececomptable_change' f.pk %}?next={{ ici|urlencode }}%26periode%3D{{ choisie.cle }}">{{ f.date|date:"d/m/Y" }} · {{ f.fournisseur|default:f.libelle }} · {{ f.montant|euros:2 }}</a></li>{% endfor %}</ul></div>{% endif %}
+
+  <details class="tva-detail"><summary>Loyers encaissés ({{ choisie.encaissements|length }} lot{{ choisie.encaissements|length|pluralize }})</summary>
+    <table class="liste-d"><thead><tr><th>Lot</th><th>TVA</th><th style="text-align:right">Encaissé TTC</th></tr></thead><tbody>
+    {% for e in choisie.encaissements %}<tr><td>{{ e.lot }}<br><span class="petit-d">{{ e.detail }}</span></td><td>{% if e.taux %}{{ e.taux|floatformat:"-1" }} %{% else %}exonéré{% endif %}</td><td class="m">{{ e.ttc|euros:2 }}</td></tr>{% empty %}<tr><td colspan="3">Aucun encaissement.</td></tr>{% endfor %}
+    </tbody></table></details>
+  <details class="tva-detail"><summary>Factures avec TVA déductible ({{ choisie.factures|length }})</summary>
+    <table class="liste-d"><thead><tr><th>Facture</th><th style="text-align:right">TTC</th><th style="text-align:right">TVA</th></tr></thead><tbody>
+    {% for f in choisie.factures %}<tr><td><a href="{% url 'admin:patrimoine_piececomptable_change' f.piece.pk %}?next={{ ici|urlencode }}">{{ f.piece.date|date:"d/m/Y" }} · {{ f.piece.fournisseur|default:f.piece.libelle }}</a> · {{ f.piece.bien.nom }}{% if f.immo %} <span class="petit-d">(immobilisation)</span>{% endif %}</td><td class="m">{{ f.piece.montant|euros:2 }}</td><td class="m">{{ f.tva|euros:2 }}</td></tr>{% empty %}<tr><td colspan="3">Aucune facture avec TVA.</td></tr>{% endfor %}
+    </tbody></table></details>
+  <details class="tva-detail"><summary>Paiements de TVA au relevé dans la période ({{ choisie.paiements|length }})</summary>
+    <ul>{% for l in choisie.paiements %}<li>{{ l.date|date:"d/m/Y" }} · {{ l.libelle }} · {{ l.montant|euros:2 }}</li>{% empty %}<li>Aucun. Le prélèvement de la DGFiP se classe dans le <a href="{{ choisie.lien_releve }}">relevé de banque</a> : « C'est… un paiement de TVA à l'État ».</li>{% endfor %}</ul></details>
+</section>
+
+<section class="bloc-d">
+  <h2>Suivi de la déclaration</h2>
+  {% if peut_modifier %}<form method="post">{% csrf_token %}<input type="hidden" name="periode" value="{{ choisie.cle }}">
+    <div class="tva-form">
+      <div><label for="tva-dep">Déposée le</label><input id="tva-dep" type="date" name="deposee_le" class="champ-a" value="{{ choisie.faite.deposee_le|date:'Y-m-d' }}"></div>
+      {% if ca12 %}<div><label for="tva-ac" title="Acomptes de juillet et de décembre payés pour {{ annee }}">Acomptes payés (€)</label><input id="tva-ac" name="acomptes" class="champ-a" inputmode="decimal" value="{{ choisie.faite.acomptes|default:'0' }}"></div>
+      {% else %}<input type="hidden" name="acomptes" value="0">{% endif %}
+      {% if choisie.credit %}<div><label for="tva-remb" title="Ligne 26 : remboursement possible à partir de 760 € (150 € sur la déclaration de décembre ou du 4e trimestre)">Remboursement demandé (€)</label><input id="tva-remb" name="remboursement" class="champ-a" inputmode="decimal" value="{{ choisie.faite.remboursement|default:'0' }}"></div>{% else %}<input type="hidden" name="remboursement" value="0">{% endif %}
+      <div class="large"><label for="tva-notes">Notes</label><input id="tva-notes" name="notes" class="champ-a" value="{{ choisie.faite.notes|default:'' }}" placeholder="ex. accusé de réception n°…"></div>
+    </div>
+    <div class="boutons-a" style="margin-top:10px"><button class="button default">Enregistrer</button></div>
+  </form>{% else %}<p>{% if choisie.faite.deposee_le %}Déposée le {{ choisie.faite.deposee_le|date:"d/m/Y" }}.{% else %}Pas encore déposée.{% endif %}</p>{% endif %}
+  <p class="petit-d">À déposer avant le {{ choisie.echeance|date:"d/m/Y" }} (date indicative : {% if ca12 %}2e jour ouvré après le 1er mai{% else %}entre le 15 et le 24 du mois suivant selon votre entreprise, voir votre espace professionnel{% endif %}).</p>
+  {% if acomptes %}<div class="info-a" style="margin-top:10px"><b>Acomptes {{ acomptes.annee }}</b> (base : TVA due {{ annee }} hors TVA sur immobilisations, {{ acomptes.base|euros:2 }}) :
+    {% if acomptes.dispense %}moins de 1 000 € : pas d'acomptes à payer en {{ acomptes.annee }}.{% else %}juillet {{ acomptes.juillet|euros:2 }} (55 %), décembre {{ acomptes.decembre|euros:2 }} (40 %).{% endif %}</div>{% endif %}
+</section>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

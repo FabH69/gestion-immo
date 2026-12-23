@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
-from patrimoine.models import Annonce, Bail, Bien, Candidature, PhotoLot, ChangementLocataire, Garant, Echeance, MouvementDepot, Pret, Rappel, Locataire, Lot, Paiement, Proprietaire
+from patrimoine.models import Annonce, Bail, Bien, Candidature, PhotoLot, ChangementLocataire, Garant, Echeance, MouvementDepot, Pret, Rappel, Locataire, Lot, Paiement, Proprietaire, Versement
 
 
 class Command(BaseCommand):
@@ -56,9 +56,11 @@ class Command(BaseCommand):
             Echeance.generer_pour_mois(date(2026, mois, 1))
         for e in Echeance.objects.all():
             if e.periode.month == 9 or e.bail.lot == lots[0]:
-                Paiement.objects.create(echeance=e, date=e.date_exigibilite.replace(day=5), montant=e.total)
+                v = Versement.objects.create(bail=e.bail, date=e.date_exigibilite.replace(day=5), montant=e.total)
+                v.repartir([(e, e.total)])
             elif e.bail.lot == lots[3]:
-                Paiement.objects.create(echeance=e, date=date(2026, 10, 8), montant=Decimal("500"))
+                v = Versement.objects.create(bail=e.bail, date=date(2026, 10, 8), montant=Decimal("500"))
+                v.repartir([(e, Decimal("500"))])
 
         changement = ChangementLocataire.objects.create(lot=lots[1], date_conge=date(2026, 9, 20), date_arrivee=date(2027, 1, 1))
         for tache in changement.taches.all()[:2]:
@@ -75,7 +77,7 @@ class Command(BaseCommand):
         Rappel.objects.create(titre="Payer la taxe foncière", date=date(2026, 10, 15), categorie=Rappel.Categorie.FISCAL, periodicite=Rappel.Periodicite.ANNUEL)
 
         Garant.objects.create(locataire=martin, bail=Bail.objects.get(lot=lots[0]), civilite="M.", prenom="Pierre", nom="Martin",
-                              date_naissance=date(1960, 2, 3), lieu_naissance="Angers", adresse="5 rue Neuve\n49000 Angers", lien="père", duree_mois=36)
+                              date_naissance=date(1960, 2, 3), lieu_naissance="Angers", adresse_rue="5 rue Neuve", code_postal="49000", ville="Angers", lien="père", duree_mois=36)
         Candidature.objects.create(
             lot=lots[5], statut=Candidature.Statut.RECUE, civilite="M.", prenom="Lucas", nom="Moreau", email="lucas.moreau@example.com",
             telephone="06 00 00 00 00", situation="cdi", employeur="Société Exemple", revenus_mensuels=Decimal("1850"), nb_occupants=1,

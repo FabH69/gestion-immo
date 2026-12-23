@@ -7,16 +7,36 @@ from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
-from ..models import Syndic, Bail, Bien, PhotoLot, Lot, Proprietaire
+from ..models import AgenceGestion, Associe, Syndic, Bail, Bien, PhotoLot, Lot, Proprietaire
 from .communs import euros_liste
 from .fiche import FicheMixin
+from ..modele_edl import (CODES as CODES_PIECES, EQUIPEMENTS, PAR_DEFAUT, PLAQUES, TYPES_PIECES, nettoyer as nettoyer_config,
+                          nettoyer_equipements)
 
 
 class BienInline(admin.TabularInline):
+    """Biens du propriétaire : les biens vendus passent en bas, avec la date de vente et le prix s'il est connu."""
     model = Bien
-    fields = ["nom", "ville"]
+    fields = ["nom", "ville", "vente"]
+    readonly_fields = ["vente"]
     extra = 0
     show_change_link = True
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("immobilisations").order_by("vendu", "-date_vente", "nom")
+
+    @admin.display(description="vente")
+    def vente(self, obj):
+        if not obj.pk or not obj.vendu:
+            return "–"
+        from ..vente import prix_connu
+
+        # prix connu : prix de vente de la fiche, sinon prix de cession des immobilisations sorties pour « Vente du bien »
+        prix = prix_connu(obj)
+        texte = "Vendu" + (f" le {obj.date_vente:%d/%m/%Y}" if obj.date_vente else "")
+        if prix is not None:
+            texte += f" – {euros_liste(prix)}"
+        return format_html('<span class="pill gris">{}</span>', texte)
 
 
 class PhotoInline(admin.TabularInline):
@@ -35,7 +55,7 @@ class PhotoInline(admin.TabularInline):
 
 class LotInline(admin.TabularInline):
     model = Lot
-    fields = ["designation", "type", "surface", "meuble"]
+    fields = ["designation", "type", "surface", "surface_sol", "meuble"]
     extra = 0
     show_change_link = True
 
@@ -65,12 +85,49 @@ class BailInline(admin.TabularInline):
         return euros_liste(obj.loyer_cc)
 
 
+class AssociesFormSet(forms.BaseInlineFormSet):
+    """Deux associés qui échangent leurs noms (ou un nom repris d'une ligne supprimée) : la contrainte « un nom par
+    propriétaire » bloquait l'enregistrement (erreur serveur). Les noms modifiés passent d'abord par un nom provisoire."""
+
+    def save(self, commit=True):
+        if commit:
+            renommes = [f.instance.pk for f in self.initial_forms
+                        if f.instance.pk and ("nom" in f.changed_data or self._should_delete_form(f))]
+            for pk in renommes:
+                Associe.objects.filter(pk=pk).update(nom=f"__provisoire_{pk}")
+        return super().save(commit)
+
+    def clean(self):
+        super().clean()
+        noms = [f.cleaned_data.get("nom", "").strip().lower() for f in self.forms
+                if f.cleaned_data and not self._should_delete_form(f) and f.cleaned_data.get("nom")]
+        if len(noms) != len(set(noms)):
+            raise forms.ValidationError("Deux associés portent le même nom : changez l'un des deux.")
+
+
+class AssocieInline(admin.TabularInline):
+    """Associés de la SCI ou de la société : repris en liste dans la partie Banque (comptes, apports en compte courant)."""
+    model = Associe
+    formset = AssociesFormSet
+    extra = 1
+    fields = ["nom", "parts"]
+    verbose_name_plural = "associés (SCI, société) : proposés ensuite en liste dans la partie Banque"
+
+
 @admin.register(Proprietaire)
 class ProprietaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "type", "siret", "ville", "nb_biens"]
     list_filter = ["type"]
-    inlines = [BienInline]
-    fields = ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse", ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]
+    filtres_a_droite = ("type",)
+    inlines = [AssocieInline, BienInline]
+    fieldsets = [
+        (None, {"fields": ["nom", ("type", "pourcentage_detention"), "representant", ("siret", "rcs", "date_immatriculation"), "adresse",
+                           ("code_postal", "ville"), ("email", "telephone"), "iban", "notes"]}),
+        ("TVA", {"fields": ["tva_regime", ("tva_numero", "tva_depuis")],
+                 "description": "Société soumise à la TVA (locaux professionnels ou commerciaux avec option, meublé avec services…) : "
+                                "les factures comptent hors taxe, la TVA va dans les comptes 44566 / 44571 / 44551 et la page "
+                                "Ma comptabilité › TVA prépare les déclarations. Le taux des loyers se règle sur chaque lot."}),
+    ]
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         champ = super().formfield_for_dbfield(db_field, request, **kwargs)
@@ -80,7 +137,40 @@ class ProprietaireAdmin(admin.ModelAdmin):
 
     @admin.display(description="biens")
     def nb_biens(self, obj):
-        return obj.biens.count()
+        biens = list(obj.biens.all())
+        vendus = sum(1 for b in biens if b.vendu)
+        en_cours = len(biens) - vendus
+        return f"{en_cours} (+ {vendus} vendu{'s' if vendus > 1 else ''})" if vendus else en_cours
+
+
+@admin.register(AgenceGestion)
+class AgenceGestionAdmin(admin.ModelAdmin):
+    """Agences de gestion : leurs biens et le récap annuel à saisir, propriétaire par propriétaire."""
+    list_display = ["nom", "ville", "telephone", "contact_nom", "liste_biens", "recaps"]
+    search_fields = ["nom", "ville", "contact_nom"]
+    fieldsets = [
+        (None, {"fields": ["nom", "mot_releve", "adresse", ("code_postal", "ville"), ("email", "telephone"), "contact_nom"]}),
+        (None, {"fields": ["notes"]}),
+    ]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("biens__proprietaire")
+
+    @admin.display(description="biens gérés")
+    def liste_biens(self, obj):
+        return ", ".join(b.nom for b in obj.biens.all()) or "–"
+
+    @admin.display(description="récap annuel")
+    def recaps(self, obj):
+        from django.utils import timezone
+
+        aujourdhui = timezone.localdate()
+        annee = aujourdhui.year - (1 if aujourdhui.month <= 6 else 0)
+        proprietaires = sorted({b.proprietaire for b in obj.biens.all()}, key=lambda p: p.nom)
+        if not proprietaires:
+            return "–"
+        return format_html_join(" · ", '<a class="button" href="{}">Récap {} – {}</a>',
+                                ((reverse("recap_agence", args=[obj.pk, p.pk, annee]), annee, p.nom) for p in proprietaires))
 
 
 @admin.register(Syndic)
@@ -131,6 +221,75 @@ class VenduFilter(admin.SimpleListFilter):
         return queryset
 
 
+def _champ_config(libelle):
+    return forms.IntegerField(label=libelle, required=False, min_value=0, max_value=20,
+                              widget=forms.NumberInput(attrs={"class": "nombre-piece", "inputmode": "numeric", "min": 0, "max": 20, "placeholder": "0"}))
+
+
+_NOM_PIECE = {code: nom for code, nom, _, _, _ in TYPES_PIECES}
+
+
+def _champs_equipements():
+    """eq__<type>__<code> : une case par équipement (cuisine : plus le type de plaques et le nombre de feux)."""
+    champs = {}
+    for type_piece, liste in EQUIPEMENTS.items():
+        for code, libelle, _ in liste:
+            champs[f"eq__{type_piece}__{code}"] = forms.BooleanField(label=f"{_NOM_PIECE[type_piece]} : {libelle[0].lower()}{libelle[1:]}", required=False)
+    champs["eq__cuisine__plaques_type"] = forms.ChoiceField(label="type de plaques", choices=PLAQUES, required=False)
+    champs["eq__cuisine__feux"] = forms.IntegerField(label="nombre de feux", required=False, min_value=0, max_value=10,
+                                                     widget=forms.NumberInput(attrs={"class": "nombre-piece", "inputmode": "numeric", "min": 0, "max": 10}))
+    return champs
+
+
+def _lignes_equipements():
+    lignes = [("eq__cuisine__plaques", "eq__cuisine__plaques_type", "eq__cuisine__feux")]
+    for type_piece, liste in EQUIPEMENTS.items():
+        noms = [f"eq__{type_piece}__{code}" for code, _, _ in liste if (type_piece, code) != ("cuisine", "plaques")]
+        lignes += [tuple(noms[i:i + 3]) for i in range(0, len(noms), 3)]
+    return lignes
+
+
+class _LotFormBase(forms.ModelForm):
+    """La configuration du logement (nombre de chambres, de salles de bains, de WC, garage, cave…) est rangée dans un seul champ."""
+
+    class Meta:
+        model = Lot
+        exclude = ["configuration"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        configuration = self.instance.configuration or {}
+        for code in CODES_PIECES:
+            if f"config_{code}" in self.fields:
+                self.fields[f"config_{code}"].initial = configuration.get(code)
+        equipements = configuration.get("equipements") or {}
+        for nom, champ in self.fields.items():
+            if nom.startswith("eq__"):
+                _, type_piece, code = nom.split("__")
+                reglage = equipements.get(type_piece)
+                champ.initial = (code in PAR_DEFAUT.get(type_piece, ())) if reglage is None else reglage.get(code)
+
+    def clean(self):
+        donnees = super().clean()
+        if any(f"config_{code}" in self.fields for code in CODES_PIECES):
+            configuration = nettoyer_config({code: donnees.get(f"config_{code}") for code in CODES_PIECES})
+            if any(nom.startswith("eq__") for nom in self.fields):
+                brut = {}
+                for nom in self.fields:
+                    if nom.startswith("eq__"):
+                        _, type_piece, code = nom.split("__")
+                        brut.setdefault(type_piece, {})[code] = donnees.get(nom)
+                configuration["equipements"] = nettoyer_equipements(brut)
+            elif (self.instance.configuration or {}).get("equipements"):
+                configuration["equipements"] = self.instance.configuration["equipements"]
+            self.instance.configuration = configuration
+        return donnees
+
+
+LotForm = type("LotForm", (_LotFormBase,), {**{f"config_{code}": _champ_config(libelle) for code, _, libelle, _, _ in TYPES_PIECES},
+                                             **_champs_equipements()})
+
+
 class BienForm(forms.ModelForm):
     class Meta:
         model = Bien
@@ -175,9 +334,11 @@ class BienAdmin(admin.ModelAdmin):
     form = BienForm
     list_display = ["nom_bien", "ville", "proprietaire", "regime", "syndic", "nb_lots", "loyers_mois", "rendement"]
     list_filter = [VenduFilter, "proprietaire", "regime_fiscal"]
+    # sous le bouton « Filtre » (en dessous de la recherche) plutôt qu'en barres de boutons séparées
+    filtres_dans_menu = ("proprietaire", "regime_fiscal")
 
     class Media:
-        js = ["patrimoine/regime_impose.js"]
+        js = ["patrimoine/regime_impose.js", "patrimoine/vente.js"]
 
     @admin.display(description="régime fiscal", ordering="regime_fiscal")
     def regime(self, obj):
@@ -200,12 +361,32 @@ class BienAdmin(admin.ModelAdmin):
         return super().get_queryset(request).select_related("proprietaire", "syndic").prefetch_related(
             "lots", "lots__photos", Prefetch("lots__baux", queryset=Bail.objects.filter(actif=True), to_attr="baux_actifs"))
 
+    @staticmethod
+    def bail_du_mois(lot):
+        """Le bail qui fait payer le lot aujourd'hui. Deux baux encore actifs sur un même lot (l'ancien locataire part à la
+        fin du mois, le nouveau est déjà signé ou entré) ne doivent pas additionner leurs loyers : on garde le bail en
+        cours le plus récent, sinon le prochain à commencer."""
+        from datetime import date
+
+        aujourdhui = date.today()
+        baux = getattr(lot, "baux_actifs", None)
+        if baux is None:
+            baux = list(lot.baux.filter(actif=True))
+        en_cours = [b for b in baux if (not b.date_debut or b.date_debut <= aujourdhui) and (not b.date_fin or b.date_fin >= aujourdhui)]
+        if en_cours:
+            return max(en_cours, key=lambda b: b.date_debut or date.min)
+        a_venir = [b for b in baux if b.date_debut and b.date_debut > aujourdhui]
+        return min(a_venir, key=lambda b: b.date_debut) if a_venir else None
+
+    def _baux_du_mois(self, obj):
+        return [b for b in (self.bail_du_mois(lot) for lot in obj.lots.all()) if b]
+
     def _loyers_hc(self, obj):
-        return sum((b.loyer_hc or 0 for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        return sum((b.loyer_hc or 0 for b in self._baux_du_mois(obj)), Decimal(0))
 
     def _loyers_cc(self, obj):
-        """Loyers charges comprises des baux actifs : ce que les locataires versent chaque mois."""
-        return sum(((b.loyer_hc or 0) + (b.charges or 0) for lot in obj.lots.all() for b in lot.baux_actifs), Decimal(0))
+        """Loyers charges comprises : un seul bail par lot (celui en cours), ce que les locataires versent chaque mois."""
+        return sum(((b.loyer_hc or 0) + (b.charges or 0) for b in self._baux_du_mois(obj)), Decimal(0))
 
     @staticmethod
     def _nb_courte_duree(obj):
@@ -289,7 +470,7 @@ class BienAdmin(admin.ModelAdmin):
             lots = [lot for lot in bien.lots.all()]
             courte = self._nb_courte_duree(bien)
             # un logement en courte durée n'a pas de bail mais n'est pas vacant
-            loues = sum(1 for lot in lots if lot.baux_actifs or (lot.exploitation == "courte" and not lot.vendu))
+            loues = sum(1 for lot in lots if self.bail_du_mois(lot) or (lot.exploitation == "courte" and not lot.vendu))
             loyers = self._loyers_cc(bien)
             bloc = blocs.setdefault(bien.proprietaire_id, {"proprietaire": bien.proprietaire, "cartes": [], "loyers": Decimal(0)})
             bloc["loyers"] += loyers
@@ -312,7 +493,7 @@ class BienAdmin(admin.ModelAdmin):
                            "description": format_html(
                                "Choisit la comptabilité du bien, ses écrans et le formulaire à remplir : <b>2044</b> (location nue), "
                                "<b>2072</b> (SCI à l'IR), <b>2031 / 2042-C-PRO</b> (meublé). Récapitulatif et alertes : "
-                               "Comptabilité › Régimes fiscaux.")}),
+                               "Ma comptabilité › Régimes fiscaux.")}),
         ("L'immeuble (repris dans les baux)", {"fields": [("type_habitat", "regime_juridique")]}),
         ("Équipements à usage commun", {"classes": ["cases-a-cocher"], "fields": [
             ("gardiennage", "ascenseur", "interphone", "local_velos"),
@@ -325,9 +506,24 @@ class BienAdmin(admin.ModelAdmin):
                              "Si l'une des cases est cochée, le bail contient le paragraphe « zone tendue » : les chiffres "
                              "(loyer de référence, complément, loyer du précédent locataire) se saisissent dans chaque bail.")}),
         ("Usage", {"classes": ["cases-a-cocher"], "fields": ["residence_principale"]}),
-        ("Vente", {"classes": ["cases-a-cocher"], "fields": [("vendu", "date_vente")],
+        ("Gestion confiée à une agence", {"fields": [("agence", "agence_depuis")],
+                                          "description": format_html(
+                                              "L'agence encaisse les loyers et vous vire un <b>acompte</b> chaque mois, puis régularise "
+                                              "en fin d'année. Les loyers du bien sont marqués <b>encaissés par l'agence</b> à leur "
+                                              "échéance (jamais à relancer) ; en fin d'année, saisissez son récap depuis "
+                                              "Ma comptabilité › Banque › Agences de gestion.")}),
+        ("Vente", {"classes": ["cases-a-cocher"], "fields": [("vendu", "date_vente", "prix_vente")],
                    "description": "Un bien vendu (et tous ses lots) n'est plus proposé pour les baux, candidatures et annonces, "
                                   "mais reste dans les états des loyers. La date de vente est facultative."}),
+        ("Remboursements de l'acquéreur", {
+            "classes": ["remboursements-vente"],
+            "fields": [("remb_taxe_fonciere", "remb_copro"), ("remb_autres", "remb_autres_libelle")],
+            "description": format_html(
+                "Recopiez le décompte du notaire : en plus du prix, l'acquéreur vous rembourse sa part de taxe foncière et de "
+                "charges de copropriété. Ces montants sont <b>déduits des charges de l'année de la vente</b> (taxe foncière, "
+                "copropriété) dans la 2044, la 2072 ou le récapitulatif LMNP / société. Ce ne sont ni des loyers ni une partie "
+                "du prix. Dans le relevé de banque, le virement global du notaire se répartit tout seul entre prix et "
+                "remboursements.")}),
         ("Notes", {"fields": ["notes"]}),
     ]
 
@@ -346,6 +542,16 @@ class BienAdmin(admin.ModelAdmin):
             # case décochée : on annule ce que la vente du bien avait fait (sans toucher aux lots vendus à part)
             lots = obj.lots.filter(date_vente=avant["date_vente"]) if avant["date_vente"] else obj.lots.filter(date_vente__isnull=True)
             lots.update(vendu=False, date_vente=None)
+        if obj.agence_id:
+            from ..agence import encaisser_loyers_agence
+
+            n = encaisser_loyers_agence()
+            if n:
+                messages.info(request, f"{n} loyer(s) échu(s) de ce bien marqué(s) « encaissé par l'agence » {obj.agence}.")
+        from .. import vente
+
+        for niveau, texte in vente.synchroniser(obj):
+            (messages.warning if niveau == "warning" else messages.info)(request, texte)
         from ..rappels import rappel_import_lcd
 
         for lot in obj.lots.all():
@@ -373,7 +579,8 @@ class BienAdmin(admin.ModelAdmin):
 class LotAdmin(FicheMixin, admin.ModelAdmin):
     onglets = [
         ("general", "Général", [None, "Notes"], []),
-        ("caracteristiques", "Caractéristiques", ["Caractéristiques (reprises dans le bail)", "Chaudière gaz", "Compteurs", "État des lieux"], []),
+        ("caracteristiques", "Caractéristiques", ["Caractéristiques (reprises dans le bail)", "Chaudière gaz", "Compteurs"], []),
+        ("configuration", "Pièces et état des lieux", ["Configuration du logement (état des lieux)", "Équipements par pièce (état des lieux)"], []),
         ("relocation", "Location et photos", ["Location et annonce"], ["PhotoInline"]),
         ("baux", "Baux", [], ["BailInline"]),
         ("vente", "Vente", ["Vente"], []),
@@ -392,10 +599,27 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         return form
 
     list_display = ["designation", "bien_nom", "type_lot", "surface", "exploitation_pill", "locataire_actuel", "loyer_actuel"]
+
+    def get_queryset(self, request):
+        from django.db.models import Prefetch
+        return super().get_queryset(request).select_related("bien").prefetch_related(
+            Prefetch("baux", queryset=Bail.objects.filter(actif=True).prefetch_related("locataires"), to_attr="baux_actifs_charges"))
     list_filter = [VenduFilter, "bien__proprietaire"]
     search_fields = ["designation", "bien__nom"]
     inlines = [BailInline, PhotoInline]
-    readonly_fields = ["outils_relocation", "verification_dpe"]
+    form = LotForm
+    readonly_fields = ["outils_relocation", "verification_dpe", "modele_edl"]
+
+    @admin.display(description="modèle d'état des lieux")
+    def modele_edl(self, obj):
+        from ..modele_edl import modele
+
+        if not obj or not obj.pk:
+            return "Enregistrez le logement pour voir le modèle."
+        lignes = format_html_join("", "<li><strong>{}</strong> <span class='help'>({})</span></li>",
+                                  ((p, ", ".join(els)) for p, els in modele(obj)))
+        return format_html("<ol class='modele-edl'>{}</ol><p class='help'>Modèle repris par chaque nouvel état des lieux d'entrée "
+                           "(une sortie reprend les pièces de son entrée). Pendant la saisie, on peut encore ajouter ou retirer une pièce ou un élément.</p>", lignes)
 
     @admin.display(description="vérification")
     def verification_dpe(self, obj):
@@ -426,15 +650,25 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         return format_html('<a class="button" href="{}">Créer une annonce</a> <a class="button" href="{}">Envoyer un formulaire de candidature</a>',
                            url_annonce, url_candidature)
     fieldsets = [
-        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
+        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
         ("Caractéristiques (reprises dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude"),
                                                               ("code_porte", "cave", "parking"), ("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
                                                               "equipements", "annexes", "clause_particuliere"],
                                                    "description": "Le régime de copropriété, les équipements communs et la zone tendue se règlent sur la fiche du bien."}),
         ("Chaudière gaz", {"fields": [("chaudiere_gaz", "date_entretien_chaudiere")]}),
         ("Location et annonce", {"fields": ["loyer_propose", ("classe_ges", "energie_annee"), ("energie_min", "energie_max"), "outils_relocation"]}),
-        ("État des lieux", {"fields": ["pieces"]}),
+        ("Configuration du logement (état des lieux)", {
+            "fields": [tuple(f"config_{c}" for c in CODES_PIECES[i:i + 3]) for i in range(0, len(CODES_PIECES), 3)] + ["pieces"],
+            "description": "Indiquez le nombre de chaque pièce : l'état des lieux (sur téléphone et en PDF) reprend ces pièces, "
+                           "avec pour chacune les éléments à contrôler (évier et hotte en cuisine, cuvette et chasse d'eau aux WC…)."}),
+        ("Équipements par pièce (état des lieux)", {
+            "fields": _lignes_equipements() + ["modele_edl"],
+            "description": "Cochez les équipements présents : ils s'ajoutent aux éléments classiques de la pièce dans l'état des lieux "
+                           "(ex. « Plaques de cuisson (gaz, 4 feux) »). Le réglage vaut pour toutes les pièces du même type."}),
         ("Compteurs", {"fields": ["pdl"]}),
+        ("TVA (société soumise à la TVA)", {"fields": ["taux_tva"],
+                                            "description": "Seulement si le propriétaire a un régime de TVA (fiche du propriétaire). "
+                                                           "Logement nu : exonéré ; local professionnel ou commercial avec option : 20 %."}),
         ("Vente", {"fields": [("vendu", "date_vente")]}),
         ("Notes", {"fields": ["notes"]}),
     ]

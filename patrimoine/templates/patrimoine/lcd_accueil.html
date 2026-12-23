@@ -30,7 +30,7 @@
       </ul>
     </div>
     <p class="aide-ics">Les montants viennent des exports Airbnb et Booking importés dans le suivi mensuel. Les calendriers .ics donnent les dates, pas les prix.</p>
-    <div class="liens-lcd"><a class="button" href="{% url 'suivi_lcd' %}?lot={{ lot.pk }}">Suivi mensuel et import des exports</a><a href="{% url 'admin:patrimoine_reservationlcd_changelist' %}?lot__id__exact={{ lot.pk }}">Réservations</a><a href="{% url 'comparatif_lcd' %}">Comparatif location nue</a></div>
+    <div class="liens-lcd"><a class="button" href="{% url 'suivi_lcd' %}?lot={{ lot.pk }}">Suivi mensuel et import des exports</a><a href="{% url 'admin:patrimoine_reservationlcd_changelist' %}?lot__id__exact={{ lot.pk }}">Réservations</a><a href="{% url 'lcd_versements' %}?lot={{ lot.pk }}">Versements par mois (comptable)</a><a href="{% url 'comparatif_lcd' %}">Comparatif location nue</a></div>
   </div>
 </div>
 {% endif %}

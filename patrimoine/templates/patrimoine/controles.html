@@ -28,7 +28,7 @@
       <li><span>{{ l.libelle }}</span>
         <span class="actions-ligne">
           <form method="post" action="{% url 'controle_ignorer' %}">{% csrf_token %}<input type="hidden" name="code" value="{{ r.code }}"><input type="hidden" name="cle" value="{{ l.cle }}"><input type="hidden" name="libelle" value="{{ l.libelle }}"><button type="submit" class="lien-discret" title="Cas voulu : ne plus signaler cette ligne">Ne pas contrôler</button></form>
-          <a href="{{ l.url }}">Compléter</a>
+          <a href="{% avec_retour l.url r.code %}">Compléter</a>
         </span>
       </li>
       {% endfor %}
@@ -47,4 +47,15 @@
   une ligne pour un cas voulu{% if nb_ecartes %} ({{ nb_ecartes }} ligne{{ nb_ecartes|pluralize }} écartée{{ nb_ecartes|pluralize }} :
   <form method="post" action="{% url 'controle_ignorer' %}" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="retablir"><button type="submit" class="lien-discret">tout rétablir</button></form>){% endif %}.</p>
 </div>
+<script>
+  // retour depuis une fiche corrigée (…/controles/#code) : la carte du contrôle se rouvre à sa place
+  (function () {
+    function ouvrir() {
+      var carte = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+      if (carte && carte.tagName === "DETAILS") { carte.open = true; carte.scrollIntoView({block: "start"}); }
+    }
+    ouvrir();
+    window.addEventListener("hashchange", ouvrir);
+  })();
+</script>
 {% endblock %}

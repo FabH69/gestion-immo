@@ -31,9 +31,10 @@ LIGNES = [  # (ligne 2072 proposée, mots-clés) : le premier qui correspond l'e
     ("13", ["appel de fonds", "appel de charges", "provision sur charges", "provisions pour charges", "charges de copropriété", "charges de copropriete"]),
     ("17", ["assurance emprunteur", "assurance de prêt", "assurance de pret", "assurance du prêt", "assurance du pret",
             "assurance décès", "assurance deces", "intérêts d'emprunt", "interets d'emprunt", "frais de dossier", "crédit logement",
-            "credit logement", "frais de garantie"]),
+            "credit logement", "frais de garantie", "emprunteur"]),
     ("8", ["propriétaire non occupant", "proprietaire non occupant", " pno", "avis d'échéance", "avis d'echeance", "prime d'assurance", "cotisation d'assurance", "assurance habitation", "garantie loyers impayés", "loyers impayés"]),
-    ("6", ["honoraires de gestion", "gestion locative", "frais de gestion", "syndic", "expert-comptable", "expert comptable", "comptabilité", "honoraires"]),
+    ("6", ["honoraires de gestion", "gestion locative", "frais de gestion", "syndic", "expert-comptable", "expert comptable", "comptabilité", "honoraires",
+           "avocat", "commissaire de justice", "diagnostiqueur", "diagnostic de performance"]),
     ("9b", ["pompe à chaleur", "pompe a chaleur", "isolation", "rénovation énergétique", "renovation energetique", "maprimerénov", "maprimerenov"]),
     ("9", ["travaux", "réparation", "reparation", "plomberie", "plombier", "électricité", "electricite", "électricien", "chauffage",
            "chaudière", "chaudiere", "peinture", "menuiserie", "serrurerie", "entretien", "dépannage", "depannage", "intervention",
@@ -100,15 +101,24 @@ RUBRIQUES = [
     ("impots_taxes", ["cotisation foncière des entreprises", "cotisation fonciere des entreprises", "cfe"]),
     ("taxe_fonciere", ["taxe foncière", "taxe fonciere", "avis d'impôt", "avis d'impot", "finances publiques"]),
     ("copro", ["appel de fonds", "appel de charges", "charges de copropriété", "charges de copropriete", "syndic"]),
-    ("assurance_pret", ["assurance emprunteur", "assurance de prêt", "assurance de pret", "assurance du prêt", "assurance du pret"]),
+    ("assurance_pret", ["assurance emprunteur", "assurance de prêt", "assurance de pret", "assurance du prêt", "assurance du pret",
+                        "assurance des emprunteurs", "emprunteur", "assurance décès", "assurance deces", "adis"]),
     ("pno", ["propriétaire non occupant", "proprietaire non occupant", "pno", "prime d'assurance", "cotisation d'assurance"]),
+    ("honoraires_jur", ["avocat", "honoraires juridiques", "commissaire de justice", "huissier de justice", "conseil juridique"]),
+    ("gestion_loc", ["gestion locative", "honoraires de gestion", "frais de gestion", "administrateur de biens", "agence immobilière",
+                     "agence immobiliere"]),
+    ("diagnostics", ["diagnostic de performance énergétique", "diagnostic de performance energetique", "dpe", "diagnostiqueur",
+                     "diagnostics immobiliers", "dossier de diagnostic technique", "ddt"]),
     ("comptable", ["expert-comptable", "expert comptable", "comptabilité", "comptabilite", "cga", "centre de gestion"]),
     ("electricite", ["edf", "engie", "totalenergies", "électricité", "electricite", "kwh"]),
     ("eau", ["eau potable", "veolia", "suez", "saur", "assainissement", "m3"]),
     ("fibre", ["fibre", "internet", "livebox", "freebox", "bbox", "sfr box"]),
     ("menage", ["ménage", "menage", "nettoyage", "pressing", "blanchisserie"]),
+    ("petit_materiel", ["petit matériel", "petit materiel", "outillage", "bricolage", "leroy merlin", "castorama"]),
     ("consommables", ["consommables", "papier toilette", "café", "cafe", "produits d'entretien"]),
-    ("commission", ["conciergerie", "commission", "honoraires de gestion"]),
+    ("entretien", ["réparation", "reparation", "dépannage", "depannage", "plombier", "plomberie", "serrurier", "serrurerie",
+                   "électricien", "electricien", "chauffagiste", "entretien de la chaudière", "entretien chaudière", "ramonage"]),
+    ("commission", ["conciergerie", "commission"]),
 ]
 
 
@@ -124,11 +134,16 @@ def analyser(texte, par_rubrique=False):
     if d:
         resultat["date"] = d
 
+    lignes_texte = texte.splitlines()
     for motif in MOTS_TOTAL:
         trouve = None
-        for ligne in texte.splitlines():
+        for i, ligne in enumerate(lignes_texte):
             if re.search(motif, ligne, re.IGNORECASE) and not re.search(r"\bht\b|hors\s+taxe", ligne, re.IGNORECASE):
                 montants = [m for m in (_montant(x) for x in re.findall(MONTANT, ligne)) if m is not None and m > 0]
+                if not montants and i + 1 < len(lignes_texte):
+                    # « Total TTC à régler » seul sur sa ligne, le montant sur la suivante (PDF en colonnes)
+                    seul = re.fullmatch(r"\s*" + MONTANT + r"\s*(?:€|eur)?\s*", lignes_texte[i + 1], re.IGNORECASE)
+                    montants = [m for m in (_montant(seul[1]),) if m is not None and m > 0] if seul else []
                 if montants:
                     trouve = montants[-1]
         if trouve is not None:
@@ -139,8 +154,12 @@ def analyser(texte, par_rubrique=False):
         if montants:
             resultat["montant"] = max(montants)
 
+    # pied de page « paiement par virement : IBAN …, Caisse d'Épargne » : la banque du fournisseur n'est pas le fournisseur
+    bas_sans_paiement = "\n".join(l for i, l in enumerate(bas.splitlines())
+                                   if not any(re.search(r"\biban\b|\bbic\b|\brib\b|\bfr\d{2}\s?\d{4}", x)
+                                              for x in bas.splitlines()[max(0, i - 2):i + 1]))
     for cle, nom in FOURNISSEURS:
-        if nom and re.search(r"(?<![a-zà-ü])" + re.escape(cle) + r"(?![a-zà-ü])", bas):
+        if nom and re.search(r"(?<![a-zà-ü])" + re.escape(cle) + r"(?![a-zà-ü])", bas_sans_paiement):
             resultat["fournisseur"] = nom
             break
     if "fournisseur" not in resultat:

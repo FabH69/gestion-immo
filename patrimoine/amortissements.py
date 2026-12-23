@@ -2,6 +2,7 @@
 registre d'un dossier, report des amortissements non déduits (LMNP) et alertes sur les factures de plus de 500 €.
 
 Convention : linéaire, prorata temporis sur une année de 360 jours (mois de 30 jours) la première année et l'année de sortie."""
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
@@ -22,7 +23,7 @@ DUREES = {"terrain": 0, "gros_oeuvre": 50, "facade": 25, "installations": 20, "a
 DECOMPOSITION = [("terrain", 15, 0), ("gros_oeuvre", 40, 50), ("facade", 10, 25), ("installations", 15, 20), ("agencements", 20, 12)]
 
 # rubriques des biens en LMNP / société où un achat de plus de 500 € peut cacher une immobilisation
-RUBRIQUES_A_VERIFIER = ("autre", "consommables")
+RUBRIQUES_A_VERIFIER = ("autre", "consommables", "petit_materiel")
 
 
 def _jour_360(d):
@@ -47,6 +48,11 @@ def plan(immo):
         dotation = annuel
         if annee == debut.year:
             dotation = annuel * (360 - _jour_360(debut)) / 360
+            if immo.premiere_dotation is not None and not (fin and annee == fin.year):
+                dotation = immo.premiere_dotation  # chiffre du tableau du comptable (prorata en jours réels…)
+        imposee = (immo.dotations_comptable or {}).get(str(annee))
+        if imposee not in (None, "") and not (fin and annee == fin.year):
+            dotation = Decimal(str(imposee))  # montant du tableau du comptable pour cette année
         if fin and annee == fin.year:
             jours = _jour_360(fin) + 1 - (_jour_360(debut) if annee == debut.year else 0)
             dotation = annuel * max(jours, 0) / 360
@@ -65,6 +71,9 @@ def situation(immo, annee):
     """Valeur, amortissements avant l'année, dotation de l'année, valeur restante à la fin de l'année."""
     lignes = plan(immo)
     avant = max((l["cumul"] for l in lignes if l["annee"] < annee), default=ZERO)
+    # année d'avant la reprise (dernière année du comptable) : le cumul repris est celui de son 31/12, sans dotation
+    # calculée par l'appli ; sans cela, le bilan de cette année (colonne N-1, à-nouveaux du FEC) oublierait les amortissements
+    avant = max([avant] + [l["cumul"] for l in lignes if l["annee"] == annee and l["reprise"]])
     dot = next((l["dotation"] for l in lignes if l["annee"] == annee and not l["reprise"]), ZERO)
     sortie = immo.date_sortie is not None and immo.date_sortie.year < annee
     return {"immo": immo, "valeur": immo.valeur, "anterieurs": avant, "dotation": dot,
@@ -80,6 +89,17 @@ def immobilisations_dossier(dossier):
     from . import dossiers
 
     return Immobilisation.objects.filter(bien__in=dossiers.biens(dossier)).select_related("bien", "lot", "piece")
+
+
+def acquises_pas_en_service(dossier, annee):
+    """Immobilisations achetées au plus tard le 31/12/annee mais mises en service après : à l'actif du bilan à leur
+    valeur d'origine, sans amortissement (un local acheté en 2024 et loué à partir de mars 2025)."""
+    fin = date(annee, 12, 31)
+    return [{"immo": i, "valeur": i.valeur, "anterieurs": ZERO, "dotation": ZERO, "vnc": i.valeur, "sortie": False,
+             "pas_en_service": True}
+            for i in immobilisations_dossier(dossier).filter(date_achat__isnull=False, date_achat__lte=fin,
+                                                            mise_en_service__gt=fin)
+            if not (i.date_sortie and i.date_sortie <= fin)]
 
 
 def registre(dossier, annee):
@@ -164,7 +184,9 @@ def depuis_facture(piece, categorie=None, duree=None, mise_en_service=None):
     immo.bien = piece.bien
     immo.fournisseur = piece.fournisseur
     immo.date_achat = piece.date
-    immo.valeur = piece.montant
+    from .tva import montant_comptable
+
+    immo.valeur = montant_comptable(piece)  # société assujettie à la TVA : valeur hors taxe
     if categorie:
         immo.categorie = categorie
     if duree is not None:
@@ -176,4 +198,8 @@ def depuis_facture(piece, categorie=None, duree=None, mise_en_service=None):
     elif cree:
         immo.mise_en_service = piece.date
     immo.save()
+    if not cree:  # facture du solde d'un chantier : les acomptes repris s'ajoutent à sa valeur
+        from .immos_en_cours import recalculer
+
+        recalculer(immo)
     return immo, cree

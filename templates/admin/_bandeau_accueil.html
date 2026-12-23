@@ -1,0 +1,22 @@
+{% load tableau_bord %}<section class="bandeau-accueil" aria-label="Le point du mois">
+  <div class="bandeau-haut">
+    {% if anneau %}<a class="anneau" href="{% url 'admin:patrimoine_echeance_changelist' %}" style="--angle:{{ angle }}deg" title="Loyers du mois réglés">
+      <span><b>{{ tb.nb_payes }}/{{ tb.nb_echeances }}</b><small>loyer{{ tb.nb_echeances|pluralize }} reçu{{ tb.nb_payes|pluralize }}</small></span></a>{% endif %}
+    <div class="bandeau-texte">
+      <p class="bandeau-sur">Le point · {{ tb.mois }} {{ tb.aujourdhui.year }}</p>
+      <h1>Bonjour {% firstof user.first_name user.get_username|capfirst %}{% if attention is not None %}, {% if attention %}{{ attention }} chose{{ attention|pluralize }} demande{{ attention|pluralize:"nt" }} votre attention{% else %}tout est à jour{% endif %}{% endif %}</h1>
+      {% if chiffres %}<div class="bandeau-chiffres">
+        {% if droits.loyers %}{% if "encaisse" in choix %}<a href="{% url 'admin:patrimoine_echeance_changelist' %}"><b>{{ tb.encaisse|euros }}</b><span>encaissés sur {{ tb.attendu|euros }}</span></a>{% endif %}
+        {% if "impayes" in choix %}<a href="{% url 'relances_impayes' %}"><b{% if tb.nb_impayes %} class="alerte"{% endif %}>{{ tb.montant_impayes|euros }}</b><span>{% if tb.nb_impayes %}en retard de plus de {{ tb.jours_impaye }} jours ({{ tb.nb_impayes }} loyer{{ tb.nb_impayes|pluralize }}){% else %}aucun vrai retard{% endif %}</span></a>{% endif %}{% endif %}
+        {% if droits.finances %}{% if "cash_flow" in choix %}<a href="{% url 'suivi_encaissements' %}"><b{% if tb.cash_flow < 0 %} class="alerte"{% endif %}>{% if tb.cash_flow > 0 %}+ {% endif %}{{ tb.cash_flow|euros }}</b><span>cash-flow locatif par mois</span></a>{% endif %}
+        {% if "crd" in choix %}<a href="{% url 'etat_endettement' %}"><b>{{ tb.crd|euros }}</b><span>capital restant dû ({{ tb.nb_prets }} prêt{{ tb.nb_prets|pluralize }})</span></a>{% endif %}{% endif %}
+      </div>{% endif %}
+    </div>
+    <a class="bandeau-personnaliser" href="{% url 'personnaliser_accueil' %}" title="Personnaliser l'accueil : choisir, ranger et masquer les blocs">{% icone "reglages" 15 %} Personnaliser</a>
+  </div>
+  {% if actions %}{% boutons_actions_rapides as boutons %}<nav class="bandeau-actions" aria-label="Actions rapides">
+    {% for b in boutons %}<a class="{% if forloop.first %}principale{% endif %}" href="{{ b.url }}">{{ b.libelle }}</a>
+    {% empty %}<span class="bandeau-vide">Aucune action rapide choisie.</span>{% endfor %}
+    <a class="bandeau-choisir" href="{% url 'personnaliser_accueil' %}#bloc-actions" title="Choisir les actions rapides" aria-label="Choisir les actions rapides">✎</a>
+  </nav>{% endif %}
+</section>

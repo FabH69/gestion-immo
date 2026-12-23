@@ -1,0 +1,15 @@
+{% load tableau_bord %}{% with n=menu|nb_filtres_actifs %}
+<details class="menu-filtres">
+  <summary class="chip{% if n %} actif{% endif %}">{% icone "filtre" 15 %}Filtre{% if n %} ({{ n }}){% endif %}</summary>
+  <div class="panneau-filtres">
+    {% for f in menu %}
+    <div class="section-filtre">
+      <span class="titre-section">Par {{ f.titre|lower }}</span>
+      <div class="choix-filtre">{% for c in f.choix %}<a href="{{ c.url }}" class="chip{% if c.actif %} actif{% endif %}">{{ c.libelle }}</a>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% if n %}<div class="filtres-choisis">{% for f in menu %}{% if not f.tous %}<a class="chip actif" href="{{ f.choix.0.url }}" title="Retirer ce filtre">{{ f.actif_libelle }} ✕</a>{% endif %}{% endfor %}</div>{% endif %}
+<script>(function () { var d = document.currentScript.parentNode.querySelector(".menu-filtres"); document.addEventListener("click", function (e) { if (d.open && !d.contains(e.target)) d.open = false; }); })();</script>
+{% endwith %}

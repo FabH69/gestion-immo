@@ -2,7 +2,10 @@
 from datetime import date
 from decimal import Decimal
 
+from django.db.models import Q
+
 from .models import ChargeLMNP, EncaissementLCD, Lot, Paiement
+from .memo_page import par_page
 
 ZERO = Decimal(0)
 ABATTEMENT_MICRO = {"longue": Decimal(50), "courte": Decimal(30)}  # meublé classique / meublé de tourisme non classé (depuis 2025)
@@ -20,6 +23,33 @@ def _a_un_bail_dans_l_annee(lot, annee):
         .filter(Q(date_fin__isnull=True) | Q(date_fin__gte=date(annee, 1, 1))).exists()
 
 
+def courte_duree_dans_l_annee(lot, annee):
+    """Le lot a-t-il été loué en courte durée pendant l'année ? Oui s'il l'est aujourd'hui, mais aussi s'il est passé
+    depuis en location classique (bail à partir du 1er janvier suivant…) : ses réservations ou encaissements courte
+    durée de l'année comptent toujours, le mode d'exploitation de la fiche du lot n'étant pas daté."""
+    from .models import ReservationLCD
+
+    if lot.exploitation == "courte":
+        return True
+    if EncaissementLCD.objects.filter(lot=lot, mois__year=annee).exists():
+        return True
+    return ReservationLCD.objects.filter(lot=lot, annulee=False, depart__gt=date(annee, 1, 1),
+                                         arrivee__lt=date(annee + 1, 1, 1)).exists()
+
+
+@par_page
+def _ouverture_du_comptable(lot, annee):
+    """Le bilan d'ouverture de l'année vient du comptable (saisi ou repris : 1re année dans l'appli, ou année calée sur
+    ses comptes) : les loyers d'avant reçus dans l'année n'y sont pas en créance, ils comptent dans l'année."""
+    from . import dossiers
+    from .models import LigneBilanOuverture
+
+    d = dossiers.dossier_du_bien(lot.bien_id)
+    if d is None:
+        return False
+    return LigneBilanOuverture.objects.filter(dossier=d["code"], annee=annee).exists()
+
+
 def _recettes_baux(lot, annee):
     """Loyers des baux : paiements enregistrés, complétés mois par mois par le suivi repris (comme l'état des loyers
     encaissés et la 2072). Sans aucun paiement ni suivi repris, estimation selon les baux."""
@@ -27,10 +57,17 @@ def _recettes_baux(lot, annee):
     from .models import EncaissementHistorique
 
     recettes = []
-    paiements = list(Paiement.objects.filter(echeance__bail__lot=lot, date__year=annee))
+    # BIC (engagement) : un loyer compte l'année du mois loué, même payé plus tard (décembre versé en janvier → décembre ;
+    # au bilan, c'est une créance au 31/12)
+    # bilan d'ouverture de l'année repris du comptable (sans créance pour ces loyers) : les loyers d'avant reçus dans
+    # l'année comptent aussi, sinon ils ne seraient comptés nulle part
+    q = Q(echeance__periode__year=annee)
+    if _ouverture_du_comptable(lot, annee):
+        q |= Q(date__year=annee, echeance__periode__lt=date(annee, 1, 1))
+    paiements = list(Paiement.objects.filter(q, echeance__bail__lot=lot).select_related("echeance"))
     historiques = list(EncaissementHistorique.objects.filter(lot=lot, mois__year=annee))
     if paiements:
-        payes = {p.date.month for p in paiements}
+        payes = {p.echeance.periode.month for p in paiements if p.echeance.periode.year == annee}
         recettes.append(_ligne("Loyers et charges encaissés", sum((p.montant for p in paiements), ZERO),
                                f"Paiements enregistrés ({_nb_mois(payes)})"))
         repris = [h for h in historiques if h.mois.month not in payes]
@@ -53,8 +90,8 @@ def _nb_mois(mois):
 
 
 def _courte_duree(lot, annee):
-    """Courte durée : pour chaque mois, l'encaissement saisi s'il existe, sinon les réservations importées. Les charges
-    mensuelles (énergie, internet, PNO…) comptent pour toute l'année."""
+    """Courte durée : pour chaque mois, l'encaissement saisi s'il existe, sinon les réservations importées. Seuls les
+    montants réels comptent : ni les charges mensuelles ni les taux de conciergerie du suivi courte durée (pilotage)."""
     from .lcd import suivi_annuel
 
     saisies = {e.mois.month: e for e in EncaissementLCD.objects.filter(lot=lot, mois__year=annee)}
@@ -76,18 +113,16 @@ def _courte_duree(lot, annee):
         charges += [_ligne("Ménage", somme("menage"), src_saisie),
                     _ligne("Commission de conciergerie", somme("commission"), src_saisie),
                     _ligne("Frais", somme("frais"), src_saisie)]
-    charges += [_ligne("Commissions des plateformes", total("commission") + total("frais"), "Réservations importées"),
-                _ligne("Ménage, consommables, conciergerie", total("gestion"), "Frais de gestion"),
-                _ligne("Charges mensuelles (énergie, internet, PNO, copropriété…)",
-                       sum((m["charges"] for m in mois), ZERO), "Charges mensuelles")]
+    charges.append(_ligne("Commissions des plateformes", total("commission") + total("frais"), "Réservations importées"))
     return recettes, charges
 
 
+@par_page
 def bilan_lot(lot, annee):
     recettes, charges = [], []
-    if lot.exploitation == "courte":
+    if courte_duree_dans_l_annee(lot, annee):
         recettes, charges = _courte_duree(lot, annee)
-        # logement loué avec un bail une partie de l'année (avant le passage en courte durée) : ses loyers comptent aussi
+        # logement loué avec un bail une partie de l'année (avant ou après la courte durée) : ses loyers comptent aussi
         if _a_un_bail_dans_l_annee(lot, annee):
             recettes = _recettes_baux(lot, annee) + recettes
     else:
@@ -97,17 +132,24 @@ def bilan_lot(lot, annee):
         pk__in=lots_lmnp().values("pk")).exists()
     if seul_lot:
         # bien suivi en comptabilité LMNP : mêmes charges que le récapitulatif LMNP (factures saisies, charges LMNP,
-        # réservations, prêts, estimation des charges mensuelles), sans le capital remboursé qui n'est pas une charge
+        # réservations, prêts ; aucune estimation), sans le capital remboursé qui n'est pas une charge
         charges = _charges_du_recapitulatif(lot.bien, annee)
+        recettes = recettes + _produits_du_recapitulatif(lot.bien, annee)
         manuelles = list(ChargeLMNP.objects.filter(lot=lot, annee=annee, categorie=ChargeLMNP.Categorie.AMORTISSEMENT))
         return _resultat(lot, recettes, charges, manuelles, _dotations(lot, annee))
 
+    # prêts du bien : seulement la part de ce lot (lots financés cochés sur le prêt, sinon prorata de la surface des lots
+    # du bien), pour ne pas compter les intérêts une fois par lot
     interets = assurance = ZERO
     for pret in lot.bien.prets.all():
+        part = pret.part_du_lot(lot)
+        if not part:
+            continue
         for e in pret.echeancier():
             if e["date"].year == annee:
-                interets += e["interets"]
-                assurance += e["assurance"] or ZERO
+                interets += e["interets"] * part
+                assurance += (e["assurance"] or ZERO) * part
+    interets, assurance = interets.quantize(Decimal("0.01")), assurance.quantize(Decimal("0.01"))
     if interets:
         charges.append(_ligne("Intérêts d'emprunt", interets, "Prêts"))
     if assurance:
@@ -128,7 +170,7 @@ def _dotations(lot, annee):
 
 
 SOURCES = {"F": "Factures et charges saisies", "R": "Réservations et frais de gestion", "P": "Prêts",
-           "E": "Estimation (charges mensuelles)"}
+           "N": "Factures non parvenues (408)"}
 
 
 def _charges_du_recapitulatif(bien, annee):
@@ -139,12 +181,29 @@ def _charges_du_recapitulatif(bien, annee):
     charges = []
     for _, rubriques in PieceComptable.RUBRIQUES:
         for code, nom in rubriques:
-            if code in ("pret", "immobilisation") or code not in d:  # capital remboursé et achats à amortir : pas des charges
+            if code in ("pret", "immobilisation", "acompte_immo") or code not in d:  # capital, achats à amortir, acomptes : pas des charges
+                continue
+            if code in PieceComptable.PRODUITS:  # produits financiers : comptés en recettes (voir _produits_du_recapitulatif)
                 continue
             cases = d[code].values()
             sources = sorted(set().union(*(c["sources"] for c in cases)))
             charges.append(_ligne(nom, sum((c["montant"] for c in cases), ZERO), ", ".join(SOURCES[x] for x in sources)))
     return charges
+
+
+def _produits_du_recapitulatif(bien, annee):
+    """Produits financiers saisis en factures (rubrique « Produits financiers ») : recettes du résultat."""
+    from .compta import detail_bien
+    from .models import PieceComptable
+
+    d = detail_bien(bien, annee, 12)
+    produits = []
+    for code in sorted(PieceComptable.PRODUITS):
+        if code in d:
+            montant = -sum((c["montant"] for c in d[code].values()), ZERO)
+            if montant:
+                produits.append(_ligne(PieceComptable.LIBELLES_RUBRIQUES[code], montant, SOURCES["F"]))
+    return produits
 
 
 def _resultat(lot, recettes, charges, manuelles, dotations=ZERO):

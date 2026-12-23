@@ -34,6 +34,16 @@
 .edl .bouton-photo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 92px; height: 92px; border: 2px dashed var(--border-color); border-radius: var(--radius-sm); color: var(--primary); font-size: .8rem; font-weight: 600; cursor: pointer; text-align: center; flex-direction: column; }
 .edl .bouton-photo input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .edl .bouton-photo .icone { font-size: 1.5rem; line-height: 1; }
+.edl .bouton-photo small { font-weight: 400; font-size: .7rem; color: var(--body-quiet-color); }
+.edl .bouton-photo .texte-pc { display: none; }
+/* Ordinateur (souris) : pas d'appareil photo à ouvrir, on importe ou on glisse les fichiers */
+@media (hover: hover) and (pointer: fine) {
+  .edl .bouton-photo.camera { display: none; }
+  .edl .bouton-photo.importer { width: 132px; }
+  .edl .bouton-photo .texte-pc { display: inline; }
+  .edl .bouton-photo .texte-tel { display: none; }
+}
+.edl .carte.depot-actif { outline: 3px dashed var(--primary); outline-offset: 2px; }
 .edl .ajout { display: flex; gap: 8px; margin: 6px 0 18px; }
 .edl .ajout input { flex: 1; }
 .edl .edl-nav { display: flex; gap: 10px; justify-content: space-between; position: sticky; bottom: 0; background: var(--body-bg); padding: 10px 0; border-top: 1px solid var(--hairline-color); }
@@ -71,3 +81,14 @@
 }
 .visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .edl .form-signature .edl-nav { position: static; }
+.edl .depart-edl { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; margin: 0 0 14px; }
+.edl .depart-edl legend { font-weight: 600; padding: 0 6px; }
+.edl .depart-edl label { display: block; padding: 8px 0; cursor: pointer; }
+.edl .depart-edl label + label { border-top: 1px solid var(--hairline-color); }
+/* compteurs : index + photo ; notes hors document ; envoi au locataire */
+.edl .carte.compteur .champ { margin-bottom: 8px; }
+.edl .notes-prochaine { margin-top: 28px; padding: 12px 14px; border: 1px dashed var(--hairline-color, #bbb); border-radius: 8px; background: var(--darkened-bg, #f8f8f8); }
+.edl .notes-prochaine h3 { margin-top: 0; }
+.edl .notes-prochaine textarea { width: 100%; box-sizing: border-box; }
+.edl .envoi-locataire { margin: 10px 0 18px; }
+.edl .envoi-locataire label { font-weight: 600; }

@@ -1,0 +1,354 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › Relevé de banque</div>{% endblock %}
+{% block content %}
+{% if not compte %}
+<div class="bq-carte"><p>Aucun compte bancaire pour l'instant. Créez-en un, choisissez « Relevé de banque » comme façon de le suivre, puis revenez importer son relevé.</p>
+<p><a class="button" href="{% url 'admin:patrimoine_comptebancaire_add' %}">+ Ajouter un compte bancaire</a></p></div>
+{% else %}
+<div class="bq-barre">
+  <form method="get"><select name="compte" onchange="this.form.submit()">{% for c in comptes %}<option value="{{ c.pk }}"{% if c == compte %} selected{% endif %}>{{ c }}{% if c.mode == "saisie" %} – mode saisie{% endif %}</option>{% endfor %}</select></form>
+  <span class="bq-regle" title="Le relevé ne propose que les loyers, factures et prêts de ces biens. À changer dans « Réglages du compte ».">Biens : {% if tous_les_biens %}tous ceux de {{ compte.proprietaire }}{% else %}{{ biens|join:", " }}{% endif %}</span>
+  {% if solde_actuel %}<a class="bq-etat {% if solde_actuel.negatif %}rouge{% else %}ok{% endif %}" href="{% url 'tresorerie_prevision' %}?compte={{ compte.pk }}" title="{{ solde_actuel.origine|capfirst }}. Cliquez pour la prévision de trésorerie.">Solde au {{ solde_actuel.date|date:"d/m/Y" }} : {{ solde_actuel.solde|euros:2 }}</a>{% endif %}
+  {% if synchro.derniere_synchro %}<span class="bq-regle bq-maj" title="Dernière synchronisation avec la banque{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}">🔄 Synchronisé le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}</span>{% elif dernier_import %}<span class="bq-regle bq-maj" title="Dernier relevé importé : {{ dernier_import.fichier }} ({{ dernier_import.nb_nouvelles }} nouvelle(s) ligne(s))">Dernier import le {{ dernier_import.importe_le|date:"d/m/Y" }}</span>{% endif %}
+  <span class="espace"></span>
+  {% if peut_modifier %}<span class="champ-aide"><span class="titre"><button type="button" class="button js-ouvrir-fenetre" data-fenetre="importer-releve">📥 Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span>{% endif %}
+  <button type="button" class="button bq-bouton-aide js-ouvrir-fenetre" data-fenetre="aide-releve" title="Comment utiliser le relevé de banque">❓ Aide</button>
+  <details class="bq-menu"><summary class="button">Réglages du compte ▾</summary>
+    <div class="bq-menu-liste">
+      <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">⚙️ Modifier le compte</a>
+      {% if peut_modifier %}<button type="button" class="js-ouvrir-fenetre" data-fenetre="synchro">🔄 Synchroniser avec la banque{% if synchro.bientot_expire or synchro.expire %} <span class="bq-etat orange">accord à renouveler</span>{% endif %}</button>{% endif %}
+    </div>
+  </details>
+</div>
+<dialog class="bq-fenetre" id="aide-releve" aria-labelledby="titre-aide-releve">
+  <div class="bq-f-tete"><h2 id="titre-aide-releve">Aide : le relevé de banque</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
+  <div class="bq-f-corps bq-aide-texte">
+    <p>Importez le relevé téléchargé sur le site de la banque : l'appli propose pour chaque ligne un loyer, une facture, une échéance de prêt, des frais ou un mouvement de trésorerie. Validez d'un coup les lignes <b>sûres</b> ; ne regardez que celles <b>à vérifier</b>. Rien n'est enregistré sans votre validation.</p>
+    <p><b>Fichiers acceptés</b> : OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois. Le compte peut aussi se synchroniser tout seul avec la banque : « Réglages du compte » › « Synchroniser avec la banque ».</p>
+    <p><b>Les onglets</b> : « Sûres » se valident d'un coup (décochez celles à garder pour plus tard) ; « À vérifier » demande un coup d'œil ; « Non reconnues » se classent avec « Choisir » (cochez-en plusieurs pour leur donner la même réponse) ; « Déjà rapprochées » montre ce qui est fait, avec « Dérapprocher » pour revenir en arrière.</p>
+    <p><b>Justificatifs</b> : une sortie sans facture porte une pastille orange. Joignez la facture avec 📎 (PDF ou photo prise avec le téléphone), ou « Ignorer » s'il n'y en a pas.</p>
+    <p><b>Règles apprises</b> : cochez « Retenir » en validant un choix pour que la ligne suivante pareille arrive en sûre.</p>
+  </div>
+  <div class="bq-f-pied"><span></span><button type="button" class="button js-fermer-fenetre">J'ai compris</button></div>
+</dialog>
+{% if compte.mode == "saisie" %}<div class="bq-carte"><p style="margin:4px 0">Ce compte est suivi <b>en saisie</b> (page <a href="{% url 'encaisser_mois' %}">Encaisser le mois</a>). Vous pouvez quand même importer un relevé : les paiements déjà saisis sont retrouvés et reliés, sans doublon.</p></div>{% endif %}
+{% if compte.placement %}<div class="bq-carte"><p style="margin:4px 0">💰 <b>Compte de trésorerie</b> : aucun loyer, facture ni prêt n'y passe. Ses mouvements arrivent tout seuls quand vous rapprochez sur un autre compte un virement « depuis ou vers autre compte de trésorerie »{% if compte.date_solde_initial %}, à partir du solde de départ de {{ compte.solde_initial|euros:2 }} le {{ compte.date_solde_initial|date:"d/m/Y" }}{% else %} ; indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a>{% endif %}. Les intérêts ou les frais s'ajoutent à la main ci-dessous ; les intérêts se classent en « le remboursement d'un avoir », catégorie <b>Produits financiers</b> (compte 761), sur un bien du titulaire.</p></div>{% elif not compte.date_solde_initial and not imports %}<div class="bq-carte"><p style="margin:4px 0">Ce compte n'a pas encore de relevé : indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a> pour suivre son solde.</p></div>{% endif %}
+{% if annees_verrouillees %}<div class="bq-carte"><p style="margin:4px 0">🔒 Saisie verrouillée sur ce compte pour {% for a in annees_verrouillees %}<b>{{ a }}</b> (<a href="{% url 'controle_solde' compte.pk a %}">contrôle du solde</a>){% if not forloop.last %}, {% endif %}{% endfor %} : les lignes de ces années ne s'importent plus et ne se rapprochent plus. Pour modifier, déverrouillez l'année sur la page Contrôle du solde.</p></div>{% endif %}
+{% if peut_modifier %}<dialog class="bq-fenetre" id="importer-releve" aria-labelledby="titre-importer">
+  <div class="bq-f-tete"><h2 id="titre-importer">📥 Importer un relevé</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
+  <form method="post" enctype="multipart/form-data" id="form-importer" class="bq-f-corps">{% csrf_token %}<input type="hidden" name="action" value="importer">
+    <label class="bq-depot bq-depot-fichier"><span>Fichier du relevé de <b>{{ compte.nom }}</b></span><input type="file" name="fichier" required accept=".ofx,.qfx,.csv,.txt,.xml,.pdf"></label>
+    <p class="bq-regle">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</p>
+  </form>
+  <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-fenetre">Annuler</button><button type="submit" class="button" form="form-importer">Importer</button></div>
+</dialog>{% endif %}
+{% include "patrimoine/releve_synchro.html" %}
+{% if peut_modifier %}<details class="bq-carte bq-ajout"{% if compte.placement and not compte.lignes.exists %} open{% endif %}><summary><b>Ajouter un mouvement à la main</b> <span class="bq-regle">(compte qui ne se synchronise pas : intérêts, frais… ; les virements depuis vos autres comptes arrivent tout seuls)</span></summary>
+<form method="post" class="bq-depot" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="action" value="ajouter">
+  <label>Date <input type="date" name="date" required></label>
+  <label>Libellé <input type="text" name="libelle" required placeholder="ex. Intérêts du livret" size="24"></label>
+  <label><select name="sens"><option value="entree">Entrée +</option><option value="sortie">Sortie −</option></select></label>
+  <label>Montant (€) <input type="text" inputmode="decimal" name="montant" required size="9" placeholder="0,00"></label>
+  <button type="submit" class="button">Ajouter</button></form></details>{% endif %}
+<p class="bq-regle">🧠 <a href="{% url 'admin:patrimoine_reglerapprochement_changelist' %}?compte__id__exact={{ compte.pk }}">Règles apprises sur ce compte ({{ nb_regles }})</a> : cochez « Retenir » en validant un choix pour que la ligne suivante pareille arrive en sûre.</p>
+{% if a_classer_ailleurs %}<p class="bq-regle">📅 Année affichée : <b>{{ an }}</b> (la même dans toute la comptabilité). Lignes à classer sur d'autres années : {% for a, n in a_classer_ailleurs %}<a href="?compte={{ compte.pk }}&an={{ a }}"><b>{{ n }}</b> en {{ a }}</a>{% if not forloop.last %}, {% endif %}{% endfor %} · <a href="?compte={{ compte.pk }}&an=toutes">voir toutes les années</a></p>{% endif %}
+<div class="bq-barre">{% for code, titre, n in onglets %}<a class="bq-onglet{% if code == onglet %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet={{ code }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}">{{ titre }} ({{ n }})</a>{% endfor %}
+  <span class="espace"></span><form method="get" class="bq-annee" role="search"><input type="hidden" name="compte" value="{{ compte.pk }}"><input type="hidden" name="onglet" value="{{ onglet }}">
+    <input type="search" name="q" value="{{ cherche }}" placeholder="Rechercher : libellé ou montant" aria-label="Rechercher dans le relevé (libellé ou montant)" title="Un ou plusieurs mots du libellé, ou un montant (47 ou 47,00, avec ou sans signe)"><button type="submit" class="button">🔍</button>{% if cherche %} <a href="?compte={{ compte.pk }}&onglet={{ onglet }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}" title="Effacer la recherche">✕</a>{% endif %}
+    {% if choix_categories %}<label>Catégorie <select name="cat" onchange="this.form.submit()" title="Ne montrer que les lignes de cette catégorie (ex. Électricité, Taxe foncière, Loyer), dans tous les onglets"><option value="">toutes</option>{% for groupe, choix in choix_categories %}<optgroup label="{{ groupe }}">{% for cle, titre in choix %}<option value="{{ cle }}"{% if cle == categorie %} selected{% endif %}>{{ titre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>{% endif %}
+    {% if annees|length > 1 %}<label>Année des mouvements <select name="an" onchange="this.form.submit()"><option value="toutes">toutes</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>{% elif an %}<input type="hidden" name="an" value="{{ an }}">{% endif %}</form></div>
+<div class="bq-carte">
+{% if categorie %}<p class="bq-regle bq-filtre-cat" style="margin:0 0 8px">🏷️ Catégorie <b>{{ categorie_titre }}</b> : {{ lignes|length }} ligne{{ lignes|length|pluralize }} dans cet onglet, total <b>{{ total_categorie|euros:2 }}</b> · <a href="?compte={{ compte.pk }}&onglet={{ onglet }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}">toutes les catégories</a></p>{% endif %}
+{% if lignes %}
+<table class="bq-table bq-releve"><thead><tr><th>{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<label class="bq-coche-tout" title="Cocher ou décocher toutes les lignes sûres"><input type="checkbox" class="js-sures-tout" checked> </label>{% endif %}Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
+{% for l in lignes %}<tr id="ligne-{{ l.pk }}">
+  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "aucune" and not l.verrouillee %}<input type="checkbox" class="js-groupe bq-coche" name="lignes" value="{{ l.pk }}" form="form-groupe" data-montant="{{ l.montant|stringformat:'s' }}" data-libelle="{{ l.date|date:'d/m/Y' }} {{ l.libelle|truncatechars:60 }}" title="Cocher pour choisir la même chose pour plusieurs lignes" aria-label="Cocher pour un choix groupé"> {% endif %}<b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
+  <td class="m {% if l.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if l.montant > 0 %}+{% endif %}{{ l.montant|euros:2 }}</td>
+  <td>{% if l.statut != "a_traiter" %}
+    <div class="bq-prop">{% if l.erreur %}<p class="bq-erreur">⚠️ Pas enregistrée : {{ l.erreur }}</p>{% endif %}<b>{{ l.get_nature_display }}</b>
+      {% if l.versement %} : paiement de {{ l.versement.bail.lot }} ({{ l.versement.montant|euros:2 }}{% if l.versement.annule %}, annulé{% endif %}) <a href="{% url 'admin:patrimoine_versement_change' l.versement.pk %}">voir</a>{% endif %}
+      {% if l.piece %} : {{ l.piece }} <a href="{% url 'admin:patrimoine_piececomptable_change' l.piece.pk %}?next={{ retour_ici|urlencode }}%23ligne-{{ l.pk }}">voir</a>{% if l.cree %} · <a href="{% url 'admin:patrimoine_piececomptable_scinder' l.piece.pk %}?next={{ retour_ici|urlencode }}%23ligne-{{ l.pk }}" title="Partager cette dépense entre plusieurs biens ou plusieurs catégories">répartir</a>{% endif %}{% if l.piece.fichier %} <a href="{{ l.piece.fichier.url }}" target="_blank" title="Ouvrir le justificatif">📄 pièce</a>{% endif %}{% endif %}
+      {% if l.a_justifier %}<span class="bq-etat orange">Sans justificatif</span>{% if peut_modifier %} <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="lien-discret" name="action" value="ignorer_justificatif" title="Pas de facture pour cette sortie (cas voulu) : l'alerte disparaît, la date est notée">Ignorer</button></form>{% endif %}{% elif l.justif_ignore %}<span class="bq-etat" title="Alerte « sans justificatif » ignorée">Sans justificatif, ignoré le {{ l.justif_ignore|date:"d/m/Y" }}</span>{% if peut_modifier %} <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="lien-discret" name="action" value="exiger_justificatif" title="Remettre l'alerte sur cette ligne">rétablir</button></form>{% endif %}{% endif %}
+      {% if l.nature == "lcd" or l.nature == "conciergerie" %}{% if l.note %} : {{ l.note }}{% endif %}{% endif %}
+      {% if l.nature == "vente" and l.bien %} : <a href="{% url 'admin:patrimoine_bien_change' l.bien.pk %}">{{ l.bien }}</a>{% if l.note %}<span class="pourquoi">{{ l.note }}</span>{% endif %}{% endif %}
+      {% if l.mouvement_depot %} : {{ l.mouvement_depot.get_type_display|lower }} – {{ l.mouvement_depot.bail.lot }} <a href="{% url 'admin:patrimoine_bail_change' l.mouvement_depot.bail_id %}">voir le bail</a>{% endif %}
+      {% if l.pret %} : {{ l.pret }}{% endif %}{% if l.associe %} : {{ l.associe }} ({% if l.montant > 0 %}apport{% else %}remboursement{% endif %}){% endif %}{% if l.agence %} : {{ l.agence }}{% endif %}
+      {% if l.compte_lie %} : {% if l.montant > 0 %}depuis{% else %}vers{% endif %} <a href="?compte={{ l.compte_lie_id }}&onglet=faites">{{ l.compte_lie.nom }}</a>{% if l.miroir %}<span class="pourquoi">Ligne créée par l'appli en rapprochant le virement sur {{ l.compte_lie.nom }} : elle sera remplacée par la vraie ligne si un relevé de ce compte est importé.</span>{% endif %}{% endif %}
+      {% if peut_modifier and not l.verrouillee %}<div class="boutons"><form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button" name="action" value="derapprocher" title="{% if l.miroir %}Supprime cette ligne et remet le virement d'origine à traiter{% else %}Remet la ligne à traiter ; un paiement ou une dépense créés par cette ligne sont supprimés{% endif %}">Dérapprocher</button></form>
+      {% if not l.miroir %}{% include "patrimoine/releve_changer.html" with action="rechoisir" %}{% endif %}</div>{% endif %}
+      {% if peut_modifier and l.joindre and not l.verrouillee %}<form method="post" enctype="multipart/form-data" class="bq-joindre">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><input type="hidden" name="action" value="joindre">{% if l.statut == "a_traiter" and biens|length > 1 %}<select name="bien" title="Bien de la dépense créée si la ligne n'est pas une facture déjà saisie"><option value="">bien…</option>{% for b in biens %}<option value="{{ b.pk }}"{% if b == l.prop.bien %} selected{% endif %}>{{ b }}</option>{% endfor %}</select>{% endif %}<label class="button" title="{% if l.statut == 'a_traiter' %}Crée la dépense (montant et date du relevé, fournisseur lu dans le PDF) avec la pièce jointe{% else %}Joint le fichier à la facture de cette ligne{% endif %}">📎 Joindre la pièce<input type="file" name="piece" accept=".pdf,.xml,image/*" onchange="this.form.submit()"></label></form>{% endif %}
+    </div>
+  {% else %}
+    <div class="bq-prop {{ l.prop.certitude }}">{% if l.erreur %}<p class="bq-erreur" role="alert" style="color:#b42318;font-weight:600;margin:0 0 4px">⚠️ Pas enregistrée : {{ l.erreur }}</p>{% endif %}{% if l.prop.certitude == "sure" %}✓{% elif l.prop.certitude == "verifier" %}⚠{% else %}?{% endif %} <b>{{ l.prop.titre }}</b>
+      {% if l.prop.pourquoi %}<span class="pourquoi">{{ l.prop.pourquoi }}</span>{% endif %}
+      {% if l.prop.ventilation %}<span class="pourquoi">{% for libelle, m in l.prop.ventilation %}{{ libelle }} : {{ m|euros:2 }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if l.prop.bien %} · <a href="{% url 'admin:patrimoine_bien_change' l.prop.bien.pk %}">saisir les remboursements</a>{% endif %}</span>{% endif %}
+      {% if l.prop.parts %}<span class="pourquoi">{% for e, p in l.prop.parts %}{{ e.periode|date:"m/Y" }} : {{ p|euros:2 }}{% if not forloop.last %} · {% endif %}{% endfor %}</span>{% endif %}
+      {% if peut_modifier and not l.verrouillee %}<div class="boutons">
+        {% if l.prop.validable %}<form method="post">{% csrf_token %}<input type="hidden" name="ligne" value="{{ l.pk }}"><button class="button bq-recu" name="action" value="valider">✓ Valider</button></form>{% endif %}
+        {% include "patrimoine/releve_changer.html" with action="choisir" %}
+        {% if peut_modifier and l.joindre and not l.verrouillee %}<button type="button" class="button bq-trombone js-ouvrir-choix" data-fenetre="choix-{{ l.pk }}-choisir" data-cible="piece" title="Joindre la pièce : crée la dépense (montant et date du relevé, fournisseur lu dans le PDF)" aria-label="Joindre la pièce">📎</button>{% endif %}
+      </div>{% endif %}
+    </div>
+  {% endif %}</td>
+</tr>{% endfor %}</tbody></table>
+<datalist id="chantiers-en-cours">{% for c in chantiers_en_cours %}<option value="{{ c }}">{% endfor %}</datalist>
+{% else %}<p class="bq-intro" style="margin:6px 0">Aucune ligne ici.{% if onglet == "a_verifier" and nb_sures %} Les {{ nb_sures }} lignes sûres sont dans l'onglet « Sûres ».{% endif %}</p>{% endif %}
+</div>
+{# choix groupé : lignes « Rien trouvé » cochées, une même réponse pour toutes #}{% if peut_modifier and choix_groupe %}<div class="bq-pied bq-pied-groupe" hidden><span class="js-groupe-texte"></span><span class="espace"></span><button type="button" class="lien-discret js-groupe-decocher" style="color:#fff">Tout décocher</button><button type="button" class="button js-groupe-ouvrir">Choisir pour ces lignes…</button></div>
+<dialog class="bq-fenetre bq-changer bq-fenetre-groupe" id="choix-groupe" aria-labelledby="titre-groupe">
+  <div class="bq-f-tete"><h2 id="titre-groupe">Que représentent ces lignes ?</h2><button type="button" class="bq-f-fermer js-fermer-choix" aria-label="Fermer">✕</button>
+    <div class="bq-f-recap"><div><b class="js-groupe-titre"></b><ul class="bq-f-liste js-groupe-liste"></ul></div><b class="js-groupe-total"></b></div></div>
+  <form method="post" id="form-groupe" class="bq-f-corps">{% csrf_token %}<input type="hidden" name="action" value="choisir_plusieurs">
+    <p class="bq-f-etape" hidden>1 · C'est… <span class="pourquoi" style="text-transform:none;letter-spacing:0;font-weight:400">(le même choix pour chaque ligne)</span></p>
+    <div class="bq-tuiles" role="group" aria-label="C'est…" hidden></div>
+    <p class="bq-f-etape bq-f-etape2" hidden>2 · Précisez</p>
+    <div class="grille">
+      <div><label>C'est…</label><select name="nature"><option value="ignore">à ignorer (hors gestion)</option><option value="depense" data-debit>une dépense à créer</option><option value="pret" data-debit>une échéance de prêt</option><option value="tresorerie">compte courant d'associé (apport ou remboursement)</option></select></div>
+      <div data-pour="depense"><label>Bien <b class="oblig">*</b></label><select name="bien" class="bq-bien-depense" data-requis><option value="">–</option>{% for b in biens %}<option value="{{ b.pk }}" data-famille="{{ b.famille_depense }}"{% if biens|length == 1 %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>
+      <div data-pour="depense"><label>Catégorie <b class="oblig">*</b></label><select name="rubrique" class="bq-categorie" data-requis><option value="">– à préciser –</option>{% for f, titre, choix in categories_depense %}<optgroup label="{{ titre }}" data-famille="{{ f }}">{% for code, libelle in choix %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+      <div data-pour="depense"><label>Fournisseur</label><input type="text" name="fournisseur" placeholder="libellé de chaque ligne si vide"></div>
+      <div data-pour="pret"><label>Prêt <b class="oblig">*</b></label><select name="pret" data-requis><option value="">–</option>{% for p in prets %}<option value="{{ p.pk }}"{% if prets|length == 1 %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+      <div data-pour="tresorerie"><label>Associé <b class="oblig">*</b></label>{% if associes %}<select name="associe" data-requis><option value="">–</option>{% for a in associes %}<option value="{{ a }}"{% if associes|length == 1 %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>{% else %}<input type="text" name="associe" placeholder="nom de l'associé" data-requis>{% endif %}</div>
+    </div>
+    <p class="pourquoi bq-aide" data-pour="ignore">Chaque ligne cochée est rangée « à ignorer » : ni recette, ni charge.</p>
+    <p class="pourquoi bq-aide" data-pour="depense">Une dépense est créée <b>pour chaque ligne</b>, à son montant et à sa date, dans le bien et la catégorie choisis. Les PDF se joignent ensuite ligne par ligne avec 📎.</p>
+    <p class="pourquoi bq-aide" data-pour="pret">Chaque ligne sert de preuve de paiement d'une échéance de ce prêt : rien n'est créé.</p>
+    <p class="pourquoi bq-aide" data-pour="tresorerie">Apports (entrées) ou remboursements (sorties) en compte courant de cet associé : jamais dans les déclarations.</p>
+  </form>
+  <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-choix">Annuler</button><button class="button js-groupe-valider" type="submit" form="form-groupe">✓ Enregistrer pour ces lignes</button></div>
+</dialog>{% endif %}
+{# barre « Valider les lignes sûres » : seulement là où les lignes sûres sont affichées (onglets Sûres et Toutes) #}{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<form method="post" class="bq-pied" id="form-sures">{% csrf_token %}<input type="hidden" name="choix" value="1"><span class="js-sures-texte">{{ nb_sures }} ligne{{ nb_sures|pluralize }} sûre{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }} sur {{ nb_sures }}</span><span class="espace"></span><button class="button js-sures-bouton" name="action" value="valider_sures">Valider les {{ nb_sures }} ligne{{ nb_sures|pluralize }} cochée{{ nb_sures|pluralize }}</button></form>{% endif %}
+{% if comptes_courants %}<div class="bq-carte" style="margin-top:14px"><h2>Comptes courants d'associés – {{ compte.proprietaire }} <a class="button" style="float:right" href="{% url 'comptes_courants' compte.proprietaire_id %}">Voir le détail</a></h2>
+<p class="bq-regle">Apports et remboursements validés depuis les relevés : jamais une recette ni une charge.</p>
+<table class="bq-table"><thead><tr><th>Associé</th><th class="m">Apports</th><th class="m">Remboursements</th><th class="m">Solde dû par la société</th></tr></thead><tbody>
+{% for c in comptes_courants %}<tr><td><a href="{% url 'comptes_courants' compte.proprietaire_id %}?associe={{ c.associe|urlencode }}" title="Voir chaque apport et remboursement">{{ c.associe }}</a></td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endif %}
+<style>.bq-changer .oblig{color:#b42318}.bq-changer [data-pour][hidden]{display:none}</style>
+<script>
+/* Fenêtres « Aide » et « Synchroniser avec la banque » (menu Réglages du compte) ; #synchro dans l'adresse l'ouvre directement */
+(function () {
+  function ouvrir(d) { if (!d) return; if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", ""); }
+  document.querySelectorAll(".js-ouvrir-fenetre").forEach(function (b) {
+    b.addEventListener("click", function () { var m = b.closest("details"); if (m) m.open = false; ouvrir(document.getElementById(b.dataset.fenetre)); });
+  });
+  document.querySelectorAll("#aide-releve, #synchro, #importer-releve").forEach(function (d) {
+    d.querySelectorAll(".js-fermer-fenetre").forEach(function (b) { b.addEventListener("click", function () { d.close(); }); });
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+  });
+  if (location.hash === "#synchro") ouvrir(document.getElementById("synchro"));
+  document.querySelectorAll("details.bq-menu").forEach(function (m) {  // la liste s'ouvre du côté où elle a la place
+    m.addEventListener("toggle", function () {
+      var l = m.querySelector(".bq-menu-liste"); if (!m.open || !l) return;
+      l.style.left = ""; l.style.right = "";
+      if (l.getBoundingClientRect().left < Math.max(8, m.parentNode.getBoundingClientRect().left)) { l.style.left = "0"; l.style.right = "auto"; }
+    });
+  });
+  document.addEventListener("click", function (e) {  // le menu se referme quand on clique ailleurs
+    document.querySelectorAll("details.bq-menu[open]").forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
+  });
+})();
+/* Lignes sûres : une case par ligne (cochée d'office) ; le bouton du bas ne valide que les lignes cochées */
+(function () {
+  var cases = Array.prototype.slice.call(document.querySelectorAll(".js-sure")), tout = document.querySelector(".js-sures-tout");
+  var texte = document.querySelector(".js-sures-texte"), bouton = document.querySelector(".js-sures-bouton");
+  if (!bouton) return;
+  function s(n, mot) { return n + " " + mot + (n > 1 ? "s" : ""); }
+  function majour() {
+    var n = cases.filter(function (c) { return c.checked; }).length, total = cases.length;
+    bouton.textContent = n ? "Valider " + (n > 1 ? "les " : "la ") + s(n, "ligne") + (n > 1 ? " cochées" : " cochée") : "Aucune ligne cochée";
+    bouton.disabled = !n;
+    if (texte) texte.textContent = s(n, "ligne") + (n > 1 ? " sûres cochées" : " sûre cochée") + " sur " + total;
+    if (tout) { tout.checked = n === total; tout.indeterminate = n > 0 && n < total; }
+  }
+  cases.forEach(function (c) { c.addEventListener("change", majour); });
+  if (tout) tout.addEventListener("change", function () { cases.forEach(function (c) { c.checked = tout.checked; }); majour(); });
+  majour();
+})();
+/* « C'est… » : seuls les champs utiles à ce choix ; ceux marqués * sont obligatoires */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var nature = f.querySelector("select[name=nature]");
+  if (!nature) return;
+  function montrer() {
+    f.querySelectorAll("[data-pour]").forEach(function (el) {
+      var ok = el.dataset.pour.split(" ").indexOf(nature.value) >= 0;
+      el.hidden = !ok;
+      el.querySelectorAll("[data-requis]").forEach(function (c) {  // data-requis="facture" : obligatoire pour ce choix seulement
+        c.required = ok && (!c.dataset.requis || c.dataset.requis.split(" ").indexOf(nature.value) >= 0);
+      });
+      el.querySelectorAll(".js-oblig-facture").forEach(function (b) { b.hidden = nature.value !== "facture"; });
+      el.querySelectorAll(".js-oblig-bien").forEach(function (b) { b.hidden = nature.value === "facture"; });  // bien = simple filtre des factures
+      el.querySelectorAll("input, select").forEach(function (c) { c.disabled = !ok; });
+    });
+  }
+  nature.addEventListener("change", montrer); montrer();
+});
+/* Compte courant d'associé : « Répartir entre plusieurs associés » remplace la liste par un montant par associé */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var nature = f.querySelector("select[name=nature]"), coche = f.querySelector("input[name=repartir_associes]");
+  if (!nature || !coche) return;
+  var un = f.querySelector(".bq-cca-un"), liste = un.querySelector("select"), parts = f.querySelector(".bq-cca-parts");
+  var ecart = parts.querySelector(".bq-cca-ecart"), total = parseFloat(parts.dataset.total);
+  function lire(x) { var v = parseFloat((x.value || "").replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? 0 : v; }
+  function calculer() {
+    var somme = 0;
+    parts.querySelectorAll("input[name=part_montant]").forEach(function (x) { somme += lire(x); });
+    var reste = Math.round((total - somme) * 100) / 100;
+    ecart.textContent = reste === 0 ? "✓ Répartition égale à la ligne" : (reste > 0 ? "Reste à répartir : " : "Trop réparti : ") + Math.abs(reste).toFixed(2).replace(".", ",") + " €";
+    ecart.style.color = reste === 0 ? "" : "#b42318";
+  }
+  function majour() {
+    var actif = nature.value === "tresorerie", rep = actif && coche.checked;
+    un.hidden = rep; parts.hidden = !rep;
+    liste.disabled = !actif || rep; liste.required = actif && !rep;
+    parts.querySelectorAll("input").forEach(function (x) { x.disabled = !rep; });
+    calculer();
+  }
+  coche.addEventListener("change", majour); nature.addEventListener("change", majour);
+  parts.addEventListener("input", calculer);
+  majour();
+});
+/* Dépense : seules les catégories qui valent pour le bien choisi (2044/2072, LMNP-société ou Ma maison) */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var bien = f.querySelector(".bq-bien-depense"), cat = f.querySelector(".bq-categorie");
+  if (!bien || !cat) return;
+  function filtrer() {
+    var o = bien.options[bien.selectedIndex], fam = o && o.dataset.famille;
+    cat.querySelectorAll("optgroup").forEach(function (g) {
+      var montrer = !fam || g.dataset.famille === fam;
+      g.hidden = !montrer; g.disabled = !montrer;
+    });
+    var choisie = cat.options[cat.selectedIndex];
+    if (choisie && choisie.parentNode.disabled) cat.value = "";
+  }
+  bien.addEventListener("change", filtrer); filtrer();
+});
+/* Facture déjà saisie : une fois le bien choisi, seules les factures de ce bien sont proposées */
+document.querySelectorAll(".bq-changer form").forEach(function (f) {
+  var bien = f.querySelector(".bq-bien-depense"), liste = f.querySelector(".bq-facture");
+  if (!bien || !liste) return;
+  var toutes = Array.prototype.slice.call(liste.options);  // options retirées puis remises (option[hidden] ne marche pas partout)
+  function filtrer() {
+    var choisie = liste.value;
+    while (liste.options.length) liste.remove(0);
+    toutes.forEach(function (o) {
+      if (!o.value || !bien.value || o.dataset.bien === bien.value) liste.add(o);
+    });
+    liste.value = toutes.some(function (o) { return o.value === choisie && o.parentNode === liste; }) ? choisie : "";
+  }
+  bien.addEventListener("change", filtrer); filtrer();
+});
+// reversement de la conciergerie : brut − commission − ménages − autres frais comparé au virement, à chaque saisie
+document.querySelectorAll(".bq-conciergerie").forEach(function (bloc) {
+  var sortie = bloc.querySelector(".bq-ecart-conciergerie");
+  function lire(nom) { var v = (bloc.querySelector("[name=" + nom + "_conciergerie]").value || "").replace(/\s/g, "").replace(",", "."); return parseFloat(v) || 0; }
+  function calculer() {
+    var reste = lire("brut") - lire("commission") - lire("menage") - lire("autres");
+    var ecart = Math.round((reste - parseFloat(sortie.dataset.virement)) * 100) / 100;
+    sortie.textContent = Math.abs(ecart) > 1 ? "⚠️ Réparti " + reste.toFixed(2).replace(".", ",") + " € : écart de " + ecart.toFixed(2).replace(".", ",") + " € avec le virement" : "✓ Répartition égale au virement";
+    sortie.style.color = Math.abs(ecart) > 1 ? "#b42318" : "";
+  }
+  bloc.addEventListener("input", calculer);
+  calculer();
+});
+/* Fenêtre « Choisir » : s'ouvre au clic, tuiles « C'est… » avec icône, pièce à glisser */
+(function () {
+  var ICONES = {loyer: "🏠", vente: "🤝", avoir: "↩️", facture: "🧾", pret: "🏦", depense: "➕", acompte_immo: "🏗️", tresorerie: "👤",
+    virement: "🔁", depot: "🔐", agence: "🏢", lcd: "🛏️", conciergerie: "🧹", ignore: "🚫"};
+  var COURTS = {loyer: "Un loyer", vente: "Virement du notaire (vente)", avoir: "Remboursement d'un avoir", facture: "Facture déjà saisie",
+    pret: "Échéance de prêt", depense: "Dépense à créer", acompte_immo: "Acompte travaux (immo)", tresorerie: "Compte courant d'associé",
+    virement: "Mouvement interne de trésorerie", agence: "Agence (acompte ou solde du récap)", lcd: "Versement Airbnb / Booking",
+    conciergerie: "Reversement conciergerie", ignore: "À ignorer"};
+  document.querySelectorAll("dialog.bq-fenetre").forEach(function (d) {
+    var f = d.querySelector("form.bq-f-corps"), nature = f && f.querySelector("select[name=nature]"), tuiles = d.querySelector(".bq-tuiles");
+    if (nature && tuiles) {
+      nature.closest("div").hidden = true;  // la liste reste dans le formulaire, les tuiles la pilotent
+      Array.prototype.forEach.call(nature.options, function (o) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "bq-tuile"; b.dataset.valeur = o.value; b.title = o.textContent;
+        var court = COURTS[o.value] || o.textContent;
+        if (o.value === "depot") court = o.textContent.indexOf("rendu") >= 0 ? "Dépôt rendu au locataire" : "Dépôt de garantie encaissé";
+        if (o.value === "tresorerie" && o.textContent.indexOf("apport") >= 0) court = "Apport en compte courant d'associé";
+        if (o.value === "tresorerie" && o.textContent.indexOf("remboursement de") >= 0) court = "Remboursement de compte courant d'associé";
+        b.innerHTML = "<i aria-hidden=\"true\">" + (ICONES[o.value] || "•") + "</i>";
+        b.appendChild(document.createTextNode(court));
+        b.addEventListener("click", function () { nature.value = o.value; nature.dispatchEvent(new Event("change")); });
+        tuiles.appendChild(b);
+      });
+      // titres « 1 · C'est… » / « 2 · Précisez » seulement quand les tuiles sont là (sinon une section vide)
+      tuiles.hidden = false;
+      d.querySelectorAll(".bq-f-etape").forEach(function (p) { p.hidden = false; });
+      function marquer() {
+        tuiles.querySelectorAll(".bq-tuile").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.valeur === nature.value ? "true" : "false"); });
+      }
+      nature.addEventListener("change", marquer); marquer();
+    }
+    // le bien choisi pour la dépense sert aussi à la pièce jointe
+    var bienChoix = f && f.querySelector(".bq-bien-depense"), bienPiece = d.querySelector(".bq-f-piece-bien");
+    if (bienChoix && bienPiece) bienChoix.addEventListener("change", function () { if (bienChoix.value) bienPiece.value = bienChoix.value; });
+    // glisser le PDF sur la zone de la pièce
+    var zone = d.querySelector(".bq-f-piece");
+    if (zone) {
+      ["dragenter", "dragover"].forEach(function (t) { zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add("survol"); }); });
+      zone.addEventListener("dragleave", function () { zone.classList.remove("survol"); });
+      zone.addEventListener("drop", function (e) {
+        e.preventDefault(); zone.classList.remove("survol");
+        var champ = zone.querySelector("input[type=file]");
+        if (e.dataTransfer.files.length) { champ.files = e.dataTransfer.files; zone.submit(); }
+      });
+    }
+    d.querySelectorAll(".js-fermer-choix").forEach(function (b) { b.addEventListener("click", function () { d.close(); }); });
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });  // clic à côté de la fenêtre
+    if (d.hasAttribute("data-ouvrir") && d.showModal) d.showModal();
+  });
+  document.querySelectorAll(".js-ouvrir-choix").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var d = document.getElementById(b.dataset.fenetre);
+      if (!d) return;
+      if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+      if (b.dataset.cible === "piece") { var z = d.querySelector(".bq-f-piece"); if (z) { z.scrollIntoView({block: "center"}); z.classList.add("survol"); setTimeout(function () { z.classList.remove("survol"); }, 1200); } }
+    });
+  });
+})();
+/* Choix groupé : barre en bas dès qu'une ligne « Rien trouvé » est cochée, fenêtre avec la liste et le total */
+(function () {
+  var cases = Array.prototype.slice.call(document.querySelectorAll(".js-groupe")), barre = document.querySelector(".bq-pied-groupe");
+  var d = document.getElementById("choix-groupe");
+  if (!cases.length || !barre || !d) return;
+  function euros(x) { return (x > 0 ? "+" : "−") + Math.abs(x).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " €"; }
+  function cochees() { return cases.filter(function (c) { return c.checked; }); }
+  function majour() {
+    var c = cochees(), n = c.length;
+    barre.hidden = !n;
+    document.body.classList.toggle("bq-groupe-actif", n > 0);  // place pour la barre fixe sur téléphone
+    barre.querySelector(".js-groupe-texte").textContent = n + " ligne" + (n > 1 ? "s" : "") + " « Rien trouvé » cochée" + (n > 1 ? "s" : "");
+    barre.querySelector(".js-groupe-ouvrir").textContent = "Choisir pour " + (n > 1 ? "ces " + n + " lignes…" : "cette ligne…");
+  }
+  cases.forEach(function (c) { c.addEventListener("change", majour); });
+  barre.querySelector(".js-groupe-decocher").addEventListener("click", function () { cases.forEach(function (c) { c.checked = false; }); majour(); });
+  barre.querySelector(".js-groupe-ouvrir").addEventListener("click", function () {
+    var c = cochees(), total = 0, credit = false, liste = d.querySelector(".js-groupe-liste");
+    liste.innerHTML = "";
+    c.forEach(function (x) {
+      var m = parseFloat(x.dataset.montant), li = document.createElement("li");
+      total += m; credit = credit || m > 0;
+      li.textContent = x.dataset.libelle + " · " + euros(m);
+      liste.appendChild(li);
+    });
+    d.querySelector(".js-groupe-titre").textContent = c.length + " ligne" + (c.length > 1 ? "s" : "") + " cochée" + (c.length > 1 ? "s" : "");
+    d.querySelector(".js-groupe-total").textContent = euros(total);
+    d.querySelector(".js-groupe-total").className = "js-groupe-total " + (total > 0 ? "bq-credit" : "bq-debit");
+    d.querySelector(".js-groupe-valider").textContent = "✓ Enregistrer pour " + (c.length > 1 ? "ces " + c.length + " lignes" : "cette ligne");
+    // dépense et prêt : seulement de l'argent sorti
+    var nature = d.querySelector("select[name=nature]");
+    d.querySelectorAll(".bq-tuile").forEach(function (t) {
+      var o = nature.querySelector("option[value=" + t.dataset.valeur + "]");
+      t.hidden = credit && o.hasAttribute("data-debit");
+    });
+    if (credit && nature.selectedOptions[0].hasAttribute("data-debit")) { nature.value = "ignore"; nature.dispatchEvent(new Event("change")); }
+    d.showModal();
+  });
+  majour();
+})();
+</script>
+{% endblock %}

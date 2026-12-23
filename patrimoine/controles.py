@@ -3,10 +3,12 @@
 Chaque contrôle renvoie des lignes (clé, libellé, lien pour compléter). Une ligne peut être écartée avec « Ne pas
 contrôler » (cas voulu, ex. un dépôt de garantie réellement à 0 €) : elle est mémorisée dans ControleIgnore."""
 import calendar
+import functools
 from datetime import date
 
 from django.urls import reverse
 
+from . import memo_page
 from .models import _ajouter_mois
 
 BLOQUANT, A_COMPLETER = "bloquant", "completer"
@@ -15,8 +17,17 @@ TYPES_BAIL_HABITATION = ("nu", "meuble", "etudiant", "mobilite")
 MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
 
+_GABARIT_PK = 987654321
+
+
+@functools.lru_cache(maxsize=None)
+def _gabarit_url(nom):
+    return reverse(f"admin:patrimoine_{nom}_change", args=[_GABARIT_PK])
+
+
 def _a(nom, pk):
-    return reverse(f"admin:patrimoine_{nom}_change", args=[pk])
+    # adresse calculée une fois par table puis complétée : reverse() est lent quand il y a des centaines de lignes
+    return _gabarit_url(nom).replace(str(_GABARIT_PK), str(pk))
 
 
 def _nom(lot):
@@ -46,7 +57,7 @@ def baux_sans_locataire():
 
 
 def lots_sans_surface():
-    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface]
+    return [(f"lot:{l.pk}", _nom(l), _a("lot", l.pk)) for l in _lots_habitation() if not l.surface_affichee]
 
 
 def lots_sans_dpe():
@@ -182,6 +193,190 @@ def booking_manquant(aujourdhui=None):
     return lignes
 
 
+def historique_non_repris():
+    """Loyers du suivi historique pas encore devenus des paiements reçus (pas de bail ce mois-là, paiement déjà saisi)."""
+    from .models import EncaissementHistorique
+    from .reprise_historique import raisons
+
+    lignes = list(EncaissementHistorique.objects.select_related("lot__bien").order_by("lot_id", "mois"))
+    return [(f"historique:{h.pk}", f"{_nom(h.lot)} – {MOIS_FR[h.mois.month - 1]} {h.mois.year} : {r or 'à reprendre'}",
+             _a("encaissementhistorique", h.pk))
+            for h, r in zip(lignes, raisons(lignes))]
+
+
+def loyers_payes_sans_reglement():
+    """Règle de base : un loyer n'est payé que par un règlement reçu (ou une remise). Ne doit jamais rien trouver."""
+    from django.db.models import DecimalField, F, Sum, Value
+    from django.db.models.functions import Coalesce
+
+    from .models import Echeance
+
+    zero = Value(0, output_field=DecimalField())
+    qs = (Echeance.objects.filter(statut=Echeance.Statut.PAYE)
+          .annotate(paye=Coalesce(Sum("paiements__montant"), zero))
+          .filter(paye__lt=F("loyer_hc") + F("charges") - F("remise")).select_related("bail__lot__bien"))
+    return [(f"echeance:{e.pk}", f"{_nom(e.bail.lot)} – {MOIS_FR[e.periode.month - 1]} {e.periode.year}", _a("echeance", e.pk)) for e in qs]
+
+
+def avances_non_utilisees():
+    """Paiements reçus dont une partie n'est affectée à aucun loyer : à garder pour le mois suivant ou à rembourser.
+    Calcul fait par la base (une requête), même avec des années de paiements reçus."""
+    from django.db.models import DecimalField, F, Sum, Value
+    from django.db.models.functions import Coalesce
+
+    from .models import Versement
+
+    zero = Value(0, output_field=DecimalField())
+    qs = (Versement.objects.filter(annule=False)
+          .annotate(reparti=Coalesce(Sum("paiements__montant"), zero))
+          .annotate(reste=F("montant") - F("reparti") - Coalesce(F("part_depot"), zero) - Coalesce(F("rembourse"), zero))
+          .filter(reste__gt=0).select_related("bail__lot__bien").order_by("-date", "-pk"))
+    return [(f"avance:{v.pk}", f"{_nom(v.bail.lot)} – {v.reste:.2f} € reçus le {v.date:%d/%m/%Y}".replace(".", ","), _a("versement", v.pk))
+            for v in qs]
+
+
+def fins_et_debuts_de_bail():
+    """Cohérence des dates entre deux baux qui se suivent sur un même logement : bail précédent resté ouvert,
+    baux qui se chevauchent, ou bail précédent fermé la veille de l'entrée du suivant (fermeture automatique) avec un
+    loyer de quelques jours resté à payer : la vraie date de départ est peut-être plus tôt (Chazay : 30/10/2025 et non
+    02/11/2025, veille de l'entrée de Mme Picot). Une ligne par bail précédent à vérifier."""
+    import calendar
+    from datetime import timedelta
+
+    from .models import Bail, Echeance
+
+    baux = {}
+    for b in (Bail.objects.filter(lot__vendu=False).select_related("lot__bien").prefetch_related("locataires")
+              .order_by("lot_id", "date_debut", "pk")):
+        baux.setdefault(b.lot_id, []).append(b)
+    noms = lambda b: ", ".join(str(l) for l in b.locataires.all()) or "bail sans locataire"
+    lignes = []
+    for liste in baux.values():
+        for avant, apres in zip(liste, liste[1:]):
+            entree = f"entrée de {noms(apres)} le {apres.date_debut:%d/%m/%Y}"
+            if avant.date_fin is None:
+                motif = f"pas de date de fin, malgré l'{entree}"
+            elif avant.date_fin >= apres.date_debut:
+                motif = f"fin le {avant.date_fin:%d/%m/%Y}, après l'{entree}"
+            elif avant.date_fin == apres.date_debut - timedelta(days=1):
+                fin_mois = calendar.monthrange(avant.date_fin.year, avant.date_fin.month)[1]
+                if avant.date_fin.day == fin_mois:
+                    continue
+                e = avant.echeances.filter(nature=Echeance.Nature.LOYER, periode=avant.date_fin.replace(day=1)).first()
+                if e is None or e.reste_du <= 0:
+                    continue
+                motif = (f"fin le {avant.date_fin:%d/%m/%Y}, veille de l'{entree}, et {e.reste_du:.2f} € de loyer "
+                         f"pour {avant.date_fin.day} jour(s) encore à payer : vraie date de départ ?").replace(".", ",", 1)
+            else:
+                continue
+            lignes.append((f"bail:{avant.pk}:{apres.pk}", f"{_nom(avant.lot)} – {noms(avant)} : {motif}", _a("bail", avant.pk)))
+    return lignes
+
+
+def _sorties_sans_justificatif():
+    """Lignes du relevé (comptes actifs) rapprochées d'une facture ou d'une dépense sans fichier joint, les plus récentes
+    d'abord ; les frais de la banque du compte n'en demandent pas (le relevé suffit)."""
+    from django.db.models import Q
+
+    from . import rapprochement
+    from .models import LigneReleve
+
+    qs = (LigneReleve.objects.filter(compte__actif=True, statut=LigneReleve.Statut.RAPPROCHEE, piece__isnull=False)
+          .filter(Q(piece__fichier="") | Q(piece__fichier__isnull=True))
+          .filter(Q(montant__lt=0) | Q(nature=LigneReleve.Nature.AVOIR))
+          .select_related("compte", "piece").order_by("-date", "-pk"))
+    return [l for l in qs if not rapprochement.justificatif_inutile(l)]
+
+
+def _url_ligne_releve(l):
+    """Relevé du compte, onglet « Déjà rapprochées », filtré sur l'année et le montant de la ligne (📎 Joindre la pièce)."""
+    from urllib.parse import quote
+
+    montant = f"{l.montant}".replace(".", ",")
+    return f"{reverse('releve_banque')}?compte={l.compte_id}&onglet=faites&an={l.date.year}&q={quote(montant)}"
+
+
+def releve_sans_justificatif():
+    lignes = []
+    for l in _sorties_sans_justificatif():
+        montant = f"{abs(l.montant):.2f}".replace(".", ",")
+        lignes.append((f"ligne:{l.pk}", f"{l.compte.nom} – {l.date:%d/%m/%Y} {l.libelle[:60]} : {montant} € ({l.piece.fournisseur or l.piece})"[:200],
+                       _url_ligne_releve(l)))
+    return lignes
+
+
+def depenses_en_double():
+    """Dépense créée depuis le relevé de banque alors que la même dépense existait déjà, pas reliée au relevé : facture
+    d'une dépense récurrente (taxe foncière mensualisée, assurance…), d'une reprise FEC ou saisie à la main. Même bien,
+    même montant, à 20 jours près. Le lien ouvre la facture en trop (celle qui n'est pas sur le relevé) pour la supprimer."""
+    from datetime import timedelta
+
+    from .models import LigneReleve, PieceComptable
+
+    ecart = timedelta(days=20)
+    depuis_releve = list(PieceComptable.objects.filter(lignes_releve__cree=True, lignes_releve__nature="depense", piece_mere=None)
+                         .select_related("bien").distinct())
+    if not depuis_releve:
+        return []
+    reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
+    autres = {}
+    for x in (PieceComptable.objects.filter(bien__in={p.bien_id for p in depuis_releve}, piece_mere=None, montant__isnull=False)
+              .exclude(pk__in=reliees).exclude(date=None).select_related("bien", "recurrence", "import_fec")):
+        autres.setdefault((x.bien_id, x.montant), []).append(x)
+    lignes, vues = [], set()
+    for p in depuis_releve:
+        jour = p.date_paiement or p.date
+        for x in autres.get((p.bien_id, p.montant), []):
+            if x.pk in vues or not jour - ecart <= (x.date_paiement or x.date) <= jour + ecart:
+                continue
+            vues.add(x.pk)
+            origine = "dépense récurrente" if x.recurrence_id else "reprise FEC" if x.import_fec_id else "saisie à la main"
+            montant = f"{p.montant:.2f}".replace(".", ",")
+            lignes.append((f"doublon:{p.pk}:{x.pk}",
+                           f"{p.bien.nom} – {x.fournisseur or x.libelle} {montant} € : payée le {jour:%d/%m/%Y} (relevé) et "
+                           f"facture du {x.date:%d/%m/%Y} ({origine})"[:200], _a("piececomptable", x.pk)))
+            break
+    return lignes
+
+
+ANNEES_SOLDES = 2  # années terminées contrôlées : les deux dernières
+
+
+def _soldes_a_verifier(aujourdhui=None):
+    """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières) n'est pas
+    vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
+    vérifiée sans écart, ou verrouillée (contrôlée et close), ne ressort plus."""
+    aujourdhui = aujourdhui or date.today()
+    with memo_page.calcul():  # le contrôle de 2025 reprend celui de 2024 : calculé une seule fois
+        return _soldes_a_verifier_calcul(aujourdhui)
+
+
+def _soldes_a_verifier_calcul(aujourdhui):
+    from . import soldes
+    from .models import CompteBancaire
+
+    resultat = []
+    for compte in CompteBancaire.objects.filter(actif=True).select_related("proprietaire").order_by("proprietaire__nom", "nom"):
+        for annee in range(aujourdhui.year - ANNEES_SOLDES, aujourdhui.year):
+            if not (soldes._a_des_donnees(compte, annee) or soldes.mouvements_saisis(compte, annee)):
+                continue
+            c = soldes.controle(compte, annee)
+            if c.verrouille:
+                continue
+            classe, texte = c.etat
+            if classe == "ok" and c.point and c.point < date(annee, 12, 1):
+                # solde juste à la date du dernier relevé importé, trop tôt pour valoir contrôle de fin d'année
+                classe, texte = "todo", f"dernier solde de la banque au {c.point:%d/%m/%Y} : importez le relevé de décembre"
+            if classe != "ok":
+                resultat.append((compte, c, texte))
+    return resultat
+
+
+def soldes_fin_annee(aujourdhui=None):
+    return [(f"solde:{compte.pk}:{c.annee}", f"{compte.nom} – 31/12/{c.annee} : {texte}",
+             reverse("controle_solde", args=[compte.pk, c.annee])) for compte, c, texte in _soldes_a_verifier(aujourdhui)]
+
+
 # (code, niveau, titre, explication, icône, fonction, module de droits nécessaire pour la voir)
 CONTROLES = [
     ("bail_irl", BLOQUANT, "Baux sans IRL de référence", "La révision du loyer ne peut pas être calculée.", "irl", baux_sans_irl, "baux"),
@@ -209,14 +404,58 @@ CONTROLES = [
      "dpe", lots_dpe_sans_date, "biens"),
     ("pret_tableau", A_COMPLETER, "Prêts sans tableau de la banque", "L'échéancier est calculé : importez le tableau pour avoir les "
      "montants exacts.", "banque", prets_sans_tableau, "finances"),
+    ("loyer_sans_reglement", BLOQUANT, "Loyers payés sans règlement reçu",
+     "Un loyer n'est payé que par un paiement reçu (ou une remise) : à corriger.", "facture", loyers_payes_sans_reglement, "loyers"),
+    ("historique", A_COMPLETER, "Loyers de l'historique pas encore repris",
+     "Ces encaissements ne sont pas encore des paiements reçus : rattachez-les au bon bail.", "facture", historique_non_repris, "loyers"),
+    ("avance", A_COMPLETER, "Avances non utilisées", "Trop-perçus gardés pour les loyers suivants : à imputer ou à rembourser.",
+     "banque", avances_non_utilisees, "loyers"),
+    ("bail_dates", A_COMPLETER, "Fins et débuts de bail à vérifier",
+     "Deux baux qui se suivent sur un logement : bail précédent resté ouvert, dates qui se chevauchent, ou fin mise "
+     "automatiquement la veille de l'entrée avec un loyer de quelques jours à payer. Corrigez la date de fin du bail "
+     "précédent : les loyers d'après le départ sont retirés.", "personne", fins_et_debuts_de_bail, "baux"),
+    ("releve_justif", A_COMPLETER, "Sorties du relevé sans justificatif",
+     "Dépense ou facture rapprochée d'une ligne du relevé sans facture jointe : ouvrez la ligne et cliquez sur « 📎 Joindre "
+     "la pièce ». Pas de facture (cas voulu) : « Ne pas contrôler », la date et la ligne restent notées.", "facture",
+     releve_sans_justificatif, "compta"),
+    ("depense_double", BLOQUANT, "Dépenses comptées deux fois (relevé + facture déjà là)",
+     "Une ligne du relevé a créé une dépense alors que la même existait déjà (dépense récurrente comme la taxe foncière "
+     "mensualisée, reprise FEC, saisie à la main) : même bien, même montant, à quelques jours près. Ouvrez la facture en "
+     "trop et supprimez-la, ou « Ne pas contrôler » si ce sont bien deux dépenses.", "facture", depenses_en_double, "compta"),
+    ("solde_fin_annee", BLOQUANT, "Soldes bancaires au 31/12 à vérifier",
+     "Le solde de fin d'année d'un compte n'est pas encore comparé à celui de la banque, ou ne correspond pas : importez "
+     "le relevé de décembre ou recopiez son solde, trouvez l'écart, puis verrouillez l'année.", "banque",
+     soldes_fin_annee, "compta"),
 ]
 NIVEAUX = [(BLOQUANT, "Bloquent un document"), (A_COMPLETER, "À compléter")]
+
+
+def _ignores(code):
+    from .models import ControleIgnore
+
+    return set(ControleIgnore.objects.filter(code=code).values_list("cle", flat=True))
+
+
+def pour_accueil():
+    """Bloc « Comptabilité à faire » de l'accueil : (sorties sans justificatif, [(compte, contrôle, texte)] des soldes au
+    31/12 à vérifier), lignes écartées (« Ne pas contrôler », « Ignorer ») retirées. Rangées par dossier dans dossiers."""
+    ignores = _ignores("releve_justif")
+    sorties = [l for l in _sorties_sans_justificatif() if f"ligne:{l.pk}" not in ignores]
+    ignores = _ignores("solde_fin_annee")
+    soldes = [(compte, c, texte) for compte, c, texte in _soldes_a_verifier() if f"solde:{compte.pk}:{c.annee}" not in ignores]
+    return sorties, soldes
+
+
 # ce qui est vérifié, dit court pour « Tout est bon »
 SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "lot_surface": "surfaces", "lot_dpe": "DPE", "lot_dpe_expire": "validité des DPE",
           "lot_interdit": "classes DPE louables", "lot_dpe_date": "dates des DPE",
           "locataire_email": "e-mails des locataires", "bail_depot": "dépôts de garantie", "bail_pdl": "compteurs électriques",
           "chaudiere": "entretien des chaudières", "conciergerie": "factures de conciergerie", "booking": "imports Booking",
-          "pret_tableau": "tableaux des prêts"}
+          "pret_tableau": "tableaux des prêts", "loyer_sans_reglement": "règlements des loyers",
+          "historique": "reprise de l'historique", "avance": "avances des locataires",
+          "bail_dates": "fins et débuts de bail", "releve_justif": "justificatifs du relevé",
+          "solde_fin_annee": "soldes bancaires au 31/12",
+          "depense_double": "dépenses en double"}
 
 
 def executer(user=None):
@@ -238,23 +477,48 @@ def executer(user=None):
     return resultats
 
 
+DUREE_PASTILLE = 15 * 60  # recalcul au plus tous les quarts d'heure, et tout de suite après une modification
+
+
 def _cle_cache(user):
-    return f"controles:{getattr(user, 'pk', None) or 'tous'}"
+    from django.core.cache import cache
+
+    return f"controles:{cache.get('controles:generation', 0)}:{getattr(user, 'pk', None) or 'tous'}"
 
 
 def memoriser(user, resultats):
-    """Garde 2 minutes le nombre de contrôles à traiter : la pastille du menu ne refait pas tous les contrôles à chaque page."""
+    """Garde le nombre de contrôles à traiter : la pastille du menu ne refait pas tous les contrôles à chaque page."""
     from django.core.cache import cache
 
     n = sum(1 for r in resultats if r["nombre"])
-    cache.set(_cle_cache(user), n, 120)
+    cache.set(_cle_cache(user), n, DUREE_PASTILLE)
     return n
 
 
 def oublier(user=None):
+    """Sans utilisateur : la pastille de tout le monde sera recalculée à la prochaine page."""
     from django.core.cache import cache
 
-    cache.delete(_cle_cache(user))
+    if user is None:
+        try:
+            cache.incr("controles:generation")
+        except ValueError:
+            cache.set("controles:generation", 1, None)
+    else:
+        cache.delete(_cle_cache(user))
+
+
+class OublierApresModificationMiddleware:
+    """Après un enregistrement (formulaire envoyé), la pastille des contrôles est recalculée à la page suivante."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.method == "POST" and response.status_code < 400:
+            oublier()
+        return response
 
 
 def nombre_a_traiter(user=None):

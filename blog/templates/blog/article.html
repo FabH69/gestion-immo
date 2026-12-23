@@ -1,0 +1,74 @@
+{% extends "blog/base.html" %}
+{% block titre %}{{ article.balise_title }}{% endblock %}
+{% block description %}{{ article.description_seo }}{% endblock %}
+{% block og_titre %}{{ article.titre_seo|default:article.titre }}{% endblock %}
+{% block og_description %}{{ article.description_seo }}{% endblock %}
+{% block og_image %}{{ image_partage }}{% endblock %}
+{% block og_type %}article{% endblock %}
+{% block tete %}{% if brouillon %}<meta name="robots" content="noindex">{% endif %}
+<meta property="article:published_time" content="{{ article.date_publication|date:'Y-m-d' }}">
+{% for d in donnees_structurees %}<script type="application/ld+json">{{ d }}</script>
+{% endfor %}{% endblock %}
+{% block style %}
+  .article { max-width: 740px; margin: 0 auto; padding: 30px 0 0; }
+  .fil { font-size: .88rem; color: var(--gris); margin-bottom: 18px; }
+  .fil a { color: var(--encre); text-decoration: underline; text-underline-offset: 3px; }
+  .article h1 { font-size: 2.6rem; line-height: 1.1; margin: 10px 0 14px; font-weight: 800; }
+  .article .chapeau { font-size: 1.2rem; color: var(--gris); margin: 0 0 10px; }
+  .brouillon { background: #FFF4D6; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: .92rem; }
+  .corps { font-size: 1.06rem; margin-top: 28px; }
+  .corps h2 { font-size: 1.55rem; margin: 40px 0 10px; font-weight: 800; }
+  .corps h3 { font-size: 1.2rem; margin: 26px 0 8px; }
+  .corps a { color: #1F5A85; font-weight: 500; text-decoration: underline; text-decoration-color: #1F5A8540; text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color .15s, text-decoration-color .15s; }
+  .corps a:hover { color: var(--encre); text-decoration-color: currentColor; }
+  .corps table { width: 100%; border-collapse: collapse; margin: 18px 0; font-size: .95rem; background: #fff; border: 1px solid var(--ligne); border-radius: 16px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+  .corps tr:last-child td { border-bottom: 0; }
+  .corps blockquote p { margin: 0; }
+  .corps th, .corps td { padding: 11px 14px; border-bottom: 1px solid var(--ligne); text-align: left; vertical-align: top; }
+  .corps th { background: var(--craie); font-weight: 600; }
+  .corps blockquote { margin: 20px 0; padding: 16px 20px; background: #FDF0DC; border-radius: 16px; }
+  .corps img { max-width: 100%; border-radius: 12px; }
+  .appel { margin: 48px 0 0; background: var(--encre); color: #fff; border-radius: 24px; padding: 28px 30px; display: flex; gap: 22px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .appel h2 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 800; }
+  .appel p { margin: 0; color: #C9CFD5; max-width: 470px; }
+  .appel .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .appel .btn-ligne { background: transparent; color: #fff; border-color: #5B6B78; }
+  .appel-guide { background: #FDF0DC; color: var(--encre); margin-top: 40px; }
+  .appel-guide p { color: var(--gris); }
+  h2.lire { font-size: 1.6rem; margin: 56px 0 20px; font-weight: 800; }
+  @media (max-width: 640px) { .corps table { display: block; overflow-x: auto; } .article h1 { font-size: 1.75rem; } }
+{% endblock %}
+{% block contenu %}
+<article class="article">
+  <div class="fil"><a href="{% url 'blog:liste' %}">Le blog</a> › <a href="{% url 'blog:liste' %}?theme={{ article.theme }}">{{ article.get_theme_display }}</a></div>
+  {% if brouillon %}<p class="brouillon">Brouillon : seul un administrateur connecté voit cette page. Cochez « Publié » pour la mettre en ligne.</p>{% endif %}
+  <span class="lab ambre">{{ article.get_theme_display }}</span>
+  <h1>{{ article.titre }}</h1>
+  <p class="chapeau">{{ article.chapeau }}</p>
+  <span class="meta">{{ article.date_publication|date:"j E Y"|lower }} · {{ article.minutes_de_lecture }} min de lecture</span>
+  <div class="corps">{{ contenu }}</div>
+  {% if article.theme == "investir" %}
+  <aside class="appel appel-guide">
+    <div>
+      <h2>Vous débutez ? Le guide est offert</h2>
+      <p>7 étapes pour réussir votre premier investissement locatif, des check-lists à cocher et les 12 erreurs à éviter. En PDF, gratuitement.</p>
+    </div>
+    <div class="actions"><a class="btn btn-ambre" href="{% url 'guide_investisseur' %}">Recevoir le guide</a></div>
+  </aside>
+  {% endif %}
+  <aside class="appel">
+    <div>
+      <h2>Vos locations, sans la paperasse</h2>
+      <p>Loyers, quittances, relances, 2044 et 2072 : Kozilou tient le suivi pour vous. Et les simulateurs sont gratuits, sans compte.</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-ambre" href="/#fonctionnalites">Découvrir Kozilou</a>
+      <a class="btn btn-ligne" href="/simulateurs/">Simulateurs gratuits</a>
+    </div>
+  </aside>
+</article>
+{% if similaires %}
+<h2 class="lire">À lire aussi</h2>
+<section class="grille">{% for a in similaires %}{% include "blog/_carte.html" %}{% endfor %}</section>
+{% endif %}
+{% endblock %}

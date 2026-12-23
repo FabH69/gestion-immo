@@ -9,6 +9,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Q
 
+from . import memo_page
+from .memo_page import par_page
+
 ZERO = Decimal("0.00")
 FORFAIT_PAR_LOCAL = Decimal("20")
 
@@ -68,28 +71,94 @@ def loyers_par_mois(bien, annee):
     return [(l["libelle"], l["montant"]) for l in loyers_detailles(bien, annee)]
 
 
+def _paiements_annee(annee):
+    from .models import Paiement
+
+    return (Paiement.objects.filter(date__year=annee).select_related("echeance__bail__lot")
+            .prefetch_related("echeance__bail__locataires").order_by("date", "echeance__periode", "pk"))
+
+
+def _versements_annee(annee):
+    from .models import Versement
+
+    return (Versement.objects.filter(date__year=annee, annule=False).select_related("bail__lot")
+            .prefetch_related("paiements", "bail__locataires"))
+
+
+def _sources_loyers(annee):
+    """Paiements, versements et suivis repris d'une année, rangés par bien (mêmes requêtes et même ordre que bien par bien)."""
+    from .models import EncaissementHistorique
+
+    res = {"paiements": {}, "versements": {}, "historiques": {}}
+    for p in _paiements_annee(annee):
+        res["paiements"].setdefault(p.echeance.bail.lot.bien_id, []).append(p)
+    for v in _versements_annee(annee):
+        res["versements"].setdefault(v.bail.lot.bien_id, []).append(v)
+    for h in EncaissementHistorique.objects.filter(mois__year=annee).select_related("lot"):
+        res["historiques"].setdefault(h.lot.bien_id, []).append(h)
+    return res
+
+
+@par_page
 def loyers_detailles(bien, annee):
     """Comme loyers_par_mois, avec le lot de chaque loyer : [{"date", "libelle", "montant", "lot"}], par date."""
-    from .models import EncaissementHistorique, Paiement
+    from .models import EncaissementHistorique
 
     lignes = []
-    paiements = Paiement.objects.filter(date__year=annee, echeance__bail__lot__bien=bien) \
-        .select_related("echeance__bail__lot").prefetch_related("echeance__bail__locataires")
-    deja = set()
+    # dans une page qui parcourt beaucoup de biens (déclaration de revenus, Revue des comptes, Mes dossiers) : les
+    # paiements, versements et suivis repris de l'année sont lus une fois pour tous les biens
+    sources = memo_page.partage(("loyers_annee", annee), lambda: _sources_loyers(annee))
+    if sources is not None:
+        paiements = sources["paiements"].get(bien.pk, [])
+    else:
+        paiements = _paiements_annee(annee).filter(echeance__bail__lot__bien=bien)
+    # un paiement reçu réparti sur plusieurs loyers (il finit un mois et en avance un autre) = une seule ligne
+    groupes = {}
     for p in paiements:
-        e = p.echeance
-        part_charges = (p.montant * e.charges / e.total).quantize(Decimal("0.01"), ROUND_HALF_UP) if e.total else ZERO
+        groupes.setdefault((p.versement_id, p.date, p.echeance.bail_id), []).append(p)
+    # trop-perçu gardé en avance (affecté à aucun loyer) : c'est de l'argent encaissé dans l'année, il compte aussi
+    if sources is not None:
+        versements = {v.pk: v for v in sources["versements"].get(bien.pk, [])}
+    else:
+        versements = {v.pk: v for v in _versements_annee(annee).filter(bail__lot__bien=bien)}
+    avances = {pk: v.avance for pk, v in versements.items() if v.avance > 0}
+    deja = set()
+    for (versement_id, _, _), parts in groupes.items():
+        p, e = parts[0], parts[0].echeance
+        montant, charges, mois = ZERO, ZERO, []
+        for q in parts:
+            eq = q.echeance
+            c = (q.montant * eq.charges / eq.total).quantize(Decimal("0.01"), ROUND_HALF_UP) if eq.total else ZERO
+            montant += _retenu(q.montant, c, eq.bail)
+            charges += c
+            mois.append((eq.periode, _retenu(q.montant, c, eq.bail)))
+            # le mois du loyer réglé est couvert : le suivi repris de ce mois ne doit pas compter une 2e fois
+            # (loyers de janvier à avril payés en mai : le suivi repris de janvier à avril n'est plus compté)
+            if eq.periode.year == annee:
+                deja.add((eq.bail.lot_id, eq.periode.month))
+        avance = avances.pop(versement_id, ZERO) if versement_id else ZERO
+        montant += avance
         noms = ", ".join(str(l) for l in e.bail.locataires.all()) or "locataire"
-        lignes.append({"date": p.date, "lot": e.bail.lot, "montant": _retenu(p.montant, part_charges, e.bail),
-                       "libelle": f"{p.date:%d/%m/%Y} · loyer de {MOIS_LONGS[e.periode.month - 1]} {e.periode.year} · {noms} "
-                                  f"({e.bail.lot.designation}){_precision(e.bail, part_charges)}"})
+        lignes.append({"date": p.date, "lot": e.bail.lot, "montant": montant, "versement_id": versement_id,
+                       "paiements": [q.pk for q in parts], "bail": e.bail,
+                       "libelle": f"{p.date:%d/%m/%Y} · {_mois_couverts(mois)}{_texte_avance(avance, True)} · {noms} "
+                                  f"({e.bail.lot.designation}){_precision(e.bail, charges)}"})
         deja.add((e.bail.lot_id, p.date.month))
-    for h in EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot"):
+    for pk, avance in avances.items():
+        v = versements[pk]
+        noms = ", ".join(str(l) for l in v.bail.locataires.all()) or "locataire"
+        lignes.append({"date": v.date, "lot": v.bail.lot, "montant": avance, "versement_id": pk, "paiements": [], "bail": v.bail,
+                       "libelle": f"{v.date:%d/%m/%Y} · {_texte_avance(avance, False)} · {noms} ({v.bail.lot.designation})"})
+    if sources is not None:
+        historiques = sources["historiques"].get(bien.pk, [])
+    else:
+        historiques = EncaissementHistorique.objects.filter(mois__year=annee, lot__bien=bien).select_related("lot")
+    for h in historiques:
         if (h.lot_id, h.mois.month) in deja:
             continue
         bail = h.lot.baux.filter(date_debut__lte=h.mois).order_by("-date_debut").first()
         noms = ", ".join(str(l) for l in bail.locataires.all()) if bail else ""
-        lignes.append({"date": h.mois, "lot": h.lot, "montant": _retenu(h.montant, h.charges, bail),
+        lignes.append({"date": h.mois, "lot": h.lot, "montant": _retenu(h.montant, h.charges, bail), "historique": h,
                        "libelle": f"{MOIS_LONGS[h.mois.month - 1].capitalize()} {h.mois.year} · {noms or 'suivi repris'} "
                                   f"({h.lot.designation}, suivi repris){_precision(bail, h.charges)}"})
     lignes.sort(key=lambda x: x["date"])
@@ -116,6 +185,29 @@ def grouper_par_lot(elements, montant=lambda e: e["montant"]):
     return ranges
 
 
+def _euros(m):
+    return f"{m:,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def _mois_couverts(mois):
+    """« loyer de mai 2025 », ou pour un paiement réparti : « loyer de mai 2025 (564,00 €) et juin 2025 (136,00 €) »."""
+    noms = [f"{MOIS_LONGS[m.month - 1]} {m.year}" for m, _ in mois]
+    if len(mois) == 1:
+        return f"loyer de {noms[0]}"
+    detail = [f"{n} ({_euros(montant)})" for n, (_, montant) in zip(noms, mois)]
+    return "loyer de " + ", ".join(detail[:-1]) + " et " + detail[-1]
+
+
+def _texte_avance(avance, avec_loyers):
+    """« + 5,00 € gardés en avance » après les loyers réglés, ou « trop-perçu gardé en avance » pour un paiement reçu
+    qui ne règle encore aucun loyer."""
+    if not avance:
+        return ""
+    if avec_loyers:
+        return f" + {_euros(avance)} gardés en avance (trop-perçu)"
+    return "paiement reçu gardé en avance (trop-perçu, aucun loyer réglé)"
+
+
 def _precision(bail, charges):
     if not charges or bail is None:
         return ""
@@ -131,6 +223,7 @@ def baux_au_forfait(biens, annee):
                 .order_by("lot__bien__nom", "lot__designation"))
 
 
+@par_page
 def colonne(bien, annee):
     """Montants de l'annexe pour un immeuble et une année, avec le détail des sources."""
     from .models import PieceComptable, Pret
@@ -146,6 +239,7 @@ def colonne(bien, annee):
 
     # factures codées
     for p in PieceComptable.objects.filter(_annee_q(annee), bien=bien).order_by("date"):
+        p.bien = bien  # déjà chargé : pas une requête par facture
         if p.ligne == "non" or p.a_codifier:
             continue
         cle = "9" if p.ligne == "9b" else p.ligne

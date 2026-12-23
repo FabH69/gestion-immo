@@ -23,6 +23,7 @@ from .biens import (  # noqa: F401
     PhotoInline,
     ProprietaireAdmin,
     SyndicAdmin,
+    AgenceGestionAdmin,
     VenduFilter,
 )
 from .location import (  # noqa: F401
@@ -69,7 +70,7 @@ from .relocation import (  # noqa: F401
     TacheParDefautAdmin,
     TacheSortieInline,
 )
-from .courte_duree import ChargeLCDAdmin, ChargeLMNPAdmin, ParametresLCDAdmin, ReservationLCDAdmin  # noqa: F401
+from .courte_duree import ChargeLCDAdmin, ChargeLMNPAdmin, FactureSejourAdmin, ParametresLCDAdmin, ReservationLCDAdmin  # noqa: F401
 from .finances import (  # noqa: F401
     ACodifierFilter,
     AnneeFiscaleFilter,
@@ -81,5 +82,5 @@ from .finances import (  # noqa: F401
     PieceComptableForm,
     PretAdmin,
 )
-from .outils import ModeleDocumentAdmin, ParametresMailAdmin, RappelAdmin, SiteUtileAdmin  # noqa: F401
+from .outils import DocumentAnnexeAdmin, ModeleDocumentAdmin, ParametresMailAdmin, RappelAdmin, SiteUtileAdmin  # noqa: F401
 from .immobilisations import ImmobilisationAdmin, ReportAmortissementsAdmin  # noqa: F401

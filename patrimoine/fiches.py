@@ -34,10 +34,11 @@ class Fiche:
         """Action rare, rangée dans le menu « ⋯ »."""
         self.menu.append({"libelle": libelle, "url": url, "nouvel_onglet": nouvel_onglet})
 
-    def info(self, etiquette, valeur, detail="", classe="", bouton=None):
-        """Ligne de l'encart « En bref » ; `bouton` = (libellé, url)."""
+    def info(self, etiquette, valeur, detail="", classe="", bouton=None, envoi=None):
+        """Ligne de l'encart « En bref » ; `bouton` = (libellé, url) ; `envoi` = (libellé, url en POST, confirmation, info-bulle)."""
         self.bref.append({"etiquette": etiquette, "valeur": valeur, "detail": detail, "classe": classe,
-                          "bouton": {"libelle": bouton[0], "url": bouton[1]} if bouton else None})
+                          "bouton": {"libelle": bouton[0], "url": bouton[1]} if bouton else None,
+                          "envoi": dict(zip(("libelle", "url", "confirmation", "titre"), envoi)) if envoi else None})
 
     def contenu(self, onglet, html):
         """Bloc en lecture ajouté en bas d'un onglet."""
@@ -85,6 +86,9 @@ def badge_impayes(fiche, baux, url):
     return lignes
 
 
+CONFIRMER_NE_PAS_REVISER = "Ne pas réviser le loyer cette année ? Le rappel reviendra à la prochaine date anniversaire."
+
+
 def revision_en_attente(bail):
     """Date anniversaire de la révision à faire (pas encore calculée), sinon None."""
     if not bail.actif or not bail.revision_annuelle or not bail.rappel_revision:
@@ -122,7 +126,15 @@ def _depot(fiche, bail):
         bouton = ("Encaisser", reverse("depot_bail", args=[bail.pk, "encaisser"]))
     elif detenu > 0 and not bail.actif:
         bouton = ("Restituer", reverse("depot_bail", args=[bail.pk, "restituer"]))
-    fiche.info("Dépôt de garantie", f"{eur(detenu)} détenu{'s' if detenu >= 2 else ''}", detail, "orange" if bouton else "", bouton)
+    alerte = False
+    if detenu < 0:
+        detail += " · plus rendu qu'encaissé : un encaissement est sans doute sur un autre bail"
+        alerte = True
+    elif bail.depot_garantie and detenu > bail.depot_garantie:
+        detail += f" · plus que les {eur(bail.depot_garantie)} prévus au bail : vérifiez les mouvements"
+        alerte = True
+    fiche.info("Dépôt de garantie", f"{eur(detenu)} détenu{'s' if detenu >= 2 else ''}", detail,
+               "orange" if bouton or alerte else "", bouton)
 
 
 def _historique_loyers(bail):
@@ -151,14 +163,30 @@ def _documents_bail(bail):
     """Menus « État des lieux » et « Modèles Word »."""
     from .models import ModeleDocument
 
-    edl = [("Fiche d'état des lieux d'entrée (PDF)", reverse("document_edl_vierge", args=[bail.pk, "entree"]), True),
-           ("Fiche d'état des lieux de sortie (PDF)", reverse("document_edl_vierge", args=[bail.pk, "sortie"]), True)]
+    tous = list(bail.etats_des_lieux.order_by("date", "pk"))
+    signes = {t for t in ("entree", "sortie") if any(e.type == t and e.signe_le for e in tous)}
+    edl = []
+    # en tête du menu : les états des lieux signés (terminés), avec ✓
+    for e in tous:
+        if e.signe_le:
+            edl.append((f"✓ État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
+    # puis la saisie sur téléphone ou PC, avec les photos, tant que l'état des lieux n'est pas signé
+    for type_edl, libelle in (("entree", "d'entrée"), ("sortie", "de sortie")):
+        en_cours = max((e for e in tous if e.type == type_edl and e.signe_le is None), key=lambda e: e.pk, default=None)
+        if en_cours and en_cours.date:
+            edl.append((f"Reprendre l'état des lieux {libelle} du {en_cours.date:%d/%m/%Y}", reverse("edl_commencer", args=[bail.pk, type_edl]), False))
+        elif en_cours or type_edl not in signes:
+            edl.append((f"Faire l'état des lieux {libelle} (pièce par pièce, photos)", reverse("edl_commencer", args=[bail.pk, type_edl]), False))
+    # fiches vierges : inutiles une fois l'état des lieux signé
+    for type_edl, libelle in (("entree", "d'entrée"), ("sortie", "de sortie")):
+        if type_edl not in signes:
+            edl.append((f"Fiche d'état des lieux {libelle} (PDF)", reverse("document_edl_vierge", args=[bail.pk, type_edl]), True))
     if bail.lot.meuble or bail.type in TYPES_MEUBLES:
         edl += [("Inventaire du mobilier – entrée (PDF)", reverse("document_inventaire", args=[bail.pk, "entree"]), True),
                 ("Inventaire du mobilier – sortie (PDF)", reverse("document_inventaire", args=[bail.pk, "sortie"]), True)]
-    for e in bail.etats_des_lieux.order_by("date"):
-        edl.append((f"État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
-    edl.append(("Saisir un état des lieux…", reverse("admin:patrimoine_etatdeslieux_add") + f"?bail={bail.pk}", False))
+    for e in tous:
+        if not e.signe_le:
+            edl.append((f"État des lieux d'{'entrée' if e.type == 'entree' else 'sortie'} du {e.date:%d/%m/%Y}", reverse("document_edl", args=[e.pk]), True))
     word = []
     for m in ModeleDocument.objects.filter(actif=True):
         if not m.convient(bail) or (m.type == ModeleDocument.Type.CAUTION and not bail.garants.exists()):
@@ -168,6 +196,12 @@ def _documents_bail(bail):
             word += [(f"{m.nom} – entrée", url + "?edl=entree", False), (f"{m.nom} – sortie", url + "?edl=sortie", False)]
         else:
             word.append((m.nom, url, False))
+    from .annexes_bail import annexes_cochees
+
+    avec_fichier = [a for a in annexes_cochees(bail) if a.a_un_fichier]
+    word += [(f"Annexe : {a.nom}", reverse("annexe_bail", args=[a.pk]), True) for a in avec_fichier]
+    if avec_fichier:
+        word.append(("Toutes les annexes (zip)", reverse("annexes_du_bail_zip", args=[bail.pk]), False))
     return edl, word
 
 
@@ -194,7 +228,27 @@ def fiche_bail(bail):
 
     edl, word = _documents_bail(bail)
     attente = revision_en_attente(bail)
-    f.action("pdf", "Bail PDF", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True)
+    from .models import ModeleDocument
+
+    # le bail se fait d'abord avec le modèle Word de l'utilisateur (bail complet) ; le PDF de l'appli n'est qu'un résumé
+    modeles_bail = [m for m in ModeleDocument.objects.filter(actif=True, type__in=["bail_nu", "bail_meuble", "bail_garage", "bail_societe"]) if m.convient(bail)]
+    baux_word = []
+    for m in modeles_bail:
+        url = reverse("remplir_modele", args=[m.pk, bail.pk])
+        nom = "" if len(modeles_bail) == 1 else f" – {m.nom}"
+        baux_word += [(f"Bail en Word{nom}", url, False), (f"Bail en PDF{nom}", url + "?format=pdf", True)]
+    if baux_word:
+        f.action("word", "Bail", sous=baux_word, titre="Bail rempli avec votre modèle Word, en Word ou en PDF")
+    garant = bail.garants.first()
+    if garant:
+        url = reverse("acte_cautionnement", args=[garant.pk])
+        f.action("word", "Acte de caution", sous=[("Acte de caution en Word", url, False),
+                                                  ("Acte de caution en PDF", url + "?format=pdf", True)])
+    if baux_word:
+        f.dans_menu("Résumé du bail (PDF de l'appli)", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True)
+    else:
+        f.action("pdf", "Bail PDF", reverse("document_bail", args=[bail.pk]), nouvel_onglet=True,
+                 titre="Résumé du bail fait par l'appli : ajoutez votre modèle Word de bail dans Modèles location pour le bail complet")
     f.action("edl", "État des lieux", sous=edl)
     f.action("quittance", "Quittance", reverse("envoyer_quittance") + f"?bail={bail.pk}")
     f.action("reviser", "Réviser le loyer", reverse("revision_loyer", args=[bail.pk]), point=bool(attente),
@@ -202,7 +256,9 @@ def fiche_bail(bail):
     if retard:
         f.action("mail", "Relancer", reverse("relances_impayes") + f"?bail={bail.pk}")
     if bail.depot_garantie:
-        f.action("depot", "Reçu de dépôt", reverse("recu_depot_bail", args=[bail.pk]))
+        recu = reverse("recu_depot_bail", args=[bail.pk])
+        f.action("depot", "Reçu de dépôt", sous=[("Envoyer au locataire (PDF)", reverse("envoyer_recu_depot", args=[bail.pk]), False),
+                                                 ("Reçu en Word", recu, False), ("Reçu en PDF", recu + "?format=pdf", True)])
     if word:
         f.action("word", "Modèles Word", sous=word)
     if bail.actif:
@@ -226,9 +282,13 @@ def fiche_bail(bail):
     else:
         irl = f"IRL de référence {bail.irl_trimestre} : {bail.irl_valeur}".replace(".", ",") if bail.irl_trimestre and bail.irl_valeur \
             else "IRL de référence à compléter"
+        if bail.irl_trimestre and bail.irl_valeur and bail.irl_date_parution:
+            irl += f", publié le {bail.irl_date_parution:%d/%m/%Y}"
         if attente:
             f.info("Prochaine révision", f"En attente depuis le {attente:%d/%m/%Y}", irl, "orange",
-                   ("Réviser", reverse("revision_loyer", args=[bail.pk])))
+                   ("Réviser", reverse("revision_loyer", args=[bail.pk])),
+                   envoi=("Ne pas réviser", reverse("ne_pas_reviser", args=[bail.pk]), CONFIRMER_NE_PAS_REVISER,
+                          "Garder le loyer actuel : la révision repart pour un an"))
         elif bail.actif and bail.prochaine_revision():
             f.info("Prochaine révision", f"Le {bail.prochaine_revision():%d/%m/%Y}", irl)
     _depot(f, bail)
@@ -262,6 +322,9 @@ def fiche_locataire(locataire):
     if dernier:
         f.sous_titre.append(f"{nom_lot(dernier.lot)} depuis le {dernier.date_debut:%d/%m/%Y}" if bail else
                             f"Parti de {nom_lot(dernier.lot)}" + (f" le {dernier.date_fin:%d/%m/%Y}" if dernier.date_fin else ""))
+    if locataire.est_societe:
+        f.badge("Société", "bleu")
+        f.sous_titre += [x for x in (locataire.rcs_texte, locataire.representant and f"représentée par {locataire.representant}") if x]
     if locataire.email:
         f.sous_titre.append(locataire.email)
     if locataire.telephone:

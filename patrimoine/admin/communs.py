@@ -25,7 +25,7 @@ admin.ModelAdmin.changelist_view = _changelist_view_titre_simple
 # « Enregistrer et ajouter un nouveau » n'est gardé que là où l'on saisit souvent plusieurs fiches d'affilée.
 PLUSIEURS_D_AFFILEE = {"echeance", "paiement", "rappel", "piececomptable", "chargelcd", "chargelmnp", "encaissementhistorique",
                        "siteutile", "tachepardefaut", "mouvementdepot", "reservationlcd", "photolot", "documentlocataire",
-                       "modeledocument", "modeleannonce", "tache"}
+                       "modeledocument", "documentannexe", "modeleannonce", "tache"}
 _changeform_view_django = admin.ModelAdmin.changeform_view
 
 
@@ -87,6 +87,18 @@ def _page_d_origine(request):
     if suite and url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
         return suite
     return None
+
+
+def garder_origine(request, url):
+    """`url` complétée de la page d'origine de la requête (?next=, ex. Contrôles), avant l'ancre éventuelle : la page
+    suivante (rapport, import…) garde son bouton « Retour »."""
+    from urllib.parse import quote
+
+    suite = _page_d_origine(request)
+    if not suite:
+        return url
+    adresse, diese, ancre = url.partition("#")
+    return f"{adresse}{'&' if '?' in adresse else '?'}next={quote(suite, safe='/')}{diese}{ancre}"
 
 
 def _avec_retour(methode):

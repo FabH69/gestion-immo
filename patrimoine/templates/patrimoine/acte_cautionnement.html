@@ -10,19 +10,19 @@ p { text-align: justify; margin: 0 0 8pt; }
 <h2>La caution</h2>
 <table>
   <tr><td class="l">Nom et prénom</td><td><strong>{{ g }}</strong></td></tr>
-  <tr><td class="l">Né(e) le / à</td><td>{{ g.date_naissance|date:"d/m/Y"|default:'<span class="a-remplir">à compléter</span>' }}{% if g.lieu_naissance %} à {{ g.lieu_naissance }}{% endif %}</td></tr>
-  <tr><td class="l">Adresse</td><td>{{ g.adresse|linebreaksbr|default:'<span class="a-remplir">à compléter</span>' }}</td></tr>
+  <tr><td class="l">Né(e) le / à</td><td>{{ g.date_naissance|date:"d/m/Y" }}{% if g.lieu_naissance %} à {{ g.lieu_naissance }}{% endif %}</td></tr>
+  <tr><td class="l">Adresse</td><td>{{ g.adresse_complete|linebreaksbr }}</td></tr>
   {% if g.lien %}<tr><td class="l">Lien avec le locataire</td><td>{{ g.lien }}</td></tr>{% endif %}
 </table>
 
 <h2>Le bail garanti</h2>
 <table>
-  <tr><td class="l">Bailleur</td><td>{{ proprietaire.nom }}{% if proprietaire.representant %}, représenté par {{ proprietaire.representant }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
+  <tr><td class="l">Bailleur</td><td>{{ proprietaire.nom_bailleur }}{% if proprietaire.representant_bailleur %}, représenté par {{ proprietaire.representant_bailleur }}{% endif %}<br>{{ proprietaire.adresse_complete|linebreaksbr }}</td></tr>
   <tr><td class="l">Locataire garanti</td><td><strong>{{ g.locataire }}</strong></td></tr>
   <tr><td class="l">Logement</td><td>{{ lot.designation }}, {{ bien.adresse }}, {{ bien.code_postal }} {{ bien.ville }}</td></tr>
   <tr><td class="l">Type et durée du bail</td><td>{{ bail.get_type_display }}, à compter du {{ bail.date_debut|date:"d/m/Y" }}, pour {{ duree_texte }}</td></tr>
   <tr><td class="l">Loyer mensuel</td><td><strong>{{ bail.loyer_hc|floatformat:2 }} €</strong> hors charges + {{ bail.charges|floatformat:2 }} € de provision sur charges, soit {{ bail.loyer_cc|floatformat:2 }} € par mois</td></tr>
-  <tr><td class="l">Révision du loyer</td><td>Chaque année à la date anniversaire du bail, selon la variation de l'indice de référence des loyers (IRL) publié par l'INSEE{% if bail.irl_trimestre %} ; trimestre de référence : {{ bail.irl_trimestre }}{% endif %}{% if bail.irl_valeur %}, valeur {{ bail.irl_valeur }}{% endif %}.</td></tr>
+  <tr><td class="l">Révision du loyer</td><td>Chaque année à la date anniversaire du bail, selon la variation de l'indice de référence des loyers (IRL) publié par l'INSEE{% if bail.irl_trimestre %} ; trimestre de référence : {{ bail.irl_trimestre }}{% endif %}{% if bail.irl_valeur %}, valeur {{ bail.irl_valeur }}{% endif %}{% if bail.irl_date_parution %}, publié le {{ bail.irl_date_parution|date:'d/m/Y' }}{% endif %}.</td></tr>
 </table>
 
 <h2>Engagement de la caution</h2>

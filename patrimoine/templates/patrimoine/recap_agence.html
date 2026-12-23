@@ -1,0 +1,112 @@
+{% extends "admin/base_site.html" %}
+{% load tableau_bord %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_agencegestion_changelist' %}">Agences de gestion</a> › Récap {{ annee }}</div>{% endblock %}
+{% block content %}
+<p class="bq-intro">L'agence encaisse les loyers et vous vire un <b>acompte</b> chaque mois. En fin d'année, recopiez ici son récapitulatif : les <b>loyers bruts</b> encaissés par l'agence et les <b>charges</b> qu'elle a payées (dont sa facture de gestion) partent dans les déclarations {{ annee }} ; le <b>solde</b> est comparé au virement de régularisation.</p>
+<div class="bq-barre">
+  <a class="bq-onglet" href="{{ precedent }}">◀ {{ annee|add:"-1" }}</a>
+  <span class="bq-onglet actif">{{ annee }}</span>
+  <a class="bq-onglet" href="{{ suivant }}">{{ annee|add:"1" }} ▶</a>
+  <span class="espace"></span>
+  {% if recap.applique_le %}<span class="bq-etat ok">Appliqué le {{ recap.applique_le|date:"d/m/Y" }}</span>{% else %}<span class="bq-etat gris">Pas encore saisi</span>{% endif %}
+</div>
+<div class="bq-chiffres">
+  <div class="bq-chiffre"><span>Encaissé par l'agence</span><b class="bq-credit">{{ bilan.loyers|euros:2 }}</b><small>dont loyers déclarés {{ bilan.recettes|euros:2 }}{% if bilan.rappels %} (rappels {{ bilan.rappels|euros:2 }}){% endif %} · charges récupérées {{ bilan.charges_locatives|euros:2 }}</small></div>
+  <div class="bq-chiffre"><span>Charges + honoraires</span><b class="bq-debit">{{ bilan.frais|euros:2 }}</b></div>
+  {% if lignes_acomptes %}<a class="bq-chiffre bq-chiffre-lien" href="#detail-acomptes" onclick="var d=document.getElementById('detail-acomptes');if(d){d.open=true;}" title="Voir le détail des acomptes du relevé"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b><small>voir le détail ↓</small></a>{% else %}<div class="bq-chiffre"><span>Acomptes versés</span><b>{{ bilan.acomptes|euros:2 }}</b></div>{% endif %}
+  <div class="bq-chiffre"><span>Solde calculé</span><b>{{ bilan.solde_calcule|euros:2 }}</b></div>
+</div>
+{% if recap.pk %}
+<div class="bq-carte">
+  {% if bilan.ecart_solde %}<p><span class="bq-etat rouge">Écart de {{ bilan.ecart_solde|euros:2 }}</span> entre le solde annoncé par l'agence ({{ bilan.solde_annonce|euros:2 }}) et le solde calculé ({{ bilan.solde_calcule|euros:2 }}).</p>
+  <p class="bq-regle">Calcul de l'appli, à comparer ligne à ligne au récap de l'agence : encaissé {{ bilan.loyers|euros:2 }} − charges {{ bilan.charges|euros:2 }} − honoraires {{ bilan.honoraires|euros:2 }} − acomptes {{ bilan.acomptes|euros:2 }}{% if recap.acomptes is None and bilan.nb_acomptes_releve %} (repris du relevé de banque){% endif %} = {{ bilan.solde_calcule|euros:2 }}.</p>
+  {% if pistes %}<div class="recap-pistes"><b>{% if pistes.0.1 %}Origine trouvée :{% else %}Pistes à vérifier :{% endif %}</b><ul>{% for texte, exact in pistes %}<li>{% if exact %}<span class="bq-etat orange">= écart</span> {% endif %}{{ texte }}.</li>{% endfor %}</ul></div>{% endif %}
+  {% elif bilan.solde_annonce is not None %}<p><span class="bq-etat ok">Solde juste</span> le solde annoncé par l'agence ({{ bilan.solde_annonce|euros:2 }}) est celui calculé.</p>{% endif %}
+  {% if bilan.nb_acomptes_releve %}<p>{% if bilan.ecart_acomptes %}<span class="bq-etat orange">Écart de {{ bilan.ecart_acomptes|euros:2 }}</span>{% else %}<span class="bq-etat ok">Acomptes justes</span>{% endif %} {{ bilan.nb_acomptes_releve }} acompte(s) reçu(s) sur le relevé de banque en {{ annee }} : {{ bilan.acomptes_releve|euros:2 }}.</p>{% endif %}
+  {% if recap.ligne_solde %}<p><span class="bq-etat ok">Virement reçu</span> solde rapproché de la ligne du {{ recap.ligne_solde.date|date:"d/m/Y" }} ({{ recap.ligne_solde.montant|euros:2 }}) du <a href="{{ releve }}?compte={{ recap.ligne_solde.compte_id }}&onglet=faites">relevé de banque</a>.</p>
+  {% elif bilan.solde_annonce %}<p><span class="bq-etat gris">Virement de régularisation attendu</span> il sera reconnu dans le relevé de banque (nom de l'agence + montant du solde).</p>{% endif %}
+  {% if bilan.non_encaisses %}<p><span class="bq-etat rouge">{{ bilan.non_encaisses|length }} loyer(s) non encaissé(s) par l'agence</span> {% for e, m in bilan.non_encaisses %}{{ e.bail.lot }} {{ e.periode|date:"m/Y" }} ({{ m|euros:2 }}){% if not forloop.last %} · {% endif %}{% endfor %}. Ils sont repassés en impayé : <a href="{% url 'relances_impayes' %}">voir les impayés</a>.</p>{% endif %}
+</div>
+{% endif %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<div class="bq-carte"><h2>1. Loyers encaissés par l'agence</h2>
+{% if nb_autres %}<p class="bq-regle">⚠ {{ nb_autres }} loyer(s) déjà réglé(s) par un paiement saisi ou rapproché du relevé. Si c'était en fait l'acompte de l'agence, laissez cochée la case « c'était l'acompte » : à l'enregistrement, la ligne du relevé devient un acompte et le loyer est encaissé par l'agence au montant du récap (loyer brut).</p>{% endif %}
+{% if manquants %}<p class="bq-regle"><span class="bq-etat orange">{{ manquants|length }} mois sans loyer dans l'appli</span> le bail courait mais le loyer n'avait pas été créé (année reprise après coup, suivie dans un tableur…) : il est prérempli d'après le bail et sera créé, encaissé par l'agence, à l'enregistrement du récap.</p>{% endif %}
+<p class="bq-regle">Recopiez chaque mois le compte rendu de l'agence. Préremplis avec le loyer et les charges dus. <b>Loyer HC</b> et <b>rappel de loyer</b> sont des recettes (déclarées) ; <b>charges</b>, <b>TOM</b> refacturée et <b>régularisation de charges</b> (négative si l'agence a rendu un trop-perçu) sont récupérées sur le locataire : pas des recettes. Les charges du mois prennent le montant de l'agence ; un loyer HC plus haut que le dû (révision pas encore dans l'appli) corrige le loyer dû. Tout à <b>0</b> si l'agence n'a rien encaissé : le loyer redevient impayé.</p>
+{% if groupes %}<table class="bq-table recap-detail">
+<thead><tr><th>Mois</th><th class="m">Loyer HC dû</th><th class="m">Loyer HC</th><th class="m">Charges</th><th class="m">Rappel de loyer</th><th class="m">TOM</th><th class="m">Régul. charges</th><th class="m">Total encaissé</th><th>État</th></tr></thead>
+<tbody>{% for g in groupes %}<tr><td colspan="9"><b>{{ g.bail.lot }}</b> <small>{{ g.noms }}</small></td></tr>
+{% for l in g.lignes %}<tr class="recap-ligne" data-groupe="{{ forloop.parentloop.counter }}">
+  <td>{{ l.e.periode|date:"F Y"|capfirst }}{% if l.e.est_regularisation %} · régularisation des charges{% endif %}</td>
+  <td class="m">{{ l.du_hc|euros:2 }}</td>
+  {% for suffixe, v in l.colonnes %}<td class="m"><input type="text" inputmode="decimal" name="{{ l.nom }}-{{ suffixe }}" value="{% if v %}{{ v|stringformat:'.2f' }}{% elif suffixe == 'hc' or suffixe == 'ch' %}0.00{% endif %}" size="7" style="text-align:right" data-col="{{ suffixe }}" aria-label="{{ suffixe }} {{ l.e.periode|date:'m/Y' }} {{ g.bail.lot }}"{% if not peut_modifier %} disabled{% endif %}></td>{% endfor %}
+  <td class="m recap-total">{{ l.d.total|euros:2 }}</td>
+  <td>{% for v, part, nb in l.autres %}<small>Déjà réglé : {{ v.get_mode_display|lower }} du {{ v.date|date:"d/m/Y" }} ({{ part|euros:2 }}){% if nb > 1 %} · même virement de {{ v.montant|euros:2 }} pour {{ nb }} locataires : sûrement l'acompte de l'agence{% endif %}</small>{% endfor %}{% if l.autres and peut_modifier %}<label><input type="checkbox" name="remplacer-{{ l.e.pk }}" value="1"{% if l.acompte_probable %} checked{% endif %}> c'était l'acompte de l'agence</label>{% elif l.nouveau %}<span class="bq-etat gris">Créé à l'enregistrement</span>{% if l.historique is not None %} <small>suivi repris : {{ l.historique|euros:2 }}</small>{% endif %}{% elif l.impaye %}<span class="bq-etat rouge">Impayé</span>{% elif l.manque %}<span class="bq-etat orange">Partiel</span>{% else %}<span class="bq-etat bleu">Encaissé par l'agence</span>{% endif %}</td>
+</tr>{% endfor %}{% if groupes|length > 1 %}<tr class="recap-sous-total" data-groupe="{{ forloop.counter }}"><td><b>Sous-total</b> <small>{{ g.noms }}</small></td><td class="m"></td>{% for suffixe in colonnes %}<td class="m" data-sous="{{ suffixe }}"></td>{% endfor %}<td class="m" data-sous="tout"></td><td></td></tr>{% endif %}{% endfor %}</tbody>
+<tfoot><tr><th>Total {{ annee }}</th><th></th>{% for suffixe in colonnes %}<th class="m" data-total="{{ suffixe }}"></th>{% endfor %}<th class="m" data-total="tout"></th><th></th></tr></tfoot></table>
+<script>
+(function () {
+  var table = document.querySelector(".recap-detail");
+  if (!table) return;
+  function lire(i) { var v = parseFloat((i.value || "").replace(/\s/g, "").replace(",", ".")); return isNaN(v) ? 0 : v; }
+  function euros(v) { return v.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €"; }
+  function calculer() {
+    var totaux = {tout: 0}, sous = {};
+    table.querySelectorAll("tr.recap-ligne").forEach(function (tr) {
+      var t = 0, g = sous[tr.dataset.groupe] = sous[tr.dataset.groupe] || {tout: 0};
+      tr.querySelectorAll("input[data-col]").forEach(function (i) { var v = lire(i); t += v; totaux[i.dataset.col] = (totaux[i.dataset.col] || 0) + v; g[i.dataset.col] = (g[i.dataset.col] || 0) + v; });
+      tr.querySelector(".recap-total").textContent = euros(t);
+      totaux.tout += t;
+      g.tout += t;
+    });
+    table.querySelectorAll("tr.recap-sous-total").forEach(function (tr) {
+      var g = sous[tr.dataset.groupe] || {};
+      tr.querySelectorAll("[data-sous]").forEach(function (td) { td.textContent = euros(g[td.dataset.sous] || 0); });
+    });
+    table.querySelectorAll("[data-total]").forEach(function (th) { th.textContent = euros(totaux[th.dataset.total] || 0); });
+  }
+  function caler() {  // en-têtes figés juste sous la barre du haut (elle-même figée)
+    var barre = document.getElementById("header");
+    var haut = barre ? Math.max(0, Math.round(barre.getBoundingClientRect().bottom)) : 0;  // 0 si la barre est partie
+    if (haut !== table._haut) { table._haut = haut; table.style.setProperty("--haut-barre", haut + "px"); }
+  }
+  caler();
+  window.addEventListener("resize", caler);
+  window.addEventListener("scroll", caler, {passive: true});
+  table.addEventListener("input", calculer);
+  calculer();
+})();
+</script>
+{% else %}<p class="bq-intro">Aucun loyer en {{ annee }} pour les biens confiés à {{ agence }} ({% for b in biens %}{{ b }}{% if b.agence_depuis %} : géré par l'agence depuis le {{ b.agence_depuis|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}aucun bien : choisissez l'agence sur la fiche du bien{% endfor %}).</p>{% endif %}
+</div>
+<div class="bq-carte"><h2>2. Charges payées par l'agence et facture de gestion</h2>
+<p class="bq-regle">Chaque ligne devient une dépense du bien, payée le 31/12/{{ annee }}. Honoraires de gestion : ligne 6 de la 2072 (ligne 221 de la 2044) ou rubrique « Commission » en LMNP et en société.</p>
+<input type="hidden" name="nb_charges" value="{{ nb_charges }}">
+<table class="bq-table"><thead><tr>{% if biens|length > 1 %}<th>Bien</th>{% endif %}<th>Nature</th><th>Objet</th><th>Ligne ou rubrique</th><th class="m">Montant</th></tr></thead><tbody>
+{% for x in charges %}<tr>
+  {% if biens|length > 1 %}<td><select name="charge-{{ forloop.counter0 }}-bien">{% for b in biens %}<option value="{{ b.pk }}"{% if b == x.c.bien %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></td>{% else %}<input type="hidden" name="charge-{{ forloop.counter0 }}-bien" value="{{ biens.0.pk }}">{% endif %}
+  <td><select name="charge-{{ forloop.counter0 }}-nature">{% for code, lib in natures %}<option value="{{ code }}"{% if code == x.c.nature %} selected{% endif %}>{{ lib }}</option>{% endfor %}</select></td>
+  <td><input type="text" name="charge-{{ forloop.counter0 }}-libelle" value="{{ x.c.libelle }}" placeholder="ex. taxe foncière, appel de fonds syndic"></td>
+  <td><select name="charge-{{ forloop.counter0 }}-code">{% for code, lib in x.codes %}<option value="{{ code }}"{% if code == x.c.code %} selected{% endif %}>{{ lib }}</option>{% endfor %}</select></td>
+  <td class="m"><input type="text" inputmode="decimal" name="charge-{{ forloop.counter0 }}-montant" value="{% if x.c.montant is not None %}{{ x.c.montant|stringformat:'.2f' }}{% endif %}" size="9" style="text-align:right"></td>
+</tr>{% endfor %}</tbody></table>
+</div>
+<div class="bq-carte"><h2>3. Acomptes et solde</h2>
+<div class="grille" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+  <div><label>Total des acomptes versés selon l'agence (€)</label><br><input type="text" inputmode="decimal" name="acomptes" value="{% if recap.acomptes is not None %}{{ recap.acomptes|stringformat:'.2f' }}{% endif %}" placeholder="{% if bilan.nb_acomptes_releve %}relevé : {{ bilan.acomptes_releve|stringformat:'.2f' }}{% endif %}"></div>
+  <div><label>Solde annoncé par l'agence (€)</label><br><input type="text" inputmode="decimal" name="solde_annonce" value="{% if recap.solde_annonce is not None %}{{ recap.solde_annonce|stringformat:'.2f' }}{% endif %}" placeholder="négatif si à rendre"></div>
+  <div><label>Date du virement de régularisation</label><br><input type="date" name="date_solde" value="{{ recap.date_solde|date:'Y-m-d' }}"></div>
+  <div><label>Récap de l'agence (PDF)</label><br>{% if recap.fichier %}<a href="{{ recap.fichier.url }}" target="_blank">📄 ouvrir</a> {% endif %}<input type="file" name="fichier" accept=".pdf,image/*"></div>
+</div>
+{% if lignes_acomptes %}<details id="detail-acomptes" class="bq-regle"{% if bilan.ecart_solde %} open{% endif %}><summary>Détail des {{ lignes_acomptes|length }} acompte(s) du relevé de banque en {{ annee }} : {{ bilan.acomptes_releve|euros:2 }}</summary>
+<table class="bq-table"><thead><tr><th>Date</th><th>Libellé</th><th class="m">Montant</th><th></th></tr></thead><tbody>
+{% for l in lignes_acomptes %}<tr><td>{{ l.date|date:"d/m/Y" }}</td><td>{{ l.libelle }}</td><td class="m">{{ l.montant|euros:2 }}</td>
+<td>{% if l.solde_probable %}<span class="bq-etat orange">Solde du récap {{ annee|add:"-1" }} ?</span> <small>si c'est le cas : relevé › « Choisir… » › Agence › « le solde du récap {{ annee|add:"-1" }} »</small> {% endif %}<a href="{{ releve }}?compte={{ l.compte_id }}&onglet=faites&an={{ l.date.year }}&q={{ l.montant|stringformat:'.2f' }}">voir sur le relevé</a></td></tr>{% endfor %}
+</tbody></table>
+<p>Un virement de janvier qui solde l'année d'avant n'est pas un acompte de {{ annee }} : sur le relevé, choisissez « le solde du récap {{ annee|add:"-1" }} », il sort de ce total.</p></details>{% endif %}
+<p><label>Notes</label><br><textarea name="notes" rows="2" style="width:100%">{{ recap.notes }}</textarea></p>
+<p class="bq-regle">Solde calculé = loyers encaissés − charges − honoraires − acomptes. Positif : l'agence vous doit ce montant ; négatif : vous le lui devez.</p>
+</div>
+{% if peut_modifier %}<p><button type="submit" class="button default">Enregistrer et appliquer le récap</button></p>{% endif %}
+</form>
+{% endblock %}

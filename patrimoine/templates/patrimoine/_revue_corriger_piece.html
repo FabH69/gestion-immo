@@ -1,0 +1,11 @@
+{% comment %}Revue des comptes › détail : corriger une facture (changer de bien, supprimer le doublon). l.piece, l.verrou, l.choix_biens.{% endcomment %}
+{% if l.verrou %}<span class="verrou-det" title="{{ l.verrou }}">🔒 verrouillée</span>
+{% elif peut_modifier or peut_supprimer %}<details class="corriger"><summary>Corriger ▾</summary>
+  {% if peut_modifier and l.choix_biens %}<form method="post" action="{% url 'revue_comptes_corriger' %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ ici }}"><input type="hidden" name="action" value="changer_bien"><input type="hidden" name="pk" value="{{ l.piece.pk }}">
+    <select name="bien" aria-label="Nouveau bien" required><option value="">Passer sur le bien…</option>{% for b in l.choix_biens %}<option value="{{ b.pk }}">{{ b.nom }}{% if b.proprietaire %} · {{ b.proprietaire.nom }}{% endif %}</option>{% endfor %}</select>
+    <button type="submit" class="button">Changer</button></form>{% endif %}
+  {% if peut_supprimer %}<form method="post" action="{% url 'revue_comptes_corriger' %}" data-confirmer="Supprimer la facture « {{ l.piece.fournisseur|default:l.piece.libelle }} » de {{ l.piece.montant|floatformat:'2g' }} € ?{% if l.piece.piece_mere_id or l.piece.parts.exists %} C'est une facture scindée : toutes ses parts seront supprimées.{% endif %}{% if l.piece.lignes_releve.exists %} Elle est reliée au relevé : la ligne passera sur son double.{% endif %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ ici }}"><input type="hidden" name="action" value="supprimer_piece"><input type="hidden" name="pk" value="{{ l.piece.pk }}">
+    <button type="submit" class="button supprimer">Supprimer (doublon)</button></form>{% endif %}
+</details>{% endif %}

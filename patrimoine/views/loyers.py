@@ -19,7 +19,7 @@ from .communs import _contexte_bail, _pdf
 def pdf_echeance(echeance):
     """(contenu PDF, nom du fichier, est_quittance) : quittance si l'échéance est soldée, reçu si elle est payée en partie,
     sinon avis d'échéance."""
-    est_quittance = echeance.statut == Echeance.Statut.PAYE
+    est_quittance = echeance.statut == Echeance.Statut.PAYE and not echeance.est_non_recouvrable
     code, libelle = echeance.document
     paiements = list(echeance.paiements.order_by("date", "pk"))
     dernier_paiement = paiements[-1] if paiements else None
@@ -32,6 +32,8 @@ def pdf_echeance(echeance):
             "bien": echeance.bail.lot.bien,
             "proprietaire": echeance.bail.lot.bien.proprietaire,
             "locataires": echeance.bail.locataires.all(),
+            "societe": any(l.est_societe for l in echeance.bail.locataires.all()),
+            "habitation": echeance.bail.type in (Bail.Type.NU, Bail.Type.MEUBLE, Bail.Type.ETUDIANT, Bail.Type.MOBILITE),
             "est_quittance": est_quittance,
             "est_recu": code == "recu-partiel",
             "titre": libelle,
@@ -125,7 +127,7 @@ def _mail_revision(revision):
         f"(IRL {revision.trimestre} : {revision.nouvel_irl} / IRL précédent : {revision.ancien_irl}).\n"
         f"Avec les charges de {bail.charges:.2f} €, votre nouveau loyer mensuel est de {revision.nouveau_loyer + bail.charges:.2f} €.\n\n"
         f"Merci d'ajuster votre virement à partir de cette échéance.\n\n"
-        f"Cordialement,\n{proprietaire.representant or proprietaire.nom}"
+        f"Cordialement,\n{proprietaire.representant_bailleur or proprietaire.nom_bailleur}"
     )
     return f"mailto:{destinataires}?subject={quote(objet)}&body={quote(corps)}"
 
@@ -170,8 +172,17 @@ def revision_loyer(request, pk):
     elif request.GET.get("revision"):
         revision = get_object_or_404(RevisionLoyer, pk=request.GET["revision"], bail=bail)
 
-    prochaine = bail.prochaine_revision() or timezone.localdate()
+    from datetime import timedelta
+
+    from ..rappels import PREAVIS_JOURS
+
+    aujourdhui = timezone.localdate()
+    a_venir = bail.prochaine_revision(aujourdhui) if bail.actif else None
+    prochaine = a_venir or aujourdhui
     contexte = {
+        # « Ne pas réviser cette année » : proposé quand la révision est due (ou dans le délai de rappel de la liste À faire)
+        "peut_reporter": bool(a_venir and a_venir <= aujourdhui + timedelta(days=PREAVIS_JOURS) and bail.rappel_revision),
+        "reportees": bail.revisions_reportees.all(),
         **admin.site.each_context(request),
         "title": f"Révision du loyer – {bail.lot}",
         "bail": bail,
@@ -221,7 +232,51 @@ def relances_impayes(request):
         for b in baux:
             b["suggere_libelle"] = Relance.Niveau(b["suggere"]).label.split(". ", 1)[-1]
         contexte["baux"] = baux
+        contexte["peut_modifier"] = droits.niveau(request.user, "loyers") == droits.MODIFICATION
     return render(request, "patrimoine/relances.html", contexte)
+
+
+@staff_member_required
+def solder_impayes(request, pk):
+    """Bouton « Solder » des relances : le locataire ne doit rien (réglé hors de l'appli), ses loyers restants sont soldés."""
+    from .. import relances
+
+    bail = get_object_or_404(Bail, pk=pk)
+    if request.method == "POST":
+        lignes = relances.solder(bail)
+        if lignes:
+            mois = ", ".join(relances.mois_texte(e.periode) for e, _ in lignes)
+            messages.success(request, f"{bail.lot} : {mois} soldé (remise « {relances.MOTIF_HORS_APPLI} », visible sur le loyer).")
+    return redirect(request.POST.get("next") or reverse("relances_impayes"))
+
+
+@staff_member_required
+def loyer_non_recouvrable(request, pk):
+    """Bouton « Non recouvrable » d'un loyer impayé : page de confirmation avec le motif, puis le loyer est annulé (le reste
+    dû est abandonné, date et motif gardés sur le loyer). Le même écran permet de revenir en arrière."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    from .. import droits
+
+    e = get_object_or_404(Echeance.objects.select_related("bail__lot__bien").prefetch_related("bail__locataires", "paiements"), pk=pk)
+    suite = request.POST.get("next") or request.GET.get("next") or ""
+    if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}):
+        suite = ""
+    fiche = reverse("admin:patrimoine_echeance_change", args=[e.pk])
+    if request.method == "POST":
+        mois = f"{MOIS_FR[e.periode.month - 1]} {e.periode.year}"
+        if request.POST.get("action") == "reprendre":
+            if e.reprendre_non_recouvrable():
+                messages.success(request, f"{e.bail.lot} – {mois} : le loyer est de nouveau dû ({e.reste_du} € restant).")
+        elif e.declarer_non_recouvrable(request.POST.get("motif", ""), le=timezone.localdate()):
+            messages.success(request, f"{e.bail.lot} – {mois} : {e.montant_non_recouvrable} € déclarés non recouvrables. "
+                                      "Le loyer est annulé : il n'est plus un impayé ni une recette.")
+        else:
+            messages.warning(request, "Rien à annuler : ce loyer ne reste pas dû.")
+        return redirect(suite or fiche)
+    return render(request, "patrimoine/loyer_non_recouvrable.html", {
+        **admin.site.each_context(request), "title": "Loyer non recouvrable", "e": e, "suite": suite or fiche,
+        "mois": f"{MOIS_FR[e.periode.month - 1]} {e.periode.year}", "locataires": ", ".join(str(l) for l in e.bail.locataires.all()),
+        "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION})
 
 
 def _pdf_relance(bail, niveau, lignes):
@@ -233,7 +288,7 @@ def _pdf_relance(bail, niveau, lignes):
     html = render_to_string("patrimoine/relance_pdf.html", {
         "c": relances.courrier(bail, niveau, lignes), "lignes": lignes, "personnes": personnes, "bien": bail.lot.bien,
         "proprietaire": bail.lot.bien.proprietaire, "aujourdhui": timezone.localdate(), "garant": garant,
-        "adresse_garant": personnes[0].adresse if garant and personnes else "",
+        "adresse_garant": personnes[0].adresse_complete if garant and personnes else "",
         "appel": relances._bonjour(personnes), "recommande": niveau == Relance.Niveau.MISE_EN_DEMEURE})
     nom = f"{Relance.Niveau(niveau).label.split('. ', 1)[-1]} {bail.lot.bien.ville} {timezone.localdate():%Y-%m-%d}"
     return HTML(string=html).write_pdf(), slugify(nom) + ".pdf"

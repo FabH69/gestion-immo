@@ -1,0 +1,43 @@
+{% extends "blog/_page_legale.html" %}
+{% block titre %}Politique de confidentialité | Kozilou{% endblock %}
+{% block description %}Quelles données Kozilou collecte sur kozilou.fr, pourquoi, combien de temps, et comment exercer vos droits.{% endblock %}
+{% block page %}
+  <span class="lab ambre">Vos données</span>
+  <h1>Politique de confidentialité</h1>
+  <p class="maj">Mise à jour le {{ maj|date:"j F Y" }}</p>
+  <p>Nous collectons le moins de données possible, uniquement pour ce que vous nous demandez. Nous ne les vendons pas et ne les cédons à personne. Cette page explique, simplement, ce que nous en faisons.</p>
+
+  <h2>Qui est responsable de vos données ?</h2>
+  <p>Le responsable du traitement est l'éditeur du site : {% if editeur.nom %}<b>{{ editeur.nom }}</b>{% else %}<span class="a-completer">à compléter</span>{% endif %}{% if editeur.adresse %}, {{ editeur.adresse }}{% endif %}. Pour toute question sur vos données : <a href="mailto:{{ editeur.email }}">{{ editeur.email }}</a>.</p>
+
+  <h2>Quelles données, et pourquoi ?</h2>
+  <table>
+    <tr><th>Quand</th><th>Données</th><th>Pourquoi</th><th>Sur quelle base</th></tr>
+    <tr><td>Vous demandez le <a href="{% url 'guide_investisseur' %}">petit guide de l'investisseur débutant</a></td><td>E-mail, prénom (facultatif), date et nombre de demandes</td><td>Vous donner accès au guide et garder la trace de votre demande</td><td>Votre demande (article 6.1.b du RGPD)</td></tr>
+    <tr><td>Vous cochez la case « recevoir les nouveaux guides et conseils »</td><td>E-mail, prénom, date de votre accord</td><td>Vous envoyer de temps en temps nos nouveaux guides et conseils</td><td>Votre consentement (article 6.1.a du RGPD), que vous pouvez retirer à tout moment</td></tr>
+    <tr><td>Vous visitez le site</td><td>Adresse IP, pages consultées, date et heure (journaux techniques du serveur)</td><td>Faire fonctionner le site et le protéger contre les abus</td><td>Notre intérêt légitime à assurer la sécurité du site (article 6.1.f du RGPD)</td></tr>
+  </table>
+  <p>Le prénom est facultatif. Sans e-mail, nous ne pouvons pas vous donner accès au guide.</p>
+
+  <h2>Combien de temps les gardons-nous ?</h2>
+  <ul>
+    <li><b>Demande du guide et accord pour recevoir nos conseils</b> : 3 ans à compter de votre dernière demande ou de votre dernier contact avec nous, puis suppression automatique. Si vous retirez votre accord ou demandez la suppression avant, nous le faisons sans attendre.</li>
+    <li><b>Journaux techniques</b> : pendant une durée courte, le temps nécessaire à la sécurité du site.</li>
+  </ul>
+
+  <h2>Qui y a accès ?</h2>
+  <p>Seul l'éditeur de Kozilou. Le site et ses données sont hébergés par {{ hebergeur.nom }} ({{ hebergeur.adresse }}), qui agit pour notre compte et n'utilise pas vos données pour lui-même. Si nous vous écrivons un jour par e-mail, l'envoi passera par un prestataire d'envoi d'e-mails, lui aussi tenu de ne les utiliser que pour notre compte : cette page sera mise à jour avant.</p>
+
+  <h2>Cookies et polices de caractères</h2>
+  <p>Le site n'utilise <b>ni cookie publicitaire, ni outil de mesure d'audience</b>. Il dépose seulement des cookies techniques indispensables, qui ne demandent pas votre accord :</p>
+  <ul>
+    <li>un cookie de <b>session</b>, qui retient par exemple que vous avez demandé le guide (il disparaît après un temps d'inactivité) ;</li>
+    <li>un cookie de <b>sécurité</b> (protection des formulaires contre les envois frauduleux) ;</li>
+    <li>pour les personnes connectées à l'appli, les cookies nécessaires à la connexion.</li>
+  </ul>
+  <p>Les polices de caractères du site sont chargées depuis le service Google Fonts : votre navigateur contacte alors les serveurs de Google, qui reçoivent votre adresse IP.</p>
+
+  <h2>Vos droits</h2>
+  <p>Vous pouvez à tout moment demander à <b>consulter</b>, <b>corriger</b> ou <b>supprimer</b> vos données, vous <b>opposer</b> à leur utilisation, en <b>limiter</b> l'usage, les <b>récupérer</b> dans un format lisible, et <b>retirer votre accord</b> pour recevoir nos conseils. Il suffit d'écrire à <a href="mailto:{{ editeur.email }}">{{ editeur.email }}</a> depuis l'adresse concernée. Nous répondons dans un délai d'un mois.</p>
+  <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez adresser une réclamation à la CNIL : <a href="https://www.cnil.fr" rel="noopener">www.cnil.fr</a>.</p>
+{% endblock %}

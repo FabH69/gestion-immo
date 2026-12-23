@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .. import amortissements, compta
-from ..models import AnneeCloturee, AttestationPret, DeclarationFaite, DepenseRecurrente, Immobilisation, PieceComptable, Bien, Pret, Proprietaire
+from ..models import AnneeCloturee, AttestationPret, DeclarationFaite, DepenseRecurrente, Immobilisation, PieceComptable, Bien, Pret, PretLot, Proprietaire
 from .communs import euros_liste
 
 
@@ -18,36 +18,153 @@ class AttestationsFormSet(forms.BaseInlineFormSet):
         for f in self.deleted_forms:
             d = f.instance.declaration_qui_verrouille() if f.instance.pk else None
             if d:
-                raise forms.ValidationError(f"{d.libelle_court} {d.annee} déclarée le {d.date_declaration:%d/%m/%Y} : l'attestation "
-                                            f"{f.instance.annee} ne peut pas être supprimée. Décochez d'abord « Déclaration effectuée ».")
+                raise forms.ValidationError(f"{d.motif} : l'attestation {f.instance.annee} ne peut pas être supprimée. "
+                                            f"Pour la supprimer, {d.comment_debloquer}.")
 
 
 class AttestationPretInline(admin.TabularInline):
     model = AttestationPret
     formset = AttestationsFormSet
     extra = 0
-    fields = ["annee", "interets", "assurance"]
+    fields = ["annee", "interets", "assurance", "non_disponible"]
     verbose_name = "attestation annuelle de la banque"
-    verbose_name_plural = ("Attestations annuelles de la banque (facultatif : les montants saisis pour une année remplacent "
-                           "l'échéancier dans la 2044 et l'annexe 2072)")
+    verbose_name_plural = ("Attestations annuelles de la banque (les montants saisis pour une année remplacent "
+                           "l'échéancier dans la 2044 et l'annexe 2072 ; sans attestation, cochez « Non disponible »)")
+
+    def _annee_demandee(self, request, obj):
+        """?attestation=2025 (lien « attestation manquante ») : une ligne prête pour cette année, si elle n'existe pas."""
+        try:
+            annee = int(request.GET.get("attestation", ""))
+        except ValueError:
+            return None
+        if obj is not None and obj.pk and obj.attestations.filter(annee=annee).exists():
+            return None
+        return annee if 1900 < annee < 2200 else None
+
+    def get_extra(self, request, obj=None, **kwargs):
+        return 1 if self._annee_demandee(request, obj) else 0
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        annee = self._annee_demandee(request, obj)
+        if not annee:
+            return formset
+
+        class AvecAnnee(formset):
+            def __init__(self, *args, **kw):
+                kw.setdefault("initial", [{"annee": annee}])
+                super().__init__(*args, **kw)
+
+        return AvecAnnee
+
+
+class LotsFinancesFormSet(forms.BaseInlineFormSet):
+    """Lots d'un même bien, celui du prêt ; % tous vides (prorata de la surface) ou tous remplis avec un total de 100."""
+
+    def clean(self):
+        super().clean()
+        lignes = [f.cleaned_data for f in self.forms
+                  if f.cleaned_data and not f.cleaned_data.get("DELETE") and f.cleaned_data.get("lot")]
+        if not lignes:
+            return
+        bien = self.instance.bien
+        if bien is None:
+            raise forms.ValidationError("Choisissez d'abord le bien financé : les lots financés sont des lots de ce bien.")
+        autres = [l["lot"].designation for l in lignes if l["lot"].bien_id != bien.pk]
+        if autres:
+            raise forms.ValidationError(f"{', '.join(autres)} : pas un lot de {bien.nom}, le bien du prêt.")
+        parts = [l.get("part") for l in lignes]
+        if any(p is not None for p in parts):
+            if any(p is None for p in parts):
+                raise forms.ValidationError("Remplissez la part de chaque lot, ou laissez-les toutes vides pour répartir au "
+                                            "prorata de la surface.")
+            if sum(parts) != 100:
+                raise forms.ValidationError(f"Le total des parts fait {sum(parts):g} % au lieu de 100 %.".replace(".", ","))
+
+
+class PretLotInline(admin.TabularInline):
+    model = PretLot
+    formset = LotsFinancesFormSet
+    extra = 0
+    fields = ["lot", "part"]
+    verbose_name = "lot financé"
+    verbose_name_plural = ("Lots financés (facultatif) : aucun lot = le prêt finance tout le bien, réparti entre ses lots au "
+                           "prorata de la surface. Cochez les lots si le prêt ne finance qu'une partie du bien (ex. travaux "
+                           "d'un appartement) ; parts vides = prorata de la surface de ces lots.")
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        champ = formset.form.base_fields.get("lot")
+        if champ is not None:
+            from ..models import Lot
+
+            champ.queryset = Lot.objects.filter(bien=obj.bien) if obj and obj.bien_id else Lot.objects.select_related("bien")
+        return formset
+
+
+class PretACompleterFilter(admin.SimpleListFilter):
+    title = "à compléter"
+    parameter_name = "a_completer"
+
+    def lookups(self, request, model_admin):
+        return [("oui", "Objet financé à compléter")]
+
+    def queryset(self, request, queryset):
+        return queryset.filter(objet="") if self.value() == "oui" else queryset
+
+
+class PretTermineFilter(admin.SimpleListFilter):
+    """Prêts terminés = dernière échéance passée (tableau de la banque, recalage ou conditions du prêt)."""
+    title = "état du prêt"
+    parameter_name = "etat"
+
+    def lookups(self, request, model_admin):
+        return [("en_cours", "En cours"), ("termine", "Terminés")]
+
+    def queryset(self, request, queryset):
+        if self.value() not in ("en_cours", "termine"):
+            return queryset
+        aujourd_hui = timezone.localdate()
+        termines = [p.pk for p in queryset if p.est_termine(aujourd_hui)]
+        if self.value() == "termine":
+            return queryset.filter(pk__in=termines)
+        return queryset.exclude(pk__in=termines)
 
 
 @admin.register(Pret)
 class PretAdmin(admin.ModelAdmin):
-    inlines = [AttestationPretInline]
-    list_display = ["fiche_pret", "proprietaire", "bien", "taux_affiche", "mensualite", "fin", "restant_du", "amortissement"]
+    inlines = [PretLotInline, AttestationPretInline]
+    list_display = ["fiche_pret", "proprietaire", "bien", "objet_finance", "taux_affiche", "mensualite", "fin", "restant_du", "amortissement"]
     list_display_links = ["fiche_pret"]
-    list_filter = ["proprietaire"]
+    list_filter = [PretTermineFilter, "proprietaire", PretACompleterFilter]
     readonly_fields = ["calculs"]
     fieldsets = [
-        (None, {"fields": ["proprietaire", "bien", "banque", ("reference", "type")]}),
-        ("Conditions", {"fields": [("montant", "taux", "duree_mois"), "date_premiere_echeance", "assurance_mensuelle", "taux_assurance"]}),
+        (None, {"fields": ["proprietaire", "bien", "banque", ("reference", "type"), "objet"]}),
+        ("Conditions", {"fields": [("montant", "taux", "duree_mois"), "date_premiere_echeance", "assurance_mensuelle", "taux_assurance", "assurance_deleguee"]}),
         ("Recalage sur la banque", {"fields": [("capital_constate", "capital_constate_le")],
                                      "description": "Facultatif : capital restant dû indiqué par la banque à une date, si le calcul s'en écarte."}),
         ("Calculs", {"fields": ["calculs"]}),
         ("Notes", {"fields": ["notes"]}),
     ]
     change_list_template = "admin/patrimoine/pret/change_list.html"
+
+    @admin.display(description="objet financé", ordering="objet")
+    def objet_finance(self, obj):
+        if obj.a_completer:
+            return format_html('<span class="pill orange">À compléter</span>')
+        return format_html("{}<br><small>{}</small>", obj.get_objet_display(), obj.lots_finances_libelle)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("proprietaire", "bien").prefetch_related("lots_finances__lot", "bien__lots")
+
+    def changelist_view(self, request, extra_context=None):
+        nb = Pret.objects.filter(objet="").count()
+        if nb and request.GET.get("a_completer") != "oui":
+            messages.warning(request, format_html(
+                '{} prêt{} à compléter : indiquez l\'objet financé (achat, travaux…) et, si le prêt ne finance qu\'une partie '
+                'du bien, les lots financés. <a href="?a_completer=oui">Voir les prêts à compléter</a>',
+                nb, "s" if nb > 1 else ""))
+        return super().changelist_view(request, extra_context)
 
     @admin.display(description="taux")
     def taux_affiche(self, obj):
@@ -64,7 +181,10 @@ class PretAdmin(admin.ModelAdmin):
 
     @admin.display(description="fin")
     def fin(self, obj):
-        return obj.date_derniere_echeance.strftime("%m/%Y")
+        fin = obj.date_derniere_echeance
+        if fin < timezone.localdate():
+            return format_html('{}<br><span class="pill gris">Terminé</span>', fin.strftime("%m/%Y"))
+        return fin.strftime("%m/%Y")
 
     @admin.display(description="restant dû")
     def restant_du(self, obj):
@@ -114,6 +234,9 @@ class PretAdmin(admin.ModelAdmin):
         elif change and "taux_assurance" in modifies and not obj.taux_assurance and "assurance_mensuelle" not in modifies:
             obj.assurance_mensuelle = 0
         super().save_model(request, obj, form, change)
+        if change and modifies & {"assurance_deleguee"} and obj.assurance_deleguee:
+            messages.info(request, "Assurance déléguée : l'échéancier ne compte plus d'assurance mensuelle (frais au déblocage gardés). "
+                                   "Comptez l'assurance avec ses prélèvements sur le relevé (catégorie « Assurance et frais de prêt »).")
         if change and modifies & {"taux_assurance", "assurance_mensuelle", "montant", "taux", "duree_mois", "date_premiere_echeance"} \
                 and obj.lignes.exists():
             messages.warning(request, format_html(
@@ -150,6 +273,7 @@ class PretAdmin(admin.ModelAdmin):
             if request.POST.get("action") == "calcul":
                 n = pret.lignes.count()
                 pret.lignes.all().delete()
+                pret.oublier_lignes_banque()
                 messages.success(request, f"Tableau de la banque retiré ({n} échéances) : l'échéancier est de nouveau calculé.")
                 return redirect(retour)
             fichier = request.FILES.get("fichier")
@@ -163,7 +287,7 @@ class PretAdmin(admin.ModelAdmin):
                 # avenant : on garde les échéances passées avant le nouveau tableau
                 anciennes = [l for l in pret.lignes_banque() if l["date"] < lignes[0]["date"]]
                 lignes = [{"rang": l["numero"], "date": l["date"], "capital": l["capital"], "interets": l["interets"],
-                           "assurance": l["assurance"], "restant": l["restant"]} for l in anciennes] + lignes
+                           "assurance": l["assurance"], "restant": l["restant"], "reportes": l["reportes"]} for l in anciennes] + lignes
                 for i, l in enumerate(lignes, 1):
                     l["rang"] = i
             n = ta.enregistrer(pret, lignes)
@@ -187,6 +311,13 @@ def filtre_verrouillees(qs, fermees=None):
     for annee, biens in DeclarationFaite.verrous().items():
         q |= Q(bien_id__in=list(biens)) & (Q(date_paiement__year=annee) | Q(date_paiement__isnull=True, date__year=annee))
     return qs.filter(q)
+
+
+def lien_deblocage(verrou):
+    """Page où lever un verrou : Déclarations pour un cerfa déclaré, annexe 2072 (ce bien coché) pour une saisie bloquée."""
+    if isinstance(verrou, DeclarationFaite):
+        return reverse("declarations") + f"?annee={verrou.annee}"
+    return reverse("annexe_2072") + f"?sci={verrou.bien.proprietaire_id}&annee={verrou.annee}&bien={verrou.bien_id}"
 
 
 def lien_annee(piece):
@@ -335,6 +466,41 @@ class RubriqueFilter(admin.SimpleListFilter):
         return queryset.filter(rubrique=self.value()) if self.value() else queryset
 
 
+class OrigineFilter(admin.SimpleListFilter):
+    """Créée depuis le relevé de banque, ou saisie à la main (rapprochée ou non d'une ligne du relevé). Une part d'une
+    facture scindée suit sa facture d'origine."""
+    title = "origine"
+    parameter_name = "origine"
+
+    def lookups(self, request, model_admin):
+        return [("releve", "Relevé de banque"), ("manuelle", "Saisie manuelle"),
+                ("rapprochee", "Saisie manuelle rapprochée"), ("non_rapprochee", "Saisie manuelle non rapprochée")]
+
+    def queryset(self, request, queryset):
+        v = self.value()
+        if v == "releve":
+            return queryset.filter(releve_cree=True)
+        if v == "manuelle":
+            return queryset.filter(releve_cree=False)
+        if v == "rapprochee":
+            return queryset.filter(releve_cree=False, releve_lie=True)
+        if v == "non_rapprochee":
+            return queryset.filter(releve_cree=False, releve_lie=False)
+        return queryset
+
+
+def avec_origine(qs):
+    """Annote releve_cree (dépense créée depuis le relevé) et releve_lie (reliée à une ligne du relevé)."""
+    from django.db.models import Exists, OuterRef
+
+    from ..models import LigneReleve
+
+    lignes = LigneReleve.objects.all()
+    return qs.annotate(
+        releve_cree=Exists(lignes.filter(piece=OuterRef("pk"), cree=True)) | Exists(lignes.filter(piece=OuterRef("piece_mere"), cree=True)),
+        releve_lie=Exists(lignes.filter(piece=OuterRef("pk"))) | Exists(lignes.filter(piece=OuterRef("piece_mere"))))
+
+
 class ACodifierFilter(admin.SimpleListFilter):
     title = "codification"
     parameter_name = "a_codifier"
@@ -416,8 +582,10 @@ class ImportFacturesForm(forms.Form):
     def __init__(self, *args, regime="", proprietaire=None, bien_choisi=None, biens=None, **kwargs):
         super().__init__(*args, **kwargs)
         biens = _biens_comptables(regime) if biens is None else biens
-        # dernier propriétaire choisi dans la liste des factures : seulement ses biens (tous s'il n'en a aucun ici)
-        if proprietaire and biens.filter(proprietaire=proprietaire).exists():
+        # dernier propriétaire choisi dans la liste des factures : seulement ses biens (tous s'il n'en a aucun ici, ou si le
+        # bien choisi dans les filtres est à un autre propriétaire)
+        autre_bien = bien_choisi and biens.filter(pk=bien_choisi).exclude(proprietaire=proprietaire).exists()
+        if proprietaire and not autre_bien and biens.filter(proprietaire=proprietaire).exists():
             biens = biens.filter(proprietaire=proprietaire)
         self.fields["bien"].queryset = biens
         self.fields["bien"].label_from_instance = lambda b: f"{b.proprietaire.nom} – {b.nom}"
@@ -460,6 +628,11 @@ class PieceComptableForm(forms.ModelForm):
         elif "immo_duree" in self.fields:
             self.initial.setdefault("immo_categorie", "mobilier")
             self.initial.setdefault("immo_duree", amortissements.duree_proposee("mobilier"))
+        if "payee_par_associe" in self.fields:
+            choisi = self.data.get(self.add_prefix("bien")) if self.is_bound else self.initial.get("bien")
+            choisi = getattr(choisi, "pk", choisi)
+            self._choix_associes((Bien.objects.filter(pk=choisi).first() if choisi and str(choisi).isdigit() else None)
+                                 or (self.instance.bien if self.instance.bien_id else None))
         # tableau de codification : chaque ligne ne propose que la codification de son bien (ligne 2072 ou rubrique)
         if self.instance.pk and self.instance.bien_id and "ligne" in self.fields and "rubrique" in self.fields:
             inutile = "ligne" if self.instance.par_rubrique else "rubrique"
@@ -481,6 +654,26 @@ class PieceComptableForm(forms.ModelForm):
 
     OBLIGATOIRES = {"bien": "le bien", "date": "la date de la facture", "montant": "le montant"}
 
+    def _choix_associes(self, bien):
+        """Note de frais : liste des associés (ceux du propriétaire du bien, sinon groupés par propriétaire)."""
+        from ..models import Associe
+
+        qs = Associe.objects.select_related("proprietaire").order_by("proprietaire__nom", "nom")
+        if bien is not None:
+            qs = qs.filter(proprietaire_id=bien.proprietaire_id)
+        groupes = {}
+        for a in qs:
+            groupes.setdefault(a.proprietaire.nom, []).append((a.nom, a.nom))
+        choix = [("", "Non : payée par la société (relevé de banque)")]
+        if bien is not None:
+            choix += next(iter(groupes.values()), [])
+        else:
+            choix += [(g, liste) for g, liste in groupes.items()]
+        actuel = self.instance.payee_par_associe
+        if actuel and not qs.filter(nom=actuel).exists():
+            choix.append((actuel, actuel))  # associé renommé ou retiré depuis : la valeur enregistrée reste visible
+        self.fields["payee_par_associe"].widget = forms.Select(choices=choix)
+
     def clean(self):
         """Montant, date et bien obligatoires dès qu'on enregistre une saisie (une ligne non modifiée du tableau
         « À codifier » reste en attente sans bloquer les autres)."""
@@ -491,6 +684,19 @@ class PieceComptableForm(forms.ModelForm):
             if champ in self.fields and not isinstance(self.fields[champ].widget, forms.HiddenInput) \
                     and donnees.get(champ) in (None, "") and champ not in self.errors:
                 self.add_error(champ, f"Obligatoire : saisissez {nom}.")
+        qui = donnees.get("payee_par_associe")
+        if qui and "payee_par_associe" in self.fields:
+            bien = donnees.get("bien") or (self.instance.bien if self.instance.bien_id else None)
+            if bien is not None and not bien.proprietaire.associes.filter(nom=qui).exists() \
+                    and qui != PieceComptable.objects.filter(pk=self.instance.pk).values_list("payee_par_associe", flat=True).first():
+                self.add_error("payee_par_associe", f"« {qui} » n'est pas un associé de {bien.proprietaire} : ajoutez-le sur la fiche "
+                                                    "du propriétaire.")
+            if self.instance.pk and self.instance.lignes_releve.exists():
+                self.add_error("payee_par_associe", "Cette facture est déjà payée par une ligne du relevé de banque : ce n'est pas "
+                                                    "une note de frais.")
+            if not donnees.get("date_paiement") and donnees.get("date"):
+                donnees["date_paiement"] = donnees["date"]  # payée par l'associé le jour de la facture
+                self.instance.date_paiement = donnees["date"]
         return donnees
 
     def clean_fichier(self):
@@ -565,13 +771,17 @@ class PieceComptableAdmin(admin.ModelAdmin):
     search_fields = ["fournisseur", "libelle", "bien__nom", "notes", "numero_facture", "siren_fournisseur"]
     fieldsets = [
         (None, {"classes": ["identite-lot"], "fields": ["bien", ("date", "date_paiement"), ("fournisseur", "montant"), ("numero_facture", "siren_fournisseur"), ("montant_ht", "montant_tva"), "libelle", "ligne",
-                                                        ("rubrique", "mois_concerne"), "charge_confirmee", "fichier", "notes"],
+                                                        ("rubrique", "mois_concerne"), "charge_confirmee", "payee_par_associe", "fichier", "notes"],
                 "description": "Revenus fonciers : la facture alimente la ligne choisie de l'annexe 2072 (ou du récapitulatif 2044), "
                                "pour l'année de son paiement ; loyers, forfait de 20 € par local et intérêts d'emprunt sont calculés "
                                "automatiquement. LMNP et société : la facture alimente sa rubrique dans le récapitulatif."}),
         ("Immobilisation (à amortir)", {"classes": ["immo-facture"], "fields": [("immo_categorie", "immo_duree", "immo_mise_en_service")],
                                         "description": "La facture devient une fiche immobilisation : seule la dotation de chaque année "
                                                        "compte en charge (linéaire, au prorata la première année)."}),
+        ("Acompte sur immobilisation (en cours)", {"classes": ["acompte-immo"], "fields": [("chantier", "devis_total")],
+                                                   "description": "Acompte versé avant la facture définitive (compte 238) : ni charge ni "
+                                                                  "amorti. Il attend dans Immobilisations › Immos en cours, où « Créer "
+                                                                  "l'immo » le reprend avec la facture du solde."}),
     ]
 
     def _codifier(self, request):
@@ -589,7 +799,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
         codif = {"foncier": ["ligne"], "lmnp": [RubriqueFilter], "societe": [RubriqueFilter]}.get(regime, ["ligne", RubriqueFilter])
         # dans un dossier, le propriétaire est déjà fixé : pas de filtre propriétaire
         proprietaire = [] if _dossier(request) else ["bien__proprietaire"]
-        return [ComptabiliteFilter, DossierFilter, ACodifierFilter, AnneeFiscaleFilter] + proprietaire + [BienPieceFilter] + codif
+        return [ComptabiliteFilter, DossierFilter, ACodifierFilter, AnneeFiscaleFilter] + proprietaire + [BienPieceFilter] + codif + [OrigineFilter]
 
     def get_list_display(self, request):
         if self._codifier(request):
@@ -635,10 +845,12 @@ class PieceComptableAdmin(admin.ModelAdmin):
         # la fiche ne montre que la codification du bien (les deux pour une nouvelle pièce, le choix du bien les départage)
         regime = (obj.bien.comptabilite if obj and obj.bien_id else "") or _regime(request)
         retirer = {"foncier": {("rubrique", "mois_concerne"), "charge_confirmee"}, "lmnp": {"ligne"}, "societe": {"ligne"}}.get(regime, set())
+        if obj and obj.est_maison:
+            retirer = retirer | {"payee_par_associe"}  # ma maison : hors comptabilité, pas de compte courant
         fieldsets = [(t, {**o, "fields": [c for c in o["fields"] if c not in retirer]}) for t, o in self.fieldsets]
         # revenus fonciers et maison : pas d'immobilisation
         if regime == "foncier" or (obj and obj.est_maison):
-            fieldsets = [(t, o) for t, o in fieldsets if t != "Immobilisation (à amortir)"]
+            fieldsets = [(t, o) for t, o in fieldsets if t not in ("Immobilisation (à amortir)", "Acompte sur immobilisation (en cours)")]
         return fieldsets
 
     def get_urls(self):
@@ -711,14 +923,26 @@ class PieceComptableAdmin(admin.ModelAdmin):
                     for p in parts[len(lignes) - 1:]:
                         p.delete()
                 messages.success(request, f"Facture répartie sur {len(lignes)} ligne{'s' if len(lignes) > 1 else ''}.")
-                return redirect("admin:patrimoine_piececomptable_change", mere.pk)
+                from .communs import _page_d_origine
+
+                return redirect(_page_d_origine(request) or reverse("admin:patrimoine_piececomptable_change", args=[mere.pk]))
         else:
             lignes = [{"bien": p.bien, "montant": p.montant, "code": getattr(p, champ)} for p in existantes]
+        conciergerie_proposee = ""
+        if request.method != "POST" and par_rubrique and len(existantes) == 1 and (mere.rubrique == "commission" or request.GET.get("conciergerie")):
+            from .. import conciergerie
+
+            proposee = conciergerie.repartition_proposee(mere)
+            if proposee:  # facture de conciergerie : commission (taux du logement), ménage, consommables, autres frais
+                lignes = [{"bien": mere.bien, "montant": v, "code": r} for r, v in proposee[0]]
+                conciergerie_proposee = proposee[1]
         nb_vides = max(2, 4 - len(lignes))
-        lignes += [{"bien": mere.bien, "montant": None, "code": ""} for _ in range(nb_vides)]
+        # lignes à remplir : même bien et même codification que la facture, à changer si besoin
+        lignes += [{"bien": mere.bien, "montant": None, "code": getattr(mere, champ)} for _ in range(nb_vides)]
         return render(request, "admin/patrimoine/piececomptable/scinder.html", {
             **self.admin_site.each_context(request), "opts": self.model._meta, "mere": mere, "lignes": lignes, "total": total,
             "biens": biens, "codes": codes, "par_rubrique": par_rubrique, "erreurs": erreurs, "nb": len(lignes),
+            "conciergerie_proposee": conciergerie_proposee,
             "libelle_regime": compta.libelle(regime), "title": "Scinder la facture",
             "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + f"?compta={regime}"})
 
@@ -783,7 +1007,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                     continue
                 texte = texte_pdf(f) if f.name.lower().endswith(".pdf") else ""
                 # facture de conciergerie d'un logement en courte durée : contrôlée et répartie en rubriques
-                lot_courte = next((l for l in bien.lots.all() if l.exploitation == "courte"), None) if bien.comptabilite in compta.PAR_RUBRIQUE else None
+                lot_courte = conciergerie.lot_de_la_facture(bien) if bien.comptabilite in compta.PAR_RUBRIQUE else None
                 if lot_courte and conciergerie.est_une_facture(texte):
                     principale = conciergerie.enregistrer(lot_courte, f, texte)
                     controles.append(principale)
@@ -826,10 +1050,10 @@ class PieceComptableAdmin(admin.ModelAdmin):
             for d in doublons:
                 messages.warning(request, format_html("Facture déjà présente, non importée. {}", d))
             fermees = AnneeCloturee.annees()
-            if fermees or DeclarationFaite.objects.filter(active=True).exists():
+            if fermees or DeclarationFaite.verrous():
                 bloquees = filtre_verrouillees(PieceComptable.objects.filter(pk__in=nouvelles), fermees)
                 for p in bloquees:
-                    messages.warning(request, f"« {p.libelle} » est datée du {p.date:%d/%m/%Y}, dans une saisie verrouillée ({p.annee}, année clôturée ou déclaration effectuée) : "
+                    messages.warning(request, f"« {p.libelle} » est datée du {p.date:%d/%m/%Y}, dans une saisie verrouillée ({p.annee}, année clôturée, déclaration effectuée ou saisie du bien bloquée) : "
                                               "indiquez sa date de paiement si elle a été payée plus tard, sinon elle ne pourra pas "
                                               f"être enregistrée tant que {p.annee} reste verrouillée.")
             anciennes = PieceComptable.objects.filter(pk__in=nouvelles, date_paiement__isnull=True,
@@ -854,7 +1078,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                        "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + (
                            f"?dossier={dossier['code']}" if dossier else f"?compta={regime}" if regime else "")})
 
-    actions = ["valider_preremplies"]
+    actions = ["valider_preremplies", "relire_conciergerie"]
 
     def response_action(self, request, queryset):
         """Tableau « À codifier » : les saisies faites dans le tableau sont enregistrées avant de lancer l'action
@@ -884,7 +1108,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
     def valider_preremplies(self, request, queryset):
         fermees = AnneeCloturee.annees()
         a_valider = queryset.filter(preremplie=True)
-        if fermees or DeclarationFaite.objects.filter(active=True).exists():
+        if fermees or DeclarationFaite.verrous():
             bloquees = filtre_verrouillees(a_valider, fermees)
             if bloquees.exists():
                 messages.warning(request, f"{bloquees.count()} pièce(s) d'une année clôturée non validée(s) : indiquez leur date de "
@@ -900,6 +1124,35 @@ class PieceComptableAdmin(admin.ModelAdmin):
                                       "à la main, puis « Enregistrer ma saisie ».")
         elif not n:
             messages.info(request, "Aucune des pièces sélectionnées n'avait de champs lus automatiquement.")
+
+    @admin.action(description="Relire comme facture de conciergerie (pièces sélectionnées)")
+    def relire_conciergerie(self, request, queryset):
+        """Factures de conciergerie importées avant que leur modèle soit reconnu (rubrique Ménage, fournisseur lu dans le
+        pied de page) : relues et réparties en commission, ménage, consommables et autres frais."""
+        from .. import conciergerie
+
+        fermees, declares = AnneeCloturee.annees(), DeclarationFaite.verrous()
+        relues, autres, bloquees = [], 0, 0
+        for piece in queryset.select_related("bien"):
+            if piece.est_verrouillee(fermees, declares):
+                bloquees += 1
+                continue
+            principale = conciergerie.relire(piece)
+            if principale:
+                relues.append(principale)
+            else:
+                autres += 1
+        if relues:
+            messages.success(request, f"{len(relues)} facture{'s' if len(relues) > 1 else ''} de conciergerie relue{'s' if len(relues) > 1 else ''} "
+                                      "et répartie{} en commission, ménage, consommables et autres frais.".format("s" if len(relues) > 1 else ""))
+            a_repartir = sum(1 for p in relues if p.preremplie)
+            if a_repartir:
+                messages.warning(request, f"{a_repartir} n'a pas pu être lue en entier : elle reste en Commission, à répartir avec « Scinder ».")
+        if autres:
+            messages.info(request, f"{autres} pièce{'s' if autres > 1 else ''} non reconnue{'s' if autres > 1 else ''} comme facture de conciergerie "
+                                   "(pas de PDF lisible, pas de logement, déjà répartie ou rapprochée du relevé) : inchangée{}.".format("s" if autres > 1 else ""))
+        if bloquees:
+            messages.warning(request, f"{bloquees} pièce(s) d'une année verrouillée non relue(s).")
 
     @admin.display(description="")
     def etat_lecture(self, obj):
@@ -984,6 +1237,12 @@ class PieceComptableAdmin(admin.ModelAdmin):
     @admin.display(description="payée le", ordering="date_paiement")
     def payee_le(self, obj):
         if obj.date_paiement:
+            if getattr(obj, "releve_cree", False):
+                return format_html('{} <span class="pill-decl info" title="Dépense créée depuis le relevé de banque">relevé</span>',
+                                   obj.date_paiement.strftime("%d/%m/%Y"))
+            if getattr(obj, "releve_lie", False):
+                return format_html('{} <span class="pill-decl ok" title="Saisie à la main, rapprochée d\'une ligne du relevé de banque">'
+                                   'rapprochée</span>', obj.date_paiement.strftime("%d/%m/%Y"))
             return obj.date_paiement.strftime("%d/%m/%Y")
         if obj.date:
             return format_html('<span style="color:#888" title="Date de paiement non renseignée : la facture est rangée dans '
@@ -1034,7 +1293,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
                            obj.fichier.url, "1" if image else "", "Photo" if image else "XML" if extension == "xml" else "PDF")
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("bien", "piece_mere")
+        qs = avec_origine(super().get_queryset(request).select_related("bien", "piece_mere"))
         # listes de la comptabilité : sans les factures de la maison, qui ont leur page (sauf la liste filtrée sur la maison)
         vue = getattr(getattr(request, "resolver_match", None), "url_name", "") or ""
         if vue.endswith("_changelist") and not _maisons().filter(pk=request.GET.get("bien") if str(request.GET.get("bien", "")).isdigit() else None).exists():
@@ -1065,8 +1324,12 @@ class PieceComptableAdmin(admin.ModelAdmin):
             if request.session.get("saisie_proprietaire") != int(choisi):
                 request.session.pop("saisie_bien", None)
             request.session["saisie_proprietaire"] = int(choisi)
+        else:  # « Propriétaire : Tout » : plus de propriétaire retenu (sinon « Ajouter » ne proposerait que ses biens)
+            request.session.pop("saisie_proprietaire", None)
         if request.GET.get("bien", "").isdigit():
             request.session["saisie_bien"] = int(request.GET["bien"])
+        else:
+            request.session.pop("saisie_bien", None)
         dossier = _dossier(request)
         lien_import = reverse("admin:patrimoine_piececomptable_import") + (
             f"?dossier={dossier['code']}" if dossier else f"?compta={regime}" if regime else "")
@@ -1107,6 +1370,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
             regime = PieceComptable.objects.filter(pk=object_id).values_list("bien__comptabilite", flat=True).first() or ""
         extra_context = {**(extra_context or {}), "regimes_des_biens": biens, "regime": regime,
                          "seuil_immobilisation": int(amortissements.SEUIL), "durees_immo": amortissements.DUREES,
+                         "rubriques_a_verifier": list(amortissements.RUBRIQUES_A_VERIFIER),
                          "libelle_regime": compta.libelle(regime) if regime else "",
                          "lien_factures": reverse("admin:patrimoine_piececomptable_changelist") + (f"?compta={regime}" if regime else "")}
         piece = PieceComptable.objects.filter(pk=object_id).select_related("bien").first() if object_id and str(object_id).isdigit() else None
@@ -1121,6 +1385,6 @@ class PieceComptableAdmin(admin.ModelAdmin):
         if motif:
             d = piece.declaration_qui_verrouille()
             extra_context.update({"annee_verrouillee": piece.annee, "motif_verrou": motif,
-                                  "lien_annee": reverse("declarations") + f"?annee={piece.annee}" if d else lien_annee(piece),
-                                  "par_declaration": bool(d)})
+                                  "lien_annee": lien_deblocage(d) if d else lien_annee(piece),
+                                  "par_declaration": isinstance(d, DeclarationFaite), "par_bien": d is not None and not isinstance(d, DeclarationFaite)})
         return super().changeform_view(request, object_id, form_url, extra_context)

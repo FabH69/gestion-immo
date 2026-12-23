@@ -12,6 +12,83 @@ def _ligne_vide():
     return {"mois": [Decimal(0)] * 12, "total": Decimal(0), "loyers_hc": Decimal(0), "charges": Decimal(0)}
 
 
+def versements_courte_duree(annee, proprietaire=None, regles=False):
+    """Montants encaissés en courte durée, tels qu'ils arrivent sur le compte en banque : virements de plateforme
+    (Airbnb, Booking) et reversements de la conciergerie validés sur le relevé, plus toute entrée dont le libellé
+    contient « CONCIERGERIE », même pas encore validée (seules les lignes ignorées ou rangées ailleurs sont laissées).
+    Renvoie des (lot, mois, montant). Lot : celui des réservations rapprochées du virement (réparti au prorata si
+    plusieurs logements) ; sans réservation, le logement en courte durée du bien de la ligne ou des biens du compte.
+    Mois : celui du virement (encaissements) ; vue « loyers réglés » : mois d'arrivée des séjours, ou à défaut le mois
+    précédant le virement (la conciergerie reverse le mois écoulé).
+    Logement dont la conciergerie a versé quelque chose dans l'année : seuls ses versements comptent, les virements
+    Airbnb / Booking de ce logement sont laissés de côté (montant versé par la conciergerie, pas net des plateformes)."""
+    from datetime import timedelta
+
+    from django.db.models import Q
+
+    from .models import LigneReleve, Lot
+
+    L = LigneReleve
+    lignes = L.objects.filter(montant__gt=0).filter(
+        Q(nature__in=("lcd", "conciergerie"), statut=L.Statut.RAPPROCHEE)
+        | ((Q(libelle__icontains="concierg") | Q(detail__icontains="concierg"))
+           & ~Q(statut=L.Statut.IGNOREE) & ~Q(nature__in=("loyer", "virement", "tresorerie", "agence", "vente", "depot", "ignore"))))
+    if regles:
+        lignes = lignes.filter(date__year__in=(annee - 1, annee, annee + 1))
+    else:
+        lignes = lignes.filter(date__year=annee)
+    lignes = lignes.select_related("compte", "bien").prefetch_related("reservations_lcd__lot__bien__proprietaire").order_by("date", "pk")
+    lots_du_compte = {}
+
+    def lot_par_defaut(ligne):
+        """Logement en courte durée de la ligne, sans réservation : celui de son bien, sinon des biens du compte."""
+        if ligne.bien_id:
+            lot = Lot.objects.filter(bien=ligne.bien, exploitation="courte").select_related("bien__proprietaire").order_by("pk").first()
+            if lot:
+                return lot
+        if ligne.compte_id not in lots_du_compte:
+            lots_du_compte[ligne.compte_id] = (Lot.objects.filter(bien__in=ligne.compte.biens_geres(), exploitation="courte")
+                                               .select_related("bien__proprietaire").order_by("pk").first())
+        return lots_du_compte[ligne.compte_id]
+
+    resultat = []
+    for ligne in lignes:
+        conciergerie = ligne.nature == "conciergerie" or "CONCIERG" in ligne.texte
+        reservations = list(ligne.reservations_lcd.all())
+        if reservations:
+            poids_de = {r.pk: abs(r.net or r.montant_brut) or Decimal(1) for r in reservations}
+            elements = [(r.lot, r.arrivee if regles else ligne.date, poids_de[r.pk]) for r in reservations]
+        else:
+            lot = lot_par_defaut(ligne)
+            if lot is None:
+                continue
+            mois = (ligne.date.replace(day=1) - timedelta(days=1)) if regles else ligne.date
+            elements = [(lot, mois, Decimal(1))]
+        total_poids = sum((e[2] for e in elements), Decimal(0))
+        poids, lots = defaultdict(Decimal), {}
+        for lot, mois, w in elements:
+            if proprietaire and lot.bien.proprietaire_id != proprietaire.pk:
+                continue
+            if mois.year != annee:
+                continue
+            lots[lot.pk] = lot
+            poids[(lot.pk, mois.month)] += w
+        if not poids:
+            continue
+        cles = sorted(poids)
+        a_repartir = (ligne.montant * sum(poids.values()) / total_poids).quantize(CENTIME, ROUND_HALF_UP)
+        for i, (lot_id, mois) in enumerate(cles):
+            if i == len(cles) - 1:
+                part = a_repartir  # le dernier prend le reste : pas de centime perdu
+            else:
+                part = (ligne.montant * poids[(lot_id, mois)] / total_poids).quantize(CENTIME, ROUND_HALF_UP)
+                a_repartir -= part
+            resultat.append((lots[lot_id], mois, part, conciergerie))
+    # logement confié à une conciergerie : seul compte ce qu'elle verse, pas le net des plateformes (Airbnb, Booking)
+    geres = {lot.pk for lot, _, _, c in resultat if c}
+    return [(lot, mois, part) for lot, mois, part, c in resultat if c or lot.pk not in geres]
+
+
 def _ajouter(cible, source):
     for i in range(12):
         cible["mois"][i] += source["mois"][i]
@@ -19,12 +96,25 @@ def _ajouter(cible, source):
         cible[cle] += source[cle]
 
 
-def loyers_encaisses(annee, proprietaire=None):
-    """Encaissements de l'année civile (date de paiement), regroupés propriétaire > bien > lot.
+def _mois(paiement, regles):
+    """Mois (1-12) où placer un paiement : celui du loyer réglé, ou celui de la réception."""
+    return paiement.echeance.periode.month if regles else paiement.date.month
 
+
+def loyers_encaisses(annee, proprietaire=None, vue="encaissements"):
+    """Loyers de l'année civile, regroupés propriétaire > bien > lot.
+
+    vue « encaissements » (par défaut, celle de la déclaration) : chaque paiement compte au mois où il est reçu.
+    vue « regles » : chaque paiement compte au mois du loyer qu'il règle ; un virement qui paie deux mois
+    apparaît donc sur les deux mois. Les totaux de l'année peuvent différer (loyer de décembre payé en janvier…).
     Chaque paiement est réparti entre loyer HC et charges au prorata de l'échéance qu'il règle.
     """
-    paiements = Paiement.objects.filter(date__year=annee).select_related("echeance__bail__lot__bien__proprietaire")
+    regles = vue == "regles"
+    if regles:
+        paiements = Paiement.objects.filter(echeance__periode__year=annee)
+    else:
+        paiements = Paiement.objects.filter(date__year=annee)
+    paiements = paiements.select_related("echeance__bail__lot__bien__proprietaire")
     if proprietaire:
         paiements = paiements.filter(echeance__bail__lot__bien__proprietaire=proprietaire)
 
@@ -33,14 +123,27 @@ def loyers_encaisses(annee, proprietaire=None):
         e = p.echeance
         ligne = par_lot[e.bail.lot]
         part_hc = (p.montant * e.loyer_hc / e.total).quantize(CENTIME, ROUND_HALF_UP) if e.total else p.montant
-        ligne["mois"][p.date.month - 1] += p.montant
+        ligne["mois"][_mois(p, regles) - 1] += p.montant
         ligne["total"] += p.montant
         ligne["loyers_hc"] += part_hc
         ligne["charges"] += p.montant - part_hc
 
+    deja = {(p.echeance.bail.lot_id, _mois(p, regles)) for p in paiements}
+    if not regles:
+        # un mois dont le loyer est réglé dans l'appli (même payé plus tard dans l'année) ne reprend pas l'ancien suivi
+        deja |= {(p.echeance.bail.lot_id, p.echeance.periode.month) for p in paiements if p.echeance.periode.year == annee}
+
+    # courte durée : virements de la plateforme (Airbnb, Booking) ou reversements de la conciergerie validés sur le relevé
+    for lot, mois, montant in versements_courte_duree(annee, proprietaire, regles):
+        ligne = par_lot[lot]
+        ligne["lcd"] = True
+        ligne["mois"][mois - 1] += montant
+        ligne["total"] += montant
+        ligne["loyers_hc"] += montant
+        deja.add((lot.pk, mois))
+
     # loyers repris d'un ancien suivi : comptés pour les mois sans paiement enregistré dans l'appli
     from .models import EncaissementHistorique
-    deja = {(p.echeance.bail.lot_id, p.date.month) for p in paiements}
     historiques = EncaissementHistorique.objects.filter(mois__year=annee).select_related("lot__bien__proprietaire")
     if proprietaire:
         historiques = historiques.filter(lot__bien__proprietaire=proprietaire)
@@ -58,7 +161,7 @@ def loyers_encaisses(annee, proprietaire=None):
         proprio = lot.bien.proprietaire
         bloc_p = proprietaires.setdefault(proprio.pk, {"proprietaire": proprio, "biens": {}, "sous_total": _ligne_vide()})
         bloc_b = bloc_p["biens"].setdefault(lot.bien.pk, {"bien": lot.bien, "lots": [], "sous_total": _ligne_vide()})
-        bloc_b["lots"].append({"lot": lot, **par_lot[lot]})
+        bloc_b["lots"].append({"lot": lot, "lcd": False, **par_lot[lot]})
         _ajouter(bloc_b["sous_total"], par_lot[lot])
         _ajouter(bloc_p["sous_total"], par_lot[lot])
 
@@ -68,7 +171,7 @@ def loyers_encaisses(annee, proprietaire=None):
         bloc_p["biens"] = list(bloc_p["biens"].values())
         _ajouter(total, bloc_p["sous_total"])
         blocs.append(bloc_p)
-    return {"annee": annee, "proprietaires": blocs, "total": total, "mois": MOIS}
+    return {"annee": annee, "proprietaires": blocs, "total": total, "mois": MOIS, "vue": "regles" if regles else "encaissements"}
 
 
 def endettement(a_date, proprietaire=None):

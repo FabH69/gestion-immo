@@ -1,0 +1,25 @@
+{% extends "blog/base.html" %}
+{% block style %}
+  .legal { max-width: 760px; margin: 0 auto; padding: 30px 0 0; }
+  .legal h1 { font-size: 2.4rem; line-height: 1.1; margin: 10px 0 10px; font-weight: 800; }
+  .legal .maj { color: var(--ardoise); font-size: .9rem; margin: 0 0 28px; }
+  .legal h2 { font-size: 1.4rem; margin: 36px 0 10px; font-weight: 800; }
+  .legal p, .legal li { color: var(--gris); }
+  .legal a { color: #1F5A85; text-decoration: underline; text-underline-offset: 3px; }
+  .legal dl { display: grid; grid-template-columns: 220px 1fr; gap: 8px 18px; background: #fff; border: 1px solid var(--ligne); border-radius: 16px; padding: 18px 22px; margin: 0; }
+  .legal dt { font-weight: 600; }
+  .legal dd { margin: 0; color: var(--gris); }
+  .legal table { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; border: 1px solid var(--ligne); border-radius: 16px; overflow: hidden; font-size: .95rem; }
+  .legal th, .legal td { padding: 11px 14px; border-bottom: 1px solid var(--ligne); text-align: left; vertical-align: top; }
+  .legal tr:last-child td { border-bottom: 0; }
+  .legal th { background: var(--craie); }
+  .a-completer { color: #B03A2E; font-style: italic; }
+  .alerte-admin { background: #FFF4D6; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; font-size: .92rem; }
+  @media (max-width: 640px) { .legal dl { grid-template-columns: 1fr; } .legal table { display: block; overflow-x: auto; } .legal h1 { font-size: 1.9rem; } }
+{% endblock %}
+{% block contenu %}
+<article class="legal">
+  {% if manquant and user.is_staff %}<p class="alerte-admin"><b>Visible seulement par les administrateurs :</b> l'identité de l'éditeur n'est pas encore renseignée ({{ manquant|join:", " }}). Réglez les variables d'environnement <code>EDITEUR_*</code> sur le serveur avant de mettre le site en ligne.</p>{% endif %}
+  {% block page %}{% endblock %}
+</article>
+{% endblock %}

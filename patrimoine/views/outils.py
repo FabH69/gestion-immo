@@ -60,7 +60,7 @@ def rappel_fait(request, type_rappel, pk):
                                    url=reverse("admin:patrimoine_lot_change", args=[pk]))
         messages.success(request, "Entretien de la chaudière noté à la date d'aujourd'hui.")
     elif type_rappel == "revision":
-        # Révision traitée hors de l'appli, ou volontairement non appliquée cette année.
+        # Révision traitée hors de l'appli (le choix de ne pas réviser a son propre bouton : ne_pas_reviser).
         bail = get_object_or_404(Bail, pk=pk)
         echeance = bail.prochaine_revision(aujourdhui)
         if echeance:
@@ -68,6 +68,15 @@ def rappel_fait(request, type_rappel, pk):
             JournalFait.objects.create(titre=f"Révision du loyer du {echeance:%d/%m/%Y} traitée", detail=_lieu(bail), categorie="Révision",
                                        url=reverse("admin:patrimoine_bail_change", args=[pk]))
         messages.success(request, "Révision notée comme traitée.")
+    elif type_rappel == "conge":
+        # congé pour vente délivré, ou décision de ne pas vendre à cette échéance : le rappel passe à l'échéance suivante
+        bail = get_object_or_404(Bail, pk=pk)
+        conge = bail.conge_pour_vente(aujourdhui)
+        if conge:
+            Bail.objects.filter(pk=pk).update(conge_vente_traite=conge["echeance"])
+            JournalFait.objects.create(titre=f"Congé pour vente de l'échéance du {conge['echeance']:%d/%m/%Y} traité", detail=_lieu(bail),
+                                       categorie="Congé", url=reverse("admin:patrimoine_bail_change", args=[pk]))
+        messages.success(request, "Congé pour vente noté comme traité : le rappel reviendra avant l'échéance suivante.")
     elif type_rappel == "rappel":
         rappel = get_object_or_404(Rappel, pk=pk)
         JournalFait.objects.create(titre=rappel.titre, detail=str(rappel.bien or ""), categorie=rappel.get_categorie_display(),
@@ -119,12 +128,38 @@ def ne_plus_rappeler(request, type_rappel, pk):
     Le rappel se réactive sur la fiche du bail (cases « Rappel de la révision annuelle » et « Rappel annuel de l'attestation »)."""
     bail = get_object_or_404(Bail, pk=pk)
     champ, libelle = {"revision": ("rappel_revision", "révision du loyer"),
-                      "assurance": ("rappel_assurance", "attestation d'assurance")}.get(type_rappel, (None, None))
+                      "assurance": ("rappel_assurance", "attestation d'assurance"),
+                      "conge": ("rappel_conge_vente", "congé pour vente")}.get(type_rappel, (None, None))
     if champ:
         Bail.objects.filter(pk=pk).update(**{champ: False})
-        JournalFait.objects.create(titre=f"Rappel de {libelle} désactivé", detail=_lieu(bail), categorie="Révision" if type_rappel == "revision" else "Assurance",
+        JournalFait.objects.create(titre=f"Rappel de {libelle} désactivé", detail=_lieu(bail), categorie={"revision": "Révision", "conge": "Congé"}.get(type_rappel, "Assurance"),
                                    url=reverse("admin:patrimoine_bail_change", args=[pk]))
-        messages.success(request, f"{_lieu(bail)} : la {libelle} ne sera plus rappelée. Pour la réactiver, cochez la case sur la fiche du bail.")
+        messages.success(request, f"{_lieu(bail)} : {'le' if type_rappel == 'conge' else 'la'} {libelle} ne sera plus rappelé{'' if type_rappel == 'conge' else 'e'}. Pour la réactiver, cochez la case sur la fiche du bail.")
+    return _retour(request)
+
+
+@staff_member_required
+@require_POST
+def ne_pas_reviser(request, pk):
+    """Bouton « Ne pas réviser cette année » : la révision en attente est fermée et repart pour un an.
+    Trace : l'année passe « Non révisée » dans l'historique du bail, et la décision va dans « Déjà fait »."""
+    from .. import droits
+    from ..models import RevisionReportee
+
+    bail = get_object_or_404(Bail, pk=pk)
+    if droits.niveau(request.user, "outils") != droits.MODIFICATION and not request.user.has_perm("patrimoine.change_bail"):
+        messages.error(request, "Vous n'avez pas le droit de modifier ce bail.")
+        return _retour(request)
+    from ..rappels import PREAVIS_JOURS
+
+    anniversaire, prochaine = RevisionReportee.reporter(bail, timezone.localdate(), PREAVIS_JOURS)
+    if anniversaire:
+        JournalFait.objects.create(titre=f"Révision du loyer du {anniversaire:%d/%m/%Y} non appliquée",
+                                   detail=f"{_lieu(bail)} · prochaine révision le {prochaine:%d/%m/%Y}", categorie="Révision",
+                                   url=reverse("admin:patrimoine_bail_change", args=[pk]))
+        messages.success(request, f"{_lieu(bail)} : loyer non révisé cette année. Prochaine révision le {prochaine:%d/%m/%Y}.")
+    else:
+        messages.info(request, "Aucune révision en attente sur ce bail.")
     return _retour(request)
 
 
@@ -135,6 +170,20 @@ def tache_faite(request, pk):
     tache.faite = True
     tache.save()
     messages.success(request, f"Tâche « {tache.libelle} » cochée." + (f" {tache.message}" if tache.message else ""))
+    return _retour(request)
+
+
+@require_POST
+def visale_faite(request, pk):
+    """Bouton « C'est fait » de l'alerte rouge Visale de l'accueil : le contrat est complété sur visale.fr."""
+    from django.utils import timezone
+
+    from ..models import Candidature
+
+    c = get_object_or_404(Candidature, pk=pk)
+    c.visale_faite_le = timezone.localdate()
+    c.save(update_fields=["visale_faite_le"])
+    messages.success(request, f"Contrat Visale de {c.prenom} {c.nom} noté comme complété sur visale.fr.")
     return _retour(request)
 
 
@@ -153,6 +202,19 @@ def fichier_prive(request, chemin):
             raise Http404
     except SuspiciousFileOperation:
         raise Http404
+    if chemin.startswith("etats-des-lieux/"):
+        # Photos d'état des lieux : nom tiré au hasard et jamais réécrit, le téléphone peut les garder en cache ;
+        # ?vignette = petite image pour l'écran de saisie (la photo gardée, qui porte l'empreinte, n'est pas touchée)
+        if request.GET.get("vignette"):
+            from django.http import HttpResponse
+
+            from ..edl import vignette
+
+            reponse = HttpResponse(vignette(stockage, chemin), content_type="image/jpeg")
+        else:
+            reponse = FileResponse(stockage.open(chemin, "rb"), filename=chemin.rsplit("/", 1)[-1])
+        reponse["Cache-Control"] = "private, max-age=2592000, immutable"
+        return reponse
     return FileResponse(stockage.open(chemin, "rb"), filename=chemin.rsplit("/", 1)[-1])
 
 
@@ -195,7 +257,11 @@ def tester_mail(request):
         mails.envoyer([r.adresse], "Test – Gestion immobilière", "Ce mail confirme que l'application peut envoyer des mails.", r, lever=True)
         messages.success(request, f"Mail de test envoyé à {r.adresse} : vérifiez votre boîte.")
     except Exception as erreur:
-        messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez l'adresse et le mot de passe d'application (16 lettres).")
+        if mails.par_smtp_du_domaine():
+            messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez la clé SMTP Brevo "
+                                    "(sudo bash deploiement/vps/configurer_mails.sh sur le serveur).")
+        else:
+            messages.error(request, f"Échec de l'envoi ({erreur.__class__.__name__}). Vérifiez l'adresse et le mot de passe d'application (16 lettres).")
     return redirect("admin:patrimoine_parametresmail_change", 1)
 
 
@@ -250,7 +316,7 @@ def resultats_recherche(q, user, par_groupe=15):
             lambda o: f"{o.lot} – {o.get_type_display()}")
     actifs = [b.pk for b in baux if b.actif][:par_groupe]
     mois = timezone.localdate().replace(day=1)
-    loyers = [e for e in (Echeance.objects.filter(bail_id=pk, periode__lte=mois).select_related("bail__lot__bien").order_by("-periode").first()
+    loyers = [e for e in (Echeance.objects.filter(bail_id=pk, periode__lte=mois, nature="loyer").select_related("bail__lot__bien").order_by("-periode").first()
                           for pk in actifs) if e]
     ajouter("Loyers", "loyers", loyers, change("echeance"), lambda e: f"{e.bail.lot} · {e.get_statut_display().lower()}",
             lambda e: f"{MOIS[e.periode.month - 1].capitalize()} {e.periode.year} · {e.total:.0f} €")
@@ -265,6 +331,22 @@ def resultats_recherche(q, user, par_groupe=15):
     ajouter("Prêts", "finances", Pret.objects.filter(filtre(["banque", "reference", "bien__nom"])).select_related("proprietaire"),
             change("pret"), lambda o: str(o.proprietaire))
     ajouter("Syndics", "biens", Syndic.objects.filter(filtre(["nom", "ville"])), change("syndic"))
+    # lignes des relevés de banque : mots du libellé ou du détail, ou montant (« 47 », « -3,27 », au signe près)
+    from ..models import LigneReleve
+    from .banque import _montant_cherche
+
+    condition = Q()
+    for mot in mots:
+        sous = Q(libelle__icontains=mot) | Q(detail__icontains=mot)
+        montant = _montant_cherche(mot)
+        if montant is not None:
+            sous |= Q(montant=montant) | Q(montant=-montant)
+        condition &= sous
+    releve = reverse("releve_banque")
+    ajouter("Relevés de banque", "loyers", LigneReleve.objects.filter(condition).select_related("compte").order_by("-date", "-pk"),
+            lambda o: f"{releve}?compte={o.compte_id}&onglet=toutes&q={quote(q)}#ligne-{o.pk}",
+            lambda o: f"{o.compte.nom} · {o.get_statut_display().lower()}",
+            lambda o: f"{o.date:%d/%m/%Y} {o.libelle} · {'+' if o.montant > 0 else ''}{str(o.montant).replace('.', ',')} €")
     return groupes
 
 
@@ -402,3 +484,73 @@ def agenda_flux(request, jeton):
     reponse["Content-Disposition"] = 'inline; filename="gestion-immo.ics"'
     reponse["Cache-Control"] = "private, max-age=900"
     return reponse
+
+
+@staff_member_required
+def personnaliser_accueil(request):
+    """Accueil › Personnaliser : chacun range ses blocs (ordre, place), les affiche ou non et choisit les données montrées."""
+    from .. import accueil, droits, mode_simple
+
+    acces = {**droits.niveaux(request.user), "admin": request.user.is_superuser, "mode_simple": mode_simple.actif(request.user)}
+    if request.method == "POST":
+        if request.POST.get("action") == "origine":
+            accueil.enregistrer(request.user, accueil.reglages_d_origine())
+            messages.success(request, "L'accueil a retrouvé sa présentation d'origine.")
+            return redirect("personnaliser_accueil")
+        accueil.enregistrer(request.user, accueil.depuis_formulaire(request.POST, accueil.reglages(request.user)))
+        messages.success(request, "Votre accueil est enregistré.")
+        return redirect("admin:index" if request.POST.get("action") == "voir" else "personnaliser_accueil")
+    return render(request, "patrimoine/personnaliser_accueil.html", {
+        **admin.site.each_context(request), "title": "Personnaliser l'accueil",
+        "blocs": accueil.pour_l_ecran(request.user, acces), "places": accueil.PLACES,
+    })
+
+
+@staff_member_required
+@require_POST
+def basculer_mode_simple(request):
+    """Bas du menu : passe du mode complet au mode simplifié (écrans experts masqués) et inversement, puis revient à la page."""
+    from .. import mode_simple
+
+    simplifie = not mode_simple.actif(request.user)
+    mode_simple.regler(request.user, simplifie)
+    messages.success(request, "Mode simplifié : les écrans experts sont masqués. Vous pouvez revenir au mode complet en bas du menu."
+                     if simplifie else "Mode complet : tous les écrans sont de nouveau visibles.")
+    suite = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        suite = reverse("admin:index")
+    return redirect(suite)
+
+
+@staff_member_required
+@require_POST
+def guide_premiers_pas(request):
+    """Guide de première connexion (patrimoine/premiers_pas.py) : boutons de la fenêtre de bienvenue, de la carte
+    « Vos premiers pas » et du lien « Aide · revoir le guide » du menu."""
+    from .. import mode_simple, premiers_pas
+
+    actions = request.POST.getlist("action")
+    action = "passer" if "passer" in actions else request.POST.get("action")
+    user = request.user
+    if action == "commencer":  # dernier écran de la fenêtre : profil choisi, plan de démarrage affiché sur l'accueil
+        profil = request.POST.get("profil", "")
+        profils = {code: simple for code, _, _, simple in premiers_pas.PROFILS}
+        logements = request.POST.get("logements", "")
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS, profil=profil if profil in profils else "",
+                                 logements=logements if logements in dict(premiers_pas.LOGEMENTS) else "")
+        if profil in profils:
+            mode_simple.regler(user, profils[profil])
+        suite = request.POST.get("suite")
+        if suite == "bien" and request.user.has_perm("patrimoine.add_bien"):
+            return redirect("admin:patrimoine_bien_add")
+        if suite == "visite":
+            return redirect(reverse("admin:index") + "?visite=1")
+        return redirect("admin:index")
+    if action in ("passer", "masquer"):
+        premiers_pas.enregistrer(user, etat=premiers_pas.MASQUE)
+        messages.info(request, "Guide masqué. Vous le retrouvez à tout moment par « Aide · revoir le guide », en bas du menu.")
+        return redirect("admin:index")
+    if action == "revoir":
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS)
+        return redirect(reverse("admin:index") + "?bienvenue=1")
+    return redirect("admin:index")

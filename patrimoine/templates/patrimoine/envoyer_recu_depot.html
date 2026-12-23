@@ -1,0 +1,37 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_bail_changelist' %}">Baux</a> › <a href="{{ retour }}">{{ bail }}</a> › Envoyer le reçu du dépôt</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 900px; }
+.carte label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.carte input[type=text], .carte textarea { width: 100%; box-sizing: border-box; max-width: 860px; }
+.carte textarea { font-family: inherit; font-size: .95rem; line-height: 1.5; }
+.carte label.case { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); line-height: 1.55; }
+.piece { display: inline-flex; gap: 6px; align-items: center; background: var(--darkened-bg); border-radius: 8px; padding: 6px 10px; margin-top: 4px; }
+.actions-conf { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>{% endblock %}
+{% block content %}
+<form method="post" class="envoi-unique">{% csrf_token %}
+{% if mouvement %}<input type="hidden" name="mouvement" value="{{ mouvement.pk }}">{% endif %}
+{% if suivant %}<input type="hidden" name="next" value="{{ suivant }}">{% endif %}
+<div class="carte">
+  <p class="aide" style="margin-top:0">Le reçu est fait avec votre modèle Word « Reçu du dépôt de garantie » (Paramètres › Modèles location), pour {{ montant|floatformat:"-2g" }} €, puis envoyé en PDF depuis l'appli. Relisez le message et modifiez-le librement avant l'envoi.</p>
+  <label for="emails">À</label>
+  <input type="text" id="emails" name="emails" value="{{ emails }}" placeholder="adresse e-mail du locataire" required>
+  <p class="aide">Plusieurs adresses possibles, séparées par une virgule.</p>
+  <label for="objet">Objet</label>
+  <input type="text" id="objet" name="objet" value="{{ objet }}">
+  <label for="texte">Message</label>
+  <textarea id="texte" name="texte" rows="14">{{ texte }}</textarea>
+  <label>Pièce jointe</label>
+  <span class="piece">📎 Reçu du dépôt de garantie (PDF) · <a href="{{ apercu }}" target="_blank">voir</a></span>
+  {% if envoi_possible %}<label class="case"><input type="checkbox" name="copie" value="1"{% if copie %} checked{% endif %}> M'envoyer une copie ({{ adresse_copie }})</label>{% endif %}
+  <div class="actions-conf">
+    {% if envoi_possible %}<button type="submit" class="button default">Envoyer le reçu</button>{% endif %}
+    <a class="button annuler" href="{{ retour }}">{% if suivant %}Retour{% else %}Retour au bail{% endif %}</a>
+  </div>
+  {% if not envoi_possible %}<p class="aide">Pour envoyer directement depuis l'appli, remplissez d'abord les Paramètres › Mails.</p>{% endif %}
+</div>
+</form>
+{% include "patrimoine/_envoi_unique.html" %}
+{% endblock %}
