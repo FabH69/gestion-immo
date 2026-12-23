@@ -105,5 +105,6 @@ from .import_excel import import_excel_page, modele_import_excel  # noqa: F401
 from .maison import ma_maison, maison_entretien_fait, maison_fiche, maison_fiches  # noqa: F401,E402
 from .banque import banque_tresorerie, comptes_courants, controle_solde, encaisser_mois, modes_comptes, releve, tresorerie_prevision  # noqa: F401
 from .synchro_banque import connexion_bancaire, retour_banque, synchro_compte  # noqa: F401
+from .plateforme import facture_electronique, factures_recues  # noqa: F401,E402
 from .agence import recap_agence  # noqa: F401,E402
 from .tva import tva_dossier  # noqa: F401

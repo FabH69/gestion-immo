@@ -131,6 +131,12 @@
 </section>
 {% endif %}
 
+{% if nb_recues %}
+<section class="bloc-d" id="factures-recues"><div class="at-titre"><h2>Factures reçues de la plateforme, bien à choisir · {{ nb_recues }}</h2><a class="button" href="{% url 'factures_recues' %}">Ranger</a></div>
+  <p class="petit-d">Factures électroniques arrivées par Super PDP pour un propriétaire qui a plusieurs biens : choisissez le bien, elles passent ensuite dans les factures à classer.</p>
+</section>
+{% endif %}
+
 {% if nb_factures %}
 <section class="bloc-d" id="factures"><div class="at-titre"><h2>Factures déposées à classer · {{ nb_factures }}</h2><a class="button" href="{{ lien_factures }}">Classer</a></div>
   <table class="liste-d"><tbody>

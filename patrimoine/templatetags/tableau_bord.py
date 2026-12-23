@@ -390,7 +390,7 @@ def _menu_compta():
     prefixes += [f"{u}?dossier={d['code']}" for d in liste for u in (factures, importer)]
     recurrentes = r("admin:patrimoine_depenserecurrente_changelist")
     sous_saisie = [("Toutes les factures", factures), ("À classer", f"{factures}?a_codifier=oui"), ("Ajouter des factures", importer),
-                   ("Dépenses récurrentes", recurrentes)]
+                   ("Dépenses récurrentes", recurrentes), ("Reçues (plateforme)", r("factures_recues"))]
     from patrimoine.views.compta import lots_conciergerie
 
     if lots_conciergerie().exists():
@@ -405,13 +405,14 @@ def _menu_compta():
     return [("dossiers", "Mes dossiers", r("compta_accueil"), prefixes + [r("a_traiter"), r("evolution_depenses"), r("juridique")],
              [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
               ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
-            ("saisie", "Factures", factures, [factures, conciergerie, recurrentes], sous_saisie),
+            ("saisie", "Factures", factures, [factures, conciergerie, recurrentes, r("factures_recues")], sous_saisie),
             ("banque", "Banque et trésorerie", r("banque_tresorerie"), banque,
              [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
-            ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles],
-             [("Réglages fiscaux", r("regimes_fiscaux")), ("Règles de rapprochement", regles, "loyers")])]
+            ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles, r("facture_electronique")],
+             [("Réglages fiscaux", r("regimes_fiscaux")), ("Règles de rapprochement", regles, "loyers"),
+              ("Facture électronique", r("facture_electronique"), "admin")])]
 
 
 def _parametres_de_la_page(request):

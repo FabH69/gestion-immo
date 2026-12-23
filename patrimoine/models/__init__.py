@@ -34,5 +34,6 @@ from .outils import AbonnementAgenda, ControleIgnore, DocumentAnnexe, EnvoiAutom
 from .immobilisations import Immobilisation, ReportAmortissements  # noqa: F401
 from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, normaliser,  # noqa: F401
                      OperationPrevue, RegleRapprochement, SynchroBancaire)
+from .plateforme import ConnexionPlateforme, FactureRecue  # noqa: F401
 from .agence import ChargeRecapAgence, LigneRecapAgence, RecapAgence  # noqa: F401
 from .reprise import AjustementComptable, ClotureExercice, EditionPlaquette, ImportFEC, LigneBilanOuverture, SoldeFEC  # noqa: F401

@@ -49,7 +49,7 @@ MODULES = [
      ["suivi_encaissements", "etat_endettement", "document_amortissement", "ma_maison", "maison_entretien_fait", "maison_fiches", "maison_fiche"], ["maison_entretien_fait"]),
     ("compta", "Comptabilité (revenus fonciers, LMNP, société)", ["patrimoine.piececomptable", "patrimoine.declarationfaite", "patrimoine.depenserecurrente",
                                                          "patrimoine.deficitreporte", "patrimoine.immobilisation", "patrimoine.reportamortissements"],
-     ["compta_accueil", "dossier_compta", "immobilisations", "reprise_immobilisations", "decomposer_bien", "declarations", "declaration_revenus", "declaration_revenus_detail", "annexe_2072", "recap_2044", "regimes_fiscaux", "compta_lmnp", "compta_societe", "conciergerie_ajouter", "controle_conciergerie",
+     ["compta_accueil", "dossier_compta", "immobilisations", "reprise_immobilisations", "decomposer_bien", "declarations", "declaration_revenus", "declaration_revenus_detail", "annexe_2072", "recap_2044", "regimes_fiscaux", "compta_lmnp", "compta_societe", "conciergerie_ajouter", "controle_conciergerie", "factures_recues",
       "admin:patrimoine_piececomptable_import"], ["admin:patrimoine_piececomptable_import", "reprise_immobilisations", "decomposer_bien"]),
     ("etats", "États, bilan LMNP et plus-value", ["patrimoine.chargelmnp"],
      ["etat_loyers_encaisses", "etat_loyers_detail", "biens_lmnp", "plus_value"], []),
@@ -68,7 +68,7 @@ MODULES = [
     ("balles", "Balles", ["commandes.joueur", "commandes.article", "commandes.commande", "commandes.ligne"], [], []),
 ]
 LIBELLES = {code: libelle for code, libelle, *_ in MODULES}
-RESERVE_ADMIN = {"envois_automatiques", "connexion_bancaire", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
+RESERVE_ADMIN = {"envois_automatiques", "connexion_bancaire", "facture_electronique", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
 # pièces privées : le dossier dit à quel module elles appartiennent
 DOSSIERS_PRIVES = {"factures/": ["compta"], "devis-travaux/": ["investissement"], "photos-dossier/": ["investissement"], "modeles-word/": ["outils"], "modeles-annonces/": ["outils"],
                    "pieces-identite/": ["locataires", "baux", "relocation"], "etats-des-lieux/": ["baux"]}
