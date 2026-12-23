@@ -147,6 +147,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
 LOGIN_URL = "/admin/login/"
+# lien « Mot de passe oublié ? » valable 24 heures (l'invitation, 7 jours : patrimoine/comptes.py)
+PASSWORD_RESET_TIMEOUT = 24 * 3600
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

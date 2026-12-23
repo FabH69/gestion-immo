@@ -1,0 +1,37 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{# Invitation (patrimoine/comptes.py) : la personne invitée choisit son mot de passe, puis elle est connectée. #}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/forms.css" %}">{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content_title %}<h1>Bienvenue sur Kozilou</h1>{% endblock %}
+{% block content %}
+{% if validlink %}
+<p>Choisissez votre mot de passe pour activer votre compte <strong>{{ form.user.get_username }}</strong>. Tapez-le deux fois pour éviter une faute de frappe.</p>
+<form method="post">{% csrf_token %}
+  <fieldset class="module aligned">
+    <input class="hidden" autocomplete="username" value="{{ form.user.get_username }}">
+    <div class="form-row field-password1">
+      {{ form.new_password1.errors }}
+      <div class="flex-container">
+        <label for="id_new_password1">Mot de passe :</label>
+        {{ form.new_password1 }}
+      </div>
+      <div class="help">{{ form.new_password1.help_text|safe }}</div>
+    </div>
+    <div class="form-row field-password2">
+      {{ form.new_password2.errors }}
+      <div class="flex-container">
+        <label for="id_new_password2">Confirmation :</label>
+        {{ form.new_password2 }}
+      </div>
+    </div>
+  </fieldset>
+  <div class="submit-row">
+    <input type="submit" value="Activer mon compte">
+  </div>
+</form>
+{% else %}
+<p>Ce lien d'invitation ne marche plus : il a déjà servi, ou il date de plus de 7 jours.</p>
+<p>Vous pouvez <a href="{% url 'admin_password_reset' %}">recevoir un nouveau lien par mail</a> (« Mot de passe oublié ? »), ou demander une nouvelle invitation à la personne qui vous a invité.</p>
+{% endif %}
+{% endblock %}
