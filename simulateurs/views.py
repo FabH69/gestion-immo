@@ -10,12 +10,12 @@ from .calculs import capacite as calcul_capacite
 from .calculs import notaire
 from .calculs import pret as calcul_pret
 from .forms import CapaciteForm, FraisNotaireForm, PlusValueForm, PretForm
-from .registre import SIMULATEURS
+from .registre import SIMULATEURS, visibles
 
 
 def _page(request, gabarit, slug, **contexte):
     simulateur = next(s for s in SIMULATEURS if s.slug == slug)
-    return render(request, gabarit, {"simulateur": simulateur, "simulateurs": SIMULATEURS, **contexte})
+    return render(request, gabarit, {"simulateur": simulateur, "simulateurs": visibles(request.user), **contexte})
 
 
 def _formulaire(request, classe, champ_declencheur):
@@ -26,7 +26,30 @@ def _formulaire(request, classe, champ_declencheur):
 
 
 def accueil(request):
-    return render(request, "simulateurs/accueil.html", {"simulateurs": SIMULATEURS})
+    return render(request, "simulateurs/accueil.html", {"simulateurs": visibles(request.user)})
+
+
+def reserve_admin(vue):
+    """Simulateur en test : réservé aux administrateurs. Les autres (et le public) voient une page « en préparation »,
+    les appels de la page (calcul, prix du marché, DPE) sont refusés."""
+    from functools import wraps
+
+    from django.http import JsonResponse
+
+    from django.conf import settings
+
+    @wraps(vue)
+    def enveloppe(request, *args, **kwargs):
+        if not settings.SIMULATEUR_INVEST_RESERVE_ADMIN or (request.user.is_authenticated and request.user.is_superuser):
+            return vue(request, *args, **kwargs)
+        if request.headers.get("x-requested-with") == "XMLHttpRequest" or request.path.endswith(
+                ("/calcul/", "/prix-du-marche/", "/verifier-dpe/")):
+            return JsonResponse({"erreur": "Ce simulateur est en préparation."}, status=403)
+        reponse = render(request, "simulateurs/en_preparation.html",
+                         {"simulateurs": visibles(request.user), "simulateur": None}, status=403)
+        reponse["X-Robots-Tag"] = "noindex"
+        return reponse
+    return enveloppe
 
 
 def frais_notaire(request):

@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -213,6 +213,7 @@ class LotDpeTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 405)
 
 
+@override_settings(SIMULATEUR_INVEST_RESERVE_ADMIN=False)  # le module tel qu'il sera une fois rouvert
 class SimulateurDpeTests(TestCase):
     DONNEES = {"nom": "Projet", "adresse": "12 Grande Rue, 69600 Oullins", "nb_lots": "2", "lot-0-type": "t1", "lot-0-surface": "24",
                "lot-1-type": "t2", "lot-1-surface": "40", "prix": "150000"}

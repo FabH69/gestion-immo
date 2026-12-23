@@ -326,7 +326,7 @@ def _menu():
              [("Mes simulations", r("simulateurs:mes_simulations"), "investissement"),
               ("Nouvelle simulation", r("simulateurs:rentabilite"), "investissement")]
              # la plus-value a son propre écran dans l'appli (pré-rempli depuis un bien), juste en dessous
-             + [(s.titre, r(s.nom_url)) for s in disponibles() if s.slug != "plus-value"]),
+             + [(s.titre, r(s.nom_url)) for s in disponibles() if not s.reserve_admin and s.slug != "plus-value"]),
             ("etats", "Plus-value", r("plus_value"), [r("plus_value")], []),
         ]),
         # Un seul menu en bas : les outils et les réglages (entrées de droits différents, filtrées une à une)

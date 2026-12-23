@@ -5,6 +5,7 @@ Chaque niveau se traduit en permissions Django sur les tables du module (consult
 Le middleware ci-dessous applique les mêmes règles aux pages faites à la main (états, PDF, quittances, Balles…).
 Les administrateurs (superutilisateurs) ont tout ; les Paramètres (sauvegardes, mails, utilisateurs) leur sont réservés.
 """
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 
 AUCUN, CONSULTATION, MODIFICATION = "", "consultation", "modification"
@@ -68,6 +69,7 @@ MODULES = [
     ("balles", "Balles", ["commandes.joueur", "commandes.article", "commandes.commande", "commandes.ligne"], [], []),
 ]
 LIBELLES = {code: libelle for code, libelle, *_ in MODULES}
+MODULES_RESERVES_ADMIN = {"investissement"}  # en test : administrateurs seulement tant que SIMULATEUR_INVEST_RESERVE_ADMIN est actif
 RESERVE_ADMIN = {"envois_automatiques", "connexion_bancaire", "facture_electronique", "sauvegardes", "telecharger_sauvegarde", "tester_mail", "essai_entrer", "essai_reinitialiser", "essai_demo"}  # Paramètres : administrateurs seulement
 # pièces privées : le dossier dit à quel module elles appartiennent
 DOSSIERS_PRIVES = {"factures/": ["compta"], "devis-travaux/": ["investissement"], "photos-dossier/": ["investissement"], "modeles-word/": ["outils"], "modeles-annonces/": ["outils"],
@@ -84,6 +86,8 @@ def niveau(user, code):
         return AUCUN
     if user.is_superuser:
         return MODIFICATION
+    if code in MODULES_RESERVES_ADMIN and settings.SIMULATEUR_INVEST_RESERVE_ADMIN:
+        return AUCUN
     app, modele = _tables(code)[0].split(".")
     if user.has_perm(f"{app}.change_{modele}"):
         return MODIFICATION

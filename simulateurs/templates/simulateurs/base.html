@@ -93,7 +93,7 @@
   <nav>
     <a href="{% url 'simulateurs:accueil' %}"{% if not simulateur and not mes_simulations_actif %} class="actif"{% endif %}>Tous les simulateurs</a>
     {% for s in simulateurs %}{% if s.disponible %}<a href="{% url s.nom_url %}"{% if s.slug == simulateur.slug %} class="actif"{% endif %}>{{ s.titre }}</a>{% endif %}{% endfor %}
-    {% if user.is_authenticated %}<a href="{% url 'simulateurs:mes_simulations' %}"{% if mes_simulations_actif %} class="actif"{% endif %}>Mes simulations</a>{% endif %}
+    {% if user.is_superuser %}<a href="{% url 'simulateurs:mes_simulations' %}"{% if mes_simulations_actif %} class="actif"{% endif %}>Mes simulations</a>{% endif %}
   </nav>
 </header>
 <main>{% if messages %}{% for m in messages %}<div class="{% if m.level_tag == 'error' %}alerte{% else %}ok{% endif %}">{{ m }}</div>{% endfor %}{% endif %}{% block contenu %}{% endblock %}
