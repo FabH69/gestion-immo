@@ -23,6 +23,20 @@ def _a_un_bail_dans_l_annee(lot, annee):
         .filter(Q(date_fin__isnull=True) | Q(date_fin__gte=date(annee, 1, 1))).exists()
 
 
+def courte_duree_dans_l_annee(lot, annee):
+    """Le lot a-t-il été loué en courte durée pendant l'année ? Oui s'il l'est aujourd'hui, mais aussi s'il est passé
+    depuis en location classique (bail à partir du 1er janvier suivant…) : ses réservations ou encaissements courte
+    durée de l'année comptent toujours, le mode d'exploitation de la fiche du lot n'étant pas daté."""
+    from .models import ReservationLCD
+
+    if lot.exploitation == "courte":
+        return True
+    if EncaissementLCD.objects.filter(lot=lot, mois__year=annee).exists():
+        return True
+    return ReservationLCD.objects.filter(lot=lot, annulee=False, depart__gt=date(annee, 1, 1),
+                                         arrivee__lt=date(annee + 1, 1, 1)).exists()
+
+
 @par_page
 def _ouverture_du_comptable(lot, annee):
     """Le bilan d'ouverture de l'année vient du comptable (saisi ou repris : 1re année dans l'appli, ou année calée sur
@@ -106,9 +120,9 @@ def _courte_duree(lot, annee):
 @par_page
 def bilan_lot(lot, annee):
     recettes, charges = [], []
-    if lot.exploitation == "courte":
+    if courte_duree_dans_l_annee(lot, annee):
         recettes, charges = _courte_duree(lot, annee)
-        # logement loué avec un bail une partie de l'année (avant le passage en courte durée) : ses loyers comptent aussi
+        # logement loué avec un bail une partie de l'année (avant ou après la courte durée) : ses loyers comptent aussi
         if _a_un_bail_dans_l_annee(lot, annee):
             recettes = _recettes_baux(lot, annee) + recettes
     else:
