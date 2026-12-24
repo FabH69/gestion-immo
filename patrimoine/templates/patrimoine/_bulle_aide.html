@@ -1,0 +1,20 @@
+{% load static %}{% if visible %}<link rel="stylesheet" href="{% static 'patrimoine/bulle_aide.css' %}">
+<script src="{% static 'patrimoine/bulle_aide.js' %}" defer></script>
+{{ questions|json_script:"qa-questions" }}
+<button type="button" id="qa-bouton" class="qa-bouton" aria-expanded="false" aria-controls="qa-panneau" title="Une question sur l'appli ? Cherchez ici">
+  <span class="qa-rond" aria-hidden="true">?</span><span class="qa-texte">Une question ?</span>
+</button>
+<section id="qa-panneau" class="qa-panneau" role="dialog" aria-labelledby="qa-titre" hidden>
+  <header class="qa-tete">
+    <div><div class="qa-sur">Aide</div><h2 id="qa-titre">Une question ?</h2></div>
+    <button type="button" class="qa-fermer" aria-label="Fermer l'aide">×</button>
+  </header>
+  <div class="qa-champ"><input type="search" id="qa-recherche" placeholder="Ex. dépôt de garantie, quittance, assurance…" aria-label="Chercher une question" autocomplete="off"></div>
+  <div class="qa-sous" id="qa-sous">Questions fréquentes</div>
+  <ol class="qa-liste" id="qa-liste"></ol>
+  <p class="qa-rien" id="qa-rien" hidden>Pas de réponse toute prête. Essayez d'autres mots, ou la recherche en haut de l'écran pour trouver un locataire, un bail ou un bien.</p>
+  <footer class="qa-pied">
+    <form method="post" action="{% url 'guide_premiers_pas' %}">{% csrf_token %}<input type="hidden" name="action" value="revoir"><button type="submit" class="qa-lien">Revoir le guide de démarrage</button></form>
+  </footer>
+</section>
+{% endif %}

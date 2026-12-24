@@ -1,0 +1,55 @@
+/* Bulle « Une question ? » : bouton en bas à droite, panneau de questions-réponses (bulle_aide.js, patrimoine/faq.py) */
+.qa-bouton, .qa-panneau { --qa-encre: var(--encre, #13293D); --qa-ambre: var(--ambre, #F0A23A); --qa-doux: #6B7380; --qa-bord: #E9E5DC; }
+.qa-bouton { position: fixed; right: 20px; bottom: 20px; z-index: 85; display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 14px 7px 7px; border: 0; border-radius: 999px; background: var(--qa-encre); color: #fff; cursor: pointer;
+  font: 600 13.5px var(--font-family-primary); box-shadow: 0 6px 20px rgba(19, 41, 61, .25); }
+.qa-bouton:hover { background: #0A1724; }
+.qa-bouton:focus-visible { outline: 3px solid var(--qa-ambre); outline-offset: 2px; }
+.qa-rond { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--qa-ambre); color: var(--qa-encre);
+  font: 800 15px Manrope, var(--font-family-primary); }
+/* formulaire avec barre « Enregistrer » en bas, ou fenêtre des lignes cochées : la bulle remonte pour ne rien cacher */
+body.barre-fixe .qa-bouton, body:has(#fenetre-selection:not([hidden])) .qa-bouton { bottom: 84px; }
+body.qa-ouvert .qa-bouton { display: none; }
+
+.qa-panneau { position: fixed; right: 20px; bottom: 20px; z-index: 1500; width: 380px; max-width: calc(100vw - 24px);
+  max-height: min(620px, calc(100vh - 40px)); display: flex; flex-direction: column; box-sizing: border-box;
+  background: #fff; border: 1px solid var(--qa-bord); border-radius: 18px; box-shadow: 0 18px 50px rgba(19, 41, 61, .22); overflow: hidden; }
+.qa-panneau[hidden] { display: none; }
+.qa-tete { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 18px 10px; background: var(--qa-encre); color: #fff; }
+.qa-sur { font: 600 11px var(--font-family-primary); letter-spacing: .09em; text-transform: uppercase; color: #9fb3c8; }
+.qa-tete h2 { margin: 2px 0 0; padding: 0; background: none; color: #fff; font: 800 19px Manrope, var(--font-family-primary); text-transform: none; letter-spacing: 0; }
+.qa-fermer { border: 0; background: none; color: #9fb3c8; font-size: 26px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.qa-fermer:hover { color: #fff; }
+.qa-champ { padding: 12px 18px 6px; background: var(--qa-encre); }
+.qa-champ input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 0; border-radius: 10px; font: 500 14px var(--font-family-primary); }
+.qa-sous { padding: 12px 18px 4px; font: 600 11px var(--font-family-primary); letter-spacing: .09em; text-transform: uppercase; color: var(--qa-doux); }
+.qa-sous:empty { display: none; }
+.qa-liste { list-style: none; margin: 0; padding: 0 10px 8px; overflow-y: auto; flex: 1; }
+.qa-item { border-bottom: 1px solid var(--qa-bord); list-style: none; }
+.qa-item:last-child { border-bottom: 0; }
+.qa-question { display: flex; width: 100%; gap: 8px; justify-content: space-between; align-items: flex-start; text-align: left;
+  padding: 11px 8px; border: 0; background: none; cursor: pointer; color: var(--qa-encre); font: 600 13.5px/1.4 var(--font-family-primary); }
+.qa-question::after { content: "+"; flex: none; color: var(--ambre-texte, #A7651A); font-weight: 700; }
+.qa-item.ouvert .qa-question::after { content: "–"; }
+.qa-question:hover { background: #FBFAF7; border-radius: 8px; }
+.qa-reponse { display: none; padding: 0 8px 12px; }
+.qa-item.ouvert .qa-reponse { display: block; }
+.qa-reponse p { margin: 0 0 10px; color: #33414e; font-size: 13px; line-height: 1.55; }
+.qa-aller { display: inline-block; padding: 6px 12px; border-radius: 999px; background: var(--qa-ambre); color: var(--qa-encre) !important;
+  font: 600 12.5px var(--font-family-primary); text-decoration: none !important; }
+.qa-aller:hover { filter: brightness(.95); }
+.qa-rien { margin: 6px 18px 12px; color: var(--qa-doux); font-size: 13px; line-height: 1.5; }
+.qa-pied { padding: 10px 18px 14px; border-top: 1px solid var(--qa-bord); }
+.qa-pied form { margin: 0; }
+.qa-lien { border: 0; background: none; padding: 0; color: var(--link-fg, #2f6f73); text-decoration: underline; cursor: pointer; font: 500 12.5px var(--font-family-primary); }
+
+/* téléphone : rond seul au-dessus de la barre d'onglets, panneau en bas sur toute la largeur */
+@media (max-width: 1023px) {
+  .qa-bouton { right: 14px; bottom: calc(72px + env(safe-area-inset-bottom)); padding: 7px; }
+  .qa-texte { display: none; }
+  body.barre-fixe .qa-bouton, body:has(#fenetre-selection:not([hidden])) .qa-bouton { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  body.menu-ouvert .qa-bouton { display: none; }
+  .qa-panneau { right: 0; left: 0; bottom: 0; width: auto; max-width: none; max-height: 85vh; border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom); }
+}
+@media print { .qa-bouton, .qa-panneau { display: none !important; } }
