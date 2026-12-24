@@ -396,7 +396,7 @@ def _menu_compta():
     prefixes += [f"{u}?dossier={d['code']}" for d in liste for u in (factures, importer)]
     recurrentes = r("admin:patrimoine_depenserecurrente_changelist")
     sous_saisie = [("Toutes les factures", factures), ("À classer", f"{factures}?a_codifier=oui"), ("Ajouter des factures", importer),
-                   ("Dépenses récurrentes", recurrentes), ("Reçues (plateforme)", r("factures_recues"))]
+                   ("Dépenses récurrentes", recurrentes), ("Suivi factures électroniques", r("factures_recues"))]
     from patrimoine.views.compta import lots_conciergerie
 
     if lots_conciergerie().exists():

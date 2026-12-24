@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'admin:patrimoine_piececomptable_changelist' %}">Factures</a> › Reçues de la plateforme</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'admin:patrimoine_piececomptable_changelist' %}">Factures</a> › Suivi factures électroniques</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Les factures électroniques reçues par Super PDP arrivent ici. Celles dont le bien est connu vont directement dans <a href="{{ url_a_classer }}">À classer</a>. Les autres attendent que vous choisissiez le bien.
 {% if droits.admin %}<a href="{{ url_reglages }}">Régler les connexions</a>.{% endif %}</p>
@@ -16,10 +16,24 @@
 <button type="submit" class="button" name="action" value="ignorer" formnovalidate>Ignorer</button></form></td></tr>{% endfor %}
 </tbody></table>{% else %}<p>Rien à ranger.</p>{% endif %}</div>
 
-{% if autres %}<div class="bq-carte"><h2>Dernières factures reçues</h2>
-<table class="bq-table"><thead><tr><th>Reçue le</th><th>Propriétaire</th><th>Fournisseur</th><th>N°</th><th style="text-align:right">TTC</th><th>État</th></tr></thead><tbody>
-{% for r in autres %}<tr><td>{{ r.recue_le|date:"d/m/Y" }}</td><td>{{ r.destinataire.nom }}{% if r.siren_destinataire %} <span class="bq-regle">SIREN {{ r.siren_destinataire }}</span>{% endif %}</td><td>{{ r.fournisseur|default:"–" }}</td><td>{{ r.numero|default:r.id_plateforme }}</td>
+<div class="bq-carte" id="suivi"><h2>Suivi des statuts</h2>
+<p class="bq-regle">Le statut est celui du cycle de vie de la facture sur la plateforme (norme AFNOR) : Déposée, Reçue, Prise en charge, Approuvée, En litige, Refusée, Paiement transmis, Encaissée… Il est relevé chaque jour avec les factures, ou avec « Relever maintenant ». En cas de refus, le statut « Refusée » est obligatoire : envoyez-le d'ici, avec le motif.</p>
+<form method="get" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+  <select name="statut" onchange="this.form.submit()"><option value="">Tous les statuts</option>{% for f in filtres_statut %}<option value="{{ f.valeur }}"{% if statut == f.valeur %} selected{% endif %}>{{ f.libelle }} ({{ f.n }})</option>{% endfor %}</select>
+  {% if proprietaires|length > 1 %}<select name="proprietaire" onchange="this.form.submit()"><option value="">Tous les propriétaires</option>{% for p in proprietaires %}<option value="{{ p.pk }}"{% if proprio == p.pk|stringformat:"s" %} selected{% endif %}>{{ p.nom }}</option>{% endfor %}</select>{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Fournisseur ou n°"><button type="submit" class="button">Filtrer</button>
+  {% if statut or proprio or q %}<a href="{% url 'factures_recues' %}">Effacer</a>{% endif %}
+</form>
+{% if autres %}<table class="bq-table"><thead><tr><th>Reçue le</th><th>Propriétaire</th><th>Fournisseur</th><th>N°</th><th style="text-align:right">TTC</th><th>Statut plateforme</th><th>Dans Kozilou</th><th>Envoyer un statut</th></tr></thead><tbody>
+{% for r in autres %}<tr><td>{{ r.recue_le|date:"d/m/Y" }}</td><td>{{ r.destinataire.nom }}</td><td>{{ r.fournisseur|default:"–" }}</td>
+<td>{% if r.fichier %}<a href="{% url 'fichier_prive' r.fichier.name %}" target="_blank" rel="noopener">{{ r.numero|default:r.id_plateforme }}</a>{% else %}{{ r.numero|default:r.id_plateforme }}{% endif %}</td>
 <td style="text-align:right">{% if r.montant_ttc is not None %}{{ r.montant_ttc }} €{% else %}–{% endif %}</td>
-<td>{% if r.piece %}<a href="{% url 'admin:patrimoine_piececomptable_change' r.piece.pk %}">{{ r.get_etat_display }}{% if r.piece.bien %} ({{ r.piece.bien.nom }}){% endif %}</a>{% else %}{{ r.get_etat_display }}{% endif %}{% if r.message %} <span class="bq-regle">{{ r.message }}</span>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% endif %}
+<td>{% if r.statut_code %}<details><summary><span class="bq-etat {{ r.statut_couleur }}">{{ r.statut_libelle }}</span> <span class="bq-regle">{{ r.statut_le|date:"d/m/Y" }}</span></summary>
+  <ul style="margin:4px 0 0 16px;padding:0">{% for h in r.historique %}<li class="bq-regle">{{ h.libelle }} · {{ h.le|slice:":10" }}{% if h.par %} · {{ h.par }}{% endif %}{% if h.motif %} · « {{ h.motif }} »{% endif %}</li>{% endfor %}</ul></details>{% else %}–{% endif %}</td>
+<td>{% if r.piece %}<a href="{% url 'admin:patrimoine_piececomptable_change' r.piece.pk %}">{{ r.get_etat_display }}{% if r.piece.bien %} ({{ r.piece.bien.nom }}){% endif %}</a>{% else %}{{ r.get_etat_display }}{% endif %}{% if r.message %} <span class="bq-regle">{{ r.message }}</span>{% endif %}</td>
+<td><form method="post" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">{% csrf_token %}<input type="hidden" name="facture" value="{{ r.pk }}"><input type="hidden" name="action" value="statut"><input type="hidden" name="filtres" value="{{ filtres }}">
+<select name="code" required><option value="">choisir…</option>{% for n, l in actions %}<option value="{{ n }}">{{ l }}</option>{% endfor %}</select>
+<input name="motif" placeholder="motif (refus, litige)" size="16"><button type="submit" class="button">Envoyer</button></form></td></tr>{% endfor %}
+</tbody></table>{% if autres|length == 200 %}<p class="bq-regle">200 premières factures : affinez avec les filtres.</p>{% endif %}
+{% else %}<p>Aucune facture reçue{% if statut or proprio or q %} avec ces filtres{% endif %}.</p>{% endif %}</div>
 {% endblock %}

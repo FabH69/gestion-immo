@@ -44,6 +44,12 @@ class FauxSuperPDP:
     def __init__(self, factures, page=100, secret="s3cret"):
         self.factures, self.page, self.secret = factures, page, secret
         self.jetons, self.statuts, self.appels = 0, [], []
+        self.evenements = []  # [{id, invoice_id, status_code, created_at}]
+
+    def ajouter_evenement(self, invoice_id, code, le="2026-12-24T09:00:00+00:00"):
+        ev = {"id": len(self.evenements) + 1, "invoice_id": invoice_id, "status_code": code, "created_at": le}
+        self.evenements.append(ev)
+        return ev
 
     def post(self, url, data=None, timeout=None):
         assert url == pa.URL_JETON
@@ -66,9 +72,14 @@ class FauxSuperPDP:
             return Reponse(200, {"data": [{"id": i, "direction": "in"} for i in morceau], "has_more": len(ids) > self.page})
         if chemin.endswith("/download"):
             return Reponse(200, content=self.factures[int(chemin.split("/")[1])])
+        if chemin == "invoice_events" and methode == "GET":
+            evs = [e for e in self.evenements if e["id"] > int(params.get("starting_after_id") or 0)]
+            return Reponse(200, {"data": evs[:params["limit"]], "has_more": len(evs) > params["limit"]})
         if chemin == "invoice_events":
             self.statuts.append((json["invoice_id"], json["status_code"]))
-            return Reponse(201, {"id": 1})
+            self.dernier_post = json
+            return Reponse(201, self.ajouter_evenement(json["invoice_id"], json["status_code"],
+                                                       le="2026-12-24T08:00:00+00:00"))
         return Reponse(404, {"message": "inconnu"})
 
 
@@ -93,7 +104,7 @@ class PlateformeAgreeeTests(TestCase):
     def test_un_seul_bien_facture_rangee_a_classer_et_prise_en_charge(self):
         faux = FauxSuperPDP({1: facturx(cii()), 2: ubl()})
         bilan = self.relever(faux)
-        self.assertEqual(bilan, {"nouvelles": 2, "rangees": 2, "a_ranger": 0, "illisibles": 0})
+        self.assertEqual(bilan, {"nouvelles": 2, "rangees": 2, "a_ranger": 0, "illisibles": 0, "statuts": 0})
         pieces = {p.numero_facture: p for p in PieceComptable.objects.all()}
         self.assertEqual(set(pieces), {"F-2026-041", "EDF-0930"})
         self.assertTrue(all(p.bien == self.immeuble and p.preremplie for p in pieces.values()))
@@ -179,6 +190,34 @@ class PlateformeAgreeeTests(TestCase):
         self.assertEqual((recue.proprietaire, recue.piece.bien), (self.sci, self.immeuble))
         self.assertIn("SIREN destinataire 111222333", recue.message)
 
+    def test_statuts_du_cycle_de_vie(self):
+        faux = FauxSuperPDP({1: ubl()})
+        faux.ajouter_evenement(1, "fr:202", le="2026-12-23T10:00:00+00:00")
+        faux.ajouter_evenement(99, "fr:202")  # facture émise ou inconnue : ignorée
+        self.relever(faux)
+        recue = FactureRecue.objects.get()
+        # 202 Reçue (plateforme) puis 204 Prise en charge (envoyé par Kozilou), sans doublon du 204 relu
+        self.assertEqual([h["code"] for h in recue.statuts], ["fr:202", "fr:204"])
+        self.assertEqual((recue.statut_code, recue.statut_libelle), ("fr:204", "Prise en charge"))
+        faux.ajouter_evenement(1, "fr:212", le="2026-12-30T10:00:00+00:00")
+        self.assertEqual(self.relever(faux)["statuts"], 1)
+        recue.refresh_from_db()
+        self.assertEqual((recue.statut_libelle, recue.statut_couleur), ("Encaissée", "ok"))
+        self.assertEqual(ConnexionPlateforme.objects.get().dernier_evenement, "4")
+
+    def test_envoyer_refus_exige_un_motif(self):
+        faux = FauxSuperPDP({1: ubl()})
+        self.relever(faux)
+        recue = FactureRecue.objects.get()
+        with mock.patch.object(pa, "_requests", return_value=faux):
+            with self.assertRaisesMessage(pa.ErreurPlateforme, "motif"):
+                pa.envoyer_statut(recue, 210)
+            pa.envoyer_statut(recue, 210, "Montant erroné")
+        self.assertEqual(faux.dernier_post, {"invoice_id": 1, "status_code": "fr:210", "reason": "Montant erroné"})
+        recue.refresh_from_db()
+        self.assertEqual((recue.statut_libelle, recue.statut_couleur), ("Refusée", "rouge"))
+        self.assertEqual(recue.historique[0]["motif"], "Montant erroné")
+
     def test_releve_automatique_une_ligne_par_proprietaire(self):
         with mock.patch.object(pa, "_requests", return_value=FauxSuperPDP({1: ubl()})):
             lignes = pa.relever_tout()
@@ -258,6 +297,22 @@ class PagesPlateformeTests(TestCase):
         recue.refresh_from_db()
         self.assertEqual(recue.etat, FactureRecue.Etat.IGNOREE)
         self.assertEqual(PieceComptable.objects.count(), 0)
+
+    def test_ecran_de_suivi_filtre_et_envoi(self):
+        c = ConnexionPlateforme.objects.create(proprietaire=self.sci, client_id="id", client_secret="s3cret")
+        faux = FauxSuperPDP({7: ubl(), 8: ubl(numero="EDF-1030")})
+        with mock.patch.object(pa, "_requests", return_value=faux):
+            pa.relever(c)
+            r = self.client.post(reverse("factures_recues"), {"action": "statut", "facture": FactureRecue.objects.get(id_plateforme="8").pk,
+                                                              "code": "205", "filtres": "statut=204"}, follow=True)
+        self.assertContains(r, "statut « Approuvée » envoyé")
+        self.assertEqual(r.redirect_chain[-1][0], reverse("factures_recues") + "?statut=204")
+        page = self.client.get(reverse("factures_recues") + "?statut=205").content.decode()
+        suivi = page.split('id="suivi"')[1]  # au-dessus : « À ranger », qui garde les deux
+        self.assertIn("EDF-1030", suivi)
+        self.assertNotIn("EDF-0930", suivi)
+        self.assertIn("Prise en charge (1)", suivi)
+        self.assertIn("Approuvée (1)", suivi)
 
     def test_menu(self):
         page = self.client.get(reverse("facture_electronique")).content.decode()

@@ -33,6 +33,7 @@ class ConnexionPlateforme(models.Model):
     siren = models.CharField("SIREN vu par la plateforme", max_length=20, blank=True, editable=False)
     derniere_releve = models.DateTimeField("dernière relève", null=True, blank=True, editable=False)
     dernier_message = models.CharField(max_length=255, blank=True, editable=False)
+    dernier_evenement = models.CharField("dernier statut relevé (curseur)", max_length=64, blank=True, editable=False)
     modifie_le = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -80,6 +81,11 @@ class FactureRecue(models.Model):
     bien_propose = models.ForeignKey(Bien, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     message = models.CharField(max_length=255, blank=True)
     prise_en_charge = models.BooleanField("statut « Prise en charge » envoyé", default=False)
+    statut_code = models.CharField("statut sur la plateforme", max_length=20, blank=True,
+                                   help_text="Dernier statut du cycle de vie (fr:200 à fr:213)")
+    statut_le = models.DateTimeField("statut du", null=True, blank=True)
+    statuts = models.JSONField("historique des statuts", default=list, blank=True,
+                               help_text="[{code, le, par, motif}] : par = « plateforme » ou « Kozilou »")
 
     class Meta:
         verbose_name = "facture reçue de la plateforme"
@@ -89,6 +95,24 @@ class FactureRecue(models.Model):
 
     def __str__(self):
         return f"{self.fournisseur or 'Facture'} n° {self.numero or self.id_plateforme}"
+
+    @property
+    def statut_libelle(self):
+        from ..plateforme_agreee import libelle_statut
+
+        return libelle_statut(self.statut_code)
+
+    @property
+    def statut_couleur(self):
+        from ..plateforme_agreee import couleur_statut
+
+        return couleur_statut(self.statut_code)
+
+    @property
+    def historique(self):
+        from ..plateforme_agreee import libelle_statut
+
+        return [{**s, "libelle": libelle_statut(s.get("code"))} for s in reversed(self.statuts or [])]
 
     @property
     def destinataire(self):
