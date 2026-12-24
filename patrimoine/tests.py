@@ -1887,7 +1887,7 @@ class MenusNovembreTests(TestCase):
         self.assertIn("<span>Simulations</span>", menu)
         self.assertIn("<span>Plus-value</span>", menu)
         parametres = menu.split("<span>Paramètres</span>")[1].split("Sites utiles</div>")[0]
-        for lien in ("Modèles location", "Sites utiles", "Import Excel", "Contrôles", "Balles", "Sauvegardes", "Mails (Gmail)",
+        for lien in ("Modèles location", "Sites utiles", "Import Excel", "Contrôles", "Sauvegardes", "Mails (Gmail)",
                      "Utilisateurs", "Toutes les tables"):
             self.assertIn(lien, parametres)
         self.assertLess(menu.index("Investir</div>"), menu.index("<span>Paramètres</span>"))  # Paramètres tout en bas
@@ -2774,8 +2774,12 @@ class DroitsTests(TestCase):
         self.assertEqual(self.client.get("/etats/endettement/").status_code, 403)
         self.assertEqual(self.client.get("/reglages/sauvegardes/").status_code, 403)
         self.assertEqual(self.client.get("/admin/auth/user/").status_code, 403)
-        self.assertEqual(self.client.get("/balles/").status_code, 403)
         self.assertEqual(self.client.get("/quittances/envoyer/").status_code, 200)  # loyers : autorisé
+
+    def test_balles_redirige_vers_pythonanywhere(self):
+        r = self.client.get("/balles/commandes/3/")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "https://fabh69.pythonanywhere.com/balles/")
 
     def test_menu_et_tableau_de_bord(self):
         r = self.client.get("/admin/")

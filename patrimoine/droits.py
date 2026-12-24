@@ -66,7 +66,6 @@ MODULES = [
       "simulateurs:simulation_dossier_photo"],
      ["simulateurs:simulation_enregistrer", "simulateurs:simulation_dossier_photo", "simulateurs:simulation_devis", "simulateurs:simulation_dupliquer", "simulateurs:simulation_supprimer",
       "simulateurs:simulation_creer_bien"]),
-    ("balles", "Balles", ["commandes.joueur", "commandes.article", "commandes.commande", "commandes.ligne"], [], []),
 ]
 LIBELLES = {code: libelle for code, libelle, *_ in MODULES}
 MODULES_RESERVES_ADMIN = {"investissement"}  # en test : administrateurs seulement tant que SIMULATEUR_INVEST_RESERVE_ADMIN est actif
@@ -149,9 +148,6 @@ class DroitsMiddleware:
             return None
         nom = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         ecriture = request.method not in ("GET", "HEAD", "OPTIONS")
-        if match.namespace == "balles":
-            exige = MODIFICATION if ecriture or match.url_name.endswith(("_creer", "_modifier")) else CONSULTATION
-            return self._verifier(user, ["balles"], exige)
         if match.url_name in RESERVE_ADMIN or request.path.startswith(("/admin/auth/", "/admin/patrimoine/parametresmail/", "/admin/patrimoine/tachepardefaut/")):
             raise PermissionDenied("Réservé aux administrateurs.")
         code, modifie = _module_de_vue(nom)
@@ -164,7 +160,7 @@ class DroitsMiddleware:
         if ecriture and request.path.startswith("/admin/"):
             # listes (actions groupées, saisie dans la liste) : il faut pouvoir modifier la table
             morceaux = request.path.strip("/").split("/")
-            if len(morceaux) >= 3 and morceaux[1] in ("patrimoine", "commandes"):
+            if len(morceaux) >= 3 and morceaux[1] == "patrimoine":
                 app, modele = morceaux[1], morceaux[2]
                 if not any(user.has_perm(f"{app}.{a}_{modele}") for a in ("add", "change", "delete")):
                     self._refuser()

@@ -156,7 +156,8 @@ urlpatterns = [
     path("mode-test/sortir/", views.essai_sortir, name="essai_sortir"),
     path("mode-test/remettre-a-zero/", views.essai_reinitialiser, name="essai_reinitialiser"),
     path("mode-test/donnees-demo/", views.essai_demo, name="essai_demo"),
-    path("balles/", include("commandes.urls")),
+    # Balles a déménagé sur PythonAnywhere : les anciens liens et raccourcis y renvoient.
+    re_path(r"^balles/", RedirectView.as_view(url="https://fabh69.pythonanywhere.com/balles/", permanent=False), name="balles_demenagee"),
     path("simulateurs/", include("simulateurs.urls")),
     path("blog/", include("blog.urls")),
     path("guide-investisseur-debutant/", blog_views.guide_investisseur, name="guide_investisseur"),
