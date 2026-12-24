@@ -142,7 +142,10 @@ class ReferencementTests(TestCase):
     def test_import_des_fichiers(self):
         call_command("importer_articles", stdout=open("/dev/null", "w"))
         fichiers = sorted(DOSSIER.glob("*.md"))
-        self.assertEqual(Article.objects.filter(publie=True).count(), len(fichiers))
+        brouillons = [f for f in fichiers if "\nbrouillon: oui\n" in f.read_text(encoding="utf-8")]
+        self.assertEqual(Article.objects.filter(publie=True).count(), len(fichiers) - len(brouillons))
+        for f in brouillons:
+            self.assertFalse(Article.objects.get(slug=f.stem).publie)
         slug, valeurs = lire(fichiers[0])
         a = Article.objects.get(slug=slug)
         self.assertEqual(a.titre, valeurs["titre"])
@@ -170,6 +173,12 @@ class ReferencementTests(TestCase):
                 self.assertIn("## Sources", v["contenu"])
                 for lien in re.findall(r"\]\(/blog/([^/)]+)/\)", v["contenu"]):
                     self.assertIn(lien, slugs)
+                    # publication échelonnée : on ne renvoie à un article à venir que s'il sera déjà en ligne (sinon page 404)
+                    cible = lire(DOSSIER / f"{lien}.md")[1]
+                    if cible["date_publication"] > timezone.localdate():
+                        self.assertLessEqual(cible["date_publication"], v["date_publication"], f"{slug} → {lien}")
+                    if not v.get("brouillon"):
+                        self.assertFalse(cible.get("brouillon"), f"{slug} renvoie au brouillon {lien}")
 
 
 class ParcoursInvestirTests(TestCase):
@@ -200,6 +209,23 @@ class ParcoursInvestirTests(TestCase):
                 self.assertIn(cible.strip("/").split("/")[-1], slugs, f"{slug} : lien cassé {cible}")
             for cible in re.findall(r"\]\((/simulateurs/[^)]+)\)", contenu):
                 self.assertNotEqual(self.client.get(cible).status_code, 404, f"{slug} : lien cassé {cible}")
+
+
+class PublicationEchelonneeTests(TestCase):
+    """Les articles datés dans le futur ou marqués « brouillon: oui » sont importés mais restent invisibles du public."""
+
+    def test_articles_a_venir_invisibles(self):
+        aujourd_hui = timezone.localdate()
+        plan = self.client.get("/sitemap.xml").content.decode()
+        for chemin in DOSSIER.glob("*.md"):
+            slug, v = lire(chemin)
+            a = Article.objects.get(slug=slug)
+            self.assertEqual(a.publie, not v.get("brouillon"), slug)
+            if v.get("brouillon") or v["date_publication"] > aujourd_hui:
+                with self.subTest(slug):
+                    self.assertEqual(self.client.get(a.get_absolute_url()).status_code, 404)
+                    self.assertNotIn(f"/blog/{slug}/", plan)
+                    self.assertNotContains(self.client.get("/blog/"), f"/blog/{slug}/")
 
 
 class GuideInvestisseurTests(TestCase):

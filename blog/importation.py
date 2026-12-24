@@ -1,6 +1,10 @@
 """Import des articles écrits en Markdown dans blog/articles/*.md (en-tête « cle: valeur » entre deux lignes ---).
 
 Utilisé par la commande « importer_articles » et par la migration de données qui met en ligne les premiers articles.
+
+Publication échelonnée : un article dont la « date » est dans le futur reste invisible du public jusqu'à ce jour-là
+(voir Article.en_ligne). « brouillon: oui » le crée décoché « Publié » (par exemple un tutoriel qui attend ses captures) :
+il ne passe en ligne que lorsqu'on coche « Publié » dans l'administration.
 """
 import datetime
 from pathlib import Path
@@ -24,6 +28,10 @@ def lire(chemin):
         cle, valeur = cle.strip(), valeur.strip()
         if cle == "date":
             valeurs["date_publication"] = datetime.date.fromisoformat(valeur)
+        elif cle == "brouillon":
+            if valeur.lower() not in ("oui", "non"):
+                raise ValueError(f"{chemin} : « brouillon » vaut oui ou non")
+            valeurs["brouillon"] = valeur.lower() == "oui"
         elif cle in CHAMPS:
             valeurs[CHAMPS[cle]] = valeur
         else:
@@ -41,9 +49,10 @@ def importer(Article, forcer=False, publier=True, dossier=DOSSIER, using="defaul
     crees, maj, inchanges = [], [], []
     for chemin in sorted(Path(dossier).glob("*.md")):
         slug, valeurs = lire(chemin)
+        brouillon = valeurs.pop("brouillon", False)
         article = objets.filter(slug=slug).first()
         if article is None:
-            objets.create(slug=slug, publie=publier, **valeurs)
+            objets.create(slug=slug, publie=publier and not brouillon, **valeurs)
             crees.append(slug)
         elif forcer:
             for champ, valeur in valeurs.items():
