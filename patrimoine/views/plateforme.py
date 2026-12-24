@@ -62,11 +62,14 @@ def facture_electronique(request):
             messages.success(request, f"{proprietaire.nom} : connexion supprimée (les factures déjà rangées restent).")
         return redirect("facture_electronique")
     connexions = {c.proprietaire_id: c for c in ConnexionPlateforme.objects.all()}
-    proprietaires = list(Proprietaire.objects.order_by("nom"))
-    for p in proprietaires:
+    # seulement les entités concernées : un SIREN (SIRET rempli sur la fiche) ou une connexion déjà enregistrée
+    proprietaires, masques = [], []
+    for p in Proprietaire.objects.order_by("nom"):
         p.connexion = connexions.get(p.pk)
         p.siren = plateforme_agreee.siren_du_proprietaire(p)
+        (proprietaires if p.siren or p.connexion else masques).append(p)
     contexte = {**admin.site.each_context(request), "title": "Facture électronique", "proprietaires": proprietaires,
+                "masques": masques,
                 "environnements": ConnexionPlateforme.Environnement.choices, "domaine": plateforme_agreee.DOMAINE,
                 "nb_a_ranger": plateforme_agreee.nombre_a_ranger(),
                 "tache": ExecutionTache.objects.filter(code="quotidienne").first(),

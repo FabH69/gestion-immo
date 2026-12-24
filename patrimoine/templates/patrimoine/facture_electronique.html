@@ -30,7 +30,8 @@
   <button type="submit" class="button" name="action" value="supprimer" formnovalidate onclick="return confirm('Supprimer la connexion de {{ p.nom|escapejs }} ?')">Supprimer</button>
   <span class="bq-regle">{% if c.derniere_releve %}Dernière relève le {{ c.derniere_releve|date:"d/m/Y à H:i" }}.{% endif %} {{ c.dernier_message }}</span>{% endif %}
 </form>{% endwith %}
-{% empty %}<p>Ajoutez d'abord vos propriétaires (SCI, SARL, nom propre).</p>{% endfor %}
+{% empty %}<p>Aucun propriétaire avec un SIRET : renseignez le SIRET sur la fiche de chaque société concernée.</p>{% endfor %}
+{% if masques %}<p class="bq-regle">Non affichés, car sans SIRET sur leur fiche (pas concernés par la facture électronique) : {% for p in masques %}<a href="{% url 'admin:patrimoine_proprietaire_change' p.pk %}">{{ p.nom }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. Renseignez le SIRET pour en ajouter un.</p>{% endif %}
 <p class="bq-regle">Le secret reste dans la base de l'appli et ne s'affiche jamais. Il permet seulement de lire les factures reçues par la société et de leur donner le statut « Prise en charge ».</p></div>
 
 <div class="bq-carte"><h2>3. Ce que fait l'appli</h2>

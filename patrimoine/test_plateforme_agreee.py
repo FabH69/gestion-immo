@@ -214,6 +214,16 @@ class PagesPlateformeTests(TestCase):
         c.refresh_from_db()
         self.assertEqual((c.client_id, c.client_secret, c.environnement, c.actif), ("id-2", "tres-secret", "production", False))
 
+    def test_seules_les_entites_concernees(self):
+        Proprietaire.objects.create(nom="Fabien perso", type=Proprietaire.Type.NOM_PROPRE)
+        ancien = Proprietaire.objects.create(nom="SCI Ancienne", type=Proprietaire.Type.SCI_IR)
+        ConnexionPlateforme.objects.create(proprietaire=ancien, client_id="id", client_secret="s")
+        page = self.client.get(reverse("facture_electronique")).content.decode()
+        self.assertIn('<h3 style="margin:0 0 6px">SCI ALFAB', page)  # SIRET rempli
+        self.assertIn('<h3 style="margin:0 0 6px">SCI Ancienne', page)  # connexion déjà enregistrée
+        self.assertNotIn('<h3 style="margin:0 0 6px">Fabien perso', page)
+        self.assertIn("sans SIRET sur leur fiche", page)
+
     def test_tester_affiche_la_societe(self):
         ConnexionPlateforme.objects.create(proprietaire=self.sci, client_id="id", client_secret="s3cret")
         with mock.patch.object(pa, "_requests", return_value=FauxSuperPDP({})):
