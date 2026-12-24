@@ -5,13 +5,16 @@ Fiscalité, SCI) en corrigeant ce qui y était cassé ou daté :
 - frais de notaire : simulateur de l'appli (droits 2026 par département) ;
 - impôt sur le revenu : barème 2026 avec plafonnement du quotient familial ;
 - meublé au réel (LMNP) et SCI à l'IS : amortissements par composants (cassés dans l'Excel) ;
-- micro-foncier refusé au-delà de 15 000 € de loyers, micro-BIC au-delà de 77 700 € ;
-- IS : 15 % jusqu'à 42 500 € de bénéfice, 25 % au-delà.
+- micro-foncier refusé au-delà de 15 000 € de loyers, micro-BIC au-delà de 83 600 € (revenus 2026) ;
+- IS : 15 % jusqu'à 42 500 € de bénéfice, 25 % au-delà ;
+- projection année par année (prêt, indexation, reports de déficits et d'amortissements) : l'année 1 seule trompe
+  (travaux déduits d'un coup en location nue, intérêts qui baissent, amortissements qui s'arrêtent).
 
 Les calculs sont faits en nombres à virgule (float) : c'est une simulation (arrondie à l'euro à l'affichage),
 avec de nombreuses itérations pour la recherche du prix cible.
 
-À METTRE À JOUR chaque année : BAREME_IR, PLAFOND_QF (loi de finances), et si besoin TAUX_PS, TAUX_PFU.
+À METTRE À JOUR chaque année : BAREME_IR, PLAFOND_QF (loi de finances), et si besoin les taux de prélèvements sociaux
+(17,2 % sur les revenus fonciers, 18,6 % sur les BIC du meublé et les dividendes depuis la LFSS 2026) et le PFU.
 """
 from dataclasses import asdict, dataclass, field, fields
 from decimal import Decimal
@@ -24,12 +27,22 @@ MISE_A_JOUR = "barème de l'impôt 2026 (revenus 2025)"
 BAREME_IR = [(11600, 0), (29579, 11), (84577, 30), (181917, 41), (None, 45)]
 PLAFOND_QF = 1807               # avantage maximal par demi-part au-delà des parts de base
 PLAFOND_DEFICIT_FONCIER = 10700  # déficit (hors intérêts) imputable sur le revenu global
+# plafond doublé pour une rénovation énergétique qui fait passer le logement de E, F ou G à A, B, C ou D,
+# dépenses payées du 1er janvier 2026 au 31 décembre 2027 (décret n° 2026-1062 du 17 novembre 2026)
+PLAFOND_DEFICIT_FONCIER_ENERGIE = 21400
+DUREE_REPORT_DEFICIT = 10        # déficits fonciers et du meublé : reportables 10 ans
 MICRO_FONCIER = 15000
 ABATTEMENT_MICRO_FONCIER = 30
-MICRO_BIC = 77700
+MICRO_BIC = 83600                # revenus 2026 (77 700 € jusqu'aux revenus 2025)
 ABATTEMENT_MICRO_BIC = 50
 IS_SEUIL_TAUX_REDUIT = 42500
 IS_TAUX_REDUIT, IS_TAUX_NORMAL = 15, 25
+TAUX_PS_FONCIER = 17.2           # revenus fonciers : hors hausse de CSG de la LFSS 2026
+TAUX_PS_BIC = 18.6               # meublé (BIC non professionnels) : CSG à 10,6 % depuis la LFSS 2026
+TAUX_PFU = 31.4                  # dividendes : 12,8 % d'impôt + 18,6 % de prélèvements sociaux
+ANCIEN_PFU = 30                  # ancienne valeur par défaut, remplacée à la lecture des simulations enregistrées
+HORIZON = 20                     # années projetées
+ANNEES_MOYENNE = 10              # le cash-flow moyen (et « le meilleur » régime) se juge sur 10 ans
 
 # Dispositif Jeanbrun (statut du bailleur privé, art. 31 CGI modifié par la loi de finances 2026, achats du 21/02/2026
 # au 31/12/2028) : amortissement de 80 % du prix (+ travaux dans l'ancien), location nue à loyer plafonné pendant 9 ans.
@@ -248,8 +261,12 @@ class Parametres:
     duree_travaux: int = 15
     duree_meubles: int = 5
     duree_frais: int = 10
-    taux_ps: float = 17.2
-    taux_pfu: float = 30
+    taux_ps: float = TAUX_PS_FONCIER
+    taux_ps_bic: float = TAUX_PS_BIC
+    taux_pfu: float = TAUX_PFU
+    indexation_loyers: float = 1.5     # % par an (projection)
+    indexation_charges: float = 2.0    # % par an (projection)
+    deficit_energie: bool = False      # travaux de rénovation énergétique : déficit imputable jusqu'à 21 400 € l'année 1
     # dispositif Jeanbrun
     jeanbrun_etat: str = "ancien"          # "ancien" (rénové) ou "neuf"
     jeanbrun_niveau: str = "intermediaire"
@@ -267,6 +284,8 @@ class Parametres:
     def depuis_dict(cls, donnees):
         donnees = dict(donnees or {})
         noms = {f.name for f in fields(cls)}
+        if donnees.get("taux_pfu") == ANCIEN_PFU:
+            donnees["taux_pfu"] = TAUX_PFU
         p = cls(**{k: v for k, v in donnees.items() if k in noms and k not in ("lots", "associes")})
         noms_lot = {f.name for f in fields(Lot)}
         p.lots = [Lot(**{k: v for k, v in l.items() if k in noms_lot}) for l in donnees.get("lots") or []]
@@ -364,6 +383,14 @@ class Regime:
     renta_nette_nette: float = 0
     manque_loyer: float = 0        # loyers perdus par an (loyers ramenés à un plafond)
     conditions: list = field(default_factory=list)  # [(état, texte)] : "ok", "ko" ou "verifier"
+    annees: list = field(default_factory=list)      # [AnneeRegime] sur l'horizon de projection
+    cash_flow_moyen: float = 0     # par mois, après impôt, en moyenne sur les 10 premières années
+    impot_moyen: float = 0         # par an, en moyenne sur les 10 premières années
+    interets_deduits: float = 0    # intérêts + frais d'emprunt déduits l'année 1 (0 au micro)
+
+    @property
+    def cash_flow_cumule(self):
+        return sum(a.cash_flow for a in self.annees)
 
     @property
     def conditions_ko(self):
@@ -417,6 +444,9 @@ class Resultat:
     cash_flow_avant_impot: float  # par mois
     regimes: list
     lignes_lots: list
+    loyers_hc_an: float = 0       # hors charges, après vacance
+    frais_emprunt: float = 0      # frais bancaires + garantie, déduits l'année 1
+    projection: list = field(default_factory=list)  # [Annee] : données communes à tous les régimes
     travaux_communs: float = 0
     travaux_deductibles: float = 0   # en location nue, l'année des travaux
     recap_travaux: dict = field(default_factory=dict)  # corps de métier → (estimé, sur devis)
@@ -447,7 +477,20 @@ class Resultat:
 
     @property
     def renta_brute(self):
-        return self.loyers_an / self.cout_total if self.cout_total else 0
+        """Loyers hors charges sur le coût total."""
+        return self.loyers_hc_an / self.cout_total if self.cout_total else 0
+
+    @property
+    def mensualite_totale(self):
+        return self.mensualite + self.assurance_mois
+
+    @property
+    def charges_et_interets(self):
+        return self.charges_total + self.interets_an1
+
+    @property
+    def annees_moyenne(self):
+        return min(ANNEES_MOYENNE, len(self.projection)) or ANNEES_MOYENNE
 
     @property
     def renta_nette(self):
@@ -475,7 +518,9 @@ class Resultat:
 
     @property
     def meilleur(self):
-        return max(self.eligibles, key=lambda r: r.cash_flow) if self.eligibles else None
+        """Le régime au meilleur cash-flow moyen sur 10 ans (l'année 1 seule favorise trop la location nue au réel,
+        qui déduit tous les travaux d'un coup)."""
+        return max(self.eligibles, key=lambda r: r.cash_flow_moyen) if self.eligibles else None
 
     @property
     def retenu(self):
@@ -490,9 +535,18 @@ class Resultat:
         return len({l.meuble for l in self.p.lots}) > 1
 
 
+def loyer_hc_lot(lot, scenario):
+    return (lot.loyer_cible if scenario == "cible" else (lot.loyer_actuel if lot.loue else 0)) or 0
+
+
+def charges_lot(lot, scenario):
+    """Charges récupérables encaissées : seulement si le lot a un loyer (un lot vide ne rembourse rien)."""
+    return (lot.charges or 0) if loyer_hc_lot(lot, scenario) else 0
+
+
 def loyer_lot(lot, scenario):
-    base = lot.loyer_cible if scenario == "cible" else (lot.loyer_actuel if lot.loue else 0)
-    return (base or 0) + (lot.charges or 0)
+    """Loyer charges comprises, par mois."""
+    return loyer_hc_lot(lot, scenario) + charges_lot(lot, scenario)
 
 
 def frais_notaire(prix, departement):
@@ -509,7 +563,11 @@ def simuler(p, prix=None):
     lots = p.lots
     surface = sum(l.surface or 0 for l in lots)
     loyers_mois = sum(loyer_lot(l, p.scenario) for l in lots)
-    L = loyers_mois * 12 * (1 - (p.vacance or 0) / 100)
+    occupation = 1 - (p.vacance or 0) / 100
+    L = loyers_mois * 12 * occupation
+    L_hc = sum(loyer_hc_lot(l, p.scenario) for l in lots) * 12 * occupation
+    # charges récupérables : le propriétaire les paie toute l'année, les locataires les remboursent (sauf vacance)
+    recup = sum(charges_lot(l, p.scenario) for l in lots) * 12
     communs = total_chiffrage(p.travaux_communs) if p.travaux_communs else None
     travaux_communs = communs.total if communs else 0.0
     travaux = sum(l.montant_travaux for l in lots) + travaux_communs
@@ -541,6 +599,7 @@ def simuler(p, prix=None):
 
     charges = {
         "Assurance du prêt": ass_mois * 12,
+        "Charges récupérables (payées puis remboursées par les locataires)": recup,
         "Taxe foncière": p.taxe_fonciere,
         "Assurance propriétaire (PNO)": p.pno,
         "Assurance loyers impayés": L * (p.gli_pct or 0) / 100,
@@ -556,20 +615,28 @@ def simuler(p, prix=None):
     charges = {k: float(v or 0) for k, v in charges.items()}
     C = sum(charges.values())
     cf_avant = (L - C) / 12 - mens
+    # frais de dossier, courtier et garantie : frais d'emprunt, déduits l'année 1 avec les intérêts dans tous les
+    # régimes au réel (ligne 250 de la 2044, charges financières en meublé et en société)
+    frais_emprunt = f_banc + garantie
 
-    # amortissements (meublé au réel, SCI à l'IS)
+    # amortissements (meublé au réel, SCI à l'IS) : (libellé, montant par an, durée)
     bati = p.prix * (1 - (p.part_terrain or 0) / 100)
-    amort = {f"Bâti · {lib.lower()} ({part} % sur {duree} ans)": bati * part / 100 / duree for lib, part, duree in COMPOSANTS}
-    frais_achat = p.frais_agence + p.frais_ingenierie + f_not + f_banc + garantie
+    postes = [(f"Bâti · {lib.lower()} ({part} % sur {duree} ans)", bati * part / 100 / duree, duree)
+              for lib, part, duree in COMPOSANTS]
+    frais_achat = p.frais_agence + p.frais_ingenierie + f_not
+    d_frais, d_trav, d_meub = max(1, p.duree_frais or 1), max(1, p.duree_travaux or 1), max(1, p.duree_meubles or 1)
     if frais_achat:
-        amort[f"Frais d'achat (sur {p.duree_frais} ans)"] = frais_achat / max(1, p.duree_frais)
+        postes.append((f"Frais d'achat (sur {d_frais} ans)", frais_achat / d_frais, d_frais))
     if travaux:
-        amort[f"Travaux (sur {p.duree_travaux} ans)"] = travaux / max(1, p.duree_travaux)
+        postes.append((f"Travaux (sur {d_trav} ans)", travaux / d_trav, d_trav))
     if meubles:
-        amort[f"Meubles (sur {p.duree_meubles} ans)"] = meubles / max(1, p.duree_meubles)
+        postes.append((f"Meubles (sur {d_meub} ans)", meubles / d_meub, d_meub))
+    amort = {lib: v for lib, v, _ in postes}
     A = sum(amort.values())
 
-    regimes = _regimes(p, L, C, I, A, cf_avant, total, lots, travaux_deductibles, travaux)
+    base_annees = _annees_projection(p, L_hc, recup, charges, annees, mens, frais_emprunt, postes,
+                                     travaux_deductibles)
+    regimes = _regimes(p, base_annees, total, lots, travaux_deductibles, travaux)
 
     lignes = []
     for i, l in enumerate(lots, 1):
@@ -599,7 +666,8 @@ def simuler(p, prix=None):
                                      "entreprise": ligne.get("entreprise") or "", "montant": _f(ligne.get("devis")),
                                      "piece_url": ligne.get("piece_url") or "", "piece_nom": ligne.get("piece_nom") or ""})
 
-    return Resultat(p=p, surface=surface, loyers_mois=loyers_mois, loyers_an=L, travaux=travaux, meubles=meubles,
+    return Resultat(p=p, surface=surface, loyers_mois=loyers_mois, loyers_an=L, loyers_hc_an=L_hc,
+                    frais_emprunt=frais_emprunt, projection=base_annees, travaux=travaux, meubles=meubles,
                     frais_notaire=f_not, frais_bancaires=f_banc, garantie=garantie, cout_total=total, apport=apport,
                     emprunt=emprunt, mensualite=mens, assurance_mois=ass_mois, annees=annees, interets_an1=I,
                     charges=charges, charges_total=C, amortissements=amort, amortissements_total=A,
@@ -637,7 +705,7 @@ def plafond_loyer_jeanbrun(p):
     return round(base * JEANBRUN_DECOTE_NIVEAU.get(p.jeanbrun_niveau, 1), 2) if base else None
 
 
-def _jeanbrun(p, L, C, I, lots, travaux):
+def _jeanbrun(p, lots, travaux):
     """Régime Jeanbrun : conditions vérifiables sur la simulation, puis calcul avec les loyers ramenés au plafond."""
     niveau = p.jeanbrun_niveau if p.jeanbrun_niveau in JEANBRUN_TAUX else "intermediaire"
     neuf = p.jeanbrun_etat == "neuf"
@@ -715,85 +783,298 @@ def _jeanbrun(p, L, C, I, lots, travaux):
         detail.append(f"dont {euros(p.jeanbrun_autres)} déjà pris par vos autres logements")
     if manque:
         detail.append(f"loyers ramenés au plafond : {euros(manque)} de moins par an")
-    # travaux amortis : ils ne se déduisent pas une seconde fois en charges
-    base, report = _foncier_reel(L - manque, C + amort, I)
-    r = Regime("jeanbrun", "Location nue · dispositif Jeanbrun", eligible=not bloquant, motif=bloquant, base=base,
-               amortissements=amort, report=report, detail=" · ".join(detail), manque_loyer=manque, conditions=conditions)
-    return r
+    return Regime("jeanbrun", "Location nue · dispositif Jeanbrun", eligible=not bloquant, motif=bloquant,
+                  amortissements=amort, detail=" · ".join(detail), manque_loyer=manque, conditions=conditions)
 
 
-def _regimes(p, L, C, I, A, cf_avant, total, lots, T=0.0, travaux=0.0):
-    """T : travaux déductibles en location nue (comptés l'année des travaux, année 1 de la simulation)."""
-    R, sit, enf, ps = p.revenu_imposable or 0, p.situation, p.enfants or 0, p.taux_ps
-    sup = lambda base, base_ps=None: impot_en_plus(R, sit, enf, base, base if base_ps is None else base_ps, ps)
+# ---------------------------------------------------------------------------------------------------------------------
+# Projection année par année
+# ---------------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Annee:
+    """Données d'une année, communes à tous les régimes."""
+    annee: int
+    loyers: float          # encaissés charges comprises (après vacance)
+    loyers_hc: float       # encaissés hors charges (micro-foncier)
+    charges: float         # charges annuelles hors intérêts, assurance du prêt comprise
+    interets: float
+    frais_emprunt: float   # année 1 seulement
+    travaux: float         # travaux déductibles en location nue : année 1 seulement
+    amortissements: float  # meublé au réel et SCI à l'IS : les composants s'arrêtent à la fin de leur durée
+    pret: float            # mensualités de l'année hors assurance (capital + intérêts)
+    restant: float         # capital restant dû en fin d'année
+    indice_loyers: float = 1.0
+
+    @property
+    def cash_flow_avant_impot(self):
+        return self.loyers - self.charges - self.pret
+
+    @property
+    def financier(self):
+        """Intérêts et frais d'emprunt : déductibles, mais ne s'imputent que sur les loyers en location nue."""
+        return self.interets + self.frais_emprunt
+
+
+@dataclass
+class AnneeRegime:
+    annee: int
+    loyers: float
+    charges: float
+    interets: float
+    amortissements: float  # déduits cette année (meublé, IS, Jeanbrun)
+    base: float | None     # revenu imposé (négatif : déficit imputé sur le revenu global) ; None pour l'IS
+    impot: float
+    cash_flow: float       # par an, après impôt
+    report: float          # déficits et amortissements en stock à la fin de l'année
+
+    @property
+    def cash_flow_mois(self):
+        return self.cash_flow / 12
+
+
+def _annees_projection(p, L_hc, recup_paye, charges, annees_pret, mens, frais_emprunt, postes_amort, travaux_deductibles):
+    """Loyers indexés, charges indexées, intérêts du tableau du prêt, amortissements par composant."""
+    il, ic = (p.indexation_loyers or 0) / 100, (p.indexation_charges or 0) / 100
+    occupation = 1 - (p.vacance or 0) / 100
+    assurance = charges.get("Assurance du prêt", 0)
+    pct = ((p.gli_pct or 0) + (p.gestion_pct or 0)) / 100   # GLI et agence : en % des loyers encaissés
+    fixes = sum(charges.values()) - assurance - (L_hc + recup_paye * occupation) * pct   # récupérables comprises
+    duree_pret = len(annees_pret)
+    horizon = max(HORIZON, min(duree_pret, 30))
+    res = []
+    for k in range(1, horizon + 1):
+        fl, fc = (1 + il) ** (k - 1), (1 + ic) ** (k - 1)
+        a = annees_pret[k - 1] if k <= duree_pret else None
+        lhc, rec = L_hc * fl, recup_paye * occupation * fc
+        res.append(Annee(
+            annee=k, loyers=lhc + rec, loyers_hc=lhc, charges=fixes * fc + (lhc + rec) * pct + (assurance if a else 0.0),
+            interets=a.interets if a else 0.0, frais_emprunt=frais_emprunt if k == 1 else 0.0,
+            travaux=travaux_deductibles if k == 1 else 0.0,
+            amortissements=sum(v for _, v, d in postes_amort if d >= k),
+            pret=a.mensualites if a else 0.0, restant=a.restant if a else 0.0, indice_loyers=fl))
+    return res
+
+
+class _Foncier:
+    """Résultat foncier au réel d'un contribuable, avec ses déficits reportés (10 ans, imputés sur les plus anciens)."""
+
+    def __init__(self, energie=False):
+        self.reports, self.energie = [], energie
+
+    @property
+    def stock(self):
+        return sum(m for _, m in self.reports)
+
+    def annee(self, k, recettes, charges, financier):
+        """Base imposée de l'année : positive, ou négative pour le déficit imputé sur le revenu global.
+        Le déficit hors intérêts s'impute sur le revenu global jusqu'à 10 700 € (21 400 € l'année de travaux de
+        rénovation énergétique) ; les intérêts et le reste ne s'imputent que sur les revenus fonciers des 10 ans suivants."""
+        self.reports = [(a, m) for a, m in self.reports if k - a <= DUREE_REPORT_DEFICIT]
+        resultat = recettes - charges - financier
+        if resultat >= 0:
+            base = resultat
+            for i, (a, m) in enumerate(self.reports):
+                pris = min(m, base)
+                base -= pris
+                self.reports[i] = (a, m - pris)
+            self.reports = [(a, m) for a, m in self.reports if m > 0.005]
+            return base
+        plafond = PLAFOND_DEFICIT_FONCIER_ENERGIE if (self.energie and k == 1) else PLAFOND_DEFICIT_FONCIER
+        hors_interets = max(0.0, charges - max(0.0, recettes - financier))
+        impute = min(hors_interets, plafond)
+        self.reports.append((k, -resultat - impute))
+        return -impute
+
+
+class _Bic:
+    """Meublé au réel : les amortissements ne créent pas de déficit (excédent reporté sans limite de durée) ;
+    un déficit hors amortissements ne s'impute que sur les revenus du meublé des 10 années suivantes."""
+
+    def __init__(self):
+        self.deficits, self.ard = [], 0.0
+
+    @property
+    def stock(self):
+        return sum(m for _, m in self.deficits) + self.ard
+
+    def annee(self, k, recettes, charges, amortissements):
+        """(base imposée, amortissements déduits)."""
+        self.deficits = [(a, m) for a, m in self.deficits if k - a <= DUREE_REPORT_DEFICIT]
+        avant = recettes - charges
+        if avant <= 0:
+            if avant < 0:
+                self.deficits.append((k, -avant))
+            self.ard += amortissements
+            return 0.0, 0.0
+        deduits = min(amortissements, avant)
+        base = avant - deduits
+        self.ard += amortissements - deduits
+        for i, (a, m) in enumerate(self.deficits):
+            pris = min(m, base)
+            base -= pris
+            self.deficits[i] = (a, m - pris)
+        self.deficits = [(a, m) for a, m in self.deficits if m > 0.005]
+        anciens = min(self.ard, base)
+        self.ard -= anciens
+        return base - anciens, deduits + anciens
+
+
+def _foncier_reel(L, C, I):
+    """Une année isolée de résultat foncier au réel : (base imposable, déficit reporté)."""
+    f = _Foncier()
+    base = f.annee(1, L, C, I)
+    return base, f.stock
+
+
+def _bic_reel(L, C, I, A):
+    """Une année isolée de meublé au réel : (base, amortissements déduits, reporté)."""
+    b = _Bic()
+    base, deduits = b.annee(1, L, C + I, A)
+    return base, deduits, b.stock
+
+
+def _impot_is(resultat):
+    if resultat <= 0:
+        return 0.0
+    return (min(resultat, IS_SEUIL_TAUX_REDUIT) * IS_TAUX_REDUIT + max(0.0, resultat - IS_SEUIL_TAUX_REDUIT) * IS_TAUX_NORMAL) / 100
+
+
+def _regimes(p, ans, total, lots, T=0.0, travaux=0.0):
+    """Chaque régime, année par année. T : travaux déductibles en location nue (année 1)."""
+    R, sit, enf = p.revenu_imposable or 0, p.situation, p.enfants or 0
+    ps_f = p.taux_ps if p.taux_ps is not None else TAUX_PS_FONCIER
+    ps_b = p.taux_ps_bic if p.taux_ps_bic is not None else TAUX_PS_BIC
+    ir = lambda base, revenu=R, s=sit, e=enf: impot_revenu(revenu + base, s, e) - impot_revenu(revenu, s, e)
+    euros = lambda v: f"{v:,.0f} €".replace(",", "\u202f")
+    a1 = ans[0]
+    L1 = a1.loyers
     liste = []
 
-    r = Regime("nu-micro", "Location nue · micro-foncier", eligible=L <= MICRO_FONCIER,
-               motif="Loyers au-delà de 15 000 € par an", base=L * (1 - ABATTEMENT_MICRO_FONCIER / 100))
-    r.impot = sup(r.base)
-    liste.append(r)
+    def projeter(regime, calcul, manque=0.0):
+        """calcul(annee) → (base, impot, amortissements déduits, stock reporté). Remplit le régime."""
+        for a in ans:
+            m = manque * a.indice_loyers
+            base, impot, amort, stock = calcul(a, m)
+            cf = a.cash_flow_avant_impot - m - impot
+            regime.annees.append(AnneeRegime(a.annee, a.loyers - m, a.charges, a.interets, amort, base, impot, cf, stock))
+        premiere = regime.annees[0]
+        regime.base, regime.impot, regime.report = premiere.base, premiere.impot, premiere.report
+        regime.amortissements = premiere.amortissements
+        n = min(ANNEES_MOYENNE, len(regime.annees))
+        regime.cash_flow_moyen = sum(x.cash_flow for x in regime.annees[:n]) / n / 12
+        regime.impot_moyen = sum(x.impot for x in regime.annees[:n]) / n
+        regime.cash_flow = premiere.cash_flow / 12
+        regime.renta_nette_nette = (premiere.loyers - premiere.charges - premiere.interets - premiere.impot) / total if total else 0
+        return regime
 
-    base_nu, report_nu = _foncier_reel(L, C + T, I)
-    note_travaux = f"Travaux déduits l'année 1 : {T:,.0f} €".replace(",", "\u202f") if T else ""
-    r = Regime("nu-reel", "Location nue · réel", base=base_nu, report=report_nu, detail=note_travaux)
-    r.impot = sup(base_nu)
-    liste.append(r)
+    # location nue · micro-foncier : 30 % d'abattement sur les loyers hors charges, rien d'autre ne se déduit
+    r = Regime("nu-micro", "Location nue · micro-foncier", eligible=a1.loyers_hc <= MICRO_FONCIER,
+               motif="Loyers au-delà de 15 000 € par an")
+    def micro_foncier(a, m):
+        base = a.loyers_hc * (1 - ABATTEMENT_MICRO_FONCIER / 100)
+        return base, ir(base) + base * ps_f / 100, 0.0, 0.0
+    liste.append(projeter(r, micro_foncier))
 
-    r = Regime("lmnp-micro", "Meublé (LMNP) · micro-BIC", eligible=L <= MICRO_BIC,
-               motif="Loyers au-delà de 77 700 € par an", base=L * (1 - ABATTEMENT_MICRO_BIC / 100))
-    r.impot = sup(r.base)
-    liste.append(r)
+    # location nue · réel : charges, intérêts et frais d'emprunt, travaux l'année 1 ; déficit imputé puis reporté
+    def foncier(part=1.0, revenu=R, s=sit, e=enf, energie=p.deficit_energie):
+        f = _Foncier(energie)
+        def calcul(a, m):
+            base = f.annee(a.annee, (a.loyers - m) * part, (a.charges + a.travaux) * part, a.financier * part)
+            return base, ir(base, revenu, s, e) + max(0.0, base) * ps_f / 100, 0.0, f.stock
+        return calcul
+    notes = [f"Intérêts et frais d'emprunt déduits l'année 1 : {euros(a1.financier)}"] if a1.financier else []
+    if T:
+        notes.append(f"Travaux déduits l'année 1 : {euros(T)}")
+    if p.deficit_energie and T:
+        notes.append("déficit imputable jusqu'à 21 400 € (rénovation énergétique)")
+    r = Regime("nu-reel", "Location nue · réel", detail=" · ".join(notes), interets_deduits=a1.financier)
+    liste.append(projeter(r, foncier()))
 
-    base_l, deduits, report_l = _bic_reel(L, C, I, A)
-    r = Regime("lmnp-reel", "Meublé (LMNP) · réel", base=base_l, amortissements=deduits, report=report_l)
-    r.impot = sup(base_l)
-    liste.append(r)
+    # meublé · micro-BIC : 50 % d'abattement sur les loyers charges comprises
+    r = Regime("lmnp-micro", "Meublé (LMNP) · micro-BIC", eligible=L1 <= MICRO_BIC,
+               motif=f"Loyers au-delà de {euros(MICRO_BIC)} par an")
+    def micro_bic(a, m):
+        base = a.loyers * (1 - ABATTEMENT_MICRO_BIC / 100)
+        return base, ir(base) + base * ps_b / 100, 0.0, 0.0
+    liste.append(projeter(r, micro_bic))
 
-    # SCI à l'IR : résultat foncier réparti entre associés selon leurs parts
+    # meublé · réel
+    def bic(part=1.0):
+        b = _Bic()
+        def calcul(a, m):
+            base, deduits = b.annee(a.annee, a.loyers * part, (a.charges + a.financier) * part, a.amortissements * part)
+            return base, ir(base) + base * ps_b / 100, deduits, b.stock
+        return calcul
+    r = Regime("lmnp-reel", "Meublé (LMNP) · réel", interets_deduits=a1.financier,
+               detail=f"Intérêts et frais d'emprunt déduits l'année 1 : {euros(a1.financier)}" if a1.financier else "")
+    liste.append(projeter(r, bic()))
+
+    # SCI à l'IR : résultat foncier réparti entre associés selon leurs parts ; chacun a son plafond de 10 700 €
     associes = [a for a in p.associes if (a.parts or 0) > 0] or [Associe(100, R, sit, enf)]
-    impot_sci, details = 0.0, [note_travaux] if note_travaux else []
-    for a in associes:
-        part = (a.parts or 0) / 100
-        base_a = max(base_nu * part, -PLAFOND_DEFICIT_FONCIER)
-        impot_sci += impot_en_plus(a.revenu_imposable or 0, a.situation, a.enfants or 0, base_a, base_a, ps)
+    pistes = [(foncier((a.parts or 0) / 100, a.revenu_imposable or 0, a.situation, a.enfants or 0), (a.parts or 0) / 100)
+              for a in associes]
+    def sci_ir(a, m):
+        base = impot = stock = 0.0
+        for calcul, _ in pistes:
+            b, i, _, st = calcul(a, m)
+            base, impot, stock = base + b, impot + i, stock + st
+        return base, impot, 0.0, stock
+    details = list(notes)
     if len(associes) > 1:
         details.append(f"{len(associes)} associés, impôt de chacun selon sa part")
-    r = Regime("sci-ir", "SCI à l'IR (location nue)", base=base_nu, report=report_nu, detail=" · ".join(details))
-    r.impot = impot_sci
+    r = Regime("sci-ir", "SCI à l'IR (location nue)", detail=" · ".join(details), interets_deduits=a1.financier)
+    liste.append(projeter(r, sci_ir))
+
+    # SCI à l'IS : la société paie l'IS (déficits reportés sans limite) ; les dividendes supportent la flat tax
+    stock_is = [0.0]
+    detail_is = {}
+    def sci_is(a, m):
+        res = a.loyers - a.charges - a.financier - a.amortissements
+        if res < 0:
+            stock_is[0] += -res
+            imposable = 0.0
+        else:
+            pris = min(stock_is[0], res)
+            stock_is[0] -= pris
+            imposable = res - pris
+        impot_is = _impot_is(imposable)
+        dividendes = max(0.0, imposable - impot_is) * (p.distribution_pct or 0) / 100
+        if a.annee == 1:
+            detail_is.update(is_=impot_is, div=dividendes)
+        return None, impot_is + dividendes * (p.taux_pfu or 0) / 100, a.amortissements, stock_is[0]
+    r = Regime("sci-is", "SCI à l'IS", interets_deduits=a1.financier)
+    projeter(r, sci_is)
+    r.detail = f"IS {euros(detail_is['is_'])} + flat tax sur {euros(detail_is['div'])} de dividendes"
     liste.append(r)
 
-    # SCI à l'IS : la société paie l'IS ; les dividendes distribués supportent la flat tax
-    res_is = L - C - I - A
-    impot_is = 0.0 if res_is <= 0 else (min(res_is, IS_SEUIL_TAUX_REDUIT) * IS_TAUX_REDUIT
-                                        + max(0.0, res_is - IS_SEUIL_TAUX_REDUIT) * IS_TAUX_NORMAL) / 100
-    dividendes = max(0.0, res_is - impot_is) * (p.distribution_pct or 0) / 100
-    r = Regime("sci-is", "SCI à l'IS", base=None, amortissements=A,
-               report=max(0.0, -res_is), detail=f"IS {impot_is:,.0f} € + flat tax sur {dividendes:,.0f} € de dividendes"
-               .replace(",", " "))
-    r.impot = impot_is + dividendes * (p.taux_pfu or 0) / 100
-    liste.append(r)
-
-    # Lots nus et meublés mélangés : chaque lot dans sa catégorie, au réel (charges réparties au prorata des loyers)
-    if len({l.meuble for l in lots}) > 1 and L > 0:
+    # lots nus et meublés mélangés : chaque lot dans sa catégorie, au réel (charges réparties au prorata des loyers)
+    if len({l.meuble for l in lots}) > 1 and L1 > 0:
         loy = sum(loyer_lot(l, p.scenario) for l in lots) or 1
         s_m = sum(loyer_lot(l, p.scenario) for l in lots if l.meuble) / loy
         s_n = 1 - s_m
         surf = sum(l.surface or 0 for l in lots) or 1
         t_nu = T * sum(l.surface or 0 for l in lots if not l.meuble) / surf
-        b_n, rep_n = _foncier_reel(L * s_n, C * s_n + t_nu, I * s_n)
-        b_m, ded_m, rep_m = _bic_reel(L * s_m, C * s_m, I * s_m, A * s_m)
-        r = Regime("mixte", "Votre répartition : nus au réel + meublés en LMNP réel", base=b_n + b_m, amortissements=ded_m,
-                   report=rep_n + rep_m, detail=f"{s_n:.0%} des loyers en location nue, {s_m:.0%} en meublé".replace("%", " %"))
-        r.impot = sup(b_n + b_m, max(0.0, b_n) + b_m)
-        liste.insert(0, r)
+        f, b = _Foncier(p.deficit_energie), _Bic()
+        def mixte(a, m):
+            bn = f.annee(a.annee, a.loyers * s_n, a.charges * s_n + (t_nu if a.annee == 1 else 0), a.financier * s_n)
+            bm, ded = b.annee(a.annee, a.loyers * s_m, (a.charges + a.financier) * s_m, a.amortissements * s_m)
+            impot = ir(bn + bm) + max(0.0, bn) * ps_f / 100 + bm * ps_b / 100
+            return bn + bm, impot, ded, f.stock + b.stock
+        r = Regime("mixte", "Votre répartition : nus au réel + meublés en LMNP réel", interets_deduits=a1.financier,
+                   detail=f"{s_n:.0%} des loyers en location nue, {s_m:.0%} en meublé".replace("%", " %"))
+        liste.insert(0, projeter(r, mixte))
 
-    r = _jeanbrun(p, L, C, I, lots, travaux)
-    r.impot = sup(r.base)
+    # Jeanbrun : location nue au réel, loyers ramenés au plafond, amortissement annuel à la place des travaux
+    r = _jeanbrun(p, lots, travaux)
+    f_j = _Foncier()
+    amort_j = r.amortissements
+    def jeanbrun(a, m):
+        base = f_j.annee(a.annee, a.loyers - m, a.charges + amort_j, a.financier)
+        return base, ir(base) + max(0.0, base) * ps_f / 100, amort_j, f_j.stock
+    projeter(r, jeanbrun, manque=r.manque_loyer)
+    r.interets_deduits = a1.financier
     liste.insert(liste.index(next(g for g in liste if g.id == "nu-reel")) + 1, r)
-
-    for r in liste:
-        r.cash_flow = cf_avant - (r.impot + r.manque_loyer) / 12
-        r.renta_nette_nette = (L - r.manque_loyer - C - I - r.impot) / total if total else 0
     return liste
 
 

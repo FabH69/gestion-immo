@@ -331,7 +331,8 @@ class InvestissementCalculTests(SimpleTestCase):
         self.assertEqual(lmnp.base, 0)
         self.assertEqual(lmnp.impot, 0)
         self.assertGreater(lmnp.report, 0)
-        self.assertEqual(r.meilleur.id, "lmnp-reel")
+        nu = next(g for g in r.regimes if g.id == "nu-reel")
+        self.assertGreater(lmnp.cash_flow_moyen, nu.cash_flow_moyen)
 
     def test_nu_reel_impot_marginal_a_30_pourcent(self):
         r = inv.simuler(sans_travaux(inv.exemple()))
@@ -393,6 +394,99 @@ class InvestissementCalculTests(SimpleTestCase):
         self.assertLess(sci_ir.impot, nu.impot)  # le second associé est imposé à 11 %
         sci_is = next(g for g in r.regimes if g.id == "sci-is")
         self.assertEqual(sci_is.impot, 0)  # amortissements : pas de bénéfice
+
+    def regime(self, r, id_):
+        return next(g for g in r.regimes if g.id == id_)
+
+    def test_frais_emprunt_deduits_avec_les_interets(self):
+        # frais bancaires 0,6 % + garantie 0,9 % de 190 000 € = 2 850 €, déduits l'année 1 au réel, pas au micro
+        r = inv.simuler(inv.exemple())
+        self.assertAlmostEqual(r.frais_emprunt, 2850)
+        nu = self.regime(r, "nu-reel")
+        self.assertAlmostEqual(nu.interets_deduits, r.interets_an1 + 2850)
+        self.assertIn("Intérêts et frais d'emprunt", nu.detail)
+        self.assertNotIn("Frais d'achat", " ".join(k for k in r.amortissements if "2 850" in k))
+        self.assertEqual(self.regime(r, "lmnp-micro").interets_deduits, 0)
+
+    def test_interets_baissent_chaque_annee_dans_la_projection(self):
+        r = inv.simuler(inv.exemple())
+        interets = [a.interets for a in r.projection[:20]]
+        self.assertAlmostEqual(interets[0], r.interets_an1)
+        self.assertTrue(all(x > y for x, y in zip(interets, interets[1:])))
+        self.assertEqual(len(self.regime(r, "lmnp-reel").annees), len(r.projection))
+
+    def test_deficit_foncier_reporte_sur_les_annees_suivantes(self):
+        # 83 000 € de travaux l'année 1 : 10 700 € imputés, le reste efface les loyers des années suivantes
+        nu = self.regime(inv.simuler(inv.exemple()), "nu-reel")
+        a1, a2 = nu.annees[0], nu.annees[1]
+        self.assertEqual(a1.base, -10700)
+        self.assertEqual(a2.base, 0)
+        self.assertLess(a2.report, a1.report)
+        self.assertTrue(any(a.base > 0 for a in nu.annees))  # stock épuisé, l'impôt revient
+        self.assertNotEqual(round(nu.cash_flow_moyen), round(nu.cash_flow))
+
+    def test_deficit_majore_renovation_energetique(self):
+        p = inv.exemple()
+        p.deficit_energie = True
+        self.assertEqual(self.regime(inv.simuler(p), "nu-reel").base, -21400)
+        self.assertEqual(self.regime(inv.simuler(p), "nu-reel").annees[1].base, 0)
+
+    def test_sci_ir_plafond_par_associe(self):
+        p = inv.exemple()
+        p.associes = [inv.Associe(50, 72000, "couple", 2), inv.Associe(50, 60000, "couple", 0)]
+        self.assertAlmostEqual(self.regime(inv.simuler(p), "sci-ir").base, -21400)
+
+    def test_amortissements_courts_s_arretent(self):
+        # agencements et meubles sur 5 ans : l'année 6 amortit moins
+        r = inv.simuler(inv.exemple())
+        self.assertLess(r.projection[5].amortissements, r.projection[0].amortissements)
+
+    def test_charges_recuperables_payees_et_remboursees(self):
+        p = inv.exemple()
+        p.gestion_pct = 0  # l'agence prend sa part sur les charges aussi
+        sans = inv.simuler(p).cash_flow_avant_impot
+        for l in p.lots:
+            l.charges = 50
+        r = inv.simuler(p)
+        self.assertAlmostEqual(r.cash_flow_avant_impot, sans, places=2)  # sans vacance : neutre
+        self.assertAlmostEqual(r.renta_brute, inv.simuler(inv.exemple()).renta_brute)  # hors charges
+        p.vacance = 10
+        avec_vacance = inv.simuler(p)
+        p2 = inv.exemple()
+        p2.vacance, p2.gestion_pct = 10, 0
+        self.assertAlmostEqual(avec_vacance.cash_flow_avant_impot, inv.simuler(p2).cash_flow_avant_impot - 150 * 12 * 0.1 / 12, places=2)
+
+    def test_lot_vide_ne_rembourse_pas_de_charges(self):
+        p = inv.exemple()
+        p.scenario = "actuel"
+        p.lots[0].charges = 40
+        r = inv.simuler(p)
+        self.assertEqual(r.loyers_mois, 0)
+        self.assertEqual(r.loyers_an, 0)
+
+    def test_micro_bic_83600(self):
+        self.assertEqual(inv.MICRO_BIC, 83600)
+        p = inv.exemple()
+        for l in p.lots:
+            l.loyer_cible = 2250  # 81 000 € par an
+        self.assertTrue(self.regime(inv.simuler(p), "lmnp-micro").eligible)
+
+    def test_prelevements_sociaux_2026(self):
+        p = inv.Parametres()
+        self.assertEqual((p.taux_ps, p.taux_ps_bic, p.taux_pfu), (17.2, 18.6, 31.4))
+        ancien = inv.Parametres.depuis_dict({"taux_pfu": 30, "lots": []})
+        self.assertEqual(ancien.taux_pfu, 31.4)
+        self.assertEqual(ancien.taux_ps_bic, 18.6)
+        # micro-BIC : 18,6 % de prélèvements sociaux
+        p = inv.exemple()
+        p.revenu_imposable = 0
+        p.situation, p.enfants = "couple", 5
+        g = self.regime(inv.simuler(p), "lmnp-micro")
+        self.assertAlmostEqual(g.impot, g.base * 0.186, delta=1)
+
+    def test_formulaire_case_renovation_energetique(self):
+        self.assertTrue(lire_parametres({"nb_lots": "1", "deficit_energie": "1"}).deficit_energie)
+        self.assertFalse(lire_parametres({"nb_lots": "1"}).deficit_energie)
 
     def test_detail_par_lot_au_prorata_de_la_surface(self):
         r = inv.simuler(inv.exemple())

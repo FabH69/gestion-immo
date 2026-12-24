@@ -2,14 +2,14 @@
   {% with g=r.retenu %}
   <div class="aide">Cash-flow mensuel après impôt</div>
   <div class="gros {{ g.cash_flow|signe_classe }}">{{ g.cash_flow|euros_signe }}</div>
-  <div class="aide" style="margin-bottom:12px">{{ g.nom }}{% if g == r.meilleur %} · le meilleur{% endif %}</div>
+  <div class="aide" style="margin-bottom:12px">{{ g.nom }}{% if g == r.meilleur %} · le meilleur{% endif %} · année 1<br>Moyenne sur {{ r.annees_moyenne }} ans : <strong class="{{ g.cash_flow_moyen|signe_classe }}">{{ g.cash_flow_moyen|euros_signe }}</strong></div>
   {% endwith %}
   <dl class="resume-liste">
     <dt>Coût total du projet</dt><dd>{{ r.cout_total|euros }}</dd>
     <dt>Frais de notaire</dt><dd>{{ r.frais_notaire|euros }}</dd>
     <dt>Apport</dt><dd data-apport="{{ r.apport|euros }}">{{ r.apport|euros }}</dd>
     <dt>Emprunt</dt><dd>{{ r.emprunt|euros }}</dd>
-    <dt>Mensualité (assurance comprise)</dt><dd>{{ r.mensualite|add:r.assurance_mois|euros }}</dd>
+    <dt>Mensualité (assurance comprise)</dt><dd>{{ r.mensualite_totale|euros }}</dd>
     <dt>Loyers par mois</dt><dd>{{ r.loyers_mois|euros }}</dd>
     <dt>Rentabilité brute</dt><dd>{{ r.renta_brute|pct:2 }}</dd>
     <dt>Rentabilité nette de charges</dt><dd>{{ r.renta_nette|pct:2 }}</dd>

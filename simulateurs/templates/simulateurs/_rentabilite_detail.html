@@ -1,29 +1,31 @@
 {% load invest %}<div id="bloc-resultats" class="pile-res">
   <div class="tuiles">
     <div class="tuile"><div class="l">Coût total du projet</div><div class="v">{{ r.cout_total|euros }}</div><div class="s">{% if r.surface %}{{ r.cout_m2|euros }}/m² · {{ r.surface|saisie }} m²{% endif %}</div></div>
-    <div class="tuile"><div class="l">Rentabilité brute</div><div class="v">{{ r.renta_brute|pct:2 }}</div><div class="s">{{ r.loyers_an|euros }} de loyers par an</div></div>
+    <div class="tuile"><div class="l">Rentabilité brute</div><div class="v">{{ r.renta_brute|pct:2 }}</div><div class="s">{{ r.loyers_hc_an|euros }} de loyers hors charges par an</div></div>
     <div class="tuile"><div class="l">Rentabilité nette de charges</div><div class="v">{{ r.renta_nette|pct:2 }}</div><div class="s">intérêts compris</div></div>
     <div class="tuile"><div class="l">Cash-flow avant impôt</div><div class="v {{ r.cash_flow_avant_impot|signe_classe }}">{{ r.cash_flow_avant_impot|euros_signe }}</div><div class="s">par mois · {{ r.cash_flow_avant_impot_an|euros_signe }} par an</div></div>
-    {% with g=r.retenu %}<div class="tuile"><div class="l">Cash-flow après impôt</div><div class="v {{ g.cash_flow|signe_classe }}">{{ g.cash_flow|euros_signe }}</div><div class="s">{{ g.nom }}</div></div>{% endwith %}
+    {% with g=r.retenu %}<div class="tuile"><div class="l">Cash-flow après impôt · année 1</div><div class="v {{ g.cash_flow|signe_classe }}">{{ g.cash_flow|euros_signe }}</div><div class="s">{{ g.nom }}</div></div>
+    <div class="tuile"><div class="l">Cash-flow moyen sur {{ r.annees_moyenne }} ans</div><div class="v {{ g.cash_flow_moyen|signe_classe }}">{{ g.cash_flow_moyen|euros_signe }}</div><div class="s">par mois, après impôt</div></div>{% endwith %}
     <div class="tuile"><div class="l">Apport</div><div class="v">{{ r.apport|euros }}</div><div class="s">{% if r.cout_total %}{{ r.apport|div_ou_zero:r.cout_total|pct }} du projet{% endif %}</div></div>
   </div>
 
   <div class="carte">
     <h2>Comparatif des régimes fiscaux</h2>
-    <p class="aide" style="margin-top:-8px">Année 1 : impôt dû en plus à cause de l'investissement, pour votre foyer ({{ p.revenu_imposable|euros }} de revenu imposable).</p>
+    <p class="aide" style="margin-top:-8px">Impôt dû en plus à cause de l'investissement, pour votre foyer ({{ p.revenu_imposable|euros }} de revenu imposable). L'année 1 compte les travaux et les frais d'emprunt déduits d'un coup : jugez plutôt sur la moyenne de {{ r.annees_moyenne }} ans, qui suit la baisse des intérêts, les reports de déficit et la fin des amortissements.</p>
     <div class="defile"><table>
-      <thead><tr><th>Régime</th><th class="m">Revenu imposé</th><th class="m">Amortissements</th><th class="m">Impôt en plus / an</th><th class="m">Cash-flow / mois</th><th class="m">Renta nette d'impôt</th><th></th></tr></thead>
+      <thead><tr><th>Régime</th><th class="m">Revenu imposé</th><th class="m">Amortissements</th><th class="m">Impôt en plus · an 1</th><th class="m">Cash-flow / mois · an 1</th><th class="m">Cash-flow / mois · moy. {{ r.annees_moyenne }} ans</th><th class="m">Renta nette d'impôt</th><th></th></tr></thead>
       <tbody>{% for g in r.regimes %}
         <tr{% if g == r.retenu %} class="retenu"{% endif %}><td>{{ g.nom }}{% if g.detail %}<span class="detail">{{ g.detail }}</span>{% endif %}{% if g.report > 0.5 %}<span class="detail">Reporté sur les années suivantes : {{ g.report|euros }}</span>{% endif %}</td>
           <td class="m">{% if g.base is not None %}{{ g.base|euros }}{% else %}–{% endif %}</td>
           <td class="m">{% if g.amortissements > 0.5 %}{{ g.amortissements|euros }}{% else %}–{% endif %}</td>
           <td class="m">{% if g.eligible %}{{ g.impot|euros }}{% else %}–{% endif %}</td>
           <td class="m">{% if g.eligible %}<span class="{{ g.cash_flow|signe_classe }}">{{ g.cash_flow|euros_signe }}</span>{% else %}–{% endif %}</td>
+          <td class="m">{% if g.eligible %}<strong class="{{ g.cash_flow_moyen|signe_classe }}">{{ g.cash_flow_moyen|euros_signe }}</strong>{% else %}–{% endif %}</td>
           <td class="m">{% if g.eligible %}{{ g.renta_nette_nette|pct:2 }}{% else %}–{% endif %}</td>
           <td>{% if not g.eligible %}<span class="pastille non">{{ g.motif }}</span>{% elif g.conditions_ko %}<span class="pastille alerte">Condition non remplie</span>{% elif g == r.meilleur %}<span class="pastille">Le meilleur</span>{% endif %}</td></tr>
       {% endfor %}</tbody>
     </table></div>
-    <p class="note">Impôt sur le revenu au {{ mise_a_jour }}, avec le quotient familial (sans décote), plus {{ p.taux_ps|saisie }} % de prélèvements sociaux sur le revenu imposé. Un déficit foncier hors intérêts baisse l'impôt jusqu'à 10 700 €. En meublé au réel, les amortissements effacent le bénéfice sans créer de déficit : le reste est reporté. SCI à l'IS : 15 % jusqu'à 42 500 € puis 25 %, et flat tax de {{ p.taux_pfu|saisie }} % sur les dividendes.</p>
+    <p class="note">Impôt sur le revenu au {{ mise_a_jour }}, avec le quotient familial (sans décote), plus les prélèvements sociaux sur le revenu imposé : {{ p.taux_ps|saisie }} % en location nue, {{ p.taux_ps_bic|saisie }} % en meublé. Intérêts, assurance et frais d'emprunt (dossier, courtier, garantie) se déduisent dans tous les régimes au réel, pas au micro. Un déficit foncier hors intérêts baisse l'impôt jusqu'à {% if p.deficit_energie %}21 400 € l'année des travaux de rénovation énergétique, puis {% endif %}10 700 € ; le reste se reporte sur les loyers des 10 années suivantes. En meublé au réel, les amortissements effacent le bénéfice sans créer de déficit : le reste est reporté. SCI à l'IS : 15 % jusqu'à 42 500 € puis 25 %, et flat tax de {{ p.taux_pfu|saisie }} % sur les dividendes. Loyers +{{ p.indexation_loyers|saisie }} % et charges +{{ p.indexation_charges|saisie }} % par an (réglages avancés).</p>
   </div>
 
   {% with j=r.jeanbrun %}{% if j %}
@@ -99,7 +101,8 @@
       <table><tbody>
         {% for libelle, montant in r.charges.items %}{% if montant %}<tr><td>{{ libelle }}</td><td class="m">{{ montant|euros }}</td></tr>{% endif %}{% endfor %}
         <tr><td>Intérêts du prêt (année 1)</td><td class="m">{{ r.interets_an1|euros }}</td></tr>
-        <tr class="total"><td>Total</td><td class="m">{{ r.charges_total|add:r.interets_an1|euros }}</td></tr>
+        <tr class="total"><td>Total</td><td class="m">{{ r.charges_et_interets|euros }}</td></tr>
+        {% if r.frais_emprunt %}<tr><td>Frais de dossier et garantie<span class="detail">Payés à l'achat, déduits l'année 1 au réel</span></td><td class="m">{{ r.frais_emprunt|euros }}</td></tr>{% endif %}
       </tbody></table>
       <h3>Amortissements (meublé au réel, SCI à l'IS)</h3>
       <table><tbody>
@@ -109,7 +112,21 @@
     </div>
   </div>
 
-  <div class="carte">
+  {% with g=r.retenu %}{% if g %}
+  <div class="carte" id="carte-projection">
+    <h2>Année par année · {{ g.nom }}</h2>
+    <p class="aide" style="margin-top:-8px">Ce que donne le régime retenu dans le temps : les intérêts baissent, les loyers et les charges suivent l'indexation, les déficits et amortissements reportés servent les années suivantes. Changez de régime dans « La fiscalité ».</p>
+    <div class="defile"><table>
+      <thead><tr><th>Année</th><th class="m">Loyers</th><th class="m">Charges</th><th class="m">Intérêts</th><th class="m">Amortissements déduits</th><th class="m">Revenu imposé</th><th class="m">Impôt en plus</th><th class="m">Cash-flow / mois</th><th class="m">Reporté</th></tr></thead>
+      <tbody>{% for a in g.annees %}<tr{% if a.annee > 1 and a.annee|divisibleby:5 is False and not forloop.last %} class="annee-secondaire"{% endif %}><td>{{ a.annee }}</td><td class="m">{{ a.loyers|euros }}</td><td class="m">{{ a.charges|euros }}</td><td class="m">{{ a.interets|euros }}</td><td class="m">{% if a.amortissements > 0.5 %}{{ a.amortissements|euros }}{% else %}–{% endif %}</td><td class="m">{% if a.base is not None %}{{ a.base|euros }}{% else %}–{% endif %}</td><td class="m">{{ a.impot|euros }}</td><td class="m"><span class="{{ a.cash_flow_mois|signe_classe }}">{{ a.cash_flow_mois|euros_signe }}</span></td><td class="m">{% if a.report > 0.5 %}{{ a.report|euros }}{% else %}–{% endif %}</td></tr>{% endfor %}
+        <tr class="total"><td>Cumul</td><td class="m"></td><td class="m"></td><td class="m"></td><td class="m"></td><td class="m"></td><td class="m"></td><td class="m"><span class="{{ g.cash_flow_cumule|signe_classe }}">{{ g.cash_flow_cumule|euros_signe }}</span></td><td class="m"></td></tr></tbody>
+    </table></div>
+    <button type="button" class="bouton secondaire petit" data-toutes-annees>Voir toutes les années</button>
+    <p class="note">Année 1 : travaux{% if r.frais_emprunt %} et frais d'emprunt{% endif %} déduits en location nue. SCI à l'IS : impôt = IS + flat tax sur les dividendes. Cumul sur {{ g.annees|length }} ans, avant la revente.</p>
+  </div>
+  {% endif %}{% endwith %}
+
+  <div class="carte" id="carte-pret">
     <h2>Le prêt année par année</h2>
     <div class="defile"><table>
       <thead><tr><th>Année</th><th class="m">Mensualités</th><th class="m">Dont intérêts</th><th class="m">Dont capital</th><th class="m">Assurance</th><th class="m">Reste dû en fin d'année</th></tr></thead>
