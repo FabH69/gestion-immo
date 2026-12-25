@@ -145,6 +145,17 @@ def bloc_tresorerie(context):
             "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
 
 
+@register.inclusion_tag("patrimoine/_bulle_aide.html", takes_context=True)
+def bulle_aide(context):
+    """Bulle « Une question ? » en bas à droite de chaque écran : questions-réponses cherchées dans le navigateur."""
+    from patrimoine import faq
+
+    user, droits = context.get("user"), context.get("droits")
+    if user is None or not user.is_authenticated or not user.is_staff or context.get("is_popup") or droits is None:
+        return {"visible": False}
+    return {"visible": True, "questions": faq.pour(droits), "csrf_token": context.get("csrf_token")}
+
+
 @register.simple_tag(takes_context=True)
 def boutons_actions_rapides(context):
     """Accueil, bloc « Actions rapides » : les actions choisies, dans l'ordre et avec le libellé de l'utilisateur."""
