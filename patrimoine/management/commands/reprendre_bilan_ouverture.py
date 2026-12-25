@@ -108,13 +108,19 @@ def reprendre(donnees, enregistrer=False, sortie=print):
             if supprimees:
                 sortie(f"  {supprimees} ligne(s) déjà saisie(s) pour {annee} remplacée(s)")
             comptes = bilan_ouverture.comptes_du_dossier(d)
+            pris = set()
             for x in donnees.get("lignes", []):
                 compte = None
                 if x["rubrique"] == "tresorerie":
                     mot = _norm(x.get("banque", ""))
                     trouves = [c for c in comptes if mot and mot in _norm(f"{c.nom} {getattr(c, 'banque', '')}")]
                     compte = trouves[0] if len(trouves) == 1 else (comptes[0] if len(comptes) == 1 and not mot else None)
+                    if compte is None:  # « compte excédent » → le compte de trésorerie, « compte courant » → l'autre
+                        compte = bilan_ouverture.compte_bancaire_du_libelle(x["libelle"], comptes)
+                    if compte and compte.pk in pris:
+                        compte = None
                     if compte:
+                        pris.add(compte.pk)
                         bilan_ouverture._verifier_compte(compte.pk, annee)
                 LigneBilanOuverture.objects.create(
                     dossier=d["code"], annee=annee, rubrique=x["rubrique"], libelle=x["libelle"][:200],

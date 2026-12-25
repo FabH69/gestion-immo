@@ -22,6 +22,7 @@
 <p class="petit-d">{{ compte.nom }}{% if compte.banque %} · {{ compte.banque }}{% endif %} · {{ compte.proprietaire }} · suivi {% if compte.mode == "releve" %}🏦 par le relevé de banque{% else %}✍️ en saisie{% endif %}</p>
 <div class="nav-annees"><a class="button" href="{{ precedente }}">← {{ annee|add:"-1" }}</a>{% if suivante %}<a class="button" href="{{ suivante }}">{{ annee|add:"1" }} →</a>{% endif %}
   <span class="pill-d {{ c.etat.0 }}">{{ c.etat.1 }}</span>{% if c.verrouille %}<span class="pill-d lock">🔒 Saisie {{ annee }} verrouillée</span>{% endif %}</div>
+{% if c.comptable %}<p class="petit-d">{{ annee }} a été tenue par votre comptable, avant la première année suivie dans l'appli : les soldes connus viennent de sa comptabilité (bilan d'ouverture, FEC). Rien à vérifier sur le relevé pour cette année.</p>{% endif %}
 
 <section class="bloc-d" style="margin-bottom:16px">
   <h2>Solde au 1/1 + mouvements = solde au 31/12</h2>

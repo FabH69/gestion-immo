@@ -84,17 +84,33 @@ def montant_rubrique(rubrique, solde):
 
 
 def _mots(texte):
-    return {m for m in re.findall(r"[A-Z0-9]{3,}", (texte or "").upper())}
+    from .fec import sans_accents
+
+    return {m for m in re.findall(r"[A-Z0-9]{3,}", sans_accents(texte or "").upper())}
+
+
+# mots d'un libellé de compte 512 qui désignent un compte d'épargne ou de placement (« Banque (compte excédent) »)
+MOTS_PLACEMENT = {"EXCEDENT", "EXCEDENTS", "PLACEMENT", "PLACEMENTS", "EPARGNE", "LIVRET", "LDD", "LDDS", "LEP", "TERME", "CAT", "TRESORERIE"}
+
+
+def _est_placement(compte):
+    return bool(compte.placement or _mots(compte.nom) & MOTS_PLACEMENT)
 
 
 def compte_bancaire_du_libelle(libelle, comptes):
-    """Le compte bancaire de l'appli qui correspond à un compte 512 du FEC : le seul du dossier, ou celui dont le nom
-    ou la banque partagent un mot avec le libellé."""
+    """Le compte bancaire de l'appli qui correspond à un compte 512 du FEC : le seul du dossier, celui dont le nom
+    ou la banque partagent un mot avec le libellé, sinon d'après le genre de compte quand le dossier en a un de chaque :
+    libellé d'épargne (excédent, placement, livret…) → le compte de trésorerie, autre libellé → le compte courant."""
     if len(comptes) == 1:
         return comptes[0]
     mots = _mots(libelle)
     trouves = [c for c in comptes if mots & (_mots(c.nom) | _mots(c.banque))]
-    return trouves[0] if len(trouves) == 1 else None
+    if len(trouves) == 1:
+        return trouves[0]
+    banques = set().union(*(_mots(c.banque) for c in comptes))  # « Caisse d'Épargne » ne fait pas un livret
+    placement = bool((mots - banques) & MOTS_PLACEMENT)
+    genre = [c for c in (trouves or comptes) if _est_placement(c) == placement]
+    return genre[0] if len(genre) == 1 else None
 
 
 def comptes_du_dossier(dossier):
