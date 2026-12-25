@@ -45,6 +45,7 @@ class Controle:
     point: date | None = None  # date du solde lu sur le relevé
     solde_point: Decimal | None = None
     ecart: Decimal | None = None
+    comptable: bool = False  # année tenue avant l'appli (par le comptable) : rien à vérifier sur le relevé
 
     @property
     def calcule(self):
@@ -62,6 +63,8 @@ class Controle:
     @property
     def etat(self):
         """(classe de pastille, texte court)."""
+        if self.comptable and (self.ecart is None or self.source == "saisie"):
+            return "ok", "Année tenue par le comptable"
         if self.ecart is not None:
             if self.ecart == 0:
                 return "ok", "Solde vérifié"
@@ -117,6 +120,28 @@ def _solde_banque(compte, annee):
     return i.date_fin, i.solde_fin, f"relevé importé « {i.fichier} » (solde du {i.date_fin:%d/%m/%Y})"
 
 
+def _solde_banque_plus_tard(compte, annee):
+    """(date, solde lu, origine) d'un relevé (ou d'une synchronisation) qui finit après janvier N+1, quand les relevés
+    importés couvrent sans trou (7 jours au plus) du 1/1/N+1 jusqu'à lui : le solde de la banque se ramène alors au
+    31/12 avec les lignes connues entre les deux. Le premier possible."""
+    debut = date(annee + 1, 1, 1)
+    imports = sorted((i for i in compte.imports.exclude(date_debut=None).exclude(date_fin=None) if i.date_fin >= debut),
+                     key=lambda x: (x.date_debut, x.date_fin))
+    couvert, trou = debut - timedelta(days=1), timedelta(days=7)
+    candidats = []
+    for i in imports:
+        if i.date_debut > couvert + trou:
+            break
+        couvert = max(couvert, i.date_fin)
+        if i.solde_fin is not None and i.date_fin > date(annee + 1, 1, 31):
+            candidats.append(i)
+    if not candidats:
+        return None, None, ""
+    i = min(candidats, key=lambda x: (x.date_fin, -x.pk))
+    return i.date_fin, i.solde_fin, (f"relevé importé « {i.fichier} » (solde du {i.date_fin:%d/%m/%Y}), ramené au 31/12/{annee} "
+                                     f"avec les lignes du relevé entre les deux")
+
+
 def prets_du_compte(compte, biens=None):
     """Prêts dont les échéances passent par ce compte : ceux du titulaire, limités aux biens du compte s'ils sont cochés."""
     from .models import Pret
@@ -153,6 +178,11 @@ def mouvements_saisis(compte, annee):
 
 
 def _a_des_donnees(compte, annee):
+    from . import soldes_reprise
+
+    r = soldes_reprise.du_compte(compte)
+    if annee in r.fin or annee in r.debut:
+        return True
     if compte.date_solde_initial and compte.date_solde_initial.year <= annee:
         return True
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
@@ -164,8 +194,11 @@ def _a_des_donnees(compte, annee):
 
 @par_page(hors_cle=("_profondeur",))
 def controle(compte, annee, _profondeur=0):
+    from . import soldes_reprise
+
     ex = ExerciceBancaire.objects.filter(compte=compte, annee=annee).first()
-    c = Controle(compte=compte, annee=annee, exercice=ex)
+    reprise = soldes_reprise.du_compte(compte)
+    c = Controle(compte=compte, annee=annee, exercice=ex, comptable=reprise.tenue_par_le_comptable(annee))
     debut, fin = date(annee, 1, 1), date(annee, 12, 31)
     # Solde de départ indiqué sur le compte, l'année de sa date : ramené au 1/1 avec les lignes jusqu'à cette date
     depart = compte.date_solde_initial
@@ -180,6 +213,8 @@ def controle(compte, annee, _profondeur=0):
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
             c.origine_initial = f"solde au 31/12/{annee - 1} ({'banque' if avant.banque is not None else 'calculé'})"
+            if avant.banque is not None and avant.origine_banque and (annee - 1) in reprise.fin:
+                c.origine_initial = f"solde au 31/12/{annee - 1} ({avant.origine_banque})"
     if c.initial is None:  # reprise de l'historique : banque du bilan d'ouverture (saisie ou FEC)
         from .bilan_ouverture import tresorerie_d_ouverture
 
@@ -191,6 +226,8 @@ def controle(compte, annee, _profondeur=0):
         c.initial, c.origine_initial = ex.solde_initial, "saisi à la main"
     if c.initial is None:
         c.initial, c.origine_initial = _solde_au_debut(compte, debut)
+    if c.initial is None and annee in reprise.debut:  # ligne du bilan d'ouverture rattachée d'après son libellé, création
+        c.initial, c.origine_initial = reprise.debut[annee].montant, reprise.debut[annee].origine
     # Mouvements de l'année
     lignes = _lignes(compte, debut, fin)
     if lignes.exists():
@@ -213,6 +250,10 @@ def controle(compte, annee, _profondeur=0):
         c.point, c.solde_point, c.banque, c.origine_banque = fin, ex.solde_final, ex.solde_final, "recopié du relevé de décembre"
     else:
         point, solde, origine = _solde_banque(compte, annee)
+        if not point and annee in reprise.fin:  # bilan d'ouverture de l'année suivante ou FEC du comptable
+            point, solde, origine = fin, reprise.fin[annee].montant, reprise.fin[annee].origine
+        if not point:
+            point, solde, origine = _solde_banque_plus_tard(compte, annee)
         if point:
             c.point, c.solde_point, c.origine_banque = point, solde, origine
             if point <= fin:

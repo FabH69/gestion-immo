@@ -247,6 +247,88 @@ class BilanOuvertureTests(SoldeBase):
         self.assertEqual(self.client.get(f"/comptabilite/dossier/{code}/bilan-d-ouverture/").status_code, 404)
 
 
+class SoldesRepris(SoldeBase):
+    """Soldes au 31/12 remplis sans relevé : bilan d'ouverture, FEC du comptable, création de la société, relevé plus
+    récent ramené au 31/12. Années tenues par le comptable : plus demandées."""
+
+    def setUp(self):
+        super().setUp()
+        self.sarl = Proprietaire.objects.create(nom="SARL Ormes", type=Proprietaire.Type.SARL_FAMILLE, date_immatriculation=date(2024, 3, 27))
+        self.ormes = Bien.objects.create(proprietaire=self.sarl, nom="Ormes", adresse="1 rue", code_postal="69001", ville="Lyon")
+        Lot.objects.create(bien=self.ormes, designation="Local", type="appartement")
+        Bien.objects.filter(pk=self.ormes.pk).update(comptabilite="societe")
+        self.courant = CompteBancaire.objects.create(proprietaire=self.sarl, nom="CE Ormes", banque="Caisse d'Epargne")
+        self.livret = CompteBancaire.objects.create(proprietaire=self.sarl, nom="CE Ormes placement", banque="Caisse d'Epargne",
+                                                    placement=True)
+        self.code = f"societe-{self.sarl.pk}"
+
+    def bilan_2025(self):
+        for libelle, montant in (("512001 Banque (compte courant)", "793.89"), ("512002 Banque (compte excédent)", "4000.00")):
+            LigneBilanOuverture.objects.create(dossier=self.code, annee=2025, rubrique="tresorerie", libelle=libelle, montant=D(montant))
+
+    def test_bilan_d_ouverture_sans_compte_choisi_rattache_d_apres_le_libelle(self):
+        self.bilan_2025()
+        c = soldes.controle(self.courant, 2024)
+        self.assertEqual((c.banque, c.point), (D("793.89"), date(2024, 12, 31)))
+        self.assertIn("bilan d'ouverture au 31/12/2024", c.origine_banque)
+        self.assertTrue(c.comptable)
+        self.assertEqual(c.etat, ("ok", "Année tenue par le comptable"))
+        self.assertEqual(soldes.controle(self.livret, 2024).banque, D("4000.00"))
+        self.assertEqual(soldes.controle(self.livret, 2025).initial, D("4000.00"))
+        self.assertFalse(soldes.controle(self.livret, 2025).comptable)
+
+    def test_annee_du_comptable_plus_demandee_a_l_accueil(self):
+        from . import controles
+
+        self.bilan_2025()
+        self.client.post(f"/comptabilite/compte/{self.courant.pk}/2024/", {"action": "soldes", "solde_initial": "", "solde_final": ""})
+        annees = {(compte.pk, c.annee) for compte, c, _ in controles._soldes_a_verifier(date(2026, 12, 25))}
+        self.assertNotIn((self.courant.pk, 2024), annees)
+        self.assertNotIn((self.livret.pk, 2024), annees)
+        r = self.client.get(f"/comptabilite/compte/{self.courant.pk}/2024/")
+        self.assertContains(r, "tenue par votre comptable")
+
+    def test_solde_du_512_du_fec_au_31_12(self):
+        imp = ImportFEC.objects.create(dossier=self.code, nom_fichier="FEC2025.txt", empreinte="x", date_cloture=date(2025, 12, 31),
+                                       etat=ImportFEC.Etat.IMPORTE)
+        SoldeFEC.objects.create(import_fec=imp, compte="512001", libelle="Banque (compte courant)", debit=D("12000"), credit=D("11052.25"))
+        SoldeFEC.objects.create(import_fec=imp, compte="512002", libelle="Banque (compte excédent)", debit=D("4088.06"), credit=D("0"))
+        c = soldes.controle(self.courant, 2025)
+        self.assertEqual(c.banque, D("947.75"))
+        self.assertIn("FEC du comptable « FEC2025.txt », compte 512001", c.origine_banque)
+        self.assertTrue(c.comptable)  # 2025 tenue par le comptable : première année dans l'appli 2026
+        self.assertEqual(soldes.controle(self.livret, 2025).banque, D("4088.06"))
+        self.assertEqual(soldes.controle(self.livret, 2026).initial, D("4088.06"))
+
+    def test_societe_creee_dans_l_annee_part_de_zero(self):
+        c = soldes.controle(self.courant, 2024)
+        self.assertEqual(c.initial, D("0.00"))
+        self.assertIn("immatriculée le 27/03/2024", c.origine_initial)
+
+    def test_solde_saisi_a_la_main_garde(self):
+        self.bilan_2025()
+        ExerciceBancaire.objects.create(compte=self.courant, annee=2024, solde_initial=D("10"), solde_final=D("800"))
+        c = soldes.controle(self.courant, 2024)
+        self.assertEqual((c.initial, c.banque), (D("10"), D("800")))
+
+    def test_releve_plus_recent_ramene_au_31_12_s_il_n_y_a_pas_de_trou(self):
+        self.releve(date(2026, 1, 1), date(2026, 3, 31), "0", "1500", nom="synchro.json")
+        self.ligne("VIR DURAND", "840", date(2026, 1, 6))
+        self.ligne("VIR DURAND", "840", date(2026, 2, 6))
+        c = soldes.controle(self.compte, 2025)
+        self.assertEqual((c.banque, c.point), (D("-180"), date(2026, 3, 31)))
+        self.assertIn("ramené au 31/12/2025", c.origine_banque)
+        ImportReleve.objects.all().delete()
+        self.releve(date(2026, 2, 15), date(2026, 3, 31), "0", "1500")  # rien entre le 1/1 et le 15/02 : pas de calcul
+        self.assertIsNone(soldes.controle(self.compte, 2025).banque)
+
+    def test_libelle_epargne_et_nom_de_banque(self):
+        from .bilan_ouverture import compte_bancaire_du_libelle
+
+        comptes = [self.courant, self.livret]
+        self.assertEqual(compte_bancaire_du_libelle("Banque Caisse d'Epargne", comptes), self.courant)
+        self.assertEqual(compte_bancaire_du_libelle("Livret A", comptes), self.livret)
+
 class HorsGestionTests(SoldeBase):
     """Mouvements hors gestion (virement à un associé, apport, virement interne…) saisis sur la page Contrôle du solde."""
 

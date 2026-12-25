@@ -361,7 +361,7 @@ def _soldes_a_verifier_calcul(aujourdhui):
             if not (soldes._a_des_donnees(compte, annee) or soldes.mouvements_saisis(compte, annee)):
                 continue
             c = soldes.controle(compte, annee)
-            if c.verrouille:
+            if c.verrouille or c.comptable:  # année tenue par le comptable avant l'appli : rien à vérifier ici
                 continue
             classe, texte = c.etat
             if classe == "ok" and c.point and c.point < date(annee, 12, 1):
