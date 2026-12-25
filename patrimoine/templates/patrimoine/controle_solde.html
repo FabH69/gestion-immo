@@ -34,9 +34,31 @@
     <tr><td>Solde de la banque au 31/12/{{ annee }}<br><span class="petit-d">{% if c.origine_banque %}{{ c.origine_banque }}{% else %}aucun relevé importé ne le donne : recopiez-le ci-dessous{% endif %}</span></td><td class="m">{% if c.banque is not None %}{{ c.banque|euros:2 }}{% else %}–{% endif %}</td></tr>
     <tr class="fort"><td>Écart{% if c.point %} <span class="petit-d">(au {{ c.point|date:"d/m/Y" }}, jour du solde lu)</span>{% endif %}</td><td class="m {% if c.ecart == 0 %}ecart-ok{% elif c.ecart is not None %}ecart-ko{% endif %}">{% if c.ecart is not None %}{{ c.ecart|euros:2 }}{% if c.ecart == 0 %} ✓{% endif %}{% else %}–{% endif %}</td></tr>
   </table>
-  {% if c.ecart %}<p class="petit-d">Un écart veut dire qu'un mouvement manque ou est en trop{% if c.source == "releve" %} : un relevé d'un mois n'a peut-être pas été importé, ou une ligne a été mal lue{% else %} : un loyer, une facture ou une échéance n'a pas été saisi, ou a été saisi à une autre date{% endif %}.{% if c.source == "releve" %} <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}&onglet=toutes">Voir les lignes du relevé</a>{% endif %}</p>{% endif %}
+  {% if c.ecart %}<p class="petit-d">Un écart veut dire qu'un mouvement manque ou est en trop{% if c.source == "releve" %} : un relevé d'un mois n'a peut-être pas été importé, ou une ligne a été mal lue{% else %} : un loyer, une facture ou une échéance n'a pas été saisi, ou a été saisi à une autre date, ou un mouvement hors gestion (virement à un associé, vers un autre compte, frais…) reste à ajouter <a href="#hors-gestion">ci-dessous</a>{% endif %}.{% if c.source == "releve" %} <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}&onglet=toutes">Voir les lignes du relevé</a>{% endif %}</p>{% endif %}
   <p class="petit-d">Solde au 31/12 retenu : <b>{% if c.final is not None %}{{ c.final|euros:2 }}{% else %}–{% endif %}</b>{% if c.final is not None %} ({% if c.banque is not None %}celui de la banque{% else %}le calculé{% endif %}){% endif %}. Il devient le solde au 1/1/{{ annee|add:"1" }} et les disponibilités du bilan (LMNP, SARL, société à l'IS).</p>
 </section>
+
+{% if c.source == "saisie" or c.hors_gestion %}
+<section class="bloc-d" id="hors-gestion" style="margin-bottom:16px">
+  <h2>Mouvements hors gestion</h2>
+  <p class="petit-d">Ce qui passe sur le compte sans être un loyer, une facture, une échéance de prêt ou un dépôt : virement à un associé (remboursement de compte courant, bénéfices versés), apport, virement vers un autre compte, frais bancaires ou impôt sans facture. Ils comptent dans le solde calculé, jamais dans la 2072 ni la comptabilité.{% if c.source == "releve" %} <b>Des lignes du relevé sont importées pour {{ annee }} : elles contiennent déjà ces mouvements, qui ne sont donc pas comptés ici.</b>{% endif %}</p>
+  {% if c.hors_gestion %}<table>
+    {% for m in c.hors_gestion %}<tr><td style="white-space:nowrap">{{ m.date|date:"d/m/Y" }}</td><td>{{ m.motif }}<br><span class="petit-d">{{ m.get_nature_display }}</span></td><td class="m">{{ m.montant|euros:2 }}</td>
+      <td class="m">{% if peut_modifier and not c.verrouille %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="hors_gestion_supprimer"><input type="hidden" name="mouvement" value="{{ m.pk }}"><button type="submit" class="button" onclick="return confirm('Supprimer ce mouvement ?')">Supprimer</button></form>{% endif %}</td></tr>{% endfor %}
+  </table>{% endif %}
+  {% if peut_modifier and not c.verrouille and c.source == "saisie" %}
+  <form method="post" class="soldes-f" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="action" value="hors_gestion">
+    <div><label for="hg-date">Date</label><input id="hg-date" type="date" name="date" min="{{ annee }}-01-01" max="{{ annee }}-12-31" required></div>
+    <div><label for="hg-nature">Nature</label><select id="hg-nature" name="nature">{% for v, l in natures %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="hg-motif">Motif</label><input id="hg-motif" name="motif" maxlength="200" required placeholder="ex. remboursement compte courant Fabien"></div>
+    <div><label for="hg-sens">Sens</label><select id="hg-sens" name="sens"><option value="sortie">Sortie (−)</option><option value="entree">Entrée (+)</option></select></div>
+    <div><label for="hg-montant">Montant</label><input id="hg-montant" name="montant" inputmode="decimal" required placeholder="ex. 1 500,00"></div>
+    <div><button type="submit" class="button default">Ajouter</button></div>
+  </form>
+  <script>(function(){var n=document.getElementById("hg-nature"),s=document.getElementById("hg-sens");n.addEventListener("change",function(){s.value=n.value==="apport"?"entree":"sortie";});})();</script>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if peut_modifier and not c.verrouille %}
 <section class="bloc-d" style="margin-bottom:16px">

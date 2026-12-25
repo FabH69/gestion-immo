@@ -384,6 +384,35 @@ class ExerciceBancaire(models.Model):
         return cls.objects.filter(compte_id=compte_id, annee=annee, verrouille=True).exists()
 
 
+class MouvementHorsGestion(models.Model):
+    """Mouvement passé sur le compte sans être une saisie de gestion (ni loyer, ni facture, ni échéance, ni dépôt) :
+    virement à un associé ou apport, virement vers un autre compte, frais bancaires ou impôt sans facture… Saisi à la main
+    sur la page Contrôle du solde pour justifier le solde d'une année sans relevé importé. Il compte dans le solde calculé,
+    jamais dans la 2072, la 2044 ni la comptabilité. Ignoré si des lignes du relevé sont importées pour l'année."""
+
+    class Nature(models.TextChoices):
+        ASSOCIE = "associe", "Virement à un associé (remboursement de compte courant, bénéfices)"
+        APPORT = "apport", "Apport d'un associé"
+        VIREMENT = "virement", "Virement depuis ou vers un autre compte"
+        FRAIS = "frais", "Frais bancaires ou impôt sans facture"
+        AUTRE = "autre", "Autre"
+
+    compte = models.ForeignKey(CompteBancaire, on_delete=models.CASCADE, related_name="mouvements_hors_gestion")
+    date = models.DateField()
+    nature = models.CharField(max_length=10, choices=Nature.choices, default=Nature.AUTRE)
+    motif = models.CharField(max_length=200)
+    montant = models.DecimalField(max_digits=12, decimal_places=2, help_text="Positif : entrée ; négatif : sortie.")
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "mouvement hors gestion"
+        verbose_name_plural = "mouvements hors gestion"
+        ordering = ["compte", "date", "pk"]
+
+    def __str__(self):
+        return f"{self.compte.nom} {self.date:%d/%m/%Y} {self.motif} {self.montant}"
+
+
 class AccesBanque(models.Model):
     """Application Enable Banking de l'utilisateur (un seul réglage) : sert à synchroniser les relevés de ses comptes."""
 
