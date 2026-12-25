@@ -8,7 +8,9 @@ accès OAuth2 « client_credentials », comme une clé d'API). L'appli :
 4. l'affecte au propriétaire dont le SIREN est l'adresse électronique de l'acheteur (repli : celui de la connexion),
    puis la range en pièce comptable « à codifier » si le bien est connu : un seul bien au propriétaire, ou le bien des
    factures précédentes du même fournisseur. Sinon elle attend dans « Factures reçues » qu'on choisisse le bien ;
-5. renvoie au fournisseur le statut « Prise en charge » (fr:204).
+5. renvoie au fournisseur le statut « Prise en charge » (fr:204) ;
+6. relève les statuts du cycle de vie (invoice_events) pour l'écran de suivi, d'où l'on envoie aussi Approuvée,
+   En litige, Refusée ou Paiement transmis.
 
 Une même facture n'est jamais créée deux fois : n° sur la plateforme (FactureRecue), empreinte du fichier et
 n° de facture du fournisseur (comme l'import manuel). Rien d'autre que les identifiants ne part vers la plateforme."""
@@ -24,6 +26,13 @@ DOMAINE = "api.superpdp.tech"
 URL_JETON = f"{API}/oauth2/token"
 PREFIXE = f"{API}/v1.beta"
 STATUT_PRISE_EN_CHARGE = "fr:204"
+# cycle de vie de la facture (norme AFNOR XP Z12-012) : obligatoires = 200 Déposée, 210 Refusée, 212 Encaissée, 213 Rejetée
+STATUTS = {200: "Déposée", 201: "Émise par la plateforme", 202: "Reçue par la plateforme", 203: "Mise à disposition",
+           204: "Prise en charge", 205: "Approuvée", 206: "Approuvée partiellement", 207: "En litige", 208: "Suspendue",
+           209: "Complétée", 210: "Refusée", 211: "Paiement transmis", 212: "Encaissée", 213: "Rejetée", 214: "Visée"}
+# statuts que l'acheteur (vous) envoie depuis l'écran de suivi ; 210 Refusée est obligatoire en cas de refus
+ACTIONS_ACHETEUR = {205: "Approuver", 207: "Mettre en litige", 210: "Refuser", 211: "Paiement transmis"}
+COULEURS = {205: "ok", 206: "ok", 211: "ok", 212: "ok", 207: "orange", 208: "orange", 210: "rouge", 213: "rouge"}
 PAGE = 100
 PAGES_MAX = 50  # 5 000 factures par relève au plus : largement assez pour quelques SCI
 journal = logging.getLogger(__name__)
@@ -218,13 +227,98 @@ def prise_en_charge(recue):
     if recue.prise_en_charge:
         return
     try:
-        appel(recue.connexion, "POST", "invoice_events",
-              json={"invoice_id": _id_api(recue.id_plateforme), "status_code": STATUT_PRISE_EN_CHARGE})
+        reponse = appel(recue.connexion, "POST", "invoice_events",
+                        json={"invoice_id": _id_api(recue.id_plateforme), "status_code": STATUT_PRISE_EN_CHARGE})
     except ErreurPlateforme as e:
         journal.info("Statut Prise en charge refusé pour %s : %s", recue.id_plateforme, e)
         return
     recue.prise_en_charge = True
     recue.save(update_fields=["prise_en_charge"])
+    noter_statut(recue, STATUT_PRISE_EN_CHARGE, par="Kozilou",
+                 evenement=reponse.get("id", "") if isinstance(reponse, dict) else "")
+
+
+def numero_statut(code):
+    """204 pour « fr:204 », « 204 » ou « fr_204 » ; None si le code n'a pas de numéro."""
+    import re
+
+    m = re.search(r"(\d{3})", str(code or ""))
+    return int(m.group(1)) if m else None
+
+
+def libelle_statut(code):
+    if not code:
+        return "–"
+    n = numero_statut(code)
+    return STATUTS.get(n, str(code)) if n else str(code)
+
+
+def couleur_statut(code):
+    return COULEURS.get(numero_statut(code), "bleu")
+
+
+def noter_statut(recue, code, le=None, par="plateforme", motif="", evenement=""):
+    """Ajoute le statut à l'historique (sans doublon d'événement) et le garde comme statut actuel s'il est le plus récent."""
+    le = le or timezone.now()
+    historique = list(recue.statuts or [])
+    if evenement and any(h.get("evenement") == str(evenement) for h in historique):
+        return False
+    texte_le = le.isoformat() if hasattr(le, "isoformat") else str(le)
+    historique.append({k: v for k, v in {"code": str(code), "le": texte_le, "par": par, "motif": motif[:200],
+                                         "evenement": str(evenement)}.items() if v})
+    historique.sort(key=lambda h: h.get("le", ""))
+    recue.statuts = historique
+    dernier = historique[-1]
+    recue.statut_code = dernier["code"][:20]
+    from django.utils.dateparse import parse_datetime
+
+    recue.statut_le = parse_datetime(dernier["le"]) if isinstance(dernier["le"], str) else dernier["le"]
+    recue.save(update_fields=["statuts", "statut_code", "statut_le"])
+    return True
+
+
+def relever_statuts(connexion):
+    """Statuts du cycle de vie arrivés depuis la dernière relève (invoice_events, curseur starting_after_id),
+    rangés sur les factures reçues correspondantes. Renvoie le nombre de statuts nouveaux."""
+    from django.utils.dateparse import parse_datetime
+
+    par_id = {r.id_plateforme: r for r in connexion.factures.all()}
+    nouveaux, apres = 0, connexion.dernier_evenement or None
+    for _ in range(PAGES_MAX):
+        params = {"limit": PAGE}
+        if apres:
+            params["starting_after_id"] = apres
+        corps = appel(connexion, "GET", "invoice_events", params=params)
+        page = corps.get("data", []) if isinstance(corps, dict) else (corps or [])
+        for ev in page:
+            recue = par_id.get(str(ev.get("invoice_id") or ""))
+            code = ev.get("status_code") or ev.get("code")
+            if recue is not None and code:
+                le = parse_datetime(str(ev.get("created_at") or "")) or timezone.now()
+                if noter_statut(recue, code, le=le, evenement=ev.get("id") or ""):
+                    nouveaux += 1
+        if page and page[-1].get("id"):
+            apres = str(page[-1]["id"])
+        if not (isinstance(corps, dict) and corps.get("has_more")) or not page:
+            break
+    if apres and apres != connexion.dernier_evenement:
+        connexion.dernier_evenement = apres[:64]
+        connexion.save(update_fields=["dernier_evenement"])
+    return nouveaux
+
+
+def envoyer_statut(recue, numero, motif=""):
+    """Envoie au fournisseur un statut de l'acheteur (Approuvée, En litige, Refusée, Paiement transmis) et le note."""
+    if numero not in ACTIONS_ACHETEUR:
+        raise ErreurPlateforme("statut non prévu pour l'acheteur.")
+    if numero in (207, 210) and not motif.strip():
+        raise ErreurPlateforme("indiquez le motif du refus ou du litige : il est transmis au fournisseur.")
+    corps = {"invoice_id": _id_api(recue.id_plateforme), "status_code": f"fr:{numero}"}
+    if motif.strip():
+        corps["reason"] = motif.strip()[:500]
+    reponse = appel(recue.connexion, "POST", "invoice_events", json=corps)
+    noter_statut(recue, f"fr:{numero}", par="Kozilou", motif=motif.strip(),
+                 evenement=(reponse or {}).get("id") if isinstance(reponse, dict) else "")
 
 
 def _id_api(identifiant):
@@ -236,7 +330,7 @@ def relever(connexion):
     from . import factures_electroniques as fe
     from .models import FactureRecue
 
-    bilan = {"nouvelles": 0, "rangees": 0, "a_ranger": 0, "illisibles": 0}
+    bilan = {"nouvelles": 0, "rangees": 0, "a_ranger": 0, "illisibles": 0, "statuts": 0}
     connues = set(connexion.factures.values_list("id_plateforme", flat=True))
     for resume in factures_recues(connexion):
         identifiant = str(resume.get("id") or "")
@@ -280,6 +374,7 @@ def relever(connexion):
             else:
                 bilan["a_ranger"] += 1
         prise_en_charge(recue)
+    bilan["statuts"] = relever_statuts(connexion)
     connexion.derniere_releve, connexion.dernier_message = timezone.now(), ""
     connexion.save(update_fields=["derniere_releve", "dernier_message", "modifie_le"])
     return bilan
@@ -291,6 +386,8 @@ def resume(bilan):
         morceaux.append(f"{bilan['rangees']} rangée{'s' if bilan['rangees'] > 1 else ''} dans « À classer »")
     if bilan["a_ranger"]:
         morceaux.append(f"{bilan['a_ranger']} attend{'ent' if bilan['a_ranger'] > 1 else ''} le choix du bien")
+    if bilan.get("statuts"):
+        morceaux.append(f"{bilan['statuts']} statut{'s' if bilan['statuts'] > 1 else ''} mis à jour")
     if bilan["illisibles"]:
         morceaux.append(f"{bilan['illisibles']} illisible{'s' if bilan['illisibles'] > 1 else ''}")
     return ", ".join(morceaux) + "."
