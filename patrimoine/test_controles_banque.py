@@ -118,3 +118,43 @@ class AccueilNouvellesDonneesTests(SoldeBase):
         r = accueil.normaliser({"blocs": [{"code": "compta", "donnees": ["factures"], "vues": [c for c, *_ in accueil.COMPTA]}]})
         compta = next(b for b in r["blocs"] if b["code"] == "compta")
         self.assertEqual(compta["donnees"], ["factures"])
+
+
+class SuiviDepuisTests(SoldeBase):
+    """« Suivi à partir de l'année » (SCI ALFAB à partir de 2025) : les années d'avant ne ressortent plus dans les rappels."""
+
+    def setUp(self):
+        super().setUp()
+        # 2024 : soldes inconnus ; 2025 : relevé complet
+        self.ligne("VIR DURAND", "500", date(2024, 6, 6))
+        self.releve(date(2025, 1, 6), date(2025, 12, 15), "1000", "1840")
+        self.ligne("VIR DURAND", "840", date(2025, 1, 6))
+
+    def test_sans_reglage_2024_ressort(self):
+        cles = [c for c, *_ in controles.soldes_fin_annee(AUJOURDHUI)]
+        self.assertIn(f"solde:{self.compte.pk}:2024", cles)
+
+    def test_annees_d_avant_retirees_et_1er_janvier_pas_repris_de_2024(self):
+        self.compte.suivi_depuis = 2025
+        self.compte.save()
+        cles = [c for c, *_ in controles.soldes_fin_annee(AUJOURDHUI)]
+        self.assertNotIn(f"solde:{self.compte.pk}:2024", cles)
+        from . import soldes
+        c = soldes.controle(self.compte, 2025)
+        self.assertNotIn("31/12/2024", c.origine_initial)
+        self.assertEqual(c.initial, D("1000"))  # solde de début du relevé de janvier 2025
+        self.assertEqual(c.ecart, 0)
+
+    def test_sortie_sans_justificatif_de_2024_retiree(self):
+        facture = PieceComptable.objects.create(bien=self.bien, date=date(2024, 10, 28), fournisseur="EDF", montant=D("86.40"), ligne="6")
+        l = self.ligne("PRLV SEPA EDF", "-86.40", date(2024, 11, 12))
+        l.piece, l.statut, l.nature = facture, "rapprochee", "depense"
+        l.save()
+        self.assertEqual(len(controles.releve_sans_justificatif()), 1)
+        self.compte.suivi_depuis = 2025
+        self.compte.save()
+        self.assertEqual(controles.releve_sans_justificatif(), [])
+
+    def test_champ_dans_les_reglages_du_compte(self):
+        r = self.client.get(f"/admin/patrimoine/comptebancaire/{self.compte.pk}/change/")
+        self.assertContains(r, "suivi_depuis")

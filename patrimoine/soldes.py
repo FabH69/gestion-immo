@@ -175,7 +175,8 @@ def controle(compte, annee, _profondeur=0):
         if _lignes(compte, debut, depart).exists():
             c.origine_initial += ", moins les lignes jusqu'à cette date"
     # Solde au 1/1 : le 31/12 de l'année d'avant, s'il est connu
-    if c.initial is None and _profondeur < PROFONDEUR and _a_des_donnees(compte, annee - 1):
+    if (c.initial is None and _profondeur < PROFONDEUR and compte.annee_suivie(annee - 1)
+            and _a_des_donnees(compte, annee - 1)):
         avant = controle(compte, annee - 1, _profondeur=_profondeur + 1)
         if avant.final is not None:
             c.initial, c.initial_reprise = avant.final, True
