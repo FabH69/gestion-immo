@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .. import droits, immos_en_cours, rapprochement, soldes, tresorerie
-from ..models import (CompteBancaire, ControleIgnore, Echeance, ExerciceBancaire, LigneReleve, Paiement, PieceComptable, Proprietaire,
+from ..models import (CompteBancaire, ControleIgnore, Echeance, ExerciceBancaire, LigneReleve, MouvementHorsGestion, Paiement, PieceComptable, Proprietaire,
                       RegleRapprochement, Versement, normaliser)
 from ..releves import ReleveIllisible
 from .synchro_banque import contexte_releve
@@ -874,10 +874,33 @@ def controle_solde(request, pk, annee):
             ex.solde_final = final
             ex.save()
             messages.success(request, "Soldes enregistrés.")
+        elif action in ("hors_gestion", "hors_gestion_supprimer"):
+            if ExerciceBancaire.est_verrouillee(compte.pk, annee):
+                messages.error(request, f"Mouvement non modifié : saisie {annee} du compte {compte.nom} verrouillée. "
+                                        f"Déverrouillez d'abord l'année.")
+                return redirect(ici)
+            if action == "hors_gestion_supprimer":
+                MouvementHorsGestion.objects.filter(compte=compte, date__year=annee, pk=request.POST.get("mouvement") or 0).delete()
+                messages.success(request, "Mouvement hors gestion supprimé.")
+                return redirect(ici)
+            motif = (request.POST.get("motif") or "").strip()[:200]
+            nature = request.POST.get("nature")
+            try:
+                montant = _montant(request.POST.get("montant"))
+                jour = date.fromisoformat(request.POST.get("date") or "")
+            except ValueError:
+                messages.error(request, "Montant ou date illisible. Écrivez le montant par exemple 1 234,56.")
+                return redirect(ici)
+            if not montant or not motif or nature not in MouvementHorsGestion.Nature.values or jour.year != annee:
+                messages.error(request, f"Mouvement non ajouté : indiquez une date de {annee}, un motif et un montant non nul.")
+                return redirect(ici)
+            montant = abs(montant) if request.POST.get("sens") == "entree" else -abs(montant)
+            MouvementHorsGestion.objects.create(compte=compte, date=jour, nature=nature, motif=motif, montant=montant)
+            messages.success(request, f"Mouvement hors gestion ajouté ({motif}). Il compte dans le solde calculé, pas dans la 2072.")
         return redirect(ici)
     c = soldes.controle(compte, annee)
     contexte = {**admin.site.each_context(request), "title": f"Contrôle du solde {annee} · {compte.nom}", "compte": compte,
-                "annee": annee, "c": c, "peut_modifier": peut_modifier,
+                "annee": annee, "c": c, "peut_modifier": peut_modifier, "natures": MouvementHorsGestion.Nature.choices,
                 "precedente": reverse("controle_solde", args=[pk, annee - 1]),
                 "suivante": reverse("controle_solde", args=[pk, annee + 1]) if annee <= timezone.localdate().year else None,
                 "historique": ExerciceBancaire.objects.filter(compte=compte).exclude(verrouille_le=None).order_by("-annee")}
