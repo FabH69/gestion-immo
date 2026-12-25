@@ -134,14 +134,28 @@ def bloc_compta(context):
 
 
 @register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)
-def bloc_tresorerie(context):
-    """Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi."""
+def bloc_tresorerie(context, sur_page=False):
+    """Bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi.
+    Depuis décembre 2026 il est en haut de la page Trésorerie (sur_page) ; l'accueil n'a plus que deux boutons (tresorerie_haut)."""
+    from patrimoine import tresorerie
+
+    if not (context.get("droits") or {}).get("loyers"):
+        return {"visible": False}
+    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()), "sur_page": sur_page,
+            "montrer_lignes": True, "montrer_soldes": True}
+
+
+@register.inclusion_tag("patrimoine/_tresorerie_haut.html", takes_context=True)
+def tresorerie_haut(context):
+    """Haut de l'accueil, sous le bandeau : deux boutons compacts. « Relevés » (orange avec le nombre de lignes à saisir,
+    vert quand il n'y en a plus) et « Trésorerie » (rouge quand un compte est ou passe en négatif, sinon neutre) ;
+    la liste des comptes et de leurs soldes est sur la page Trésorerie."""
     from patrimoine import tresorerie
 
     if not (context.get("droits") or {}).get("loyers"):
         return {"visible": False}
     choix = (context.get("choix_accueil") or {}).get("tresorerie")
-    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()),
+    return {"visible": True, **tresorerie.resume_accueil(timezone.localdate()),
             "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
 
 

@@ -1,5 +1,5 @@
 {% if visible %}<div class="module carte bloc-treso">
-  <h2>Trésorerie<a class="lien-carte" href="{% url 'tresorerie_prevision' %}">Voir la prévision</a></h2>
+  {% if sur_page %}<h2>Soldes des comptes</h2>{% else %}<h2>Trésorerie<a class="lien-carte" href="{% url 'tresorerie_prevision' %}">Voir la prévision</a></h2>{% endif %}
   {% if montrer_lignes %}{% if a_saisir %}<a class="ligne-carte treso-a-saisir" href="{% url 'releve_banque' %}?compte={{ premier_a_saisir.pk }}&onglet=a_verifier">
     <span class="treso-nb">{{ a_saisir }}</span>
     <span class="lc-texte"><b>nouvelle{{ a_saisir|pluralize }} ligne{{ a_saisir|pluralize }} de relevé à classer</b><small>Synchro et relevés importés, pas encore rapprochées</small></span>

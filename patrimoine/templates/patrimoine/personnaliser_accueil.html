@@ -52,9 +52,10 @@
     <div class="perso-corps">
       <div class="perso-titre">
         <label class="afficher"><input type="checkbox" name="visible_{{ b.code }}" value="1"{% if b.visible %} checked{% endif %}> {{ b.titre }}</label>
-        <select name="place_{{ b.code }}" aria-label="Place du bloc {{ b.titre }}">
+        {% if b.code == "tresorerie" %}<input type="hidden" name="place_{{ b.code }}" value="{{ b.place }}"><span class="aide">Toujours en haut, sous le bandeau</span>
+        {% else %}<select name="place_{{ b.code }}" aria-label="Place du bloc {{ b.titre }}">
           {% for code, libelle in places %}<option value="{{ code }}"{% if code == b.place %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
-        </select>
+        </select>{% endif %}
       </div>
       {% if b.rangeable %}<div class="perso-actions">
         <p class="aide">Cochez les actions à afficher, rangez-les avec les flèches et changez leur nom si vous voulez (laisser vide = nom d'origine).</p>

@@ -1,0 +1,20 @@
+{% load tableau_bord %}{% if visible and montrer_lignes or visible and montrer_soldes %}<section class="treso-haut{% if not montrer_lignes or not montrer_soldes %} seul{% endif %}" aria-label="Trésorerie">
+  {% if montrer_lignes %}{% if a_saisir %}<a class="treso-tuile orange" href="{% url 'releve_banque' %}?compte={{ premier_a_saisir.pk }}&onglet=a_verifier">
+    <span class="tt-ico tt-nb">{{ a_saisir }}</span>
+    <span class="tt-texte"><b>ligne{{ a_saisir|pluralize }} <span class="tt-long">de relevé </span>à saisir</b><small class="tt-court">sur {{ comptes_a_saisir|length }} compte{{ comptes_a_saisir|length|pluralize }}</small><small class="tt-long">{% for l in comptes_a_saisir|slice:":3" %}{{ l.compte.nom }} : {{ l.a_saisir }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if comptes_a_saisir|length > 3 %} · …{% endif %}</small></span>
+    <span class="tt-bouton">Saisir ›</span>
+  </a>{% else %}<a class="treso-tuile vert" href="{% url 'releve_banque' %}">
+    <span class="tt-ico">✓</span>
+    <span class="tt-texte"><b>Relevés à jour</b><small>0 ligne à saisir</small></span>
+    <span class="tt-bouton">Relevés ›</span>
+  </a>{% endif %}{% endif %}
+  {% if montrer_soldes %}{% if negatifs %}<a class="treso-tuile rouge" href="{% url 'tresorerie_prevision' %}">
+    <span class="tt-ico">⚠</span>
+    <span class="tt-texte"><b><span class="tt-long">Vous avez {{ negatifs|length }} compte{{ negatifs|pluralize }} qui passe{{ negatifs|pluralize:"nt" }} en négatif</span><span class="tt-court">{{ negatifs|length }} compte{{ negatifs|pluralize }} en négatif</span></b><small class="tt-court">{% with n=negatifs.0 %}{{ n.compte.nom }} {% if n.date %}le {{ n.date|date:"d/m" }}{% else %}déjà{% endif %}{% endwith %}{% if negatifs|length > 1 %}…{% endif %}</small><small class="tt-long">{% for n in negatifs|slice:":3" %}<span class="tt-nowrap">{{ n.compte.nom }} {% if n.date %}le {{ n.date|date:"d/m" }}{% else %}déjà{% endif %} ({{ n.solde|floatformat:"0g" }} €)</span>{% if not forloop.last %} · {% endif %}{% endfor %}{% if negatifs|length > 3 %} · …{% endif %}</small></span>
+    <span class="tt-bouton">Voir ›</span>
+  </a>{% else %}<a class="treso-tuile neutre" href="{% url 'tresorerie_prevision' %}">
+    <span class="tt-ico">€</span>
+    <span class="tt-texte"><b>Trésorerie</b><small>{% if nb_comptes %}<span class="tt-long">{{ nb_comptes }} compte{{ nb_comptes|pluralize }} · aucun passage sous zéro d'ici {{ jours }} jours</span><span class="tt-court">Aucun compte en négatif</span>{% if synchros %} · <em>{{ synchros }} synchro{{ synchros|pluralize }} à refaire</em>{% endif %}{% else %}Aucun compte bancaire suivi{% endif %}</small></span>
+    <span class="tt-bouton">Voir ›</span>
+  </a>{% endif %}{% endif %}
+</section>{% endif %}

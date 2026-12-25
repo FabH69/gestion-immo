@@ -51,8 +51,8 @@ COMPTA = [
 AJOUTEES = {"compta": {"justificatifs", "soldes"}, "a_faire": {"conges", "envois"}, "actions": {"releve"}}
 A_FAIRE = [(code, libelle, None) for code, libelle in GENRES]
 TRESORERIE = [
-    ("lignes", "Nouvelles lignes du relevé à classer", None),
-    ("soldes", "Solde à date de chaque compte", None),
+    ("lignes", "Bouton « Relevés » : lignes du relevé à saisir", None),
+    ("soldes", "Bouton « Trésorerie » : comptes qui passent en négatif", None),
 ]
 
 # Blocs, dans l'ordre d'origine : (code, titre, place d'origine, données au choix)
@@ -206,12 +206,15 @@ def pour_l_ecran(user, droits):
 
 # blocs montrés dans le bandeau du haut de l'accueil (anneau des loyers, chiffres clés, boutons des actions rapides)
 DANS_LE_BANDEAU = ("chiffres", "actions")
+# blocs montrés juste sous le bandeau, en boutons compacts, où qu'ils soient rangés (Trésorerie : relevés à saisir, comptes en négatif)
+SOUS_LE_BANDEAU = ("tresorerie",)
 
 
 def disposition(user, droits):
     """Accueil : les sections à afficher dans l'ordre. Une section est soit un bloc en pleine largeur
     {"largeur": code}, soit une grille {"gauche": [codes], "droite": [codes]} faite des blocs consécutifs en colonne.
-    Les chiffres clés et les actions rapides ne sont pas dans les sections : ils vont dans le bandeau du haut."""
+    Les chiffres clés et les actions rapides ne sont pas dans les sections : ils vont dans le bandeau du haut ;
+    la trésorerie va juste en dessous (« haut »)."""
     sections, donnees, libelles, bandeau = [], {}, {}, set()
     for b in reglages(user)["blocs"]:
         if not b["visible"] or not _visible_pour(b["code"], droits):
@@ -220,6 +223,9 @@ def disposition(user, droits):
                               if not ((droits or {}).get("mode_simple") and c in mode_simple.DONNEES_EXPERTES)]
         libelles[b["code"]] = b.get("libelles") or {}
         if b["code"] in DANS_LE_BANDEAU:  # chiffres clés et actions rapides : dans le bandeau du haut, où qu'ils soient rangés
+            bandeau.add(b["code"])
+            continue
+        if b["code"] in SOUS_LE_BANDEAU:
             bandeau.add(b["code"])
             continue
         if b["place"] == LARGEUR:
@@ -231,7 +237,8 @@ def disposition(user, droits):
     for s in sections:
         if "largeur" not in s and not (s[GAUCHE] and s[DROITE]):
             s["seule"] = s[GAUCHE] + s[DROITE]  # une seule colonne remplie : elle prend toute la largeur
-    return {"sections": sections, "donnees": donnees, "libelles": libelles, "bandeau": bandeau}
+    return {"sections": sections, "donnees": donnees, "libelles": libelles, "bandeau": bandeau,
+            "haut": [c for c in SOUS_LE_BANDEAU if c in bandeau]}
 
 
 def actions_rapides(codes, libelles, droits):
