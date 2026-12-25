@@ -203,7 +203,7 @@ class PagesPlateformeTests(TestCase):
 
     def test_reglage_secret_jamais_affiche_et_garde_si_vide(self):
         url = reverse("facture_electronique")
-        self.assertContains(self.client.get(url), "app.superpdp.com")
+        self.assertContains(self.client.get(url), "https://www.superpdp.tech/app/users/create")
         self.client.post(url, {"action": "enregistrer", "proprietaire": self.sci.pk, "client_id": "id-1",
                                "client_secret": "tres-secret", "environnement": "sandbox", "actif": "1"})
         c = ConnexionPlateforme.objects.get()
@@ -213,6 +213,16 @@ class PagesPlateformeTests(TestCase):
                                "client_secret": "", "environnement": "production"})
         c.refresh_from_db()
         self.assertEqual((c.client_id, c.client_secret, c.environnement, c.actif), ("id-2", "tres-secret", "production", False))
+
+    def test_seules_les_entites_concernees(self):
+        Proprietaire.objects.create(nom="Fabien perso", type=Proprietaire.Type.NOM_PROPRE)
+        ancien = Proprietaire.objects.create(nom="SCI Ancienne", type=Proprietaire.Type.SCI_IR)
+        ConnexionPlateforme.objects.create(proprietaire=ancien, client_id="id", client_secret="s")
+        page = self.client.get(reverse("facture_electronique")).content.decode()
+        self.assertIn('<h3 style="margin:0 0 6px">SCI ALFAB', page)  # SIRET rempli
+        self.assertIn('<h3 style="margin:0 0 6px">SCI Ancienne', page)  # connexion déjà enregistrée
+        self.assertNotIn('<h3 style="margin:0 0 6px">Fabien perso', page)
+        self.assertIn("sans SIRET sur leur fiche", page)
 
     def test_tester_affiche_la_societe(self):
         ConnexionPlateforme.objects.create(proprietaire=self.sci, client_id="id", client_secret="s3cret")

@@ -70,7 +70,7 @@ def jeton(connexion, renouveler=False):
         raise ErreurPlateforme(_hors_ligne(e))
     if r.status_code in (400, 401, 403):
         raise ErreurPlateforme("identifiant ou secret refusé par Super PDP (" + _message_http(r) + "). Recopiez-les depuis "
-                               "app.superpdp.com › Développeurs › Applications.")
+                               "superpdp.tech/app › Développeurs › Applications.")
     if not r.ok:
         raise ErreurPlateforme(f"Super PDP ne répond pas comme prévu ({_message_http(r)}).")
     corps = r.json()
@@ -105,7 +105,7 @@ def appel(connexion, methode, chemin, params=None, json=None, brut=False):
         break
     if r.status_code == 403:
         raise ErreurPlateforme("accès refusé par Super PDP : la société n'est peut-être pas encore vérifiée sur "
-                               f"app.superpdp.com ({_message_http(r)}).")
+                               f"superpdp.tech/app ({_message_http(r)}).")
     if not r.ok:
         raise ErreurPlateforme(f"Super PDP a répondu {_message_http(r)} sur {chemin}.")
     return r.content if brut else (r.json() if r.content else {})

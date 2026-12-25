@@ -6,7 +6,7 @@
 
 <div class="bq-carte"><h2>1. Créer le compte Super PDP (une fois par société, 10 minutes)</h2>
 <ol>
-  <li>Allez sur <a href="https://app.superpdp.com" target="_blank" rel="noopener">app.superpdp.com</a> et créez un compte pour la société (SCI, SARL, ou vous-même en nom propre), avec son SIREN. Super PDP vérifie l'identité et la société (2 € HT une fois).</li>
+  <li>Créez un compte sur <a href="https://www.superpdp.tech/app/users/create" target="_blank" rel="noopener">superpdp.tech/app/users/create</a> (ensuite, connexion sur <a href="https://www.superpdp.tech/app" target="_blank" rel="noopener">superpdp.tech/app</a>) pour la société (SCI, SARL, ou vous-même en nom propre), avec son SIREN. Super PDP vérifie l'identité et la société (2 € HT une fois).</li>
   <li>Inscrivez la société dans l'<b>annuaire</b> (menu <b>Annuaire</b> › <b>Inscrire</b>) : c'est ce qui dit à vos fournisseurs d'envoyer leurs factures chez Super PDP.</li>
   <li>Menu <b>Développeurs</b> › <b>Applications</b> › <b>Créer une application</b>. Nom : « gestion immo ». Droits : <code>invoice:read</code>, <code>invoice:write</code>, <code>company:read</code>. Pas d'adresse de retour.</li>
   <li>Copiez le <b>Client ID</b> et le <b>Client Secret</b> (le secret ne s'affiche qu'une fois) et collez-les ci-dessous, sur la ligne du bon propriétaire. Ne les envoyez à personne, ni par mail ni dans une discussion.</li>
@@ -30,7 +30,8 @@
   <button type="submit" class="button" name="action" value="supprimer" formnovalidate onclick="return confirm('Supprimer la connexion de {{ p.nom|escapejs }} ?')">Supprimer</button>
   <span class="bq-regle">{% if c.derniere_releve %}Dernière relève le {{ c.derniere_releve|date:"d/m/Y à H:i" }}.{% endif %} {{ c.dernier_message }}</span>{% endif %}
 </form>{% endwith %}
-{% empty %}<p>Ajoutez d'abord vos propriétaires (SCI, SARL, nom propre).</p>{% endfor %}
+{% empty %}<p>Aucun propriétaire avec un SIRET : renseignez le SIRET sur la fiche de chaque société concernée.</p>{% endfor %}
+{% if masques %}<p class="bq-regle">Non affichés, car sans SIRET sur leur fiche (pas concernés par la facture électronique) : {% for p in masques %}<a href="{% url 'admin:patrimoine_proprietaire_change' p.pk %}">{{ p.nom }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. Renseignez le SIRET pour en ajouter un.</p>{% endif %}
 <p class="bq-regle">Le secret reste dans la base de l'appli et ne s'affiche jamais. Il permet seulement de lire les factures reçues par la société et de leur donner le statut « Prise en charge ».</p></div>
 
 <div class="bq-carte"><h2>3. Ce que fait l'appli</h2>
