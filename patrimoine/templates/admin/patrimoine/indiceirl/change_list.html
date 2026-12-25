@@ -1,0 +1,6 @@
+{% extends "admin/patrimoine/change_list.html" %}
+{% block object-tools-items %}
+{% if has_add_permission %}<li><form method="post" action="{% url 'admin:patrimoine_indiceirl_insee' %}" style="display:inline">{% csrf_token %}<button type="submit" class="button" style="padding:6px 12px">Mettre à jour depuis l'Insee</button></form></li>{% endif %}
+{{ block.super }}
+{% endblock %}
+{% block sous_titre %}<p class="help" style="margin:0 0 12px">Les valeurs de l'IRL sont récupérées toutes seules chaque nuit sur l'Insee (série 001515333), avec la date de parution au Journal officiel. Elles préremplissent les nouveaux baux et la page « Réviser le loyer » ; la révision reste validée par vous. Si l'Insee ne répond pas, ajoutez l'indice à la main : la valeur officielle le remplacera à la récupération suivante.{% if derniere_recuperation %}<br>Dernière récupération : {{ derniere_recuperation }}{% endif %}</p>{% endblock %}
