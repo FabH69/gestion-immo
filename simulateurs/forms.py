@@ -195,6 +195,8 @@ BLOCS_INVEST = [
         ("situation", "Situation", "", "choix"),
         ("enfants", "Enfants à charge", "", "entier"),
         ("distribution_pct", "SCI à l'IS : bénéfice distribué (%)", "Le reste reste dans la société", "pct"),
+        ("deficit_energie", "Rénovation énergétique (E, F ou G → A à D)",
+         "Travaux payés en 2026 ou 2027 : déficit foncier imputable jusqu'à 21 400 € l'année des travaux", "case"),
     ]),
     ("jeanbrun", "Dispositif Jeanbrun", "location nue à loyer plafonné", [
         ("jeanbrun_etat", "Logement", "Ancien : travaux d'au moins 30 % du prix", "choix"),
@@ -208,8 +210,11 @@ BLOCS_INVEST = [
         ("duree_travaux", "Amortissement des travaux (ans)", "", "entier"),
         ("duree_meubles", "Amortissement des meubles (ans)", "", "entier"),
         ("duree_frais", "Amortissement des frais d'achat (ans)", "", "entier"),
-        ("taux_ps", "Prélèvements sociaux (%)", "Sur les revenus locatifs", "pct"),
-        ("taux_pfu", "Flat tax sur les dividendes (%)", "", "pct"),
+        ("indexation_loyers", "Hausse des loyers (% par an)", "Projection année par année (IRL)", "pct"),
+        ("indexation_charges", "Hausse des charges (% par an)", "Projection année par année", "pct"),
+        ("taux_ps", "Prélèvements sociaux, location nue (%)", "Revenus fonciers : 17,2 %", "pct"),
+        ("taux_ps_bic", "Prélèvements sociaux, meublé (%)", "BIC du meublé : 18,6 % depuis 2026", "pct"),
+        ("taux_pfu", "Flat tax sur les dividendes (%)", "31,4 % depuis 2026", "pct"),
     ]),
 ]
 CHOIX_INVEST = {
@@ -322,6 +327,8 @@ def lire_parametres(data):
                 setattr(p, nom, max(0.0, nombre(brut, getattr(defaut, nom))))
             elif genre == "entier":
                 setattr(p, nom, entier(brut, getattr(defaut, nom), 0, 60))
+            elif genre == "case":
+                setattr(p, nom, brut in ("1", "on", "true"))
             elif genre == "choix":
                 valides = [c for c, _ in CHOIX_INVEST[nom]]
                 setattr(p, nom, brut if brut in valides else getattr(defaut, nom))

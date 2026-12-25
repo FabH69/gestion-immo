@@ -82,6 +82,8 @@
   .deux-colonnes-egales { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
   .deux-colonnes-egales > * { min-width: 0; }
   tr.annee-secondaire { display: none; }
+  .case-champ { display: flex; align-items: center; gap: 8px; font-weight: 400; padding: 8px 0; }
+  .case-champ input { accent-color: var(--primaire); width: 17px; height: 17px; }
   .toutes-annees tr.annee-secondaire { display: table-row; }
   .carte-nego .reglage { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 6px 0 4px; }
   .carte-nego select { width: auto; max-width: 100%; padding: 8px 10px; border: 1px solid var(--bord); border-radius: 10px; font: inherit; background: #fff; }
@@ -214,7 +216,8 @@
         <div class="grille-champs">
           {% for c in champs %}
           <div class="champ"><label for="{{ c.nom }}">{{ c.libelle }}</label>
-            {% if c.genre == "choix" %}<select id="{{ c.nom }}" name="{{ c.nom }}">{% for v, t in c.choix %}<option value="{{ v }}"{% if v == c.valeur %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+            {% if c.genre == "case" %}<label class="case-champ"><input type="checkbox" id="{{ c.nom }}" name="{{ c.nom }}" value="1"{% if c.valeur %} checked{% endif %}> Oui</label>
+            {% elif c.genre == "choix" %}<select id="{{ c.nom }}" name="{{ c.nom }}">{% for v, t in c.choix %}<option value="{{ v }}"{% if v == c.valeur %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
             {% else %}<input type="text" inputmode="decimal" id="{{ c.nom }}" name="{{ c.nom }}" value="{{ c.valeur|saisie }}" autocomplete="off">{% endif %}
             {% if c.aide %}<div class="aide">{{ c.aide }}</div>{% endif %}</div>
           {% endfor %}
@@ -507,9 +510,9 @@
         ["bloc-resume", "bloc-resultats"].forEach((id) => {
           const neuf = doc.getElementById(id), ancien = document.getElementById(id);
           if (neuf && ancien) {
-            const toutes = ancien.querySelector(".toutes-annees");
+            const ouvertes = Array.from(ancien.querySelectorAll(".toutes-annees")).map((c) => c.id).filter(Boolean);
             ancien.replaceWith(neuf);
-            if (toutes) neuf.querySelector("[data-toutes-annees]")?.click();
+            ouvertes.forEach((id) => neuf.querySelector("#" + id + " [data-toutes-annees]")?.click());
           }
         });
         const json = doc.getElementById("courbe-donnees");
