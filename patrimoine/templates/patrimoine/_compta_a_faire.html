@@ -5,5 +5,4 @@
       <span class="puces">{% for p in l.puces %}<a class="pill {% if p.bloquant %}rouge{% else %}orange{% endif %}" href="{% if p.retour %}{% avec_retour p.url %}{% else %}{{ p.url }}{% endif %}">{{ p.texte }}</a>{% endfor %}</span></span>
     <a class="ld-fleche" href="{{ l.url }}" aria-label="Ouvrir {{ l.titre }}">›</a>
   </div>{% empty %}<p class="carte-vide"><span class="pill ok">À jour</span> Rien à faire : factures saisies, justificatifs joints, soldes de banque vérifiés.</p>{% endfor %}
-  {% if lignes %}<p class="aide-bloc">Une ligne par dossier. En rouge, ce qui bloque la clôture de {{ annee }} (attestations d'emprunt, soldes au 31/12) ; en orange, factures à classer et sorties du relevé sans justificatif. Le nom du dossier ouvre son onglet « À traiter ».</p>{% endif %}
 </div>{% endif %}
