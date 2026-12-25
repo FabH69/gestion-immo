@@ -1035,7 +1035,7 @@ class CompteBancaireAdmin(admin.ModelAdmin):
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
     list_filter = ["mode", "proprietaire"]
     fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "validation_auto", "associes", "solde_initial", "date_solde_initial",
-              "regle_fiscale_detail", "actif"]
+              "suivi_depuis", "regle_fiscale_detail", "actif"]
     readonly_fields = ["regle_fiscale_detail"]
     inlines = [RegleRapprochementInline]
 

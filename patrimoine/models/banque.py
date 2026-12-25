@@ -70,6 +70,11 @@ class CompteBancaire(models.Model):
                   "suit ensuite ses mouvements. Indispensable pour un compte qui ne se synchronise pas.")
     date_solde_initial = models.DateField("solde de départ au", null=True, blank=True,
                                           help_text="Les lignes de ce jour et d'avant sont dans le solde de départ.")
+    suivi_depuis = models.PositiveSmallIntegerField(
+        "suivi à partir de l'année", null=True, blank=True,
+        help_text="Première année suivie dans l'appli, ex. 2025 : les années d'avant ne ressortent plus dans les rappels "
+                  "(soldes au 31/12 à vérifier, sorties sans justificatif) et le solde au 1/1 de cette année ne reprend pas "
+                  "le 31/12 de l'année d'avant : il se saisit sur la page de contrôle du solde. Vide : toutes les années.")
     actif = models.BooleanField(default=True)
     notes = models.TextField(blank=True)
 
@@ -80,6 +85,10 @@ class CompteBancaire(models.Model):
 
     def __str__(self):
         return f"{self.nom} ({self.proprietaire})"
+
+    def annee_suivie(self, annee):
+        """Faux pour une année d'avant « suivi à partir de l'année »."""
+        return not self.suivi_depuis or annee >= self.suivi_depuis
 
     @property
     def chiffres_iban(self):

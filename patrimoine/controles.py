@@ -285,7 +285,7 @@ def _sorties_sans_justificatif():
           .filter(Q(piece__fichier="") | Q(piece__fichier__isnull=True))
           .filter(Q(montant__lt=0) | Q(nature=LigneReleve.Nature.AVOIR))
           .select_related("compte", "piece").order_by("-date", "-pk"))
-    return [l for l in qs if not rapprochement.justificatif_inutile(l)]
+    return [l for l in qs if l.compte.annee_suivie(l.date.year) and not rapprochement.justificatif_inutile(l)]
 
 
 def _url_ligne_releve(l):
@@ -343,8 +343,8 @@ ANNEES_SOLDES = 2  # années terminées contrôlées : les deux dernières
 
 
 def _soldes_a_verifier(aujourdhui=None):
-    """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières) n'est pas
-    vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
+    """[(compte, contrôle, texte)] : comptes actifs dont le solde au 31/12 d'une année terminée (les deux dernières, à partir
+    de « suivi à partir de l'année » du compte) n'est pas vérifié (solde de la banque inconnu, ou écart avec le calcul) et dont l'année n'est pas verrouillée. Une année
     vérifiée sans écart, ou verrouillée (contrôlée et close), ne ressort plus."""
     aujourdhui = aujourdhui or date.today()
     with memo_page.calcul():  # le contrôle de 2025 reprend celui de 2024 : calculé une seule fois
@@ -358,6 +358,8 @@ def _soldes_a_verifier_calcul(aujourdhui):
     resultat = []
     for compte in CompteBancaire.objects.filter(actif=True).select_related("proprietaire").order_by("proprietaire__nom", "nom"):
         for annee in range(aujourdhui.year - ANNEES_SOLDES, aujourdhui.year):
+            if not compte.annee_suivie(annee):  # « suivi à partir de l'année » : les années d'avant ne sont pas reprises
+                continue
             if not (soldes._a_des_donnees(compte, annee) or soldes.mouvements_saisis(compte, annee)):
                 continue
             c = soldes.controle(compte, annee)
