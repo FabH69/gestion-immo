@@ -45,7 +45,7 @@ class BlocTresorerieTests(Base):
         self.assertEqual(r["titulaires"][0]["total"], comptes[0]["solde"] + D("20000"))
         html = self.accueil()  # accueil : le bouton « Relevés », orange, sans la liste des comptes
         self.assertIn('class="treso-tuile orange"', html)
-        self.assertIn("lignes de relevé à saisir", html)
+        self.assertIn('lignes <span class="tt-long">de relevé </span>à saisir', html)
         self.assertIn(f"{self.compte.nom} : 2", html)
         self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
         self.assertNotIn("Compte à terme", html)
@@ -128,7 +128,7 @@ class BlocTresorerieTests(Base):
         html = self.accueil()
         self.assertIn("Relevés à jour", html)
         self.assertNotIn("treso-tuile neutre", html)
-        self.assertIn('class="treso-haut seul"', html)
+        self.assertIn('class="treso-haut n2"', html)  # Relevés + Compta
 
     def test_toujours_en_haut(self):
         """Où que le bloc soit rangé, la trésorerie va sous le bandeau, avant « À faire »."""
@@ -144,7 +144,9 @@ class BlocTresorerieTests(Base):
         self.assertLess(html.index('class="treso-haut'), html.index('class="module a-faire'))
         reglages["blocs"][-1]["visible"] = False
         accueil.enregistrer(u, reglages)
-        self.assertNotIn('class="treso-haut', self.accueil())
+        html = self.accueil()
+        self.assertIn('class="treso-haut n1"', html)  # reste le bouton Compta
+        self.assertNotIn("Relevés à jour", html)
 
 
 class OrdreAccueilTests(Base):

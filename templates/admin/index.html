@@ -9,7 +9,7 @@
   {% disposition_accueil as dispo %}
   {% with choix_accueil=dispo.donnees libelles_accueil=dispo.libelles %}
   {% bandeau_accueil tb dispo.bandeau %}
-  {% if "tresorerie" in dispo.haut %}{% tresorerie_haut %}{% endif %}
+  {% if dispo.haut %}{% tresorerie_haut dispo.haut %}{% endif %}
   {% for s in dispo.sections %}
     {% if s.largeur %}<div class="section-accueil">{% include "admin/_bloc_accueil.html" with code=s.largeur %}</div>
     {% elif s.seule %}<div class="section-accueil colonne-accueil">{% for code in s.seule %}{% include "admin/_bloc_accueil.html" %}{% endfor %}</div>

@@ -5514,8 +5514,9 @@ class BlocComptaAccueilTests(TestCase):
 
     def test_a_jour_quand_rien_a_faire(self):
         page = self._accueil(timezone.localdate().year)
-        self.assertIn("Comptabilité à faire", page)
+        self.assertIn("Compta à jour", page)  # bouton vert en haut, sans détail à ouvrir
         self.assertIn("Rien à faire", page)
+        self.assertNotIn('id="compta-detail"', page)
 
     def test_factures_a_saisir_renvoient_au_dossier(self):
         from .models import PieceComptable
@@ -5523,7 +5524,9 @@ class BlocComptaAccueilTests(TestCase):
         PieceComptable.objects.create(bien=self.bien, date=date(2025, 4, 1), libelle="Importée", montant=Decimal("10"))
         PieceComptable.objects.create(bien=self.bien, libelle="Pas encore lue")
         page = self._accueil(timezone.localdate().year)
-        self.assertIn("Comptabilité à faire", page)
+        self.assertIn("Comptabilité à faire", page)  # détail sous le bouton Compta, ouvert d'un clic
+        self.assertIn('class="treso-tuile orange" aria-expanded="false" aria-controls="compta-detail"', page)
+        self.assertIn("choses à faire en compta", page)
         self.assertIn("2 factures à classer", page)
         self.assertIn(f"dossier={self.code}&amp;a_codifier=oui", page)
         self.assertIn(reverse("compta_accueil"), page)
@@ -5578,6 +5581,9 @@ class BlocComptaAccueilTests(TestCase):
         self.assertEqual(page.count('class="ligne-carte ligne-dossier"'), 2)
         self.assertIn('<span class="total-carte">5</span>', page)
         self.assertIn('class="pill rouge"', page)
+        self.assertIn('class="treso-tuile rouge"', page)
+        self.assertIn("1 point bloque la clôture<", page)
+        self.assertIn("SCI ALFAB : 1 attestation manquante", page)
 
     def test_cache_sans_droit_compta(self):
         from . import droits
@@ -5615,10 +5621,10 @@ class PersonnaliserAccueilTests(TestCase):
 
     def test_accueil_d_origine_et_lien(self):
         page = self._accueil()
-        for texte in ("Personnaliser l'accueil", "encaissés sur", "Comptabilité à faire", "Actions rapides", "Notes rapides", "À faire",
+        for texte in ("Personnaliser l'accueil", "encaissés sur", "Compta à jour", "Actions rapides", "Notes rapides", "À faire",
                       "Cette semaine", 'class="bandeau-accueil"'):
             self.assertIn(texte, page)
-        self.assertLess(page.index("encaissés sur"), page.index("Comptabilité à faire"))
+        self.assertLess(page.index("encaissés sur"), page.index("Compta à jour"))
         ecran = self.client.get(reverse("personnaliser_accueil")).content.decode()
         self.assertIn("Chiffres clés", ecran)
         self.assertIn("Revenir à la présentation d'origine", ecran)

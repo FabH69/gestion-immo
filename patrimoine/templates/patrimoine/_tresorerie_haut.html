@@ -1,4 +1,4 @@
-{% load tableau_bord %}{% if visible and montrer_lignes or visible and montrer_soldes %}<section class="treso-haut{% if not montrer_lignes or not montrer_soldes %} seul{% endif %}" aria-label="Trésorerie">
+{% load tableau_bord %}{% if nb %}<section class="treso-haut n{{ nb }}" aria-label="Trésorerie et comptabilité">
   {% if montrer_lignes %}{% if a_saisir %}<a class="treso-tuile orange" href="{% url 'releve_banque' %}?compte={{ premier_a_saisir.pk }}&onglet=a_verifier">
     <span class="tt-ico tt-nb">{{ a_saisir }}</span>
     <span class="tt-texte"><b>ligne{{ a_saisir|pluralize }} <span class="tt-long">de relevé </span>à saisir</b><small class="tt-court">sur {{ comptes_a_saisir|length }} compte{{ comptes_a_saisir|length|pluralize }}</small><small class="tt-long">{% for l in comptes_a_saisir|slice:":3" %}{{ l.compte.nom }} : {{ l.a_saisir }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if comptes_a_saisir|length > 3 %} · …{% endif %}</small></span>
@@ -17,4 +17,29 @@
     <span class="tt-texte"><b>Trésorerie</b><small>{% if nb_comptes %}<span class="tt-long">{{ nb_comptes }} compte{{ nb_comptes|pluralize }} · aucun passage sous zéro d'ici {{ jours }} jours</span><span class="tt-court">Aucun compte en négatif</span>{% if synchros %} · <em>{{ synchros }} synchro{{ synchros|pluralize }} à refaire</em>{% endif %}{% else %}Aucun compte bancaire suivi{% endif %}</small></span>
     <span class="tt-bouton">Voir ›</span>
   </a>{% endif %}{% endif %}
-</section>{% endif %}
+  {% if compta %}{% with c=compta %}{% if c.bloquant %}<button type="button" class="treso-tuile rouge" aria-expanded="false" aria-controls="compta-detail" data-ouvre-compta>
+    <span class="tt-ico">⚠</span>
+    <span class="tt-texte"><b><span class="tt-long">{{ c.bloquant }} point{{ c.bloquant|pluralize }} bloque{{ c.bloquant|pluralize:"nt" }} la clôture</span><span class="tt-court">Clôture bloquée</span></b><small class="tt-court">{{ c.lignes|length }} dossier{{ c.lignes|length|pluralize }}</small><small class="tt-long">{% for l, p in c.bloquants %}{{ l.titre }} : {{ p.texte }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if c.total > c.bloquant %} · {{ c.total }} à faire en tout{% endif %}</small></span>
+    <span class="tt-bouton">Voir ▾</span>
+  </button>{% elif c.total %}<button type="button" class="treso-tuile orange" aria-expanded="false" aria-controls="compta-detail" data-ouvre-compta>
+    <span class="tt-ico tt-nb">{{ c.total }}</span>
+    <span class="tt-texte"><b>chose{{ c.total|pluralize }} à faire en compta</b><small class="tt-court">{{ c.lignes|length }} dossier{{ c.lignes|length|pluralize }}</small><small class="tt-long">{% for l in c.lignes|slice:":3" %}{{ l.titre }} : {{ l.total }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if c.lignes|length > 3 %} · …{% endif %}</small></span>
+    <span class="tt-bouton">Voir ▾</span>
+  </button>{% else %}<a class="treso-tuile vert" href="{% url 'compta_accueil' %}">
+    <span class="tt-ico">✓</span>
+    <span class="tt-texte"><b>Compta à jour</b><small><span class="tt-long">Factures, justificatifs et soldes de banque : rien à faire</span><span class="tt-court">Rien à faire</span></small></span>
+    <span class="tt-bouton">Mes dossiers ›</span>
+  </a>{% endif %}{% endwith %}{% endif %}
+</section>
+{% if compta.total %}<div id="compta-detail" class="compta-detail" hidden>{% include "patrimoine/_compta_a_faire.html" with visible=True lignes=compta.lignes total=compta.total annee=compta.annee %}</div>
+<script>
+/* Bouton « Compta » : ouvre ou referme le détail par dossier juste sous les boutons ; il reste ouvert d'une visite à l'autre. */
+(function () {
+  var b = document.querySelector("[data-ouvre-compta]"), d = document.getElementById("compta-detail"), cle = "accueil-compta-ouvert";
+  if (!b || !d) return;
+  function regler(ouvert) { d.hidden = !ouvert; b.setAttribute("aria-expanded", ouvert ? "true" : "false");
+    b.querySelector(".tt-bouton").textContent = ouvert ? "Fermer ▴" : "Voir ▾"; }
+  try { regler(localStorage.getItem(cle) === "1"); } catch (e) {}
+  b.addEventListener("click", function () { var o = d.hidden; regler(o); try { localStorage.setItem(cle, o ? "1" : "0"); } catch (e) {} });
+})();
+</script>{% endif %}{% endif %}

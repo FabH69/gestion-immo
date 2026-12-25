@@ -1,4 +1,5 @@
 from django import template
+from django.urls import reverse
 from django.utils import timezone
 
 from patrimoine.rappels import a_faire
@@ -146,17 +147,31 @@ def bloc_tresorerie(context, sur_page=False):
 
 
 @register.inclusion_tag("patrimoine/_tresorerie_haut.html", takes_context=True)
-def tresorerie_haut(context):
-    """Haut de l'accueil, sous le bandeau : deux boutons compacts. « Relevés » (orange avec le nombre de lignes à saisir,
-    vert quand il n'y en a plus) et « Trésorerie » (rouge quand un compte est ou passe en négatif, sinon neutre) ;
-    la liste des comptes et de leurs soldes est sur la page Trésorerie."""
-    from patrimoine import tresorerie
+def tresorerie_haut(context, haut=("tresorerie",)):
+    """Haut de l'accueil, sous le bandeau : boutons compacts. « Relevés » (orange avec le nombre de lignes à saisir,
+    vert quand il n'y en a plus), « Trésorerie » (rouge quand un compte est ou passe en négatif, sinon neutre ; la liste
+    des comptes est sur la page Trésorerie) et « Compta » (rouge si un point bloque la clôture, orange s'il reste à faire,
+    vert sinon ; il ouvre juste en dessous le détail par dossier de « Comptabilité à faire »)."""
+    from patrimoine import dossiers, tresorerie
+    from patrimoine.declarations import annee_fiscale
 
-    if not (context.get("droits") or {}).get("loyers"):
-        return {"visible": False}
-    choix = (context.get("choix_accueil") or {}).get("tresorerie")
-    return {"visible": True, **tresorerie.resume_accueil(timezone.localdate()),
-            "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
+    droits = context.get("droits") or {}
+    choix = context.get("choix_accueil") or {}
+    r = {"montrer_lignes": False, "montrer_soldes": False, "compta": None, "request": context.get("request")}
+    if "tresorerie" in haut and droits.get("loyers"):
+        c = choix.get("tresorerie")
+        r.update(tresorerie.resume_accueil(timezone.localdate()),
+                 montrer_lignes=c is None or "lignes" in c, montrer_soldes=c is None or "soldes" in c)
+    request = context.get("request")
+    if "compta" in haut and droits.get("compta") and request is not None:
+        annee = annee_fiscale(request)
+        lignes = dossiers.a_faire(annee, choix.get("compta"))
+        bloquants = [(l, p) for l in lignes for p in l["puces"] if p["bloquant"]]
+        r["compta"] = {"lignes": lignes, "annee": annee, "total": sum(l["total"] for l in lignes),
+                       "bloquant": sum(p["n"] for _, p in bloquants), "bloquants": bloquants[:2],
+                       "url": lignes[0]["url"] if len(lignes) == 1 else reverse("compta_accueil")}
+    r["nb"] = int(r["montrer_lignes"]) + int(r["montrer_soldes"]) + int(r["compta"] is not None)
+    return r
 
 
 @register.inclusion_tag("patrimoine/_bulle_aide.html", takes_context=True)

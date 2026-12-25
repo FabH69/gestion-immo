@@ -206,8 +206,9 @@ def pour_l_ecran(user, droits):
 
 # blocs montrés dans le bandeau du haut de l'accueil (anneau des loyers, chiffres clés, boutons des actions rapides)
 DANS_LE_BANDEAU = ("chiffres", "actions")
-# blocs montrés juste sous le bandeau, en boutons compacts, où qu'ils soient rangés (Trésorerie : relevés à saisir, comptes en négatif)
-SOUS_LE_BANDEAU = ("tresorerie",)
+# blocs montrés juste sous le bandeau, en boutons compacts, où qu'ils soient rangés (Trésorerie : relevés à saisir, comptes
+# en négatif ; Comptabilité : bouton qui ouvre le détail par dossier juste en dessous)
+SOUS_LE_BANDEAU = ("tresorerie", "compta")
 
 
 def disposition(user, droits):

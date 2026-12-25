@@ -934,7 +934,14 @@ input.champ-heure { width: 9em; }
 
 /* Accueil, haut : boutons « Relevés » et « Trésorerie » sous le bandeau (la liste des comptes est sur la page Trésorerie) */
 .treso-haut { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: -6px 0 20px; }
-.treso-haut.seul { grid-template-columns: 1fr; }
+.treso-haut.n1 { grid-template-columns: 1fr; }
+.treso-haut.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+button.treso-tuile { font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.treso-tuile[aria-expanded="true"] { box-shadow: 0 0 0 2px currentColor inset; }
+.treso-tuile.rouge[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(200, 70, 61, .45); }
+.treso-tuile.orange[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(184, 115, 15, .4); }
+.compta-detail { margin: -8px 0 20px; }
+.compta-detail > .module { margin-bottom: 0 !important; }
 .treso-tuile { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; border: 1px solid transparent;
   color: var(--body-fg) !important; text-decoration: none !important; min-width: 0; }
 .treso-tuile:hover { filter: brightness(.98); box-shadow: 0 2px 8px rgba(19, 41, 61, .08); }
@@ -962,6 +969,9 @@ input.champ-heure { width: 9em; }
   .dashboard #content-main.accueil > .alerte-visale { order: -2; }
   .dashboard #content-main.accueil > .treso-haut { order: -1; margin: 0 0 12px; }
   .treso-haut { gap: 8px; margin: -8px 0 16px; }
+  .treso-haut.n3 { grid-template-columns: 1fr 1fr; }
+  .treso-haut.n3 > :nth-child(3) { grid-column: span 2; }
+  .dashboard #content-main.accueil > .compta-detail { order: -1; margin: -4px 0 12px; }
   .treso-tuile { flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; padding: 10px 11px; }
   .treso-tuile .tt-ico { min-width: 0; font-size: 19px; }
   .treso-tuile .tt-texte { flex-basis: calc(100% - 40px); }
