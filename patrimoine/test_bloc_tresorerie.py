@@ -27,6 +27,9 @@ class BlocTresorerieTests(Base):
     def accueil(self):
         return self.client.get("/admin/").content.decode()
 
+    def page(self):
+        return self.client.get("/loyers/tresorerie/").content.decode()
+
     def test_lignes_a_saisir_et_soldes(self):
         self.ligne("VIR DURAND", "800", self.jour)
         fait = self.ligne("PRLV EDF", "-50", self.jour)
@@ -40,22 +43,44 @@ class BlocTresorerieTests(Base):
         self.assertEqual([l["compte"] for l in comptes], [self.compte, self.placement])  # trésorerie après le courant
         self.assertEqual(comptes[0]["a_saisir"], 2)
         self.assertEqual(r["titulaires"][0]["total"], comptes[0]["solde"] + D("20000"))
-        html = self.accueil()
-        self.assertIn("nouvelles lignes de relevé à classer", html)
+        html = self.accueil()  # accueil : le bouton « Relevés », orange, sans la liste des comptes
+        self.assertIn('class="treso-tuile orange"', html)
+        self.assertIn("lignes de relevé à saisir", html)
+        self.assertIn(f"{self.compte.nom} : 2", html)
         self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
-        self.assertIn("Compte à terme", html)
-        self.assertIn("20 000,00 €", html.replace("\xa0", " ")) if "20 000" in html else self.assertIn("20", html)
-        self.assertNotIn("Total des comptes", html)
+        self.assertNotIn("Compte à terme", html)
+        page = self.page()  # la liste est en haut de la page Trésorerie
+        self.assertIn("Soldes des comptes", page)
+        self.assertIn("Compte à terme", page)
+        self.assertIn("nouvelles lignes de relevé à classer", page)
+        self.assertNotIn("Total des comptes", page)
 
     def test_a_jour_sans_ligne(self):
-        self.assertIn("Toutes les lignes du relevé sont saisies", self.accueil())
+        html = self.accueil()
+        self.assertIn('class="treso-tuile vert"', html)
+        self.assertIn("Relevés à jour", html)
+        self.assertIn("0 ligne à saisir", html)
+        self.assertIn('class="treso-tuile neutre"', html)
+        self.assertIn("aucun passage sous zéro", html)
 
     def test_solde_negatif_et_passage_sous_zero(self):
         OperationPrevue.objects.create(compte=self.compte, libelle="Taxe foncière", montant=D("5000"),
                                        date=self.jour + timedelta(days=10))
         ligne = tresorerie.pour_accueil(self.jour)["titulaires"][0]["comptes"][0]
         self.assertIsNotNone(ligne["prevu"])
-        self.assertIn("Passe sous zéro", self.accueil())
+        html = self.accueil()
+        self.assertIn('class="treso-tuile rouge"', html)
+        self.assertIn("Vous avez 1 compte qui passe en négatif", html)
+        self.assertNotIn("Passe sous zéro", html)
+        self.assertIn("Passe sous zéro", self.page())
+
+    def test_compte_deja_negatif(self):
+        ImportReleve.objects.filter(compte=self.compte).update(solde_fin=D("-120"))
+        r = tresorerie.resume_accueil(self.jour)
+        self.assertEqual([(n["compte"], n["date"]) for n in r["negatifs"]], [(self.compte, None)])
+        html = self.accueil()
+        self.assertIn("Vous avez 1 compte qui passe en négatif", html)
+        self.assertIn(f"{self.compte.nom} déjà", html)
 
     def test_releve_ancien_signale(self):
         ImportReleve.objects.filter(compte=self.compte).update(date_fin=self.jour - timedelta(days=12))
@@ -75,7 +100,8 @@ class BlocTresorerieTests(Base):
                                        derniere_synchro=maintenant - timedelta(hours=3))
         ImportReleve.objects.filter(compte=self.compte).update(date_fin=self.jour - timedelta(days=12))
         self.ligne("CB BRICO", "-30", self.jour - timedelta(days=13))
-        html = self.accueil()
+        self.assertIn("1 synchro à refaire", self.accueil())
+        html = self.page()
         bulle = re.search(rf'<span class="infobulle" id="treso-info-{self.compte.pk}"[^>]*>(.*?)</span>', html, re.S).group(1)
         self.assertIn("synchronisé il y a", bulle)
         self.assertIn("relevé à importer ou synchro à refaire", bulle)
@@ -100,8 +126,25 @@ class BlocTresorerieTests(Base):
                 b["donnees"] = ["lignes"]
         accueil.enregistrer(u, reglages)
         html = self.accueil()
-        self.assertIn("Toutes les lignes du relevé sont saisies", html)
-        self.assertNotIn("Compte à terme", html)
+        self.assertIn("Relevés à jour", html)
+        self.assertNotIn("treso-tuile neutre", html)
+        self.assertIn('class="treso-haut seul"', html)
+
+    def test_toujours_en_haut(self):
+        """Où que le bloc soit rangé, la trésorerie va sous le bandeau, avant « À faire »."""
+        u = User.objects.get(username="admin")
+        reglages = accueil.reglages_d_origine()
+        reglages["blocs"].sort(key=lambda b: b["code"] == "tresorerie")  # rangée tout en bas
+        accueil.enregistrer(u, reglages)
+        dispo = accueil.disposition(u, {"loyers": "modification", "outils": "modification"})
+        self.assertEqual(dispo["haut"], ["tresorerie"])
+        ranges = [c for sec in dispo["sections"] for v in sec.values() for c in (v if isinstance(v, list) else [v])]
+        self.assertNotIn("tresorerie", ranges)
+        html = self.accueil()
+        self.assertLess(html.index('class="treso-haut'), html.index('class="module a-faire'))
+        reglages["blocs"][-1]["visible"] = False
+        accueil.enregistrer(u, reglages)
+        self.assertNotIn('class="treso-haut', self.accueil())
 
 
 class OrdreAccueilTests(Base):
