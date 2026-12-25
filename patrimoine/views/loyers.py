@@ -134,15 +134,25 @@ def _mail_revision(revision):
 
 def _dernier_irl_publie(trimestre, a_date):
     """Libellé du dernier IRL publié pour ce trimestre à cette date (l'INSEE publie vers le 15 du mois suivant le trimestre)."""
-    if not trimestre:
-        return ""
-    mois_publication = {"T1": 4, "T2": 7, "T3": 10, "T4": 1}[trimestre]
-    annee = a_date.year
-    while True:
-        publication = date(annee + (1 if trimestre == "T4" else 0), mois_publication, 15)
-        if publication <= a_date:
-            return f"{trimestre} {annee}"
-        annee -= 1
+    from ..irl import libelle_attendu
+
+    return libelle_attendu(trimestre, a_date)
+
+
+def _irl_propose(bail, a_date):
+    """Nouvel IRL (et, si le bail n'en a pas, ancien IRL) pris dans la table des indices de l'Insee pour la révision
+    à cette date. Va chercher l'indice sur l'Insee s'il manque alors qu'il devrait être publié. Rien n'est appliqué."""
+    from .. import irl
+
+    libelle = irl.libelle_attendu(bail.irl_trimestre, a_date)
+    if not libelle:
+        return {"trimestre_propose": ""}
+    trimestre, annee = irl.lire_libelle(libelle)
+    nouvel = irl.indice(trimestre, annee)
+    if nouvel is None and annee >= timezone.localdate().year - 1 and irl.essayer_de_recuperer():
+        nouvel = irl.indice(trimestre, annee)
+    ancien = None if bail.irl_valeur else irl.indice(trimestre, annee - 1)
+    return {"trimestre_propose": libelle, "irl_nouvel": nouvel, "irl_ancien": ancien}
 
 
 @staff_member_required
@@ -190,7 +200,7 @@ def revision_loyer(request, pk):
         "revision": revision,
         "mailto": _mail_revision(revision) if revision else None,
         "date_effet": prochaine,
-        "trimestre_propose": _dernier_irl_publie(bail.irl_trimestre, prochaine),
+        **(_irl_propose(bail, prochaine) if not revision else {}),
         "dpe_gele": bail.lot.classe_dpe in ("F", "G"),
         "historique": bail.revisions.all(),
     }

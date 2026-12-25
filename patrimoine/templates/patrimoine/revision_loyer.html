@@ -9,6 +9,7 @@
 .alerte { background: #fff4e5; border: 1px solid #f5c27a; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; max-width: 760px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 .calc { color: var(--body-quiet-color); margin-top: 4px; }
+.irl-insee { color: #2e7d32; }
 </style>{% endblock %}
 {% block content %}
 {% if dpe_gele %}<div class="alerte"><strong>Attention :</strong> le logement est classé {{ bail.lot.classe_dpe }} au DPE. Depuis le 24 août 2022, le loyer des logements classés F ou G ne peut pas être augmenté, même par la révision annuelle.</div>{% endif %}
@@ -30,9 +31,9 @@
   <form method="post">{% csrf_token %}
     <div class="grille">
       <label for="date_effet">Date d'effet</label><input type="date" id="date_effet" name="date_effet" value="{{ date_effet|date:'Y-m-d' }}">
-      <label for="ancien_irl">Ancien IRL</label><input type="text" id="ancien_irl" name="ancien_irl" value="{{ bail.irl_valeur|default_if_none:'' }}" placeholder="ex. 143,47">
+      <label for="ancien_irl">Ancien IRL</label><div><input type="text" id="ancien_irl" name="ancien_irl" value="{% if bail.irl_valeur %}{{ bail.irl_valeur }}{% elif irl_ancien %}{{ irl_ancien.valeur }}{% endif %}" placeholder="ex. 143,47">{% if not bail.irl_valeur and irl_ancien %}<div class="calc">Le bail n'a pas d'IRL de référence : valeur proposée = IRL {{ irl_ancien.libelle }} de l'Insee. Vérifie qu'elle correspond au bail.</div>{% endif %}</div>
       <label for="trimestre">Nouvel IRL : trimestre</label><input type="text" id="trimestre" name="trimestre" value="{{ trimestre_propose }}" placeholder="ex. T2 2026">
-      <label for="nouvel_irl">Nouvel IRL : valeur</label><div><input type="text" id="nouvel_irl" name="nouvel_irl" placeholder="ex. 146,12"><div class="calc">Valeur publiée par l'INSEE : <a href="https://www.insee.fr/fr/statistiques/serie/001515333" target="_blank" rel="noopener">série IRL sur insee.fr</a></div></div>
+      <label for="nouvel_irl">Nouvel IRL : valeur</label><div><input type="text" id="nouvel_irl" name="nouvel_irl" value="{{ irl_nouvel.valeur|default_if_none:'' }}" placeholder="ex. 146,12"><div class="calc">{% if irl_nouvel %}<span class="irl-insee">✓ IRL {{ irl_nouvel.libelle }} récupéré {% if irl_nouvel.source == "insee" %}sur l'Insee{% else %}(saisi à la main){% endif %}{% if irl_nouvel.date_parution %}, paru au Journal officiel le {{ irl_nouvel.date_parution|date:"d/m/Y" }}{% endif %}{% if irl_nouvel.variation_annuelle is not None %} ({% if irl_nouvel.variation_annuelle >= 0 %}+{% endif %}{{ irl_nouvel.variation_annuelle|floatformat:2 }} % sur un an){% endif %}.</span> {% elif trimestre_propose %}IRL {{ trimestre_propose }} pas encore récupéré (pas encore publié, ou l'Insee ne répond pas) : saisis-le à la main. {% endif %}Valeur publiée par l'INSEE : <a href="https://www.insee.fr/fr/statistiques/serie/001515333" target="_blank" rel="noopener">série IRL sur insee.fr</a></div></div>
       <label>Nouveau loyer</label><div class="resultat" id="apercu">–</div>
     </div>
     <div class="actions"><button type="submit" class="button default">Enregistrer la révision</button>{% if peut_reporter %} <button type="submit" form="ne-pas-reviser" class="button" title="Garder le loyer actuel : la révision repart pour un an" onclick="return confirm('Ne pas réviser le loyer cette année ? Le rappel reviendra à la prochaine date anniversaire.')">Ne pas réviser cette année</button>{% endif %} <a href="{% url 'admin:index' %}" class="button annuler">Annuler</a></div>

@@ -307,9 +307,9 @@ def _menu():
             ("locataires", "Locataires", a("locataire"), [a("locataire")], []),
             ("baux", "Baux", a("bail"), [a("bail")], [("États des lieux", a("etatdeslieux")), ("Garants", a("garant"))]),
             ("loyers", "Loyers", a("echeance"), [a("echeance"), a("versement"), r("relances_impayes"), a("revisionloyer"), a("mouvementdepot"),
-                                                 r("encaisser_mois")],
+                                                 r("encaisser_mois"), a("indiceirl")],
              [("Encaisser le mois", r("encaisser_mois")), ("Paiements reçus", a("versement")), ("Relances d'impayés", r("relances_impayes")), ("Révisions de loyer", a("revisionloyer")),
-              ("Dépôts de garantie", a("mouvementdepot"))]),
+              ("Indices IRL", a("indiceirl")), ("Dépôts de garantie", a("mouvementdepot"))]),
         ]),
         ("Location", [
             ("annonces", "Annonces", a("annonce"), [a("annonce")], []),
@@ -360,6 +360,8 @@ def _menu():
 
 # « ? » à côté d'une entrée du menu : ce qu'elle fait, en une ou deux phrases (survol, clavier ou toucher)
 AIDES_MENU = {
+    "Indices IRL": "Valeurs de l'IRL récupérées chaque nuit sur l'Insee, avec leur date de parution. Elles préremplissent "
+                   "les nouveaux baux et le calcul de la révision annuelle. Saisie à la main possible si l'Insee ne répond pas.",
     "Encaisser le mois": "Mode saisie : un mois à l'écran, un clic sur « ✓ Reçu » par locataire. Le paiement est daté du jour "
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
