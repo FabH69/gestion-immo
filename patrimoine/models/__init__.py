@@ -32,7 +32,7 @@ from .courte_duree import CalendrierICS, ChargeLCD, ChargeLMNP, EvenementICS, Co
 from .finances import _chemin_facture, AnneeCloturee, ClotureSaisie, DeclarationTVA, FactureNonParvenue, AttestationPret, DeclarationFaite, DeficitReporte, DepenseRecurrente, biens_du_formulaire, LigneEcheancier, PieceComptable, Pret, PretLot, SaisieBloquee  # noqa: F401
 from .outils import AbonnementAgenda, ControleIgnore, DocumentAnnexe, EnvoiAutomatique, ExecutionTache, JournalFait, ModeleDocument, NoteRapide, ParametresMail, PreferencesAccueil, PreferencesAffichage, Rappel, ReglagesEnvois, SiteUtile  # noqa: F401
 from .immobilisations import Immobilisation, ReportAmortissements  # noqa: F401
-from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, normaliser,  # noqa: F401
+from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve, LigneReleve, MouvementHorsGestion, normaliser,  # noqa: F401
                      OperationPrevue, RegleRapprochement, SynchroBancaire)
 from .plateforme import ConnexionPlateforme, FactureRecue  # noqa: F401
 from .agence import ChargeRecapAgence, LigneRecapAgence, RecapAgence  # noqa: F401

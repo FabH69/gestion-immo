@@ -7,6 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from . import rapprochement, soldes
 from .models import (Bien, CompteBancaire, Echeance, ExerciceBancaire, ImportFEC, ImportReleve, LigneBilanOuverture, LigneReleve, Lot,
+                     MouvementHorsGestion, PieceComptable,
                      Proprietaire, SoldeFEC, Versement)
 from .test_banque import Base
 
@@ -244,3 +245,60 @@ class BilanOuvertureTests(SoldeBase):
         Bien.objects.filter(pk=self.bien.pk).update(regime_fiscal=Bien.RegimeFiscal.SCI_IR)
         code = next(d["code"] for d in dossiers.tous() if d["formulaire"] == "2072")
         self.assertEqual(self.client.get(f"/comptabilite/dossier/{code}/bilan-d-ouverture/").status_code, 404)
+
+
+class HorsGestionTests(SoldeBase):
+    """Mouvements hors gestion (virement à un associé, apport, virement interne…) saisis sur la page Contrôle du solde."""
+
+    def url(self, annee=2026):
+        return f"/comptabilite/compte/{self.compte.pk}/{annee}/"
+
+    def setUp(self):
+        super().setUp()
+        self.compte.mode = CompteBancaire.Mode.SAISIE
+        self.compte.save()
+        Versement.objects.create(bail=self.bail, date=date(2026, 10, 5), montant=D("840"))
+        ExerciceBancaire.objects.create(compte=self.compte, annee=2026, solde_initial=D("1000"), solde_final=D("800"))
+
+    def ajouter(self, **donnees):
+        base = {"action": "hors_gestion", "date": "2026-11-02", "nature": "associe", "motif": "Remboursement CCA", "sens": "sortie",
+                "montant": "1 040,00"}
+        return self.client.post(self.url(), {**base, **donnees}, follow=True)
+
+    def test_sortie_vers_associe_justifie_l_ecart(self):
+        self.assertEqual(soldes.controle(self.compte, 2026).ecart, D("-1040"))
+        r = self.ajouter()
+        self.assertContains(r, "Mouvement hors gestion ajouté")
+        self.assertContains(r, "Remboursement CCA")
+        c = soldes.controle(self.compte, 2026)
+        self.assertEqual((c.mouvements, c.ecart), (D("-200"), 0))
+        self.assertIn(("Mouvements hors gestion (saisis ci-dessous, hors 2072)", D("-1040")), c.detail)
+
+    def test_apport_en_entree_et_suppression(self):
+        self.ajouter(nature="apport", sens="entree", montant="100")
+        m = MouvementHorsGestion.objects.get()
+        self.assertEqual(m.montant, D("100"))
+        self.client.post(self.url(), {"action": "hors_gestion_supprimer", "mouvement": m.pk})
+        self.assertFalse(MouvementHorsGestion.objects.exists())
+
+    def test_date_hors_annee_ou_motif_vide_refuses(self):
+        self.assertContains(self.ajouter(date="2025-12-31"), "Mouvement non ajouté")
+        self.assertContains(self.ajouter(motif=" "), "Mouvement non ajouté")
+        self.assertFalse(MouvementHorsGestion.objects.exists())
+
+    def test_annee_verrouillee_refuse(self):
+        soldes.verrouiller(self.compte, 2026)
+        self.assertContains(self.ajouter(), "verrouillée")
+        self.assertFalse(MouvementHorsGestion.objects.exists())
+
+    def test_pas_compte_deux_fois_avec_un_releve(self):
+        self.ajouter()
+        self.ligne("VIR ASSOCIE", "-1040", date(2026, 11, 2))
+        c = soldes.controle(self.compte, 2026)
+        self.assertEqual((c.source, c.mouvements), ("releve", D("-1040")))
+        self.assertContains(self.client.get(self.url()), "ne sont donc pas comptés ici")
+
+    def test_absent_de_la_2072(self):
+        self.ajouter()  # aucune pièce comptable ni ligne de relevé créée : rien n'entre dans la 2072 ni la compta
+        self.assertFalse(PieceComptable.objects.exists())
+        self.assertFalse(LigneReleve.objects.exists())

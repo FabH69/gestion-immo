@@ -5,7 +5,9 @@ Pour chaque compte et chaque année :
   le compte (ramené au 1/1 avec les lignes connues jusqu'à sa date), celui que donne le premier relevé importé (solde
   de début, ramené au 1/1) ou celui saisi à la main ;
 - mouvements de l'année : les lignes du relevé importées (rapprochées ou non) si le compte en a cette année-là, sinon
-  ce qui est saisi dans l'appli sur les biens du compte (loyers reçus, factures payées, échéances de prêt, dépôts rendus) ;
+  ce qui est saisi dans l'appli sur les biens du compte (loyers reçus, factures payées, échéances de prêt, dépôts rendus)
+  plus les mouvements hors gestion saisis à la main sur la page (virements aux associés, apports, virements internes,
+  frais ou impôts sans facture), qui ne vont jamais dans la 2072 ni la comptabilité ;
 - solde de la banque : celui du relevé importé le plus proche du 31/12 (ramené au 31/12 avec les lignes connues), ou
   celui recopié à la main du relevé de décembre ;
 - écart = solde de la banque − (solde au 1/1 + mouvements). Zéro : rien ne manque.
@@ -18,7 +20,7 @@ from decimal import Decimal
 
 from django.db.models import Q, Sum
 
-from .models import CompteBancaire, ExerciceBancaire, LigneReleve
+from .models import CompteBancaire, ExerciceBancaire, LigneReleve, MouvementHorsGestion
 from .memo_page import par_page
 
 ZERO = Decimal("0.00")
@@ -36,6 +38,7 @@ class Controle:
     source: str = "saisie"  # « releve » : lignes du relevé ; « saisie » : saisies de l'appli
     mouvements: Decimal = ZERO
     detail: list = field(default_factory=list)  # [(libellé, montant)]
+    hors_gestion: list = field(default_factory=list)  # MouvementHorsGestion de l'année
     a_traiter: int = 0
     banque: Decimal | None = None  # solde de la banque ramené au 31/12
     origine_banque: str = ""
@@ -198,7 +201,13 @@ def controle(compte, annee, _profondeur=0):
         c.a_traiter = lignes.filter(statut=LigneReleve.Statut.A_TRAITER).count()
     else:
         c.detail = mouvements_saisis(compte, annee)
+        c.hors_gestion = list(MouvementHorsGestion.objects.filter(compte=compte, date__year=annee))
+        if c.hors_gestion:
+            c.detail.append(("Mouvements hors gestion (saisis ci-dessous, hors 2072)",
+                             sum((m.montant for m in c.hors_gestion), ZERO)))
         c.mouvements = sum((m for _, m in c.detail), ZERO)
+    if c.source == "releve":  # le relevé contient déjà ces mouvements : affichés pour mémoire, jamais comptés deux fois
+        c.hors_gestion = list(MouvementHorsGestion.objects.filter(compte=compte, date__year=annee))
     # Solde de la banque au 31/12
     if ex and ex.solde_final is not None:
         c.point, c.solde_point, c.banque, c.origine_banque = fin, ex.solde_final, ex.solde_final, "recopié du relevé de décembre"
