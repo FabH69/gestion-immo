@@ -343,13 +343,14 @@ def _menu():
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
              [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
+              r("sauvegardes"), a("parametresmail"), r("notifications_reglages"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
               r("toutes_les_tables"), "/admin/blog/"],
              [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
               ("Modèles d'annonces", a("modeleannonce"), "outils"),
               ("Liste des champs", r("liste_champs"), "outils"), ("Sites utiles", a("siteutile"), "outils"),
               ("Import Excel", r("import_excel"), "biens"), ("Contrôles", r("controles"), "outils"),
               ("Articles du blog", r("admin:blog_article_changelist"), ADMIN),
+              ("Notifications", r("notifications_reglages")),
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
               ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),
@@ -360,6 +361,8 @@ def _menu():
 
 # « ? » à côté d'une entrée du menu : ce qu'elle fait, en une ou deux phrases (survol, clavier ou toucher)
 AIDES_MENU = {
+    "Notifications": "Notifications sur votre téléphone : un résumé par jour à l'heure choisie (relevé à saisir, tâches, "
+                     "loyers impayés…) et les candidatures dès qu'elles arrivent. Activez-les une fois sur chaque appareil.",
     "Encaisser le mois": "Mode saisie : un mois à l'écran, un clic sur « ✓ Reçu » par locataire. Le paiement est daté du jour "
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "

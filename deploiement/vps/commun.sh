@@ -30,3 +30,36 @@ regler() {
   chown root:"$KOZ_UTILISATEUR" "$KOZ_ENV"
   chmod 640 "$KOZ_ENV"
 }
+
+# Minuteur des notifications sur le téléphone (Paramètres › Notifications) : toutes les heures, chacun reçoit son
+# résumé du jour à l'heure qu'il a choisie. Créé par l'installation et par chaque mise à jour (sans effet s'il existe déjà).
+installer_minuteur_notifications() {
+  cat > /etc/systemd/system/kozilou-notifications.service <<UNIT
+[Unit]
+Description=Kozilou : résumé du jour sur les téléphones abonnés
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=$KOZ_UTILISATEUR
+Group=$KOZ_UTILISATEUR
+UMask=0027
+WorkingDirectory=$KOZ_APPLI
+EnvironmentFile=$KOZ_ENV
+ExecStart=$KOZ_VENV/bin/python manage.py envoyer_notifications
+UNIT
+  cat > /etc/systemd/system/kozilou-notifications.timer <<UNIT
+[Unit]
+Description=Kozilou : notifications, toutes les heures
+
+[Timer]
+OnCalendar=*-*-* *:01:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now kozilou-notifications.timer >/dev/null 2>&1
+}

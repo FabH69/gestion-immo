@@ -18,7 +18,8 @@ from django.utils import timezone
 CODE = "quotidienne"
 ETAPES = [("envois_automatiques", "Envois automatiques (quittances, relances…)"), ("rappels_par_mail", "Mails des rappels"), ("synchroniser_calendriers", "Calendriers .ics (courte durée)"),
           ("synchroniser_banques", "Synchro des comptes bancaires"),
-          ("relever_factures_recues", "Factures reçues (plateforme agréée)")]
+          ("relever_factures_recues", "Factures reçues (plateforme agréée)"),
+          ("envoyer_notifications", "Notifications sur le téléphone (résumé du jour)")]
 journal = logging.getLogger(__name__)
 
 
