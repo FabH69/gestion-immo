@@ -15,6 +15,8 @@ echo "2/3 Mise à jour de l'appli…"
 sudo -u "$KOZ_UTILISATEUR" -H bash "$KOZ_APPLI/deploiement/vps/etapes_appli.sh" "$@"
 echo "3/3 Redémarrage…"
 systemctl restart kozilou
+# commun.sh relu : la version d'avant la mise à jour ne connaît peut-être pas encore cette étape
+source "$KOZ_APPLI/deploiement/vps/commun.sh" && installer_minuteur_notifications  # résumé du jour sur les téléphones (toutes les heures)
 sleep 2
 if systemctl is-active --quiet kozilou; then
   echo "Terminé : l'appli est à jour ($(git -C "$KOZ_APPLI" log -1 --format='%h, %cd' --date=format:'%d/%m/%Y %H:%M'))."

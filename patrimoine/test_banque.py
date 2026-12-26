@@ -77,7 +77,7 @@ class EncaisserLeMoisTests(Base):
 
     def test_menu_avec_aides(self):
         r = self.client.get(self.URL)
-        self.assertContains(r, 'class="menu-aide"', count=8)  # + Trésorerie, Règles de rapprochement, Indices IRL
+        self.assertContains(r, 'class="menu-aide"', count=9)  # + Trésorerie, Règles de rapprochement, Indices IRL, Notifications
         self.assertContains(r, "Mode saisie : un mois à l&#x27;écran")
 
     def test_releve_accessible_depuis_l_accueil_compta(self):
