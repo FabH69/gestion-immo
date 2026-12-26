@@ -32,34 +32,12 @@
 {% block content %}
 <div class="page-notifs">
 
-  <form method="post" class="module">{% csrf_token %}<input type="hidden" name="action" value="reglages">
-    <h2>1. Ce que je veux recevoir</h2>
-    <label class="interrupteur" for="notifs-actif">
-      <input type="checkbox" id="notifs-actif" name="actif" value="1" {% if reglages.actif %}checked{% endif %}
-             onchange="document.getElementById('notifs-choix').disabled = !this.checked; document.getElementById('notifs-libelle').textContent = this.checked ? 'Notifications actives' : 'Notifications coupées'">
-      <span class="piste" aria-hidden="true"></span>
-      <span id="notifs-libelle">Notifications {% if reglages.actif %}actives{% else %}coupées{% endif %}</span>
-    </label>
-    <fieldset id="notifs-choix" {% if not reglages.actif %}disabled{% endif %}>
-      <div class="cases">
-        {% for t in types %}
-          <label><input type="checkbox" name="types" value="{{ t.code }}" {% if t.coche %}checked{% endif %}>
-            <span>{{ t.libelle }}<span class="detail">{{ t.detail }}</span></span></label>
-        {% endfor %}
-      </div>
-      <p><label for="notifs-heure"><b>Heure du résumé du jour</b></label>
-        <select id="notifs-heure" name="heure">{% for h in heures %}<option value="{{ h }}" {% if h == reglages.heure %}selected{% endif %}>{{ h }} h</option>{% endfor %}</select>
-        <br><span class="discret">Pas de notification les jours où il n'y a rien à signaler.</span></p>
-    </fieldset>
-    <div class="boutons"><button type="submit" class="button default">Enregistrer</button></div>
-  </form>
-
   <div class="module">
-    <h2>2. Mes appareils</h2>
-    <p>Ouvrez cette page <b>sur le téléphone</b> qui doit recevoir les notifications, puis touchez le bouton. À refaire sur chaque appareil.</p>
+    <h2>1. Activer sur ce téléphone</h2>
+    <p>Sur le téléphone qui doit recevoir les notifications, touchez le bouton ci-dessous puis <b>Autoriser</b>. Une fois par appareil.</p>
     <div id="notifs-etat" class="etat" role="status">Vérification de cet appareil…</div>
     <div class="boutons">
-      <button type="button" class="button default" id="notifs-activer" hidden>🔔 Activer sur cet appareil</button>
+      <button type="button" class="button default" id="notifs-activer">🔔 Activer sur cet appareil</button>
     </div>
     <details id="notifs-iphone" hidden open><summary>Sur iPhone ou iPad : ajouter l'appli à l'écran d'accueil d'abord</summary>
       <ol>
@@ -90,65 +68,102 @@
       <p class="discret">Aucun appareil abonné pour l'instant.</p>
     {% endif %}
   </div>
+  <form method="post" class="module">{% csrf_token %}<input type="hidden" name="action" value="reglages">
+    <h2>2. Ce que je veux recevoir</h2>
+    <label class="interrupteur" for="notifs-actif">
+      <input type="checkbox" id="notifs-actif" name="actif" value="1" {% if reglages.actif %}checked{% endif %}
+             onchange="document.getElementById('notifs-choix').disabled = !this.checked; document.getElementById('notifs-libelle').textContent = this.checked ? 'Notifications actives' : 'Notifications coupées'">
+      <span class="piste" aria-hidden="true"></span>
+      <span id="notifs-libelle">Notifications {% if reglages.actif %}actives{% else %}coupées{% endif %}</span>
+    </label>
+    <fieldset id="notifs-choix" {% if not reglages.actif %}disabled{% endif %}>
+      <div class="cases">
+        {% for t in types %}
+          <label><input type="checkbox" name="types" value="{{ t.code }}" {% if t.coche %}checked{% endif %}>
+            <span>{{ t.libelle }}<span class="detail">{{ t.detail }}</span></span></label>
+        {% endfor %}
+      </div>
+      <p><label for="notifs-heure"><b>Heure du résumé du jour</b></label>
+        <select id="notifs-heure" name="heure">{% for h in heures %}<option value="{{ h }}" {% if h == reglages.heure %}selected{% endif %}>{{ h }} h</option>{% endfor %}</select>
+        <br><span class="discret">Pas de notification les jours où il n'y a rien à signaler.</span></p>
+    </fieldset>
+    <div class="boutons"><button type="submit" class="button default">Enregistrer</button></div>
+  </form>
+
 </div>
 <script>
 (function () {
   const etat = document.getElementById("notifs-etat"), bouton = document.getElementById("notifs-activer");
   const cle = "{{ cle_publique }}", adresse = "{% url 'notifications_abonner' %}";
   const csrf = (document.querySelector("[name=csrfmiddlewaretoken]") || {}).value;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
   const installee = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const appliIntegree = /; wv\)|FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua);  // page ouverte dans une autre appli (Gmail, Facebook…)
+  let pret = false;
   function afficher(texte, genre) { etat.textContent = texte; etat.className = "etat" + (genre ? " " + genre : ""); }
   function octets(b64) {
     const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
     return Uint8Array.from(s, (c) => c.charCodeAt(0));
   }
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    if (ios && !installee) {
-      afficher("Sur iPhone, les notifications marchent seulement depuis l'appli ajoutée à l'écran d'accueil.");
-      document.getElementById("notifs-iphone").hidden = false;
-    } else {
-      afficher("Ce navigateur ne sait pas recevoir de notifications. Essayez Chrome, Edge, Firefox ou Safari récent.", "ko");
-    }
-    return;
+  function pourquoiPas() {
+    if (ios && !installee) return "Sur iPhone, ajoutez d'abord l'appli à l'écran d'accueil (étapes ci-dessous), ouvrez-la depuis l'icône, puis touchez ce bouton.";
+    if (ios) return "Votre iPhone est trop ancien pour les notifications : mettez-le à jour (iOS 16.4 ou plus récent).";
+    if (appliIntegree) return "Cette page est ouverte à l'intérieur d'une autre appli. Ouvrez kozilou.fr directement dans " + (android ? "Chrome" : "votre navigateur") + ", puis touchez ce bouton.";
+    return "Ce navigateur ne sait pas recevoir de notifications. Ouvrez kozilou.fr dans " + (android ? "Chrome" : "Chrome, Edge, Firefox ou Safari") + ", puis touchez ce bouton.";
+  }
+  function bloque() {
+    return android
+      ? "Les notifications sont bloquées pour kozilou.fr. Dans Chrome : touchez le cadenas (ou les réglages) à gauche de l'adresse › Autorisations › Notifications › Autoriser, puis rechargez la page. Vérifiez aussi Réglages du téléphone › Applications › Chrome › Notifications."
+      : "Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (cadenas à gauche de l'adresse), puis rechargez la page.";
+  }
+  const compatible = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  if (!compatible) {
+    afficher(pourquoiPas(), ios ? "" : "ko");
+    if (ios) document.getElementById("notifs-iphone").hidden = false;
   }
   async function envoyerAbonnement(abo) {
     const r = await fetch(adresse, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(abo) });
-    if (!r.ok) throw new Error("serveur");
+    if (!r.ok) throw new Error("le serveur a répondu " + r.status);
     return r.json();
   }
   async function verifier() {
+    if (Notification.permission === "denied") { afficher(bloque(), "ko"); return; }
     const enreg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
     const abo = await enreg.pushManager.getSubscription();
-    if (Notification.permission === "denied") {
-      afficher("Les notifications sont bloquées pour ce site dans les réglages du téléphone ou du navigateur. Autorisez-les, puis rechargez la page.", "ko");
-      return;
-    }
+    pret = true;
     if (abo) {
-      afficher("✓ Cet appareil reçoit les notifications.", "ok");
+      afficher("✓ Cet appareil reçoit les notifications. Rien d'autre à faire : essayez le bouton « notification d'essai » plus bas.", "ok");
+      bouton.textContent = "🔔 Réactiver sur cet appareil";
       envoyerAbonnement(abo.toJSON()).catch(() => {});  // garde l'abonnement à jour côté serveur
-      bouton.hidden = true;
     } else {
-      afficher("Cet appareil ne reçoit pas encore les notifications.");
-      bouton.hidden = false;
+      afficher("Cet appareil ne reçoit pas encore les notifications : touchez le bouton.");
     }
   }
   bouton.addEventListener("click", async () => {
+    if (!compatible) { afficher(pourquoiPas(), "ko"); return; }
+    if (Notification.permission === "denied") { afficher(bloque(), "ko"); return; }
     bouton.disabled = true;
+    afficher("Activation en cours… acceptez la demande d'autorisation si elle s'affiche.");
     try {
       const accord = await Notification.requestPermission();
-      if (accord !== "granted") { afficher("Vous n'avez pas autorisé les notifications sur cet appareil.", "ko"); return; }
-      const enreg = await navigator.serviceWorker.ready;
-      const abo = await enreg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cle) });
+      if (accord !== "granted") { afficher(accord === "denied" ? bloque() : "Vous n'avez pas autorisé les notifications : touchez à nouveau le bouton puis « Autoriser ».", "ko"); return; }
+      const enreg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      let abo = await enreg.pushManager.getSubscription();
+      if (!abo) abo = await enreg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cle) });
       const rep = await envoyerAbonnement(abo.toJSON());
       afficher("✓ Notifications activées sur cet appareil (" + rep.nom + "). Une notification de confirmation arrive.", "ok");
-      bouton.hidden = true;
       setTimeout(() => location.reload(), 2500);
     } catch (e) {
-      afficher("Activation impossible sur cet appareil (" + (e && e.message || e) + ").", "ko");
+      afficher("Activation impossible sur cet appareil (" + (e && e.message || e) + "). Si vous êtes en navigation privée, ouvrez une fenêtre normale.", "ko");
     } finally { bouton.disabled = false; }
   });
-  verifier().catch((e) => afficher("Vérification impossible (" + (e && e.message || e) + ").", "ko"));
+  if (compatible) {
+    verifier().catch((e) => afficher("Touchez le bouton pour activer les notifications. (Vérification impossible : " + (e && e.message || e) + ")"));
+    setTimeout(() => { if (!pret && etat.textContent.startsWith("Vérification")) afficher("Touchez le bouton pour activer les notifications sur cet appareil."); }, 4000);
+  }
 })();
 </script>
 {% endblock %}
