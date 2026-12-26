@@ -59,7 +59,7 @@ Dans le Control Panel d'Enable Banking, ouvrez votre application et ajoutez-la d
    les réponses arrivent sur votre adresse habituelle.
 
 ## 6. Sauvegarde hors du serveur (Object Storage OVH, quelques centimes par mois)
-Chaque nuit à 3 h, l'appli fait une sauvegarde complète (14 gardées sur le serveur). Pour en envoyer une copie ailleurs :
+Chaque nuit à 3 h, l'appli fait une sauvegarde complète (sur le serveur : une par jour sur 7 jours et une par semaine sur 4 semaines, plus les 2 dernières d'avant mise à jour). Pour en envoyer une copie ailleurs :
 1. Espace client OVH › **Public Cloud** (créez un projet si besoin) › **Object Storage** › onglet **Utilisateurs S3** :
    créez un utilisateur, notez la **clé d'accès** et la **clé secrète**.
 2. **Mes conteneurs › Créer un conteneur** : Standard, région **GRA**, nom `kozilou-sauvegardes`, rattaché à cet utilisateur, accès privé.

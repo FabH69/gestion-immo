@@ -1,8 +1,13 @@
 """Sauvegardes : un fichier zip avec la base de données, les photos (media) et les pièces privées.
 
-- une sauvegarde est faite automatiquement au premier passage dans l'application après 24 h sans sauvegarde ;
-- les 3 dernières sont gardées sur le serveur (dossier « sauvegardes ») ;
-- la page Paramètres › Sauvegardes permet d'en créer une et de la télécharger pour la garder chez soi.
+Trois sortes de sauvegardes, reconnues à leur nom, chacune avec sa règle de nettoyage :
+- « jour » : celle de chaque nuit (VPS) ou de la première page après 24 h (PythonAnywhere). On garde la plus récente
+  de chacun des SAUVEGARDES_JOURS derniers jours, plus la plus récente de chacune des SAUVEGARDES_SEMAINES dernières
+  semaines ;
+- « maj » : faite juste avant chaque mise à jour de l'appli (sudo kozilou-maj). On garde les SAUVEGARDES_MAJ dernières ;
+- « manuelle » : bouton de Paramètres › Sauvegardes (elle est téléchargée). On garde les SAUVEGARDES_MANUELLES dernières.
+Les sauvegardes d'avant cette règle (nom sans sorte) ne sont jamais effacées toutes seules : la page Paramètres ›
+Sauvegardes propose de les nettoyer avec la règle « jour », sur un clic.
 """
 import sqlite3
 import tempfile
@@ -13,9 +18,10 @@ from pathlib import Path
 
 from django.conf import settings
 
-A_GARDER = 3  # quota disque PythonAnywhere : une sauvegarde complète fait ~20 Mo
 INTERVALLE = 24 * 3600
 PREFIXE = "sauvegarde-gestion-immo-"
+SORTES = {"jour": "Du jour", "maj": "Avant mise à jour", "manuelle": "Manuelle"}
+ANCIENNE = "ancienne"  # nom d'avant la règle : sauvegarde-gestion-immo-AAAA-MM-JJ-…
 
 
 def dossier():
@@ -29,6 +35,63 @@ def liste():
     return sorted(dossier().glob(PREFIXE + "*.zip"), key=lambda f: f.stat().st_mtime, reverse=True)
 
 
+def sorte(fichier):
+    reste = Path(fichier).name[len(PREFIXE):]
+    for s in SORTES:
+        if reste.startswith(s + "-"):
+            return s
+    return ANCIENNE
+
+
+def regles():
+    def n(nom, defaut):
+        return max(0, int(getattr(settings, nom, defaut)))
+    return {"jours": max(1, n("SAUVEGARDES_JOURS", 7)), "semaines": n("SAUVEGARDES_SEMAINES", 4),
+            "maj": max(1, n("SAUVEGARDES_MAJ", 2)), "manuelles": max(1, n("SAUVEGARDES_MANUELLES", 2))}
+
+
+def _a_effacer(entrees, sorte_visee):
+    """entrees : (chemin ou None, sorte, datetime). Renvoie les chemins de la sorte visée à effacer selon sa règle."""
+    r = regles()
+    du_type = sorted([e for e in entrees if e[1] == sorte_visee], key=lambda e: e[2], reverse=True)
+    if sorte_visee in ("maj", "manuelle"):
+        garder = r["maj"] if sorte_visee == "maj" else r["manuelles"]
+        return [e[0] for e in du_type[garder:] if e[0] is not None]
+    # « jour » (et anciennes, sur demande) : la plus récente de chaque jour sur N jours + de chaque semaine sur M semaines
+    gardees, jours, semaines = set(), [], []
+    for e in du_type:
+        jour, semaine = e[2].date(), e[2].isocalendar()[:2]
+        if jour not in jours:
+            jours.append(jour)
+            if len(jours) <= r["jours"]:
+                gardees.add(id(e))
+        if semaine not in semaines:
+            semaines.append(semaine)
+            if len(semaines) <= r["semaines"]:
+                gardees.add(id(e))
+    return [e[0] for e in du_type if id(e) not in gardees and e[0] is not None]
+
+
+def _entrees():
+    return [(f, sorte(f), datetime.fromtimestamp(f.stat().st_mtime)) for f in liste()]
+
+
+def nettoyer(sorte_visee, avec_nouvelle=False):
+    """Efface les sauvegardes de cette sorte en trop. avec_nouvelle : place faite pour celle qu'on va écrire."""
+    entrees = _entrees()
+    if avec_nouvelle:
+        entrees.append((None, sorte_visee, datetime.now()))
+    effacees = _a_effacer(entrees, sorte_visee)
+    for f in effacees:
+        f.unlink(missing_ok=True)
+    return effacees
+
+
+def anciennes_a_effacer():
+    """Sauvegardes d'avant la règle que le bouton « Nettoyer » effacerait (même règle que « jour »)."""
+    return _a_effacer(_entrees(), ANCIENNE)
+
+
 def _ajouter_dossier(archive, racine, nom):
     racine = Path(racine)
     if racine.is_dir():
@@ -37,13 +100,11 @@ def _ajouter_dossier(archive, racine, nom):
                 archive.write(f, f"{nom}/{f.relative_to(racine)}")
 
 
-def a_garder():
-    return max(1, int(getattr(settings, "SAUVEGARDES_A_GARDER", A_GARDER)))
-
-
-def creer():
-    """Crée une sauvegarde complète et supprime les plus anciennes au-delà de 7 ; renvoie le chemin du zip."""
-    base = f"{PREFIXE}{datetime.now():%Y-%m-%d-%Hh%M-%S}"
+def creer(sorte_voulue="jour"):
+    """Crée une sauvegarde complète, nettoie celles de la même sorte en trop ; renvoie le chemin du zip."""
+    if sorte_voulue not in SORTES:
+        raise ValueError(sorte_voulue)
+    base = f"{PREFIXE}{sorte_voulue}-{datetime.now():%Y-%m-%d-%Hh%M-%S}"
     cible, n = dossier() / f"{base}.zip", 1
     while cible.exists():
         n += 1
@@ -51,9 +112,8 @@ def creer():
     temporaire = cible.with_suffix(".tmp")
     for reste in dossier().glob("*.tmp"):  # zip d'une sauvegarde interrompue : place perdue
         reste.unlink(missing_ok=True)
-    # place faite avant d'écrire la nouvelle (disque presque plein) : on garde les A_GARDER - 1 plus récentes
-    for ancienne in liste()[a_garder() - 1:]:
-        ancienne.unlink(missing_ok=True)
+    # place faite avant d'écrire la nouvelle (disque presque plein) : la règle est appliquée en comptant la nouvelle
+    nettoyer(sorte_voulue, avec_nouvelle=True)
     # copie de la base dans le dossier des sauvegardes, pas dans /tmp : sur PythonAnywhere, /tmp est petit et partagé
     # (« disk I/O error » quand il est plein)
     with tempfile.TemporaryDirectory(dir=dossier(), ignore_cleanup_errors=True) as tmp:
@@ -75,8 +135,7 @@ def creer():
                 "db.sqlite3 : toutes les données. media : photos. prive : pièces d'identité (confidentiel).\n"
                 "Pour restaurer : remplacer db.sqlite3, media et prive dans le dossier gestion-immo, puis recharger l'application.\n"))
     temporaire.rename(cible)
-    for ancienne in liste()[a_garder():]:
-        ancienne.unlink(missing_ok=True)
+    nettoyer(sorte_voulue)
     return cible
 
 
@@ -90,7 +149,7 @@ def si_necessaire():
     if maintenant - _derniere_verification < 3600:
         return None
     _derniere_verification = maintenant
-    existantes = liste()
+    existantes = [f for f in liste() if sorte(f) == "jour"]
     if existantes and maintenant - existantes[0].stat().st_mtime < INTERVALLE:
         return None
     return creer()

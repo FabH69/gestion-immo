@@ -6,7 +6,7 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from . import mails, sauvegarde
@@ -70,21 +70,61 @@ class TachesDeNuitTests(TestCase):
         lancer.assert_called_once()
         self.assertIn("déjà faite aujourd'hui", sortie.getvalue())
 
-    def test_sauvegardes_gardees_selon_reglage(self):
-        with tempfile.TemporaryDirectory() as d, override_settings(SAUVEGARDES_ROOT=d, MEDIA_ROOT=d + "/m", PRIVE_ROOT=d + "/p",
-                                                                    SAUVEGARDES_A_GARDER=5):
-            import os
-            import time
-            from pathlib import Path
 
-            for i in range(7):  # anciennes sauvegardes déjà présentes
-                f = Path(d) / f"{sauvegarde.PREFIXE}2026-01-0{i + 1}.zip"
+class SauvegardesParSorteTests(TransactionTestCase):  # hors transaction, comme en production
+    def test_regle_par_sorte(self):
+        """Chaque nuit : une par jour sur 7 jours + une par semaine sur 4 semaines ; avant mise à jour et manuelles :
+        les 2 dernières. Les anciennes (nom sans sorte) ne sont jamais effacées toutes seules."""
+        import os
+        from datetime import datetime, timedelta
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as d, override_settings(
+                SAUVEGARDES_ROOT=d, MEDIA_ROOT=d + "/m", PRIVE_ROOT=d + "/p", SAUVEGARDES_JOURS=7, SAUVEGARDES_SEMAINES=4,
+                SAUVEGARDES_MAJ=2, SAUVEGARDES_MANUELLES=2):
+            maintenant = datetime.now()
+
+            def poser(nom, il_y_a):
+                f = Path(d) / f"{sauvegarde.PREFIXE}{nom}.zip"
                 f.write_bytes(b"x")
-                os.utime(f, (time.time() - 86400 * (10 - i),) * 2)
-            with mock.patch("django.db.connection"):  # copie de la base simulée : seul le tri des anciennes compte ici
+                t = (maintenant - il_y_a).timestamp()
+                os.utime(f, (t, t))
+                return f
+
+            for j in range(1, 60):  # 59 nuits passées
+                poser(f"jour-n{j:02d}", timedelta(days=j))
+            for k in range(6):  # 6 mises à jour récentes
+                poser(f"maj-m{k}", timedelta(hours=k + 1))
+            for k in range(20):  # 20 anciennes, plusieurs par jour
+                poser(f"2026-12-{k:02d}", timedelta(hours=6 * k + 1))
+            with mock.patch("django.db.connection"):  # copie de la base simulée : seul le nettoyage compte ici
                 nouvelle = sauvegarde.creer()
-            self.assertEqual(len(sauvegarde.liste()), 5)
-            self.assertEqual(sauvegarde.liste()[0], nouvelle)
+                sauvegarde.creer("maj")
+            sortes = [sauvegarde.sorte(f) for f in sauvegarde.liste()]
+            self.assertEqual(sauvegarde.sorte(nouvelle), "jour")
+            self.assertEqual(sortes.count("maj"), 2)
+            self.assertEqual(sortes.count("ancienne"), 20)  # rien d'effacé sans le bouton
+            jours = [f for f in sauvegarde.liste() if sauvegarde.sorte(f) == "jour"]
+            self.assertLessEqual(len(jours), 7 + 4)
+            self.assertGreaterEqual(len(jours), 7 + 2)
+            self.assertIn(nouvelle, jours)
+            # nuit relancée le même jour : la précédente du jour est remplacée
+            with mock.patch("django.db.connection"):
+                encore = sauvegarde.creer()
+            self.assertNotIn(nouvelle, sauvegarde.liste())
+            self.assertIn(encore, sauvegarde.liste())
+            # bouton « Effacer ces anciennes » : une par jour sur 7 jours, une par semaine sur 4
+            a_effacer = sauvegarde.anciennes_a_effacer()
+            self.assertTrue(a_effacer)
+            self.client.force_login(User.objects.create_superuser("fabien", "f@example.com", "x"))
+            page = self.client.get(reverse("sauvegardes")).content.decode()
+            self.assertIn("Avant mise à jour", page)
+            self.assertIn(f"Effacer ces {len(a_effacer)} anciennes", page)
+            self.client.post(reverse("sauvegardes"), {"action": "nettoyer_anciennes"})
+            restantes = [f for f in sauvegarde.liste() if sauvegarde.sorte(f) == "ancienne"]
+            self.assertEqual(len(restantes), 20 - len(a_effacer))
+            self.assertEqual(len({f.stat().st_mtime // 86400 for f in restantes}), len(restantes))  # une par jour
+            self.assertEqual(sauvegarde.anciennes_a_effacer(), [])
 
 
 class PagesVpsTests(TestCase):

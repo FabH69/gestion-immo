@@ -28,7 +28,7 @@ printf 'CONTENEUR=%s\nJOURS_A_GARDER=%s\n' "$CONTENEUR" "$JOURS" > "$KOZ_ETC/sau
 chown root:"$KOZ_UTILISATEUR" "$KOZ_ETC/rclone.conf" "$KOZ_ETC/sauvegarde-externe"
 chmod 640 "$KOZ_ETC/rclone.conf" "$KOZ_ETC/sauvegarde-externe"
 echo "Essai : envoi d'une sauvegarde maintenant…"
-kozilou_manage shell -c "from patrimoine import sauvegarde; print(sauvegarde.creer().name)" >/dev/null
+kozilou_manage shell -c "from patrimoine import sauvegarde; print(sauvegarde.creer('manuelle').name)" >/dev/null
 derniere="$(ls -t "$KOZ_APPLI"/sauvegardes/sauvegarde-gestion-immo-*.zip | head -1)"
 if sudo -u "$KOZ_UTILISATEUR" rclone --config "$KOZ_ETC/rclone.conf" copy "$derniere" "horsserveur:$CONTENEUR/"; then
   echo "Réussi : $(basename "$derniere") est dans le conteneur $CONTENEUR. Ce sera fait chaque nuit, $JOURS jours gardés."

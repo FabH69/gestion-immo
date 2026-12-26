@@ -28,7 +28,7 @@ export DJANGO_SECRET_KEY="$(cat "$SECRET")" DJANGO_DEBUG=0 DJANGO_ALLOWED_HOSTS=
 echo "2/5 Base de données et fichiers de style…"
 # sauvegarde complète avant toute modification (Paramètres › Sauvegardes pour la récupérer)
 if [ -f db.sqlite3 ]; then
-  "$VENV/bin/python" manage.py shell -c "from patrimoine import sauvegarde; print('    Sauvegarde avant mise à jour :', sauvegarde.creer().name)" \
+  "$VENV/bin/python" manage.py shell -c "from patrimoine import sauvegarde; print('    Sauvegarde avant mise à jour :', sauvegarde.creer('maj').name)" \
     || { echo "ERREUR : la sauvegarde avant mise à jour a échoué, rien n'a été modifié."; exit 1; }
 fi
 "$VENV/bin/python" manage.py migrate -v0

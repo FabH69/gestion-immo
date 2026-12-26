@@ -2132,14 +2132,15 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
 
         from . import sauvegarde
         with tempfile.TemporaryDirectory() as tmp, override_settings(SAUVEGARDES_ROOT=Path(tmp) / "s", MEDIA_ROOT=Path(tmp) / "m",
-                                                                   PRIVE_ROOT=Path(tmp) / "p"):
+                                                                   PRIVE_ROOT=Path(tmp) / "p", SAUVEGARDES_MAJ=2):
             (Path(tmp) / "p" / "pieces-identite").mkdir(parents=True)
             (Path(tmp) / "p" / "pieces-identite" / "cni.pdf").write_bytes(b"%PDF")
-            for i in range(9):
-                f = sauvegarde.creer()
+            for i in range(5):  # plusieurs mises à jour le même jour : les 2 dernières seulement
+                f = sauvegarde.creer("maj")
                 import os
                 os.utime(f, (1_700_000_000 + i, 1_700_000_000 + i))
-            self.assertEqual(len(sauvegarde.liste()), sauvegarde.A_GARDER)
+            self.assertEqual(len(sauvegarde.liste()), 2)
+            self.assertEqual(sauvegarde.sorte(sauvegarde.liste()[0]), "maj")
             with zipfile.ZipFile(sauvegarde.liste()[0]) as z:
                 self.assertIn("db.sqlite3", z.namelist())
                 self.assertIn("prive/pieces-identite/cni.pdf", z.namelist())
@@ -2151,7 +2152,9 @@ class SauvegardeTests(TransactionTestCase):  # hors transaction, comme en produc
             self.assertEqual(r.status_code, 302)
             self.assertEqual(self.client.get(r["Location"]).status_code, 200)
             self.assertEqual(self.client.get("/reglages/sauvegardes/../db.sqlite3").status_code, 404)
-            # automatique : rien si la dernière a moins de 24 h
+            # automatique : celles d'avant mise à jour ou manuelles ne comptent pas, puis rien si celle du jour a moins de 24 h
+            sauvegarde._derniere_verification = 0
+            self.assertEqual(sauvegarde.sorte(sauvegarde.si_necessaire()), "jour")
             sauvegarde._derniere_verification = 0
             self.assertIsNone(sauvegarde.si_necessaire())
 
