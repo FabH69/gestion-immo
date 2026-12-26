@@ -517,6 +517,15 @@ class InvestissementCalculTests(SimpleTestCase):
             l.loyer_cible = 0
         self.assertTrue(any("Aucun loyer" in a for a in inv.simuler(p).alertes))
 
+    def test_loyer_cible_vide_reprend_le_loyer_actuel(self):
+        p = inv.exemple()
+        p.lots[0].loue, p.lots[0].loyer_actuel, p.lots[0].loyer_cible = True, 650, 0
+        p.lots[1].loue, p.lots[1].loyer_actuel, p.lots[1].loyer_cible = False, 650, 0  # vacant : pas de loyer
+        r = inv.simuler(p)
+        self.assertEqual(r.lignes_lots[0].loyer, 650)
+        self.assertEqual(r.lignes_lots[1].loyer, 0)
+        self.assertEqual(r.lignes_lots[2].loyer, 730)
+
     def test_detail_par_lot_au_prorata_de_la_surface(self):
         r = inv.simuler(inv.exemple())
         self.assertAlmostEqual(sum(l.part_prix for l in r.lignes_lots), 190000)
