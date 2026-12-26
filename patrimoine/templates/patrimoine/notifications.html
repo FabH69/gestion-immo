@@ -1,0 +1,154 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+.page-notifs { max-width: 860px; }
+.page-notifs .module { padding: 14px 16px; margin-bottom: 18px; }
+.page-notifs .module h2 { margin: -14px -16px 12px; }
+.page-notifs .interrupteur { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; font-weight: 600; cursor: pointer; }
+.page-notifs .interrupteur input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.page-notifs .interrupteur .piste { width: 48px; height: 28px; border-radius: 999px; background: #c9c9c9; position: relative; flex: none; transition: background .2s; }
+.page-notifs .interrupteur .piste::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
+.page-notifs .interrupteur input:checked + .piste { background: #2e7d32; }
+.page-notifs .interrupteur input:checked + .piste::after { left: 23px; }
+.page-notifs .interrupteur input:focus-visible + .piste { outline: 2px solid var(--primary); outline-offset: 2px; }
+.page-notifs .cases { margin: 6px 0 10px; }
+.page-notifs .cases label { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; font-weight: 600; }
+.page-notifs .cases label input { margin-top: 3px; flex: none; }
+.page-notifs .cases .detail { display: block; font-weight: normal; color: var(--body-quiet-color); font-size: .85rem; }
+.page-notifs fieldset[disabled] { opacity: .5; }
+.page-notifs fieldset { border: 0; padding: 0; margin: 0; }
+.page-notifs .boutons { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; align-items: center; }
+.page-notifs .boutons .button, .page-notifs button.button { border-radius: 999px; padding: 8px 14px; }
+.page-notifs .etat { padding: 8px 12px; border-radius: 8px; background: var(--darkened-bg); margin: 8px 0; }
+.page-notifs .etat.ok { background: #e8f5e9; color: #1b5e20; }
+.page-notifs .etat.ko { background: #fdecea; color: #8a1c1c; }
+.page-notifs .discret { color: var(--body-quiet-color); font-size: .85rem; }
+.page-notifs table { width: 100%; }
+.page-notifs form.en-ligne { display: inline; margin: 0; }
+.page-notifs details summary { cursor: pointer; font-weight: 600; }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Notifications</div>{% endblock %}
+{% block content_title %}<h1>🔔 Notifications</h1>
+<p class="sous-titre-page">Recevez sur votre téléphone ce qui demande votre attention : un résumé par jour à l'heure choisie, et les candidatures dès qu'elles arrivent.</p>{% endblock %}
+{% block content %}
+<div class="page-notifs">
+
+  <form method="post" class="module">{% csrf_token %}<input type="hidden" name="action" value="reglages">
+    <h2>1. Ce que je veux recevoir</h2>
+    <label class="interrupteur" for="notifs-actif">
+      <input type="checkbox" id="notifs-actif" name="actif" value="1" {% if reglages.actif %}checked{% endif %}
+             onchange="document.getElementById('notifs-choix').disabled = !this.checked; document.getElementById('notifs-libelle').textContent = this.checked ? 'Notifications actives' : 'Notifications coupées'">
+      <span class="piste" aria-hidden="true"></span>
+      <span id="notifs-libelle">Notifications {% if reglages.actif %}actives{% else %}coupées{% endif %}</span>
+    </label>
+    <fieldset id="notifs-choix" {% if not reglages.actif %}disabled{% endif %}>
+      <div class="cases">
+        {% for t in types %}
+          <label><input type="checkbox" name="types" value="{{ t.code }}" {% if t.coche %}checked{% endif %}>
+            <span>{{ t.libelle }}<span class="detail">{{ t.detail }}</span></span></label>
+        {% endfor %}
+      </div>
+      <p><label for="notifs-heure"><b>Heure du résumé du jour</b></label>
+        <select id="notifs-heure" name="heure">{% for h in heures %}<option value="{{ h }}" {% if h == reglages.heure %}selected{% endif %}>{{ h }} h</option>{% endfor %}</select>
+        <br><span class="discret">Pas de notification les jours où il n'y a rien à signaler.</span></p>
+    </fieldset>
+    <div class="boutons"><button type="submit" class="button default">Enregistrer</button></div>
+  </form>
+
+  <div class="module">
+    <h2>2. Mes appareils</h2>
+    <p>Ouvrez cette page <b>sur le téléphone</b> qui doit recevoir les notifications, puis touchez le bouton. À refaire sur chaque appareil.</p>
+    <div id="notifs-etat" class="etat" role="status">Vérification de cet appareil…</div>
+    <div class="boutons">
+      <button type="button" class="button default" id="notifs-activer" hidden>🔔 Activer sur cet appareil</button>
+    </div>
+    <details id="notifs-iphone" hidden open><summary>Sur iPhone ou iPad : ajouter l'appli à l'écran d'accueil d'abord</summary>
+      <ol>
+        <li>Dans Safari, touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li>
+        <li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li>
+        <li>Ouvrez l'appli <b>depuis la nouvelle icône</b>, revenez sur Paramètres › Notifications et touchez <b>Activer sur cet appareil</b>.</li>
+      </ol>
+      <p class="discret">Apple n'autorise les notifications d'un site que pour une appli ajoutée à l'écran d'accueil (iOS 16.4 ou plus récent).</p>
+    </details>
+
+    {% if appareils %}
+      <table>
+        <thead><tr><th>Appareil</th><th>Ajouté le</th><th>Dernière notification</th><th></th></tr></thead>
+        <tbody>
+        {% for a in appareils %}
+          <tr><td>{{ a.nom }}{% if a.derniere_erreur %}<br><span class="discret">⚠️ {{ a.derniere_erreur|truncatechars:90 }}</span>{% endif %}</td>
+            <td>{{ a.cree_le|date:"d/m/Y" }}</td><td>{{ a.dernier_envoi|date:"d/m/Y à H:i"|default:"—" }}</td>
+            <td><form method="post" class="en-ligne">{% csrf_token %}<input type="hidden" name="action" value="retirer"><input type="hidden" name="appareil" value="{{ a.pk }}">
+              <button type="submit" class="button">Retirer</button></form></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="boutons">
+        <form method="post" class="en-ligne">{% csrf_token %}<input type="hidden" name="action" value="essai"><button type="submit" class="button">Envoyer une notification d'essai</button></form>
+        <form method="post" class="en-ligne">{% csrf_token %}<input type="hidden" name="action" value="resume"><button type="submit" class="button">Recevoir le résumé du jour maintenant</button></form>
+      </div>
+    {% else %}
+      <p class="discret">Aucun appareil abonné pour l'instant.</p>
+    {% endif %}
+  </div>
+</div>
+<script>
+(function () {
+  const etat = document.getElementById("notifs-etat"), bouton = document.getElementById("notifs-activer");
+  const cle = "{{ cle_publique }}", adresse = "{% url 'notifications_abonner' %}";
+  const csrf = (document.querySelector("[name=csrfmiddlewaretoken]") || {}).value;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installee = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  function afficher(texte, genre) { etat.textContent = texte; etat.className = "etat" + (genre ? " " + genre : ""); }
+  function octets(b64) {
+    const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(s, (c) => c.charCodeAt(0));
+  }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    if (ios && !installee) {
+      afficher("Sur iPhone, les notifications marchent seulement depuis l'appli ajoutée à l'écran d'accueil.");
+      document.getElementById("notifs-iphone").hidden = false;
+    } else {
+      afficher("Ce navigateur ne sait pas recevoir de notifications. Essayez Chrome, Edge, Firefox ou Safari récent.", "ko");
+    }
+    return;
+  }
+  async function envoyerAbonnement(abo) {
+    const r = await fetch(adresse, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(abo) });
+    if (!r.ok) throw new Error("serveur");
+    return r.json();
+  }
+  async function verifier() {
+    const enreg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    const abo = await enreg.pushManager.getSubscription();
+    if (Notification.permission === "denied") {
+      afficher("Les notifications sont bloquées pour ce site dans les réglages du téléphone ou du navigateur. Autorisez-les, puis rechargez la page.", "ko");
+      return;
+    }
+    if (abo) {
+      afficher("✓ Cet appareil reçoit les notifications.", "ok");
+      envoyerAbonnement(abo.toJSON()).catch(() => {});  // garde l'abonnement à jour côté serveur
+      bouton.hidden = true;
+    } else {
+      afficher("Cet appareil ne reçoit pas encore les notifications.");
+      bouton.hidden = false;
+    }
+  }
+  bouton.addEventListener("click", async () => {
+    bouton.disabled = true;
+    try {
+      const accord = await Notification.requestPermission();
+      if (accord !== "granted") { afficher("Vous n'avez pas autorisé les notifications sur cet appareil.", "ko"); return; }
+      const enreg = await navigator.serviceWorker.ready;
+      const abo = await enreg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cle) });
+      const rep = await envoyerAbonnement(abo.toJSON());
+      afficher("✓ Notifications activées sur cet appareil (" + rep.nom + "). Une notification de confirmation arrive.", "ok");
+      bouton.hidden = true;
+      setTimeout(() => location.reload(), 2500);
+    } catch (e) {
+      afficher("Activation impossible sur cet appareil (" + (e && e.message || e) + ").", "ko");
+    } finally { bouton.disabled = false; }
+  });
+  verifier().catch((e) => afficher("Vérification impossible (" + (e && e.message || e) + ").", "ko"));
+})();
+</script>
+{% endblock %}

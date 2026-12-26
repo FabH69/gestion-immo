@@ -121,6 +121,11 @@ QUESTIONS = [
      "Page « À faire », bouton « 📅 Mon agenda » : abonnez votre téléphone une fois, les rappels cochés "
      "« dans mon agenda » s'y ajoutent tout seuls.",
      ("Mon agenda", "agenda_abonnement"), "outils", False, False),
+    ("Comment recevoir des notifications sur mon téléphone ?", "notification telephone push alerte portable iphone android",
+     "Paramètres › Notifications : laissez l'interrupteur sur « actives », cochez ce que vous voulez recevoir (relevé à "
+     "saisir, rappels et tâches, loyers impayés…) et l'heure du résumé du jour. Ouvrez ensuite la page sur le téléphone et "
+     "touchez « Activer sur cet appareil ». Sur iPhone, ajoutez d'abord l'appli à l'écran d'accueil (Partager › Sur l'écran d'accueil).",
+     ("Notifications", "notifications_reglages"), None, False, False),
     ("Comment changer ce qui s'affiche sur l'accueil ?", "personnaliser accueil tableau de bord blocs ordre",
      "Sur l'accueil, bouton « Personnaliser l'accueil » : choisissez les blocs, leur ordre, leur place et leurs données.",
      ("Personnaliser l'accueil", "personnaliser_accueil"), None, False, False),

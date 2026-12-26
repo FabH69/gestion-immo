@@ -167,6 +167,7 @@ systemctl daemon-reload
 systemctl enable --now kozilou >/dev/null 2>&1
 systemctl restart kozilou
 systemctl enable --now kozilou-nuit.timer >/dev/null 2>&1
+installer_minuteur_notifications
 systemctl enable caddy >/dev/null 2>&1
 systemctl restart caddy
 
