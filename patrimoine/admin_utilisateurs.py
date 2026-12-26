@@ -57,6 +57,10 @@ class UtilisateurCreationForm(_AvecDroits, UserCreationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields.pop("usable_password", None)
+        # Django 5.2 rend les deux mots de passe obligatoires : ils ne le sont ici que sans invitation (voir clean)
+        for nom in ("password1", "password2"):
+            if nom in self.fields:
+                self.fields[nom].required = False
         self.ajouter_droits()
 
     def par_invitation(self):
@@ -66,6 +70,10 @@ class UtilisateurCreationForm(_AvecDroits, UserCreationForm):
         donnees = super().clean()
         if self.par_invitation() and not donnees.get("email"):
             self.add_error("email", "Indiquez l'adresse mail où envoyer l'invitation.")
+        if not self.par_invitation():
+            for nom in ("password1", "password2"):
+                if not donnees.get(nom) and nom not in self.errors:
+                    self.add_error(nom, "Ce champ est obligatoire.")
         return donnees
 
     # avec une invitation, pas de mot de passe à taper : il reste inutilisable jusqu'au clic sur le lien
