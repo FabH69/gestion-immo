@@ -350,3 +350,17 @@ def pour_accueil(aujourdhui, jours=ALERTE_JOURS):
             premier = c
     return {"titulaires": list(titulaires.values()), "a_saisir": a_saisir, "premier_a_saisir": premier, "total": total,
             "aujourdhui": aujourdhui}
+
+
+def resume_accueil(aujourdhui, jours=ALERTE_JOURS):
+    """Accueil, boutons « Relevés » et « Trésorerie » : lignes à saisir par compte, comptes déjà ou bientôt négatifs,
+    synchros à refaire. Fait à partir de pour_accueil, pour que l'accueil et la page Trésorerie disent la même chose."""
+    r = pour_accueil(aujourdhui, jours)
+    comptes = [l for t in r["titulaires"] for l in t["comptes"]]
+    negatifs = [{"compte": l["compte"], "solde": l["solde"], "date": None} for l in comptes if l["negatif"]]
+    negatifs += [{"compte": l["compte"], "solde": l["prevu"]["solde"], "date": l["prevu"]["date"]} for l in comptes if l["prevu"]]
+    negatifs.sort(key=lambda n: (n["date"] is not None, n["date"] or aujourdhui))
+    return {"a_saisir": r["a_saisir"], "premier_a_saisir": r["premier_a_saisir"],
+            "comptes_a_saisir": sorted((l for l in comptes if l["a_saisir"]), key=lambda l: -l["a_saisir"]),
+            "negatifs": negatifs, "nb_comptes": len(comptes),
+            "synchros": sum(1 for l in comptes if l["synchro_expiree"]), "jours": jours}
