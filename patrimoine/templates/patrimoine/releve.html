@@ -1,26 +1,39 @@
 {% extends "admin/base_site.html" %}
-{% load tableau_bord %}
+{% load tableau_bord static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'patrimoine/releve.css' %}">{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › Relevé de banque</div>{% endblock %}
 {% block content %}
 {% if not compte %}
 <div class="bq-carte"><p>Aucun compte bancaire pour l'instant. Créez-en un, choisissez « Relevé de banque » comme façon de le suivre, puis revenez importer son relevé.</p>
 <p><a class="button" href="{% url 'admin:patrimoine_comptebancaire_add' %}">+ Ajouter un compte bancaire</a></p></div>
 {% else %}
-<div class="bq-barre">
-  <form method="get"><select name="compte" onchange="this.form.submit()">{% for c in comptes %}<option value="{{ c.pk }}"{% if c == compte %} selected{% endif %}>{{ c }}{% if c.mode == "saisie" %} – mode saisie{% endif %}</option>{% endfor %}</select></form>
-  <span class="bq-regle" title="Le relevé ne propose que les loyers, factures et prêts de ces biens. À changer dans « Réglages du compte ».">Biens : {% if tous_les_biens %}tous ceux de {{ compte.proprietaire }}{% else %}{{ biens|join:", " }}{% endif %}</span>
-  {% if solde_actuel %}<a class="bq-etat {% if solde_actuel.negatif %}rouge{% else %}ok{% endif %}" href="{% url 'tresorerie_prevision' %}?compte={{ compte.pk }}" title="{{ solde_actuel.origine|capfirst }}. Cliquez pour la prévision de trésorerie.">Solde au {{ solde_actuel.date|date:"d/m/Y" }} : {{ solde_actuel.solde|euros:2 }}</a>{% endif %}
-  {% if synchro.derniere_synchro %}<span class="bq-regle bq-maj" title="Dernière synchronisation avec la banque{% if synchro.dernier_message %} : {{ synchro.dernier_message }}{% endif %}">🔄 Synchronisé le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}</span>{% elif dernier_import %}<span class="bq-regle bq-maj" title="Dernier relevé importé : {{ dernier_import.fichier }} ({{ dernier_import.nb_nouvelles }} nouvelle(s) ligne(s))">Dernier import le {{ dernier_import.importe_le|date:"d/m/Y" }}</span>{% endif %}
-  <span class="espace"></span>
-  {% if peut_modifier %}<span class="champ-aide"><span class="titre"><button type="button" class="button js-ouvrir-fenetre" data-fenetre="importer-releve">📥 Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span>{% endif %}
-  <button type="button" class="button bq-bouton-aide js-ouvrir-fenetre" data-fenetre="aide-releve" title="Comment utiliser le relevé de banque">❓ Aide</button>
-  <details class="bq-menu"><summary class="button">Réglages du compte ▾</summary>
-    <div class="bq-menu-liste">
-      <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">⚙️ Modifier le compte</a>
-      {% if peut_modifier %}<button type="button" class="js-ouvrir-fenetre" data-fenetre="synchro">🔄 Synchroniser avec la banque{% if synchro.bientot_expire or synchro.expire %} <span class="bq-etat orange">accord à renouveler</span>{% endif %}</button>{% endif %}
-    </div>
-  </details>
-</div>
+<section class="rl-hero">
+  <div class="rl-hero-gauche">
+    <form method="get" class="rl-compte"><span aria-hidden="true">🏦</span><select name="compte" onchange="this.form.submit()" aria-label="Compte bancaire affiché">{% for c in comptes %}<option value="{{ c.pk }}"{% if c == compte %} selected{% endif %}>{{ c }}{% if c.mode == "saisie" %} – mode saisie{% endif %}</option>{% endfor %}</select></form>
+    {% if solde_actuel %}<div class="rl-solde{% if solde_actuel.negatif %} negatif{% endif %}" tabindex="0" aria-describedby="rl-bulle-maj"><a href="{% url 'tresorerie_prevision' %}?compte={{ compte.pk }}">{{ solde_actuel.solde|euros:2 }}</a> <small>au {{ solde_actuel.date|date:"d/m/Y" }}</small>
+      <span class="rl-bulle" id="rl-bulle-maj" role="tooltip">{% if synchro.derniere_synchro %}🔄 Synchronisé le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}{% if synchro.dernier_message %}<small>{{ synchro.dernier_message }}</small>{% endif %}{% elif dernier_import %}📥 Dernier import le {{ dernier_import.importe_le|date:"d/m/Y" }}<small>{{ dernier_import.fichier }} ({{ dernier_import.nb_nouvelles }} nouvelle{{ dernier_import.nb_nouvelles|pluralize }} ligne{{ dernier_import.nb_nouvelles|pluralize }})</small>{% else %}Aucun relevé importé ni synchronisé{% endif %}<small>{{ solde_actuel.origine|capfirst }}. Cliquez sur le solde pour la prévision de trésorerie.</small></span></div>
+    {% else %}<div class="rl-solde inconnu">Solde inconnu <small>{% if synchro.derniere_synchro %}🔄 Synchronisé le {{ synchro.derniere_synchro|date:"d/m/Y à H:i" }}{% elif dernier_import %}Dernier import le {{ dernier_import.importe_le|date:"d/m/Y" }}{% endif %}</small></div>{% endif %}
+    <div class="rl-biens" title="Le relevé ne propose que les loyers, factures et prêts de ces biens. À changer dans « Réglages du compte ».">{% if tous_les_biens %}<span>Tous les biens de {{ compte.proprietaire }}</span>{% else %}{% for b in biens %}<span>{{ b.nom }}</span>{% endfor %}{% endif %}</div>
+  </div>
+  {% if nb_toutes %}<a class="rl-anneau{% if pct_faites == 100 %} complet{% endif %}" style="--p:{{ pct_faites }}" href="?compte={{ compte.pk }}&onglet=faites&an={% if an %}{{ an }}{% else %}toutes{% endif %}" title="{{ nb_faites }} ligne{{ nb_faites|pluralize }} rapprochée{{ nb_faites|pluralize }} sur {{ nb_toutes }}{% if an %} en {{ an }}{% endif %}"><span><b>{{ nb_faites }}/{{ nb_toutes }}</b><small>rapprochées</small></span></a>{% endif %}
+  <div class="rl-actions">
+    {% if peut_modifier %}<span class="champ-aide"><span class="titre"><button type="button" class="button rl-importer js-ouvrir-fenetre" data-fenetre="importer-releve">📥 Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span>{% endif %}
+    <details class="bq-menu"><summary class="button">Réglages du compte ▾</summary>
+      <div class="bq-menu-liste">
+        <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">⚙️ Modifier le compte</a>
+        {% if peut_modifier %}<button type="button" class="js-ouvrir-fenetre" data-fenetre="synchro">🔄 Synchroniser avec la banque{% if synchro.bientot_expire or synchro.expire %} <span class="bq-etat orange">accord à renouveler</span>{% endif %}</button>{% endif %}
+      </div>
+    </details>
+    <details class="bq-menu"><summary class="button" title="Aide, mouvement à la main, règles apprises">⋯ Plus</summary>
+      <div class="bq-menu-liste">
+        <button type="button" class="bq-bouton-aide js-ouvrir-fenetre" data-fenetre="aide-releve">❓ Aide</button>
+        {% if peut_modifier %}<button type="button" class="js-ouvrir-fenetre" data-fenetre="ajout-mouvement">✍️ Ajouter un mouvement à la main</button>{% endif %}
+        <a href="{% url 'admin:patrimoine_reglerapprochement_changelist' %}?compte__id__exact={{ compte.pk }}">🧠 Règles apprises ({{ nb_regles }})</a>
+      </div>
+    </details>
+    {% if peut_modifier and compte.placement %}<button type="button" class="button js-ouvrir-fenetre" data-fenetre="ajout-mouvement">✍️ Ajouter un mouvement</button>{% endif %}
+  </div>
+</section>
 <dialog class="bq-fenetre" id="aide-releve" aria-labelledby="titre-aide-releve">
   <div class="bq-f-tete"><h2 id="titre-aide-releve">Aide : le relevé de banque</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
   <div class="bq-f-corps bq-aide-texte">
@@ -33,7 +46,7 @@
   <div class="bq-f-pied"><span></span><button type="button" class="button js-fermer-fenetre">J'ai compris</button></div>
 </dialog>
 {% if compte.mode == "saisie" %}<div class="bq-carte"><p style="margin:4px 0">Ce compte est suivi <b>en saisie</b> (page <a href="{% url 'encaisser_mois' %}">Encaisser le mois</a>). Vous pouvez quand même importer un relevé : les paiements déjà saisis sont retrouvés et reliés, sans doublon.</p></div>{% endif %}
-{% if compte.placement %}<div class="bq-carte"><p style="margin:4px 0">💰 <b>Compte de trésorerie</b> : aucun loyer, facture ni prêt n'y passe. Ses mouvements arrivent tout seuls quand vous rapprochez sur un autre compte un virement « depuis ou vers autre compte de trésorerie »{% if compte.date_solde_initial %}, à partir du solde de départ de {{ compte.solde_initial|euros:2 }} le {{ compte.date_solde_initial|date:"d/m/Y" }}{% else %} ; indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a>{% endif %}. Les intérêts ou les frais s'ajoutent à la main ci-dessous ; les intérêts se classent en « le remboursement d'un avoir », catégorie <b>Produits financiers</b> (compte 761), sur un bien du titulaire.</p></div>{% elif not compte.date_solde_initial and not imports %}<div class="bq-carte"><p style="margin:4px 0">Ce compte n'a pas encore de relevé : indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a> pour suivre son solde.</p></div>{% endif %}
+{% if compte.placement %}<div class="bq-carte"><p style="margin:4px 0">💰 <b>Compte de trésorerie</b> : aucun loyer, facture ni prêt n'y passe. Ses mouvements arrivent tout seuls quand vous rapprochez sur un autre compte un virement « depuis ou vers autre compte de trésorerie »{% if compte.date_solde_initial %}, à partir du solde de départ de {{ compte.solde_initial|euros:2 }} le {{ compte.date_solde_initial|date:"d/m/Y" }}{% else %} ; indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a>{% endif %}. Les intérêts ou les frais s'ajoutent avec « ✍️ Ajouter un mouvement » ; les intérêts se classent en « le remboursement d'un avoir », catégorie <b>Produits financiers</b> (compte 761), sur un bien du titulaire.</p></div>{% elif not compte.date_solde_initial and not solde_actuel %}<div class="bq-carte"><p style="margin:4px 0">Ce compte n'a pas encore de relevé : indiquez son <b>solde de départ</b> dans <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">Réglages du compte</a> pour suivre son solde.</p></div>{% endif %}
 {% if annees_verrouillees %}<div class="bq-carte"><p style="margin:4px 0">🔒 Saisie verrouillée sur ce compte pour {% for a in annees_verrouillees %}<b>{{ a }}</b> (<a href="{% url 'controle_solde' compte.pk a %}">contrôle du solde</a>){% if not forloop.last %}, {% endif %}{% endfor %} : les lignes de ces années ne s'importent plus et ne se rapprochent plus. Pour modifier, déverrouillez l'année sur la page Contrôle du solde.</p></div>{% endif %}
 {% if peut_modifier %}<dialog class="bq-fenetre" id="importer-releve" aria-labelledby="titre-importer">
   <div class="bq-f-tete"><h2 id="titre-importer">📥 Importer un relevé</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
@@ -44,26 +57,34 @@
   <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-fenetre">Annuler</button><button type="submit" class="button" form="form-importer">Importer</button></div>
 </dialog>{% endif %}
 {% include "patrimoine/releve_synchro.html" %}
-{% if peut_modifier %}<details class="bq-carte bq-ajout"{% if compte.placement and not compte.lignes.exists %} open{% endif %}><summary><b>Ajouter un mouvement à la main</b> <span class="bq-regle">(compte qui ne se synchronise pas : intérêts, frais… ; les virements depuis vos autres comptes arrivent tout seuls)</span></summary>
-<form method="post" class="bq-depot" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="action" value="ajouter">
-  <label>Date <input type="date" name="date" required></label>
-  <label>Libellé <input type="text" name="libelle" required placeholder="ex. Intérêts du livret" size="24"></label>
-  <label><select name="sens"><option value="entree">Entrée +</option><option value="sortie">Sortie −</option></select></label>
-  <label>Montant (€) <input type="text" inputmode="decimal" name="montant" required size="9" placeholder="0,00"></label>
-  <button type="submit" class="button">Ajouter</button></form></details>{% endif %}
-<p class="bq-regle">🧠 <a href="{% url 'admin:patrimoine_reglerapprochement_changelist' %}?compte__id__exact={{ compte.pk }}">Règles apprises sur ce compte ({{ nb_regles }})</a> : cochez « Retenir » en validant un choix pour que la ligne suivante pareille arrive en sûre.</p>
+{% if peut_modifier %}<dialog class="bq-fenetre" id="ajout-mouvement" aria-labelledby="titre-ajout">
+  <div class="bq-f-tete"><h2 id="titre-ajout">✍️ Ajouter un mouvement à la main</h2><button type="button" class="bq-f-fermer js-fermer-fenetre" aria-label="Fermer">✕</button></div>
+  <form method="post" class="bq-f-corps" id="form-ajout">{% csrf_token %}<input type="hidden" name="action" value="ajouter">
+    <p class="bq-regle" style="margin-top:0">Pour un compte qui ne se synchronise pas : intérêts, frais… Les virements depuis vos autres comptes arrivent tout seuls.</p>
+    <div class="bq-depot">
+      <label>Date <input type="date" name="date" required></label>
+      <label>Libellé <input type="text" name="libelle" required placeholder="ex. Intérêts du livret" size="24"></label>
+      <label><select name="sens"><option value="entree">Entrée +</option><option value="sortie">Sortie −</option></select></label>
+      <label>Montant (€) <input type="text" inputmode="decimal" name="montant" required size="9" placeholder="0,00"></label>
+    </div>
+  </form>
+  <div class="bq-f-pied"><button type="button" class="lien-discret js-fermer-fenetre">Annuler</button><button type="submit" class="button" form="form-ajout">Ajouter</button></div>
+</dialog>{% endif %}
 {% if a_classer_ailleurs %}<p class="bq-regle">📅 Année affichée : <b>{{ an }}</b> (la même dans toute la comptabilité). Lignes à classer sur d'autres années : {% for a, n in a_classer_ailleurs %}<a href="?compte={{ compte.pk }}&an={{ a }}"><b>{{ n }}</b> en {{ a }}</a>{% if not forloop.last %}, {% endif %}{% endfor %} · <a href="?compte={{ compte.pk }}&an=toutes">voir toutes les années</a></p>{% endif %}
-<div class="bq-barre">{% for code, titre, n in onglets %}<a class="bq-onglet{% if code == onglet %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet={{ code }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}">{{ titre }} ({{ n }})</a>{% endfor %}
-  <span class="espace"></span><form method="get" class="bq-annee" role="search"><input type="hidden" name="compte" value="{{ compte.pk }}"><input type="hidden" name="onglet" value="{{ onglet }}">
-    <input type="search" name="q" value="{{ cherche }}" placeholder="Rechercher : libellé ou montant" aria-label="Rechercher dans le relevé (libellé ou montant)" title="Un ou plusieurs mots du libellé, ou un montant (47 ou 47,00, avec ou sans signe)"><button type="submit" class="button">🔍</button>{% if cherche %} <a href="?compte={{ compte.pk }}&onglet={{ onglet }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}" title="Effacer la recherche">✕</a>{% endif %}
-    {% if choix_categories %}<label>Catégorie <select name="cat" onchange="this.form.submit()" title="Ne montrer que les lignes de cette catégorie (ex. Électricité, Taxe foncière, Loyer), dans tous les onglets"><option value="">toutes</option>{% for groupe, choix in choix_categories %}<optgroup label="{{ groupe }}">{% for cle, titre in choix %}<option value="{{ cle }}"{% if cle == categorie %} selected{% endif %}>{{ titre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>{% endif %}
-    {% if annees|length > 1 %}<label>Année des mouvements <select name="an" onchange="this.form.submit()"><option value="toutes">toutes</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>{% elif an %}<input type="hidden" name="an" value="{{ an }}">{% endif %}</form></div>
+<nav class="rl-tuiles" aria-label="Lignes du relevé">{% for code, titre, icone, couleur, n in tuiles %}<a class="rl-tuile{% if code == onglet %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet={{ code }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}"{% if code == onglet %} aria-current="page"{% endif %}><span class="rl-ico {{ couleur }}" aria-hidden="true">{{ icone }}</span><span><b>{{ n }}</b><small>{{ titre }}</small></span></a>{% endfor %}</nav>
+<form method="get" class="rl-outils" role="search"><input type="hidden" name="compte" value="{{ compte.pk }}"><input type="hidden" name="onglet" value="{{ onglet }}">
+  <label class="rl-recherche"><span aria-hidden="true">🔍</span><input type="search" name="q" value="{{ cherche }}" placeholder="Rechercher un libellé ou un montant" aria-label="Rechercher dans le relevé (libellé ou montant)" title="Un ou plusieurs mots du libellé, ou un montant (47 ou 47,00, avec ou sans signe)">{% if cherche %}<a href="?compte={{ compte.pk }}&onglet={{ onglet }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}" title="Effacer la recherche">✕</a>{% endif %}</label>
+  {% if choix_categories %}<label class="rl-filtre">🏷️ <select name="cat" onchange="this.form.submit()" aria-label="Catégorie" title="Ne montrer que les lignes de cette catégorie (ex. Électricité, Taxe foncière, Loyer), dans tous les onglets"><option value="">Catégorie : toutes</option>{% for groupe, choix in choix_categories %}<optgroup label="{{ groupe }}">{% for cle, titre in choix %}<option value="{{ cle }}"{% if cle == categorie %} selected{% endif %}>{{ titre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>{% endif %}
+  {% if annees|length > 1 %}<label class="rl-filtre">📅 <select name="an" onchange="this.form.submit()" aria-label="Année des mouvements"><option value="toutes">toutes les années</option>{% for a in annees %}<option value="{{ a }}"{% if a == an %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>{% elif an %}<input type="hidden" name="an" value="{{ an }}">{% endif %}
+  <a class="rl-filtre rl-toutes{% if onglet == "toutes" %} actif{% endif %}" href="?compte={{ compte.pk }}&onglet=toutes&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}">Toutes ({{ nb_toutes }})</a>
+  <button type="submit" class="rl-cache">Rechercher</button>
+</form>
 <div class="bq-carte">
 {% if categorie %}<p class="bq-regle bq-filtre-cat" style="margin:0 0 8px">🏷️ Catégorie <b>{{ categorie_titre }}</b> : {{ lignes|length }} ligne{{ lignes|length|pluralize }} dans cet onglet, total <b>{{ total_categorie|euros:2 }}</b> · <a href="?compte={{ compte.pk }}&onglet={{ onglet }}&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if cherche %}&q={{ cherche|urlencode }}{% endif %}">toutes les catégories</a></p>{% endif %}
 {% if lignes %}
-<table class="bq-table bq-releve"><thead><tr><th>{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<label class="bq-coche-tout" title="Cocher ou décocher toutes les lignes sûres"><input type="checkbox" class="js-sures-tout" checked> </label>{% endif %}Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
-{% for l in lignes %}<tr id="ligne-{{ l.pk }}">
-  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "aucune" and not l.verrouillee %}<input type="checkbox" class="js-groupe bq-coche" name="lignes" value="{{ l.pk }}" form="form-groupe" data-montant="{{ l.montant|stringformat:'s' }}" data-libelle="{{ l.date|date:'d/m/Y' }} {{ l.libelle|truncatechars:60 }}" title="Cocher pour choisir la même chose pour plusieurs lignes" aria-label="Cocher pour un choix groupé"> {% endif %}<b>{{ l.date|date:"d/m/Y" }} {{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</td>
+<table class="bq-table bq-releve rl-lignes"><thead><tr><th>{% if peut_modifier and nb_sures and onglet in "sures toutes" %}<label class="bq-coche-tout" title="Cocher ou décocher toutes les lignes sûres"><input type="checkbox" class="js-sures-tout" checked> </label>{% endif %}Ligne du relevé</th><th class="m">Montant</th><th>{% if onglet == "faites" %}Rapprochée avec{% else %}Proposition{% endif %}</th></tr></thead><tbody>
+{% for l in lignes %}{% ifchanged l.date %}<tr class="rl-jour"><td colspan="3">{% if an %}{{ l.date|date:"l j F" }}{% else %}{{ l.date|date:"l j F Y" }}{% endif %}</td></tr>{% endifchanged %}<tr id="ligne-{{ l.pk }}" class="rl-ligne">
+  <td>{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "sure" and l.prop.validable and not l.verrouillee %}<input type="checkbox" class="js-sure bq-coche" name="sures" value="{{ l.pk }}" form="form-sures" checked title="Cochée : validée avec « Valider les lignes sûres cochées »" aria-label="Valider cette ligne sûre"> {% endif %}{% if peut_modifier and l.statut == "a_traiter" and l.prop.certitude == "aucune" and not l.verrouillee %}<input type="checkbox" class="js-groupe bq-coche" name="lignes" value="{{ l.pk }}" form="form-groupe" data-montant="{{ l.montant|stringformat:'s' }}" data-libelle="{{ l.date|date:'d/m/Y' }} {{ l.libelle|truncatechars:60 }}" title="Cocher pour choisir la même chose pour plusieurs lignes" aria-label="Cocher pour un choix groupé"> {% endif %}<span class="rl-ico-ligne" aria-hidden="true">{{ l.icone }}</span><span class="rl-lib"><span class="rl-date">{{ l.date|date:"d/m/Y" }}</span> <b>{{ l.libelle }}</b>{% if l.verrouillee %} <span class="bq-etat" title="Année verrouillée sur ce compte">🔒</span>{% endif %}{% if l.detail %}<small>{{ l.detail|truncatechars:120 }}</small>{% endif %}{% if l.retour %}<small>↔ aller-retour avec la ligne du {{ l.retour.date|date:"d/m/Y" }}</small>{% endif %}</span></td>
   <td class="m {% if l.montant > 0 %}bq-credit{% else %}bq-debit{% endif %}">{% if l.montant > 0 %}+{% endif %}{{ l.montant|euros:2 }}</td>
   <td>{% if l.statut != "a_traiter" %}
     <div class="bq-prop">{% if l.erreur %}<p class="bq-erreur">⚠️ Pas enregistrée : {{ l.erreur }}</p>{% endif %}<b>{{ l.get_nature_display }}</b>
@@ -93,8 +114,10 @@
   {% endif %}</td>
 </tr>{% endfor %}</tbody></table>
 <datalist id="chantiers-en-cours">{% for c in chantiers_en_cours %}<option value="{{ c }}">{% endfor %}</datalist>
+{% elif nb_toutes and not nb_a_traiter and onglet != "faites" and onglet != "toutes" and not cherche %}<div class="rl-vide"><div class="rl-vide-ico" aria-hidden="true">🎉</div><h2>Tout est rapproché</h2><p>Les {{ nb_toutes }} ligne{{ nb_toutes|pluralize }}{% if an %} de {{ an }}{% endif %} {{ nb_toutes|pluralize:"est classée,sont classées" }}.</p><p class="rl-vide-boutons"><a class="button" href="?compte={{ compte.pk }}&onglet=faites&an={% if an %}{{ an }}{% else %}toutes{% endif %}{% if categorie %}&cat={{ categorie|urlencode }}{% endif %}">Voir les {{ nb_toutes }} ligne{{ nb_toutes|pluralize }}</a>{% if an %}<a class="button rl-clair" href="{% url 'controle_solde' compte.pk an %}">Contrôle du solde {{ an }}</a>{% endif %}</p></div>
 {% else %}<p class="bq-intro" style="margin:6px 0">Aucune ligne ici.{% if onglet == "a_verifier" and nb_sures %} Les {{ nb_sures }} lignes sûres sont dans l'onglet « Sûres ».{% endif %}</p>{% endif %}
 </div>
+<p class="bq-regle rl-bas">🧠 <a href="{% url 'admin:patrimoine_reglerapprochement_changelist' %}?compte__id__exact={{ compte.pk }}">Règles apprises sur ce compte ({{ nb_regles }})</a> : cochez « Retenir » en validant un choix pour que la ligne suivante pareille arrive en sûre.{% if peut_modifier %} · <button type="button" class="lien-discret js-ouvrir-fenetre" data-fenetre="ajout-mouvement">Ajouter un mouvement à la main</button>{% endif %}</p>
 {# choix groupé : lignes « Rien trouvé » cochées, une même réponse pour toutes #}{% if peut_modifier and choix_groupe %}<div class="bq-pied bq-pied-groupe" hidden><span class="js-groupe-texte"></span><span class="espace"></span><button type="button" class="lien-discret js-groupe-decocher" style="color:#fff">Tout décocher</button><button type="button" class="button js-groupe-ouvrir">Choisir pour ces lignes…</button></div>
 <dialog class="bq-fenetre bq-changer bq-fenetre-groupe" id="choix-groupe" aria-labelledby="titre-groupe">
   <div class="bq-f-tete"><h2 id="titre-groupe">Que représentent ces lignes ?</h2><button type="button" class="bq-f-fermer js-fermer-choix" aria-label="Fermer">✕</button>
@@ -132,7 +155,7 @@
   document.querySelectorAll(".js-ouvrir-fenetre").forEach(function (b) {
     b.addEventListener("click", function () { var m = b.closest("details"); if (m) m.open = false; ouvrir(document.getElementById(b.dataset.fenetre)); });
   });
-  document.querySelectorAll("#aide-releve, #synchro, #importer-releve").forEach(function (d) {
+  document.querySelectorAll("#aide-releve, #synchro, #importer-releve, #ajout-mouvement").forEach(function (d) {
     d.querySelectorAll(".js-fermer-fenetre").forEach(function (b) { b.addEventListener("click", function () { d.close(); }); });
     d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
   });
@@ -141,7 +164,7 @@
     m.addEventListener("toggle", function () {
       var l = m.querySelector(".bq-menu-liste"); if (!m.open || !l) return;
       l.style.left = ""; l.style.right = "";
-      if (l.getBoundingClientRect().left < Math.max(8, m.parentNode.getBoundingClientRect().left)) { l.style.left = "0"; l.style.right = "auto"; }
+      if (l.getBoundingClientRect().left < Math.max(8, (m.closest(".rl-hero") || m.parentNode).getBoundingClientRect().left)) { l.style.left = "0"; l.style.right = "auto"; }
     });
   });
   document.addEventListener("click", function (e) {  // le menu se referme quand on clique ailleurs

@@ -118,6 +118,13 @@ def encaisser_mois(request):
 
 # --- Relevé de banque ------------------------------------------------------------------------------------------------
 ONGLETS = [("a_verifier", "À vérifier"), ("sures", "Sûres"), ("aucune", "Non reconnues"), ("faites", "Déjà rapprochées"), ("toutes", "Toutes")]
+# compteurs du haut de l'écran (dans cet ordre) : (onglet, texte, icône, couleur)
+TUILES = [("sures", "Sûres, à valider", "✓", "vert"), ("a_verifier", "À vérifier", "⚠", "orange"),
+          ("aucune", "Non reconnues", "?", "gris"), ("faites", "Déjà rapprochées", "🔗", "bleu")]
+# icône de chaque ligne selon ce qu'elle est (ou ce qui est proposé)
+ICONES = {"loyer": "🏠", "facture": "🧾", "pret": "🏛️", "depense": "🛠️", "avoir": "↩️", "tresorerie": "👥", "agence": "🏢",
+          "vente": "🔑", "depot": "🔐", "lcd": "🛏️", "conciergerie": "🛏️", "virement": "🔁", "acompte_immo": "🏗️", "tva": "🧮",
+          "ignore": "🚫"}
 
 
 def _choix_manuel(request, ligne, ctx):
@@ -766,6 +773,12 @@ def releve(request):
     })
     for l in toutes:
         l.verrouillee = l.date.year in contexte["annees_verrouillees"]
+        l.icone = ICONES.get(l.nature if l.statut != LigneReleve.Statut.A_TRAITER else l.prop.nature, "❔")
+    n = {c: len(compte_onglets[c]) for c, _ in ONGLETS}
+    contexte["tuiles"] = [(c, t, i, coul, n[c]) for c, t, i, coul in TUILES]
+    contexte["nb_toutes"], contexte["nb_faites"] = n["toutes"], n["faites"]
+    contexte["nb_a_traiter"] = n["sures"] + n["a_verifier"] + n["aucune"]
+    contexte["pct_faites"] = round(100 * n["faites"] / n["toutes"]) if n["toutes"] else 0
     # choix groupé : seulement s'il y a ici des lignes « Rien trouvé » à cocher
     contexte["choix_groupe"] = any(l.statut == LigneReleve.Statut.A_TRAITER and l.prop.certitude == rapprochement.AUCUNE
                                    and not l.verrouillee for l in contexte["lignes"])
