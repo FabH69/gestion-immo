@@ -12,7 +12,7 @@ table.sauv td.m { text-align: right; white-space: nowrap; }
 {% block content %}
 <div class="carte">
   <h2>Sauvegarder maintenant</h2>
-  <p class="aide">Une sauvegarde contient toutes les données (base), les photos et les pièces d'identité des garants. Elle est faite <strong>automatiquement chaque jour</strong> dès que vous utilisez l'application ; les {{ a_garder }} dernières restent sur le serveur. Pour être à l'abri d'un problème chez l'hébergeur, téléchargez-en une de temps en temps (par exemple chaque mois) et rangez-la sur votre ordinateur ou votre Drive.</p>
+  <p class="aide">Une sauvegarde contient toutes les données (base), les photos et les pièces d'identité des garants. Elle est faite <strong>automatiquement chaque nuit</strong>, et juste avant chaque mise à jour de l'application. Restent sur le serveur : la plus récente de chacun des {{ regles.jours }} derniers jours{% if regles.semaines %} et de chacune des {{ regles.semaines }} dernières semaines{% endif %}, les {{ regles.maj }} dernières faites avant une mise à jour et les {{ regles.manuelles }} dernières créées avec ce bouton ; les autres s'effacent toutes seules. Pour être à l'abri d'un problème chez l'hébergeur, téléchargez-en une de temps en temps (par exemple chaque mois) et rangez-la sur votre ordinateur ou votre Drive.</p>
   <form method="post" class="actions">{% csrf_token %}
     <button type="submit" class="button default">Créer et télécharger une sauvegarde</button>
   </form>
@@ -22,10 +22,16 @@ table.sauv td.m { text-align: right; white-space: nowrap; }
   <h2>Sauvegardes sur le serveur</h2>
   {% if fichiers %}
   <table class="sauv">
-    <tr><th>Date</th><th>Fichier</th><th class="m">Taille</th><th></th></tr>
-    {% for f in fichiers %}<tr><td>{{ f.date|date:"d/m/Y à H:i" }}</td><td>{{ f.nom }}</td><td class="m">{{ f.taille|filesizeformat }}</td>
+    <tr><th>Date</th><th>Sorte</th><th>Fichier</th><th class="m">Taille</th><th></th></tr>
+    {% for f in fichiers %}<tr><td>{{ f.date|date:"d/m/Y à H:i" }}</td><td>{{ f.sorte }}</td><td>{{ f.nom }}</td><td class="m">{{ f.taille|filesizeformat }}</td>
       <td class="m"><a href="{% url 'telecharger_sauvegarde' f.nom %}">Télécharger</a></td></tr>{% endfor %}
   </table>
+  {% if anciennes_a_effacer %}
+  <form method="post" class="actions" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="action" value="nettoyer_anciennes">
+    <span class="aide">{{ anciennes }} sauvegarde{{ anciennes|pluralize }} d'avant le nettoyage automatique (sorte « Ancienne »). En appliquant la même règle (une par jour sur {{ regles.jours }} jours{% if regles.semaines %}, une par semaine sur {{ regles.semaines }} semaines{% endif %}), {{ anciennes_a_effacer }} peu{{ anciennes_a_effacer|pluralize:"t,vent" }} être effacée{{ anciennes_a_effacer|pluralize }}.</span>
+    <button type="submit" class="button" onclick="return confirm('Effacer {{ anciennes_a_effacer }} ancienne(s) sauvegarde(s) du serveur ?')">Effacer ces {{ anciennes_a_effacer }} anciennes</button>
+  </form>
+  {% endif %}
   {% else %}<p class="aide">Aucune sauvegarde pour l'instant : la première sera faite automatiquement, ou cliquez sur le bouton ci-dessus.</p>{% endif %}
   <p class="aide" style="margin-top:12px">Le fichier contient des données personnelles (pièces d'identité) : ne le partagez pas. Pour restaurer une sauvegarde, il suffit de remettre en place la base et les dossiers qu'elle contient (mode d'emploi dans le fichier LISEZMOI du zip).</p>
 </div>

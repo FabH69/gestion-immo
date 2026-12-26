@@ -162,7 +162,7 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 # pièces d'identité des garants : hors de media (non publié), servies seulement aux personnes connectées
 PRIVE_ROOT = BASE_DIR / "prive"
-# sauvegardes automatiques (les 7 dernières) : Paramètres › Sauvegardes
+# sauvegardes : Paramètres › Sauvegardes
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
 # Hébergement : « pythonanywhere » (par défaut) ou « vps » (kozilou.fr, deploiement/vps/). Sur le VPS, la sauvegarde,
 # les loyers du jour, les mails des rappels, les calendriers et la synchro bancaire tournent la nuit (minuteur systemd,
@@ -174,8 +174,14 @@ CHARGER_MODELES = "test" not in sys.argv
 LOYERS_AUTO = TACHES_PAR_LA_PAGE  # loyers du mois créés automatiquement (pas pendant les tests)
 TACHE_QUOTIDIENNE_AUTO = TACHES_PAR_LA_PAGE  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
 IRL_INSEE_AUTO = "test" not in sys.argv  # page « Réviser le loyer » : va chercher l'IRL manquant sur l'Insee (pas pendant les tests)
-# sauvegardes gardées sur le serveur (PythonAnywhere : 3, quota disque ; VPS : 14)
-SAUVEGARDES_A_GARDER = int(os.environ.get("DJANGO_SAUVEGARDES_A_GARDER", "3"))
+# sauvegardes gardées sur le serveur (patrimoine/sauvegarde.py). VPS : la plus récente de chacun des 7 derniers jours
+# + de chacune des 4 dernières semaines, les 2 dernières « avant mise à jour », les 2 dernières manuelles (13 au plus).
+# PythonAnywhere (quota disque, ~20 Mo la sauvegarde) : 1 de chaque sorte.
+_VPS = HEBERGEMENT == "vps"
+SAUVEGARDES_JOURS = int(os.environ.get("DJANGO_SAUVEGARDES_JOURS", "7" if _VPS else "1"))
+SAUVEGARDES_SEMAINES = int(os.environ.get("DJANGO_SAUVEGARDES_SEMAINES", "4" if _VPS else "0"))
+SAUVEGARDES_MAJ = int(os.environ.get("DJANGO_SAUVEGARDES_MAJ", "2" if _VPS else "1"))
+SAUVEGARDES_MANUELLES = int(os.environ.get("DJANGO_SAUVEGARDES_MANUELLES", "2" if _VPS else "1"))
 
 # Sur le VPS, plusieurs processus servent l'appli : cache partagé sur disque (compteur des mots de passe faux…)
 if os.environ.get("DJANGO_CACHE_DOSSIER"):

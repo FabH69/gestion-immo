@@ -246,14 +246,22 @@ def sauvegardes(request):
     """Paramètres › Sauvegardes : liste des sauvegardes du serveur, création et téléchargement."""
     from .. import sauvegarde
 
+    if request.method == "POST" and request.POST.get("action") == "nettoyer_anciennes":
+        effacees = sauvegarde.anciennes_a_effacer()
+        for f in effacees:
+            f.unlink(missing_ok=True)
+        messages.success(request, f"{len(effacees)} ancienne(s) sauvegarde(s) effacée(s).")
+        return redirect("sauvegardes")
     if request.method == "POST":
-        fichier = sauvegarde.creer()
+        fichier = sauvegarde.creer("manuelle")
         messages.success(request, f"Sauvegarde créée : {fichier.name}. Elle se télécharge, gardez-la sur votre ordinateur.")
         return redirect(f"{reverse('sauvegardes')}?telecharger={quote(fichier.name)}")
-    fichiers = [{"nom": f.name, "date": datetime.fromtimestamp(f.stat().st_mtime), "taille": f.stat().st_size}
-                for f in sauvegarde.liste()]
+    fichiers = [{"nom": f.name, "date": datetime.fromtimestamp(f.stat().st_mtime), "taille": f.stat().st_size,
+                 "sorte": sauvegarde.SORTES.get(sauvegarde.sorte(f), "Ancienne")} for f in sauvegarde.liste()]
+    anciennes = [f for f in sauvegarde.liste() if sauvegarde.sorte(f) == sauvegarde.ANCIENNE]
     return render(request, "patrimoine/sauvegardes.html", {
-        **admin.site.each_context(request), "title": "Sauvegardes", "fichiers": fichiers, "a_garder": sauvegarde.A_GARDER,
+        **admin.site.each_context(request), "title": "Sauvegardes", "fichiers": fichiers, "regles": sauvegarde.regles(),
+        "anciennes": len(anciennes), "anciennes_a_effacer": len(sauvegarde.anciennes_a_effacer()),
         "telecharger": request.GET.get("telecharger", ""),
     })
 

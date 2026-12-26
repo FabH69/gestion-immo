@@ -78,7 +78,6 @@ regler DJANGO_DEBUG 0
 regler DJANGO_ALLOWED_HOSTS "$DOMAINE,www.$DOMAINE"
 regler DJANGO_HEBERGEMENT vps
 regler DJANGO_SQLITE_WAL 1
-regler DJANGO_SAUVEGARDES_A_GARDER 14
 regler DJANGO_CACHE_DOSSIER "$KOZ_RACINE/cache"
 
 echo "6/8 Installation de l'appli (quelques minutes)…"

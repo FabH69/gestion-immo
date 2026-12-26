@@ -15,7 +15,7 @@ echo "  • Bibliothèques…"
 
 echo "  • Sauvegarde avant mise à jour…"
 if [ -f db.sqlite3 ]; then
-  "$PY" manage.py shell -c "from patrimoine import sauvegarde; print('    ', sauvegarde.creer().name)" \
+  "$PY" manage.py shell -c "from patrimoine import sauvegarde; print('    ', sauvegarde.creer('maj').name)" \
     || { echo "ERREUR : la sauvegarde avant mise à jour a échoué, rien n'a été modifié."; exit 1; }
 fi
 
