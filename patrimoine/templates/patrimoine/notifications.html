@@ -25,6 +25,10 @@
 .page-notifs table { width: 100%; }
 .page-notifs form.en-ligne { display: inline; margin: 0; }
 .page-notifs details summary { cursor: pointer; font-weight: 600; }
+.page-notifs .mode-emploi { margin: 12px 0; padding: 10px 14px; border-radius: 10px; background: var(--darkened-bg); }
+.page-notifs .mode-emploi h3 { margin: 14px 0 4px; font-size: 1rem; }
+.page-notifs .mode-emploi ol, .page-notifs .mode-emploi ul { margin: 4px 0 8px; padding-left: 22px; }
+.page-notifs .mode-emploi li { margin: 4px 0; }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Notifications</div>{% endblock %}
 {% block content_title %}<h1>🔔 Notifications</h1>
@@ -34,18 +38,40 @@
 
   <div class="module">
     <h2>1. Activer sur ce téléphone</h2>
-    <p>Sur le téléphone qui doit recevoir les notifications, touchez le bouton ci-dessous puis <b>Autoriser</b>. Une fois par appareil.</p>
+    <p>Touchez le bouton <b>depuis le téléphone</b> qui doit recevoir les notifications (pas depuis l'ordinateur), puis <b>Autoriser</b>.</p>
     <div id="notifs-etat" class="etat" role="status">Vérification de cet appareil…</div>
     <div class="boutons">
       <button type="button" class="button default" id="notifs-activer">🔔 Activer sur cet appareil</button>
     </div>
-    <details id="notifs-iphone" hidden open><summary>Sur iPhone ou iPad : ajouter l'appli à l'écran d'accueil d'abord</summary>
+    <details class="mode-emploi" {% if not appareils %}open{% endif %}><summary>📖 Mode d'emploi</summary>
+      <h3>Sur un téléphone Android</h3>
       <ol>
-        <li>Dans Safari, touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li>
-        <li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li>
-        <li>Ouvrez l'appli <b>depuis la nouvelle icône</b>, revenez sur Paramètres › Notifications et touchez <b>Activer sur cet appareil</b>.</li>
+        <li>Sur le téléphone, ouvrez <b>Chrome</b> et allez sur <b>kozilou.fr</b>. Connectez-vous.</li>
+        <li>Menu <b>Paramètres › Notifications</b>.</li>
+        <li>Touchez <b>Activer sur cet appareil</b>, puis <b>Autoriser</b>.</li>
+        <li>Une notification « notifications activées » arrive : c'est prêt.</li>
       </ol>
-      <p class="discret">Apple n'autorise les notifications d'un site que pour une appli ajoutée à l'écran d'accueil (iOS 16.4 ou plus récent).</p>
+      <h3 id="notifs-iphone">Sur un iPhone ou un iPad</h3>
+      <ol>
+        <li>Sur l'iPhone, ouvrez <b>Safari</b> et allez sur <b>kozilou.fr</b>. Connectez-vous.</li>
+        <li>Touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut), puis <b>Sur l'écran d'accueil</b> et <b>Ajouter</b>.</li>
+        <li>Fermez Safari et ouvrez Kozilou <b>depuis la nouvelle icône</b> de l'écran d'accueil.</li>
+        <li>Menu <b>Paramètres › Notifications</b>, touchez <b>Activer sur cet appareil</b>, puis <b>Autoriser</b>.</li>
+      </ol>
+      <p class="discret">Apple n'autorise les notifications que pour une appli ajoutée à l'écran d'accueil (iOS 16.4 ou plus récent).</p>
+      <h3>Ensuite</h3>
+      <ul>
+        <li>Choisissez plus bas ce que vous voulez recevoir et l'heure du résumé, puis <b>Enregistrer</b>. Vous pouvez le faire depuis l'ordinateur.</li>
+        <li>Un résumé arrive chaque jour à cette heure-là, seulement s'il y a quelque chose à voir. Touchez-le pour ouvrir la bonne page.</li>
+        <li>Une tablette ou un deuxième téléphone ? Refaites les étapes dessus : chaque appareil s'active une fois.</li>
+        <li>Pour arrêter : coupez l'interrupteur (tous les appareils), ou <b>Retirer</b> un appareil dans la liste.</li>
+      </ul>
+      <h3>Si ça ne marche pas</h3>
+      <ul>
+        <li>Un encadré rouge s'affiche au-dessus du bouton : il dit quoi faire.</li>
+        <li>Rien n'arrive : vérifiez que les notifications de Chrome (ou de Kozilou sur iPhone) sont autorisées dans les réglages du téléphone, puis touchez <b>Envoyer une notification d'essai</b>.</li>
+        <li>N'ouvrez pas kozilou.fr depuis un lien dans Gmail ou une autre appli : ouvrez-le directement dans Chrome ou Safari.</li>
+      </ul>
     </details>
 
     {% if appareils %}
@@ -108,7 +134,7 @@
     return Uint8Array.from(s, (c) => c.charCodeAt(0));
   }
   function pourquoiPas() {
-    if (ios && !installee) return "Sur iPhone, ajoutez d'abord l'appli à l'écran d'accueil (étapes ci-dessous), ouvrez-la depuis l'icône, puis touchez ce bouton.";
+    if (ios && !installee) return "Sur iPhone, ajoutez d'abord l'appli à l'écran d'accueil (voir le mode d'emploi ci-dessous), ouvrez-la depuis l'icône, puis touchez ce bouton.";
     if (ios) return "Votre iPhone est trop ancien pour les notifications : mettez-le à jour (iOS 16.4 ou plus récent).";
     if (appliIntegree) return "Cette page est ouverte à l'intérieur d'une autre appli. Ouvrez kozilou.fr directement dans " + (android ? "Chrome" : "votre navigateur") + ", puis touchez ce bouton.";
     return "Ce navigateur ne sait pas recevoir de notifications. Ouvrez kozilou.fr dans " + (android ? "Chrome" : "Chrome, Edge, Firefox ou Safari") + ", puis touchez ce bouton.";
@@ -121,7 +147,7 @@
   const compatible = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   if (!compatible) {
     afficher(pourquoiPas(), ios ? "" : "ko");
-    if (ios) document.getElementById("notifs-iphone").hidden = false;
+    if (ios) document.querySelector(".mode-emploi").open = true;
   }
   async function envoyerAbonnement(abo) {
     const r = await fetch(adresse, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(abo) });
