@@ -28,7 +28,7 @@ from decimal import Decimal
 from django.db.models import Q
 from django.utils import timezone
 
-from . import amortissements, dossiers, plaquette, tva
+from . import amortissements, dossiers, echeances_pret, plaquette, tva
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -80,6 +80,7 @@ COMPTES_COURANTS = ("455000", "Associés – comptes courants")
 DIVIDENDES = ("457000", "Associés – dividendes à payer")
 EMPRUNTS = ("164000", "Emprunts auprès des établissements de crédit")
 ICNE = ("168800", "Intérêts courus sur emprunts")
+A_PRELEVER = ("164800", "Emprunts – échéances restant à prélever")  # prélèvement partiel : dû à la banque jusqu'au complément
 DEPOTS = ("165000", "Dépôts et cautionnements reçus")
 DEPOTS_VERSES = ("275000", "Dépôts et cautionnements versés")
 CCA = ("486000", "Charges constatées d'avance")
@@ -258,7 +259,8 @@ class Export:
         for x in p["associes"]:
             ajouter(DIVIDENDES if "dividende" in x["libelle"].lower() else self.equilibre, -x["montant"])
         for x in p["emprunts"]:
-            ajouter(ICNE if "courus" in x["libelle"].lower() else EMPRUNTS, -x["montant"])
+            t = x["libelle"].lower()
+            ajouter(ICNE if "courus" in t else A_PRELEVER if "à prélever" in t else EMPRUNTS, -x["montant"])
         for x in p["depots"]:
             ajouter(DEPOTS, -x["montant"])
         for x in p["dettes"]:
@@ -574,38 +576,73 @@ class Export:
         for pret in bien.prets.all().prefetch_related("lignes_releve"):
             self._prets_vus.add(pret.pk)
             courus = dict(pret.interets_courus()) if engagement else {}
+            etats = echeances_pret.etats(pret, [l for l in pret.lignes_releve.all() if l.nature == "pret" and l.echeance_pret])
+            fin = date(self.annee, 12, 31)
             for e in pret.echeancier():
+                etat = etats.get(e["date"])
                 if e["date"].year != self.annee:
+                    if etat is not None and e["date"].year < self.annee:
+                        self._complement(pret, etat)
                     continue
                 interets = courus.get(e["date"], e["interets"])
                 assurance = e["assurance"] or ZERO
                 paye = e["capital"] + e["interets"] + assurance
-                self.ecrire("BQ", e["date"], f"Échéance {pret}", f"PRT{pret.pk}-{e['date']:%Y%m%d}",
+                # prélèvement partiel pas complété au 31/12 : la banque ne sort que ce qui a été prélevé, le reste est dû
+                reste = etat.reste_au(fin) if etat is not None else ZERO
+                self.ecrire("BQ", e["date"], f"Échéance {pret}" + (" (prélevée en partie)" if reste else ""), f"PRT{pret.pk}-{e['date']:%Y%m%d}",
                             [(EMPRUNTS, e["capital"]), (self.charge("interets_pret"), interets), (self.charge("assurance_pret"), assurance),
-                             (ICNE, e["interets"] - interets), (self._banque_pret(pret, e["date"]), -paye)])
+                             (ICNE, e["interets"] - interets), (self._banque_pret(pret, e["date"]), -(paye - reste)), (A_PRELEVER, -reste)])
+                if reste:
+                    self.alertes.append(f"{pret} : l'échéance du {e['date']:%d/%m/%Y} n'a été prélevée qu'en partie, {_fr(reste)} € "
+                                        f"restent dus à la banque au 31/12/{self.annee} (compte 164800).")
                 faites["interets_pret"] += interets
                 faites["assurance_pret"] += assurance
             self._deblocage(pret)
         return faites
+
+    def _complement(self, pret, etat):
+        """Complément prélevé cette année d'une échéance d'une année d'avant prélevée en partie : il solde la dette 164800."""
+        avant = date(self.annee - 1, 12, 31)
+        reste = etat.reste_au(avant)
+        if not reste:
+            return
+        for l in sorted(etat.lignes, key=lambda l: l.date):
+            if l.date.year == self.annee and reste > 0:
+                m = min(-l.montant, reste)
+                reste -= m
+                self.ecrire("BQ", l.date, f"Complément de l'échéance du {etat.date:%d/%m/%Y} – {pret}", f"PRT{pret.pk}-{etat.date:%Y%m%d}-C{l.pk}",
+                            [(A_PRELEVER, m), (self.banque(l.compte_id), -m)])
 
     def _banque_pret(self, pret, jour):
         lignes = [l for l in pret.lignes_releve.all() if abs((l.date - jour).days) <= 10] or list(pret.lignes_releve.all())
         return self.banque_de(lignes)
 
     def _deblocage(self, pret):
-        """Versement du capital emprunté : à la date de la ligne du relevé rattachée au prêt (crédit), sinon un mois avant
-        la 1re échéance (date signalée comme estimée)."""
-        credit = next((l for l in sorted(pret.lignes_releve.all(), key=lambda l: l.date) if l.montant > 0), None)
-        jour = credit.date if credit else pret.date_premiere_echeance - timedelta(days=30)
-        if jour.year != self.annee or not pret.montant:
+        """Versement du capital emprunté : à la date de chaque ligne « déblocage » du relevé (en une ou plusieurs fois ; les
+        frais gardés par la banque sur le versement comptent dans le capital débloqué, ils sont payés par la dépense créée
+        avec la ligne), sinon tout le capital un mois avant la 1re échéance (date signalée comme estimée)."""
+        credits = sorted((l for l in pret.lignes_releve.all() if l.montant > 0), key=lambda l: (l.date, l.pk))
+        if not pret.montant:
             return
-        libelle = f"Déblocage {pret}"
-        if credit is None:
-            libelle += " (date estimée : un mois avant la 1re échéance)"
+        if not credits:
+            jour = pret.date_premiere_echeance - timedelta(days=30)
+            if jour.year != self.annee:
+                return
             self.alertes.append(f"{pret} : le versement du prêt n'est pas rattaché à une ligne du relevé, il est daté du "
                                 f"{max(jour, self.debut):%d/%m/%Y} (un mois avant la 1re échéance).")
-        self.ecrire("BQ", max(jour, self.debut), libelle, f"PRT{pret.pk}-DEB",
-                    [(self.banque(credit.compte_id) if credit else self._banque_pret(pret, jour), pret.montant), (EMPRUNTS, -pret.montant)])
+            self.ecrire("BQ", max(jour, self.debut), f"Déblocage {pret} (date estimée : un mois avant la 1re échéance)", f"PRT{pret.pk}-DEB",
+                        [(self._banque_pret(pret, jour), pret.montant), (EMPRUNTS, -pret.montant)])
+            return
+        for i, l in enumerate(credits):
+            if l.date.year != self.annee:
+                continue
+            montant = l.montant + echeances_pret.frais_retenus(l)
+            self.ecrire("BQ", max(l.date, self.debut), f"Déblocage {pret}" + (f" ({i + 1}/{len(credits)})" if len(credits) > 1 else ""),
+                        f"PRT{pret.pk}-DEB" + (f"{i + 1}" if i else ""), [(self.banque(l.compte_id), montant), (EMPRUNTS, -montant)])
+        total = sum((l.montant + echeances_pret.frais_retenus(l) for l in credits), ZERO)
+        if credits[-1].date.year == self.annee and total != pret.montant:
+            self.alertes.append(f"{pret} : {_fr(total)} € débloqués d'après le relevé pour un capital emprunté de {_fr(pret.montant)} € "
+                                "(déblocage pas encore terminé, ou frais retenus par la banque à indiquer sur la ligne).")
 
     def prets_sans_bien(self):
         """Prêts du dossier sans bien du dossier (emprunt de la société) : seul le capital remboursé touche le bilan."""

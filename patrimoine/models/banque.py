@@ -201,6 +201,8 @@ class LigneReleve(models.Model):
         LOYER = "loyer", "Loyer"
         FACTURE = "facture", "Facture"
         PRET = "pret", "Échéance de prêt"
+        DEBLOCAGE = "deblocage", "Déblocage de prêt"
+        REJET = "rejet", "Rejet du paiement d'une facture"
         DEPENSE = "depense", "Dépense créée"
         AVOIR = "avoir", "Avoir fournisseur (remboursement)"
         TRESORERIE = "tresorerie", "Compte courant d'associé (apport ou remboursement)"
@@ -228,6 +230,9 @@ class LigneReleve(models.Model):
     piece = models.ForeignKey(PieceComptable, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                               verbose_name="facture")
     pret = models.ForeignKey(Pret, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve", verbose_name="prêt")
+    echeance_pret = models.DateField("échéance payée", null=True, blank=True,
+                                     help_text="Échéance de prêt : date de l'échéance du tableau que la ligne paie (un prélèvement "
+                                               "partiel et son complément ont la même)")
     bien = models.ForeignKey(Bien, on_delete=models.SET_NULL, null=True, blank=True, related_name="lignes_releve",
                              help_text="Virement du notaire : bien vendu")
     associe = models.CharField("associé", max_length=120, blank=True, help_text="Mouvement de trésorerie : qui a apporté ou repris l'argent")

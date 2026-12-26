@@ -380,6 +380,11 @@ def bilan(dossier, annee, _cache=None):
             b["emprunts"] = [{"libelle": str(p), "montant": p.capital_restant_du(fin)} for p in prets if p.capital_restant_du(fin)]
             b["emprunts"] += [{"libelle": f"Intérêts courus non échus – {p}", "montant": p.interets_reportes_au(fin)}
                               for p in prets if p.interets_reportes_au(fin)]
+            # prélèvement partiel (provision insuffisante) pas encore complété : la banque attend le reste de l'échéance
+            from . import echeances_pret
+
+            b["emprunts"] += [{"libelle": f"Échéance du {d:%d/%m/%Y} restant à prélever – {p}", "montant": r}
+                              for p, d, r in echeances_pret.restes_au(prets, fin)]
         b["capitaux"].append({"libelle": "Résultat de l'exercice", "montant": res_n, "genre": "resultat"})
         # équilibre : compte de l'exploitant (LMNP) ou comptes courants d'associés
         actif = immo["net"] + sum((x["montant"] for k in ("financieres", "creances", "autre_actif", "tresorerie") for x in b[k]), ZERO)

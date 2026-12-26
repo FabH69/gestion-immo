@@ -125,7 +125,7 @@ def _choix_manuel(request, ligne, ctx):
     P = rapprochement.Proposition
     nature, post = request.POST.get("nature"), request.POST
     debit = ligne.montant < 0
-    if nature in ("loyer", "vente", "avoir") and debit or nature in ("facture", "pret", "depense", "acompte_immo") and not debit:
+    if nature in ("loyer", "vente", "avoir", "deblocage", "rejet") and debit or nature in ("facture", "pret", "depense", "acompte_immo") and not debit:
         sens = "reçu (crédit)" if debit else "sorti (débit)"
         return None, f"« {dict(rapprochement.NATURES_CHOIX).get(nature, nature)} » ne va qu'avec de l'argent {sens} : vérifiez le choix."
     if nature == "loyer":
@@ -151,7 +151,30 @@ def _choix_manuel(request, ligne, ctx):
         return P("facture", rapprochement.VERIFIER, f"Facture {piece}", piece=piece), None
     if nature == "pret":
         pret = next((x for x in ctx.prets if str(x.pk) == post.get("pret")), None)
-        return (P("pret", rapprochement.VERIFIER, f"Prêt {pret}", pret=pret), None) if pret else (None, "Choisissez le prêt de cette échéance.")
+        if not pret:
+            return None, "Choisissez le prêt de cette échéance."
+        titre, d = rapprochement.titre_echeance(pret, ligne, ctx)
+        return P("pret", rapprochement.VERIFIER, titre if d else f"Prêt {pret}", pret=pret, echeance=d), None
+    if nature == "deblocage":
+        pret = next((x for x in ctx.prets if str(x.pk) == post.get("pret")), None)
+        if not pret:
+            return None, "Choisissez le prêt débloqué."
+        try:
+            frais = _montant(post.get("frais_deblocage", "")) if post.get("frais_deblocage", "").strip() else Decimal(0)
+        except ValueError:
+            return None, "Frais retenus illisibles (ex. 850,00)."
+        if frais < 0:
+            return None, "Frais retenus : indiquez un montant positif (ce que la banque a gardé sur le versement)."
+        bien = rapprochement.bien_du_pret(pret)
+        if frais and not bien:
+            return None, (f"Le prêt {pret} n'a pas de bien : les frais retenus ne peuvent pas devenir une dépense. Indiquez le bien "
+                          "sur la fiche du prêt, ou laissez les frais vides et saisissez-les en dépense à part.")
+        return P("deblocage", rapprochement.VERIFIER, f"Déblocage du prêt {pret}", pret=pret, bien=bien, frais=frais), None
+    if nature == "rejet":
+        paiement = next(((l, f) for l, f in ctx.factures_payees() if str(f.pk) == post.get("piece_rejet")), None)
+        if not paiement:
+            return None, "Choisissez la facture dont le paiement a été rejeté."
+        return rapprochement.proposition_rejet(*paiement), None
     if nature == "depense":
         bien = next((b for b in ctx.biens if str(b.pk) == post.get("bien")), None)
         rubrique = post.get("rubrique", "")
@@ -282,7 +305,8 @@ def _retenir(request, ligne, p):
     if not request.POST.get("retenir") or not motif:
         return
     A = RegleRapprochement.Action
-    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "depot": A.DEPOT, "ignore": A.IGNORER,
+    action = {"loyer": A.LOYER, "tresorerie": A.TRESORERIE, "depense": A.DEPENSE, "pret": A.PRET, "deblocage": A.PRET, "depot": A.DEPOT,
+              "ignore": A.IGNORER,
               "virement": A.VIREMENT}.get(p.nature)
     if p.parts_associes:  # une règle ne retient qu'un associé : la répartition reste à refaire à chaque ligne
         messages.info(request, "Répartition entre associés : pas de règle apprise, elle se choisit à chaque ligne.")
@@ -758,6 +782,7 @@ def releve(request):
         "total_categorie": sum((l.montant for l in compte_onglets.get(onglet, [])), Decimal(0)) if categorie else None,
         "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
+        "factures_payees": ctx.factures_payees()[:200],
         "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
         "solde_actuel": tresorerie.solde_actuel(compte),
