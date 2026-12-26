@@ -488,6 +488,35 @@ class InvestissementCalculTests(SimpleTestCase):
         self.assertTrue(lire_parametres({"nb_lots": "1", "deficit_energie": "1"}).deficit_energie)
         self.assertFalse(lire_parametres({"nb_lots": "1"}).deficit_energie)
 
+    def test_prix_propose_vide_prend_le_prix_affiche(self):
+        p = inv.exemple()
+        p.prix_affiche, p.prix = 199000, 0
+        r = inv.simuler(p)
+        self.assertEqual(r.prix, 199000)
+        self.assertGreater(r.frais_notaire, 0)
+        self.assertGreater(r.emprunt, 0)
+        self.assertEqual(r.negociation, 0)
+        self.assertTrue(any("prix affiché" in a for a in r.alertes))
+        self.assertGreater(inv.simuler(p, 150000).p.prix, 0)
+
+    def test_sans_aucun_prix_message_clair(self):
+        p = inv.exemple()
+        p.prix_affiche = p.prix = 0
+        r = inv.simuler(p)
+        self.assertEqual(r.cout_total, p.frais_ingenierie + sum(l.montant_travaux + l.meubles for l in p.lots))
+        self.assertTrue(any("Saisissez le prix" in a for a in r.alertes))
+
+    def test_loyer_douteux_signale(self):
+        p = inv.exemple()
+        p.lots[0].loyer_cible = 40
+        alertes = inv.simuler(p).alertes
+        self.assertTrue(any("Lot 001" in a and "40" in a for a in alertes))
+        self.assertFalse(inv.simuler(inv.exemple()).alertes)
+        p = inv.exemple()
+        for l in p.lots:
+            l.loyer_cible = 0
+        self.assertTrue(any("Aucun loyer" in a for a in inv.simuler(p).alertes))
+
     def test_detail_par_lot_au_prorata_de_la_surface(self):
         r = inv.simuler(inv.exemple())
         self.assertAlmostEqual(sum(l.part_prix for l in r.lignes_lots), 190000)

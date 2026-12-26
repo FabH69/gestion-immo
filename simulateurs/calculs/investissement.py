@@ -445,6 +445,7 @@ class Resultat:
     regimes: list
     lignes_lots: list
     loyers_hc_an: float = 0       # hors charges, après vacance
+    alertes: list = field(default_factory=list)   # saisies manquantes ou douteuses
     frais_emprunt: float = 0      # frais bancaires + garantie, déduits l'année 1
     projection: list = field(default_factory=list)  # [Annee] : données communes à tous les régimes
     travaux_communs: float = 0
@@ -556,8 +557,45 @@ def frais_notaire(prix, departement):
     return float(notaire.calculer(Decimal(str(round(prix, 2))), notaire.ANCIEN, dep).total)
 
 
+def prix_effectif(p):
+    """Prix proposé, ou le prix affiché quand le prix proposé n'est pas saisi."""
+    return p.prix if (p.prix or 0) > 0 else (p.prix_affiche or 0)
+
+
+LOYER_M2_MINI = 4    # €/m²/mois : en dessous, le loyer saisi est sans doute annuel, au m², ou une faute de frappe
+LOYER_MINI = 100     # €/mois pour un logement
+
+
+def alertes_saisie(p):
+    """Saisies qui faussent les résultats, à signaler au-dessus des chiffres."""
+    euros = lambda v: f"{v:,.0f} €".replace(",", "\u202f")
+    alertes = []
+    if prix_effectif(p) <= 0:
+        alertes.append("Saisissez le prix d'achat (bloc « L'achat ») : sans prix, le coût, les frais de notaire et le prêt "
+                       "restent à 0 €.")
+    elif (p.prix or 0) <= 0:
+        alertes.append(f"Prix proposé non saisi : le calcul prend le prix affiché ({euros(p.prix_affiche)}).")
+    if not any(loyer_hc_lot(l, p.scenario) for l in p.lots):
+        alertes.append("Aucun loyer : saisissez le loyer " + ("cible" if p.scenario == "cible" else "actuel")
+                       + " de chaque lot, par mois et hors charges.")
+    for i, l in enumerate(p.lots, 1):
+        loyer = loyer_hc_lot(l, p.scenario)
+        if not loyer or l.type in ("parking", "cave"):
+            continue
+        par_m2 = loyer / l.surface if l.surface else None
+        if loyer < LOYER_MINI or (par_m2 is not None and par_m2 < LOYER_M2_MINI):
+            detail = f" ({par_m2:.1f} €/m²)".replace(".", ",") if par_m2 is not None else ""
+            alertes.append(f"Lot {i:03d} : loyer de {euros(loyer)} par mois{detail}, est-ce bien le loyer mensuel "
+                           "hors charges ?")
+    return alertes
+
+
 def simuler(p, prix=None):
-    """Calcule toute la simulation. `prix` remplace le prix proposé (courbe et prix cible)."""
+    """Calcule toute la simulation. `prix` remplace le prix proposé (courbe et prix cible) ; sans prix proposé,
+    le prix affiché sert de prix d'achat."""
+    alertes = alertes_saisie(p) if prix is None else []
+    if prix is None and (p.prix or 0) <= 0 and (p.prix_affiche or 0) > 0:
+        prix = p.prix_affiche
     if prix is not None:
         p = Parametres.depuis_dict({**p.en_dict(), "prix": prix})
     lots = p.lots
@@ -666,7 +704,7 @@ def simuler(p, prix=None):
                                      "entreprise": ligne.get("entreprise") or "", "montant": _f(ligne.get("devis")),
                                      "piece_url": ligne.get("piece_url") or "", "piece_nom": ligne.get("piece_nom") or ""})
 
-    return Resultat(p=p, surface=surface, loyers_mois=loyers_mois, loyers_an=L, loyers_hc_an=L_hc,
+    return Resultat(p=p, alertes=alertes, surface=surface, loyers_mois=loyers_mois, loyers_an=L, loyers_hc_an=L_hc,
                     frais_emprunt=frais_emprunt, projection=base_annees, travaux=travaux, meubles=meubles,
                     frais_notaire=f_not, frais_bancaires=f_banc, garantie=garantie, cout_total=total, apport=apport,
                     emprunt=emprunt, mensualite=mens, assurance_mois=ass_mois, annees=annees, interets_an1=I,
@@ -1091,7 +1129,7 @@ def _cash_flow(p, prix, mode):
 
 
 def bornes_prix(p):
-    reference = p.prix_affiche or p.prix
+    reference = p.prix_affiche or prix_effectif(p)
     return reference * 0.5, reference * 1.1
 
 

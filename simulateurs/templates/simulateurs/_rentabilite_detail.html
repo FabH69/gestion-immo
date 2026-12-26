@@ -80,7 +80,7 @@
     <div class="carte">
       <h2>Plan de financement</h2>
       <table><tbody>
-        <tr><td>Prix d'achat</td><td class="m">{{ p.prix|euros }}</td></tr>
+        <tr><td>Prix d'achat{% if not p.prix and r.prix %}<span class="detail">Prix affiché, faute de prix proposé</span>{% endif %}</td><td class="m">{{ r.prix|euros }}</td></tr>
         {% if p.frais_agence %}<tr><td>Frais d'agence</td><td class="m">{{ p.frais_agence|euros }}</td></tr>{% endif %}
         {% if p.frais_ingenierie %}<tr><td>Frais d'ingénierie</td><td class="m">{{ p.frais_ingenierie|euros }}</td></tr>{% endif %}
         <tr><td>Frais de notaire<span class="detail">Droits {{ p.departement }} et émoluments 2026</span></td><td class="m">{{ r.frais_notaire|euros }}</td></tr>

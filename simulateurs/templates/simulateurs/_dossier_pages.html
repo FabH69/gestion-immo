@@ -139,7 +139,7 @@
       <div class="defile"><table>
         <thead><tr><th>Emplois</th><th class="m">Montant</th></tr></thead>
         <tbody>
-          <tr><td>Prix d'achat{% if p.prix_affiche and p.prix_affiche != p.prix %} (affiché {{ p.prix_affiche|euros }}){% endif %}</td><td class="m">{{ p.prix|euros }}</td></tr>
+          <tr><td>Prix d'achat{% if p.prix_affiche and p.prix_affiche != r.prix %} (affiché {{ p.prix_affiche|euros }}){% endif %}</td><td class="m">{{ r.prix|euros }}</td></tr>
           {% if p.frais_agence %}<tr><td>Frais d'agence</td><td class="m">{{ p.frais_agence|euros }}</td></tr>{% endif %}
           <tr><td>Frais de notaire ({{ p.departement }})</td><td class="m">{{ r.frais_notaire|euros }}</td></tr>
           {% if p.frais_ingenierie %}<tr><td>Frais d'ingénierie</td><td class="m">{{ p.frais_ingenierie|euros }}</td></tr>{% endif %}

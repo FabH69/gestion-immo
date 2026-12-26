@@ -469,7 +469,7 @@ def simulation_creer_bien(request, pk):
                 bien = Bien.objects.create(
                     proprietaire=proprietaire, nom=(request.POST.get("nom") or s.nom)[:200],
                     adresse=(request.POST.get("adresse") or rue)[:255], code_postal=(request.POST.get("code_postal") or cp)[:10],
-                    ville=(request.POST.get("ville") or ville)[:100], prix_acquisition=round(p.prix, 2) or None)
+                    ville=(request.POST.get("ville") or ville)[:100], prix_acquisition=round(inv.prix_effectif(p), 2) or None)
                 dpe_par_lot = {d["lot"]: d for d in p.dpe if d.get("lot")}
                 for i, l in enumerate(p.lots, 1):
                     type_lot, pieces = TYPES_VERS_LOT.get(l.type, ("appartement", None))

@@ -255,7 +255,7 @@ def contexte(simulation, marche=None, lieu=None, photos=(), aujourdhui=None):
         x = dpe["lots"][i] if i < len(dpe["lots"]) else {}
         lots_dpe.append({"numero": i + 1, "lot": l, "actuel": x.get("actuel", ""), "vise": x.get("vise", "")})
     a_un_dpe = bool(dpe["actuel"] or dpe["vise"] or any(x["actuel"] or x["vise"] for x in lots_dpe))
-    prix_m2 = p.prix / r.surface if r.surface else 0
+    prix_m2 = r.prix / r.surface if r.surface else 0
     retenu = r.retenu
     photos = list(photos)
     couverture = next((ph for ph in photos if ph.pk == reg["couverture"]), photos[0] if photos else None)

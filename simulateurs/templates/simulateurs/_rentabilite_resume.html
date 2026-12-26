@@ -1,4 +1,5 @@
 {% load invest %}<div id="bloc-resume" data-prix-m2="{{ r.prix_m2|default_if_none:0|stringformat:".0f" }}" data-type-dvf="{% if p.lots.0.type == "maison" %}maison{% else %}appartement{% endif %}">
+  {% if r.alertes %}<ul class="alertes-saisie" role="alert">{% for a in r.alertes %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
   {% with g=r.retenu %}
   <div class="aide">Cash-flow mensuel après impôt</div>
   <div class="gros {{ g.cash_flow|signe_classe }}">{{ g.cash_flow|euros_signe }}</div>
