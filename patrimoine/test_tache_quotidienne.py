@@ -22,9 +22,9 @@ class TacheQuotidienneTests(TestCase):
             r = self.client.get("/admin/")
             self.assertEqual(r.status_code, 200)
             r.close()  # le serveur ferme la réponse une fois la page envoyée : c'est là que la tâche tourne
-            self.assertEqual([c.args[0] for c in cmd.call_args_list], ["envois_automatiques", "rappels_par_mail", "synchroniser_calendriers", "synchroniser_banques", "relever_factures_recues"])
+            self.assertEqual([c.args[0] for c in cmd.call_args_list], ["envois_automatiques", "rappels_par_mail", "synchroniser_calendriers", "synchroniser_banques", "relever_factures_recues", "recuperer_irl"])
             self.client.get("/admin/").close()
-            self.assertEqual(cmd.call_count, 5)  # pas une 2e fois le même jour
+            self.assertEqual(cmd.call_count, 6)  # pas une 2e fois le même jour
         t = ExecutionTache.objects.get(code="quotidienne")
         self.assertIsNotNone(t.fin)
         self.assertIn("Synchro des comptes bancaires", t.resultat)
@@ -41,13 +41,13 @@ class TacheQuotidienneTests(TestCase):
             reponse = tache_quotidienne.TacheQuotidienneMiddleware(lambda r: HttpResponse("page"))(requete)
             self.assertEqual(cmd.call_count, 0)  # la page part d'abord, sans attendre
             reponse.close()
-            self.assertEqual(cmd.call_count, 5)
+            self.assertEqual(cmd.call_count, 6)
             ExecutionTache.objects.all().delete()
             requete.user = AnonymousUser()
             tache_quotidienne.TacheQuotidienneMiddleware(lambda r: HttpResponse("page"))(requete).close()
             requete.user, requete.base_essai = User.objects.get(), True  # base d'essai : jamais
             tache_quotidienne.TacheQuotidienneMiddleware(lambda r: HttpResponse("page"))(requete).close()
-            self.assertEqual(cmd.call_count, 5)
+            self.assertEqual(cmd.call_count, 6)
 
     def test_une_etape_en_erreur_n_empeche_pas_les_autres(self):
         def commande(nom, **kw):

@@ -305,6 +305,11 @@ class Bail(models.Model):
         if not self.pdl_electricite and self.lot_id and self.lot.pdl:
             self.pdl_electricite = self.lot.pdl
         if not self.irl_date_parution and self.irl_trimestre and self.irl_valeur:
+            # indice connu de la table des IRL (Insee) : sa date de parution au Journal officiel
+            self.irl_date_parution = (IndiceIRL.objects.filter(trimestre=self.irl_trimestre, valeur=self.irl_valeur,
+                                                               date_parution__isnull=False)
+                                      .order_by("-annee").values_list("date_parution", flat=True).first())
+        if not self.irl_date_parution and self.irl_trimestre and self.irl_valeur:
             # même indice déjà saisi sur un autre bail : on reprend sa date de parution
             self.irl_date_parution = (Bail.objects.filter(irl_trimestre=self.irl_trimestre, irl_valeur=self.irl_valeur,
                                                           irl_date_parution__isnull=False).exclude(pk=self.pk)
@@ -766,6 +771,40 @@ class PhotoEDL(models.Model):
         return f"Photo {objet} – {self.recue_le:%d/%m/%Y %H:%M}"
 
 
+class IndiceIRL(models.Model):
+    """Valeur de l'indice de référence des loyers (IRL) d'un trimestre, récupérée chaque jour sur l'API de l'Insee
+    (série 001515333) ou saisie à la main si l'Insee ne répond pas. Sert à préremplir les baux et les révisions."""
+
+    annee = models.PositiveSmallIntegerField("année")
+    trimestre = models.CharField(max_length=2, choices=[("T1", "T1"), ("T2", "T2"), ("T3", "T3"), ("T4", "T4")])
+    valeur = models.DecimalField(max_digits=7, decimal_places=2)
+    date_parution = models.DateField(
+        "parution au Journal officiel", null=True, blank=True,
+        help_text="Date donnée par l'Insee (DATE_JO) ; écrite dans le bail : « publié le … »",
+    )
+    source = models.CharField(max_length=10, default="insee", choices=[("insee", "Insee (automatique)"), ("manuel", "Saisie à la main")])
+    mis_a_jour = models.DateTimeField("mis à jour le", auto_now=True)
+
+    class Meta:
+        verbose_name = "indice IRL"
+        verbose_name_plural = "indices IRL"
+        ordering = ["-annee", "-trimestre"]
+        constraints = [models.UniqueConstraint(fields=["annee", "trimestre"], name="irl_unique_trimestre")]
+
+    def __str__(self):
+        return f"IRL {self.libelle} : {self.valeur}"
+
+    @property
+    def libelle(self):
+        return f"{self.trimestre} {self.annee}"
+
+    @property
+    def variation_annuelle(self):
+        """Hausse sur un an en %, d'après l'indice du même trimestre de l'année précédente (None s'il manque)."""
+        precedent = IndiceIRL.objects.filter(annee=self.annee - 1, trimestre=self.trimestre).values_list("valeur", flat=True).first()
+        return ((self.valeur / precedent - 1) * 100).quantize(Decimal("0.01")) if precedent else None
+
+
 class RevisionLoyer(models.Model):
     """Révision annuelle du loyer selon l'IRL : nouveau loyer = loyer actuel × nouvel IRL / ancien IRL."""
 
@@ -799,7 +838,11 @@ class RevisionLoyer(models.Model):
         bail.loyer_hc = self.nouveau_loyer
         bail.irl_valeur = self.nouvel_irl
         bail.indice_reference = f"IRL {self.trimestre} : {self.nouvel_irl}"
-        bail.irl_date_parution = None  # nouvel indice : sa date de parution reste à saisir
+        from ..irl import indice_du_libelle
+
+        indice = indice_du_libelle(self.trimestre, self.nouvel_irl)
+        # nouvel indice : sa date de parution vient de la table des IRL de l'Insee, sinon elle reste à saisir
+        bail.irl_date_parution = indice.date_parution if indice else None
         bail.date_derniere_revision = self.date_effet
         bail.save()
         self.appliquee = True

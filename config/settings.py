@@ -173,6 +173,7 @@ SAUVEGARDE_AUTO = TACHES_PAR_LA_PAGE  # pas de sauvegarde automatique pendant le
 CHARGER_MODELES = "test" not in sys.argv
 LOYERS_AUTO = TACHES_PAR_LA_PAGE  # loyers du mois créés automatiquement (pas pendant les tests)
 TACHE_QUOTIDIENNE_AUTO = TACHES_PAR_LA_PAGE  # mails des rappels, calendriers, banques : 1re page du jour (pas pendant les tests)
+IRL_INSEE_AUTO = "test" not in sys.argv  # page « Réviser le loyer » : va chercher l'IRL manquant sur l'Insee (pas pendant les tests)
 # sauvegardes gardées sur le serveur (PythonAnywhere : 3, quota disque ; VPS : 14)
 SAUVEGARDES_A_GARDER = int(os.environ.get("DJANGO_SAUVEGARDES_A_GARDER", "3"))
 
