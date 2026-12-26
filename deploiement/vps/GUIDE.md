@@ -67,6 +67,16 @@ Chaque nuit à 3 h, l'appli fait une sauvegarde complète (14 gardées sur le se
 
        sudo bash /srv/kozilou/gestion-immo/deploiement/vps/configurer_sauvegarde_externe.sh
 
+   Le script crée une **phrase secrète** et l'affiche une seule fois : rangez-la tout de suite dans Bitwarden.
+   La copie est chiffrée avant de partir (OVH ne voit que des fichiers `….zip.bin` illisibles) : sans cette phrase,
+   personne ne peut la relire, vous non plus.
+4. Vérifier qu'elle se relit (à refaire tous les 6 mois ; l'appli en ligne n'est pas touchée) :
+
+       sudo bash /srv/kozilou/gestion-immo/deploiement/vps/recuperer_sauvegarde_externe.sh
+
+   Il télécharge la plus récente, la déchiffre, contrôle la base et affiche le nombre de biens, baux et loyers.
+   Sur un nouveau serveur, il demande les clés OVH et la phrase secrète, puis `restaurer.sh` remet la sauvegarde en service.
+
 ## Ensuite, au quotidien
 - **Mise à jour après une PR fusionnée** (remplace la commande PythonAnywhere) : `sudo kozilou-maj`
 - Lancer les tâches de nuit à la main : `sudo systemctl start kozilou-nuit` — compte rendu : `sudo journalctl -u kozilou-nuit -n 30`
