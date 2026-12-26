@@ -150,6 +150,9 @@ def candidature_publique(request, jeton):
 
             if not deja or (candidature.recue_le - deja).total_seconds() > DOUBLE_CLIC:
                 mails.dossier_recu(candidature, request, mise_a_jour=bool(deja))
+                from .. import notifications
+
+                notifications.candidature_recue(candidature)
             return render(request, "patrimoine/candidature_merci.html", {"candidature": candidature, "lot": lot, "mise_a_jour": bool(deja)})
     else:
         form = CandidatureForm(instance=candidature)
@@ -207,6 +210,9 @@ def candidature_bail(request, jeton):
 
             if not deja or (candidature.complete_le - deja).total_seconds() > DOUBLE_CLIC:
                 mails.dossier_bail_complete(candidature, request, mise_a_jour=bool(deja))
+                from .. import notifications
+
+                notifications.candidature_recue(candidature, etape="bail")
             return render(request, "patrimoine/candidature_merci.html", {"candidature": candidature, "lot": lot, "bail": True,
                                                                            "mise_a_jour": bool(deja)})
     else:

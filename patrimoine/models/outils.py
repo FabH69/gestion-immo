@@ -470,3 +470,60 @@ class EnvoiAutomatique(models.Model):
 
     def __str__(self):
         return f"{self.get_type_display()} – {self.bail.lot}"
+
+
+class ReglagesNotifications(models.Model):
+    """Paramètres › Notifications : notifications sur le téléphone (ou l'ordinateur) de l'utilisateur, avec le choix de ce
+    qu'il veut recevoir. Toujours rangé dans la vraie base, comme l'abonnement à l'agenda (le téléphone n'a pas le mode test)."""
+
+    utilisateur = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="reglages_notifications")
+    actif = models.BooleanField("notifications actives", default=True)
+    types = models.CharField("notifications à recevoir", max_length=300, blank=True,
+                             help_text="Codes séparés par des virgules (voir patrimoine/notifications.py, TYPES).")
+    heure = models.PositiveSmallIntegerField("heure du résumé du jour", default=8)
+    dernier_resume = models.DateField("dernier résumé envoyé le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "réglages des notifications"
+        verbose_name_plural = "réglages des notifications"
+
+    def __str__(self):
+        return f"Notifications de {self.utilisateur}"
+
+    @property
+    def liste_types(self):
+        return [t for t in self.types.split(",") if t]
+
+
+class AppareilNotification(models.Model):
+    """Un téléphone ou un navigateur abonné aux notifications (Web Push) : adresse donnée par le navigateur et ses clés."""
+
+    utilisateur = models.ForeignKey("auth.User", on_delete=models.CASCADE, related_name="appareils_notification")
+    endpoint = models.TextField("adresse d'envoi", unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    nom = models.CharField("appareil", max_length=120, blank=True)
+    cree_le = models.DateTimeField("ajouté le", auto_now_add=True)
+    dernier_envoi = models.DateTimeField("dernière notification le", null=True, blank=True)
+    derniere_erreur = models.CharField("dernière erreur", max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = "appareil abonné aux notifications"
+        verbose_name_plural = "appareils abonnés aux notifications"
+        ordering = ["cree_le"]
+
+    def __str__(self):
+        return self.nom or f"Appareil n° {self.pk}"
+
+
+class ClesNotifications(models.Model):
+    """Clés VAPID du serveur (une seule ligne), créées toutes seules au premier besoin : elles signent les notifications.
+    Les changer obligerait chaque téléphone à se réabonner."""
+
+    publique = models.CharField(max_length=200)
+    privee = models.TextField()
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "clés des notifications"
+        verbose_name_plural = "clés des notifications"
