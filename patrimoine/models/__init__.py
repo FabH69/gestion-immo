@@ -9,6 +9,7 @@ from .location import (  # noqa: F401
     ElementEDL,
     EtatDesLieux,
     Garant,
+    IndiceIRL,
     Locataire,
     mois_depot_maximum,
     PhotoEDL,

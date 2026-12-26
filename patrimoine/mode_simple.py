@@ -13,7 +13,7 @@ d'un clic (bas du menu). Toute nouvelle entrée de menu est « simple » par dé
 ENTREES_EXPERTES = {"lcd", "maison", "etats"}
 # sous-liens masqués (libellé) ; ceux réservés aux administrateurs restent visibles pour eux
 SOUS_LIENS_EXPERTS = {
-    "Syndics", "Toutes les déclarations", "Revue des comptes", "Juridique", "Contrôle conciergerie", "Trésorerie",
+    "Syndics", "Indices IRL", "Toutes les déclarations", "Revue des comptes", "Juridique", "Contrôle conciergerie", "Trésorerie",
     "Connexion à la banque", "Règles de rapprochement", "Modèles location", "Documents annexes", "Modèles d'annonces",
     "Liste des champs", "Sites utiles", "Contrôles", "Balles", "Toutes les tables",
 }

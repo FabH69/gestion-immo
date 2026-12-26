@@ -6,6 +6,7 @@
 .tr-resume b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .tr-resume small { color: var(--body-quiet-color, #666); }
 .tr-neg { color: #b42318 !important; }
+.tr-soldes { max-width: 760px; margin: 0 0 18px; }
 .tr-table td.m, .tr-table th.m { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tr-table tr.tr-ligne-neg td { background: rgba(180, 35, 24, .07); }
 .tr-table tr.tr-depart td { font-weight: 700; }
@@ -23,6 +24,7 @@
   <span class="espace"></span>
   {% if peut_modifier %}<a class="button" href="{% url 'admin:patrimoine_operationprevue_add' %}{% if choisi %}?compte={{ choisi.pk }}{% endif %}">+ Opération prévue</a> <a class="button" href="{% url 'admin:patrimoine_operationprevue_changelist' %}">Opérations prévues</a>{% endif %}
 </div>
+{% if not choisi %}<div class="tr-soldes">{% bloc_tresorerie True %}</div>{% endif %}
 {% if total_actuel is not None %}<div class="tr-resume"><div><small>Tous les comptes, aujourd'hui</small><b class="{% if total_actuel < 0 %}tr-neg{% endif %}">{{ total_actuel|euros:2 }}</b></div><div><small>Tous les comptes, dans {{ horizon }} jours</small><b class="{% if total_final < 0 %}tr-neg{% endif %}">{{ total_final|euros:2 }}</b></div></div>{% endif %}
 {% for p in previsions %}
 <div class="bq-carte" id="compte-{{ p.compte.pk }}">

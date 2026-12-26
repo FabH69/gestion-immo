@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("patrimoine", "0175_compte_suivi_depuis"),
+        ("patrimoine", "0176_indices_irl"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

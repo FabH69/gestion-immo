@@ -1,4 +1,5 @@
 from django import template
+from django.urls import reverse
 from django.utils import timezone
 
 from patrimoine.rappels import a_faire
@@ -134,15 +135,43 @@ def bloc_compta(context):
 
 
 @register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)
-def bloc_tresorerie(context):
-    """Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi."""
+def bloc_tresorerie(context, sur_page=False):
+    """Bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi.
+    Depuis décembre 2026 il est en haut de la page Trésorerie (sur_page) ; l'accueil n'a plus que deux boutons (tresorerie_haut)."""
     from patrimoine import tresorerie
 
     if not (context.get("droits") or {}).get("loyers"):
         return {"visible": False}
-    choix = (context.get("choix_accueil") or {}).get("tresorerie")
-    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()),
-            "montrer_lignes": choix is None or "lignes" in choix, "montrer_soldes": choix is None or "soldes" in choix}
+    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()), "sur_page": sur_page,
+            "montrer_lignes": True, "montrer_soldes": True}
+
+
+@register.inclusion_tag("patrimoine/_tresorerie_haut.html", takes_context=True)
+def tresorerie_haut(context, haut=("tresorerie",)):
+    """Haut de l'accueil, sous le bandeau : boutons compacts. « Relevés » (orange avec le nombre de lignes à saisir,
+    vert quand il n'y en a plus), « Trésorerie » (rouge quand un compte est ou passe en négatif, sinon neutre ; la liste
+    des comptes est sur la page Trésorerie) et « Compta » (rouge si un point bloque la clôture, orange s'il reste à faire,
+    vert sinon ; il ouvre juste en dessous le détail par dossier de « Comptabilité à faire »)."""
+    from patrimoine import dossiers, tresorerie
+    from patrimoine.declarations import annee_fiscale
+
+    droits = context.get("droits") or {}
+    choix = context.get("choix_accueil") or {}
+    r = {"montrer_lignes": False, "montrer_soldes": False, "compta": None, "request": context.get("request")}
+    if "tresorerie" in haut and droits.get("loyers"):
+        c = choix.get("tresorerie")
+        r.update(tresorerie.resume_accueil(timezone.localdate()),
+                 montrer_lignes=c is None or "lignes" in c, montrer_soldes=c is None or "soldes" in c)
+    request = context.get("request")
+    if "compta" in haut and droits.get("compta") and request is not None:
+        annee = annee_fiscale(request)
+        lignes = dossiers.a_faire(annee, choix.get("compta"))
+        bloquants = [(l, p) for l in lignes for p in l["puces"] if p["bloquant"]]
+        r["compta"] = {"lignes": lignes, "annee": annee, "total": sum(l["total"] for l in lignes),
+                       "bloquant": sum(p["n"] for _, p in bloquants), "bloquants": bloquants[:2],
+                       "url": lignes[0]["url"] if len(lignes) == 1 else reverse("compta_accueil")}
+    r["nb"] = int(r["montrer_lignes"]) + int(r["montrer_soldes"]) + int(r["compta"] is not None)
+    return r
 
 
 @register.inclusion_tag("patrimoine/_bulle_aide.html", takes_context=True)
@@ -307,9 +336,9 @@ def _menu():
             ("locataires", "Locataires", a("locataire"), [a("locataire")], []),
             ("baux", "Baux", a("bail"), [a("bail")], [("États des lieux", a("etatdeslieux")), ("Garants", a("garant"))]),
             ("loyers", "Loyers", a("echeance"), [a("echeance"), a("versement"), r("relances_impayes"), a("revisionloyer"), a("mouvementdepot"),
-                                                 r("encaisser_mois")],
+                                                 r("encaisser_mois"), a("indiceirl")],
              [("Encaisser le mois", r("encaisser_mois")), ("Paiements reçus", a("versement")), ("Relances d'impayés", r("relances_impayes")), ("Révisions de loyer", a("revisionloyer")),
-              ("Dépôts de garantie", a("mouvementdepot"))]),
+              ("Indices IRL", a("indiceirl")), ("Dépôts de garantie", a("mouvementdepot"))]),
         ]),
         ("Location", [
             ("annonces", "Annonces", a("annonce"), [a("annonce")], []),
@@ -363,6 +392,8 @@ def _menu():
 AIDES_MENU = {
     "Notifications": "Notifications sur votre téléphone : un résumé par jour à l'heure choisie (relevé à saisir, tâches, "
                      "loyers impayés…) et les candidatures dès qu'elles arrivent. Activez-les une fois sur chaque appareil.",
+    "Indices IRL": "Valeurs de l'IRL récupérées chaque nuit sur l'Insee, avec leur date de parution. Elles préremplissent "
+                   "les nouveaux baux et le calcul de la révision annuelle. Saisie à la main possible si l'Insee ne répond pas.",
     "Encaisser le mois": "Mode saisie : un mois à l'écran, un clic sur « ✓ Reçu » par locataire. Le paiement est daté du jour "
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "

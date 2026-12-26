@@ -20,6 +20,7 @@ from ..models import (
     ModeleDocument,
     mois_depot_maximum,
     Bail,
+    IndiceIRL,
     Lot,
     Garant,
     EtatDesLieux,
@@ -788,6 +789,17 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                               + ". Vérifiez puis enregistrez : le garant est créé sur le bail.")
         return super().add_view(request, form_url, extra_context)
 
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        if not any(initial.get(c) for c in ("irl_trimestre", "irl_valeur", "indice_reference")):
+            from ..irl import dernier_publie
+
+            indice = dernier_publie()  # nouveau bail : dernier IRL publié par l'Insee (modifiable avant d'enregistrer)
+            if indice:
+                initial.update(irl_trimestre=indice.trimestre, irl_valeur=indice.valeur, irl_date_parution=indice.date_parution,
+                               indice_reference=f"IRL {indice.libelle} : {indice.valeur}")
+        return initial
+
     @admin.action(description="Refaire la répartition de l'historique (logements cochés, après une correction des baux)")
     def refaire_historique(self, request, queryset):
         refaire_repartition_historique(self, request, Lot.objects.filter(baux__in=queryset).distinct())
@@ -994,7 +1006,9 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                                                      ("duree_annees", "rappel_conge_vente"), "echeance_conge"],
                                           "description": format_html(
                                               '🔗 <a href="{}" target="_blank" rel="noopener">Voir l\'indice IRL sur insee.fr</a> '
-                                              "(valeurs de chaque trimestre et dates de parution).", IRL_INSEE_URL)}),
+                                              "(valeurs de chaque trimestre et dates de parution). Nouveau bail : le dernier IRL "
+                                              'récupéré sur l\'Insee est prérempli (<a href="{}">Indices IRL</a>).', IRL_INSEE_URL,
+                                              "/admin/patrimoine/indiceirl/")}),
         ("Historique des révisions", {"fields": ["historique"]}),
         ("Clauses particulières", {"fields": ["notes"]}),
         ("Envois automatiques", {"fields": ["quittance_auto", "avis_auto", "relance_auto", "assurance_auto"],
@@ -1322,3 +1336,48 @@ class GarantAdmin(admin.ModelAdmin):
             url = reverse("acte_cautionnement", args=[obj.pk])
             return format_html('<a href="{}">Word</a> · <a href="{}?format=pdf" target="_blank">PDF</a>', url, url)
         return "–"
+
+
+@admin.register(IndiceIRL)
+class IndiceIRLAdmin(admin.ModelAdmin):
+    """Loyers › Indices IRL : valeurs récupérées chaque nuit sur l'Insee ; ajout à la main si l'Insee ne répond pas."""
+
+    list_display = ["libelle_court", "valeur", "variation", "date_parution", "source", "mis_a_jour"]
+    list_filter = ["source", "trimestre"]
+    fields = [("annee", "trimestre"), "valeur", "date_parution"]
+    change_list_template = "admin/patrimoine/indiceirl/change_list.html"
+
+    @admin.display(description="trimestre", ordering="annee")
+    def libelle_court(self, obj):
+        return obj.libelle
+
+    @admin.display(description="sur un an")
+    def variation(self, obj):
+        v = obj.variation_annuelle
+        return "–" if v is None else f"{'+' if v >= 0 else ''}{v} %".replace(".", ",")
+
+    def save_model(self, request, obj, form, change):
+        obj.source = "manuel"  # la prochaine récupération Insee la remplacera par la valeur officielle
+        super().save_model(request, obj, form, change)
+
+    def get_urls(self):
+        return [path("insee/", self.admin_site.admin_view(self.depuis_insee), name="patrimoine_indiceirl_insee")] + super().get_urls()
+
+    def depuis_insee(self, request):
+        from .. import irl
+
+        if request.method == "POST" and self.has_add_permission(request):
+            try:
+                messages.success(request, "Insee : " + irl.recuperer())
+            except Exception as e:  # noqa: BLE001 — l'Insee injoignable : on le dit, la saisie à la main reste possible
+                messages.error(request, f"L'Insee ne répond pas ({e.__class__.__name__}). Réessayez plus tard ou ajoutez l'indice à la main.")
+        return redirect("admin:patrimoine_indiceirl_changelist")
+
+    def changelist_view(self, request, extra_context=None):
+        from ..models import ExecutionTache
+
+        tache = ExecutionTache.objects.filter(code="quotidienne").first()
+        ligne = next((l for l in (tache.resultat if tache else "").splitlines() if l.startswith("Indices IRL")), "")
+        if ligne and tache.jour:
+            ligne += f" (tâche du {tache.jour:%d/%m/%Y})"
+        return super().changelist_view(request, {"derniere_recuperation": ligne, **(extra_context or {})})
