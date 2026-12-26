@@ -32,6 +32,7 @@ class NotificationsTests(TestCase):
     def test_page_et_reglages(self):
         page = self.client.get("/reglages/notifications/").content.decode()
         self.assertIn("Activer sur cet appareil", page)
+        self.assertLess(page.index("Activer sur ce téléphone"), page.index("Ce que je veux recevoir"))
         self.assertIn("Relevé de banque à saisir", page)
         r = ReglagesNotifications.objects.get(utilisateur=self.admin)
         self.assertTrue(r.actif)
