@@ -254,11 +254,16 @@
   <section id="ecran-resultats" class="pile-res">
     <div class="carte carte-nego">
       <h2>Prix à négocier pour le cash-flow voulu</h2>
-      <p class="aide" style="margin-top:-8px">Réglez le cash-flow mensuel que vous voulez : la courbe donne le prix d'achat qui l'atteint, et la négociation à obtenir. Frais de notaire, bancaires et garantie suivent le prix ; tout le reste est gardé.</p>
+      <p class="aide" style="margin-top:-8px">Réglez le cash-flow mensuel que vous voulez : la courbe donne le prix d'achat qui l'atteint, et la négociation à obtenir. Frais de notaire, bancaires et garantie suivent le prix ; tout le reste est gardé. Le curseur d'apport change l'emprunt : la mensualité, le cash-flow et la courbe se recalculent.</p>
       <div class="reglage">
         <label for="cf-voulu"><strong>Cash-flow voulu : <span id="cf-voulu-valeur">0 €</span> par mois</strong></label>
         <input type="range" id="cf-voulu" min="-500" max="1000" step="10" value="0">
         <select id="cf-mode" aria-label="Cash-flow avant ou après impôt"><option value="avant">avant impôt</option></select>
+      </div>
+      <div class="reglage">
+        <label for="apport-voulu"><strong>Apport complémentaire : <span id="apport-voulu-valeur">{{ p.apport_complement|euros }}</span></strong></label>
+        <input type="range" id="apport-voulu" min="0" max="{{ apport_max }}" step="1000" value="{{ p.apport_complement|floatformat:0 }}">
+        <span class="aide" id="apport-voulu-effet">Apport total {{ r.apport|euros }} · emprunt {{ r.emprunt|euros }} · cash-flow {{ r.cash_flow_avant_impot|euros_signe }} par mois avant impôt</span>
       </div>
       <div class="tuiles" id="nego-tuiles">{% if prix_zero %}<div class="tuile"><div class="l">Prix d'achat pour un cash-flow nul</div><div class="v">{{ prix_zero|euros }}</div></div>{% endif %}</div>
       <div class="defile"><svg class="courbe" id="courbe" viewBox="0 0 700 260" role="img" aria-label="Cash-flow mensuel selon le prix d'achat"></svg></div>
@@ -521,6 +526,11 @@
         if (json) $("courbe-donnees").textContent = json.textContent;
         const apport = document.querySelector("#bloc-resume [data-apport]");
         if (apport) $("apport-total").value = apport.dataset.apport;
+        const effet = document.querySelector("#bloc-resume [data-effet-apport]");
+        if (effet) $("apport-voulu-effet").textContent = effet.dataset.effetApport;
+        const curseur = $("apport-voulu"), saisi = Math.round(parseFloat(String($("apport_complement").value).replace(/\s/g, "").replace(",", ".")) || 0);
+        if (effet && effet.dataset.apportMax) curseur.max = Math.max(+effet.dataset.apportMax, saisi);
+        if (document.activeElement !== curseur) { curseur.value = saisi; $("apport-voulu-valeur").textContent = fmt(saisi); }
         dessiner(); comparerDvf();
       } catch (err) {
         if (err.name !== "AbortError") document.getElementById("bloc-resume").classList.remove("chargement");
@@ -584,7 +594,9 @@
     const brut = prixPour(xs, ys, cible), prix = brut === null ? null : Math.floor(brut / 100) * 100, surface = parseFloat(document.getElementById("bloc-resume").dataset.prixM2) ? d.prix_actuel / parseFloat(document.getElementById("bloc-resume").dataset.prixM2) : 0;
     const tuile = (l, v, s) => `<div class="tuile"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
     $("nego-tuiles").innerHTML = prix === null
-      ? tuile("Prix cible", "Hors d'atteinte", `Aucun prix entre ${fmt(xs[0])} et ${fmt(xs[xs.length - 1])} ne donne ce cash-flow : jouez sur l'apport, la durée ou les loyers.`)
+      ? (ys.filter((v) => v !== null).every((v) => v > cible)
+        ? tuile("Prix cible", `Plus de ${fmt(xs[xs.length - 1])}`, `Même à ${fmt(xs[xs.length - 1])} (110 % du prix affiché), le cash-flow reste au-dessus de ${signe(cible)} : visez un cash-flow plus haut ou baissez l'apport.`)
+        : tuile("Prix cible", "Hors d'atteinte", `Même à ${fmt(xs[0])} (50 % du prix affiché), le cash-flow reste sous ${signe(cible)} : jouez sur l'apport, la durée ou les loyers.`))
       : [tuile("Prix d'achat cible", fmt(Math.floor(prix / 100) * 100), `pour ${signe(cible)} par mois ${mode === "avant" ? "avant impôt" : "après impôt"}`),
          tuile("Négociation à obtenir", (d.affiche ? ((prix / d.affiche - 1) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) : "0") + " %", `${fmt(d.affiche - prix)} sous le prix affiché`),
          tuile("Écart avec votre offre", signe(prix - d.prix_actuel), `offre actuelle ${fmt(d.prix_actuel)}`),
@@ -616,6 +628,12 @@
     return null;
   }
   $("cf-voulu").addEventListener("input", dessiner);
+  /* apport complémentaire : même champ que dans « Le financement », tout se recalcule */
+  $("apport-voulu").addEventListener("input", (e) => {
+    $("apport_complement").value = e.target.value;
+    $("apport-voulu-valeur").textContent = fmt(parseFloat(e.target.value) || 0);
+    recalculer();
+  });
   $("cf-mode").addEventListener("change", dessiner);
 
   /* ---------- prix du marché (DVF) ---------- */

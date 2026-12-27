@@ -183,6 +183,8 @@ def _contexte_invest(request, p, simulation=None):
                                              and p.associes[0].situation == p.situation),
         "types_lot": inv.TYPES_LOT, "etages": inv.ETAGES, "situations": inv.SITUATIONS, "regimes_possibles": _regimes_possibles(),
         "courbe": inv.courbe(p), "prix_zero": inv.prix_cible(p, 0, "avant"),
+        # curseur d'apport complémentaire : jusqu'à ce qui supprime l'emprunt, arrondi au millier
+        "apport_max": int(-(-(r.emprunt + (p.apport_complement or 0)) // 1000) * 1000) or 50000,
         "peut_enregistrer": request.user.is_authenticated and _peut_enregistrer(request.user),
         "mise_a_jour": inv.MISE_A_JOUR, "max_lots": inv.MAX_LOTS,
         "travaux_config": {"postes_lot": inv.chiffrage_par_defaut(False, 0)["lignes"], "postes_communs": inv.chiffrage_par_defaut(True, 0)["lignes"],
