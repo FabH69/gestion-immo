@@ -11,6 +11,10 @@ from django.core.files.storage import FileSystemStorage
 
 
 def dossier_espace(espace_id, sorte):
+    from .aiguillage import MODELE, dossier
+
+    if espace_id == MODELE:  # à côté du modèle vierge : les deux vont toujours ensemble
+        return os.path.join(str(dossier()), "modele-vierge-fichiers", sorte)
     return os.path.join(str(settings.PRIVE_ROOT), "espaces", str(int(espace_id)), sorte)
 
 
