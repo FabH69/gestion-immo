@@ -3,14 +3,14 @@
 
 /* ---- bandeau du compte ---- */
 .rl-hero { background: #13293D; color: #fff; border-radius: 20px; padding: 18px 22px; display: flex; gap: 22px; align-items: center; margin-bottom: 14px; }
-.rl-hero-gauche { flex: 1; min-width: 0; }
+.rl-hero-gauche { flex: 1 1 auto; min-width: 0; }
 .rl-compte { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .1); border-radius: 10px; padding: 2px 4px 2px 10px; margin: 0; max-width: 100%; }
-.rl-compte select { background: transparent; color: #fff; border: 0; font: 700 15px Manrope, Inter, sans-serif; padding: 5px 4px; max-width: 100%; cursor: pointer; }
+.rl-compte select { min-width: 0; background-color: transparent; color: #fff; border: 0; font: 700 15px Manrope, Inter, sans-serif; padding: 5px 4px; max-width: 100%; cursor: pointer; }
 .rl-compte select option { color: #13293D; }
 .rl-solde { position: relative; display: flex; width: max-content; max-width: 100%; align-items: baseline; gap: 10px; margin: 10px 0 2px; outline: none; }
 .rl-solde > a { font: 800 32px/1.1 Manrope, Inter, sans-serif; color: #fff !important; text-decoration: none; }
 .rl-solde.negatif > a { color: #FFB4A8 !important; }
-.rl-solde > small, .rl-solde.inconnu small { font-size: 13px; color: #9fb3c8; }
+.rl-solde > small, .rl-solde.inconnu small { font-size: 13px; color: #9fb3c8; white-space: nowrap; }
 .rl-solde.inconnu { font: 700 20px Manrope, Inter, sans-serif; }
 .rl-bulle { position: absolute; left: 100%; top: 50%; transform: translate(12px, -50%); z-index: 20; display: none; width: max-content; max-width: 340px;
   background: #fff; color: #13293D; font: 500 13px/1.4 Inter, sans-serif; border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 22px rgba(0, 0, 0, .25); }
@@ -25,9 +25,7 @@
 .rl-anneau > span { width: 82px; height: 82px; border-radius: 50%; background: #13293D; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .rl-anneau b { font: 800 16px Manrope, Inter, sans-serif; color: #fff; }
 .rl-anneau small { font-size: 11px; color: #9fb3c8; }
-.rl-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: none; }
-.rl-actions .champ-aide, .rl-actions .champ-aide .titre { display: block; }
-.rl-actions .champ-aide .bouton-aide { display: none; }
+.rl-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: 0 0 210px; width: 210px; }
 #content .rl-actions .button, #content .rl-actions summary.button { width: 100%; box-sizing: border-box; text-align: center; background: rgba(255, 255, 255, .12) !important; color: #fff !important; border: 0 !important; }
 #content .rl-hero .rl-actions details.bq-menu > summary.button { color: #fff !important; background: rgba(255, 255, 255, .12) !important; }
 #content .rl-actions .button.rl-importer { background: #F0A23A !important; color: #13293D !important; font-weight: 700; }
@@ -105,7 +103,7 @@ a.rl-filtre { padding: 7px 14px; }
 @media (max-width: 700px) {
   .rl-hero { flex-direction: column; align-items: stretch; padding: 16px; gap: 12px; }
   .rl-anneau { display: none; }
-  .rl-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .rl-actions { display: grid; grid-template-columns: auto 1fr auto; flex: none; width: auto; }
   #content .rl-actions .button, #content .rl-actions summary.button { padding: 8px 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rl-solde > a { font-size: 28px; }
   .rl-bulle { left: 0; top: 100%; transform: translate(0, 8px); max-width: calc(100vw - 60px); }

@@ -368,7 +368,7 @@ class ReleveAllegeTests(SynchroBase):
     def test_textes_retires_et_aide(self):
         r = self.page()
         self.assertContains(r, 'id="aide-releve"')  # les consignes sont dans la fenêtre Aide
-        self.assertContains(r, '<span class="help">OFX (le plus fiable)')  # devient un « ? » à côté d'Importer
+        self.assertContains(r, '<p class="bq-regle">OFX (le plus fiable)')  # formats rappelés dans la fenêtre Importer
         self.assertNotContains(r, '<p class="bq-intro">Importez')
         self.assertNotContains(r, "à recevoir et à payer")
 
