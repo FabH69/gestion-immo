@@ -99,11 +99,19 @@ def confidentialite(request):
     return _page_legale(request, "blog/confidentialite.html")
 
 
+AUTEUR_SITE = "Fabien"
+
+
+def a_propos(request):
+    return render(request, "blog/a_propos.html", {"auteur": AUTEUR_SITE, "rubrique": "a_propos"})
+
+
 def sitemap(request):
     from simulateurs.registre import disponibles as simulateurs_publics
 
     base = request.build_absolute_uri("/").rstrip("/")
     lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None),
+              (base + reverse("a_propos"), None),
               (base + reverse("mentions_legales"), None), (base + reverse("confidentialite"), None)]
     lignes += [(base + reverse("simulateurs:accueil"), None)]
     lignes += [(base + reverse(s.nom_url), None) for s in simulateurs_publics() if not s.vedette and not s.reserve_admin]

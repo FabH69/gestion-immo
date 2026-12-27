@@ -299,6 +299,14 @@ class PagesLegalesTests(TestCase):
         self.assertContains(self.client.get("/guide-investisseur-debutant/"), 'href="/confidentialite/"')
         self.assertContains(self.client.get("/sitemap.xml"), "/confidentialite/</loc>")
 
+    def test_page_a_propos(self):
+        r = self.client.get("/a-propos/")
+        self.assertContains(r, "L'histoire de Kozilou")
+        self.assertContains(r, "2072 sous Excel")
+        self.assertContains(r, '"@type": "AboutPage"')
+        self.assertContains(self.client.get("/"), 'href="/a-propos/"')
+        self.assertContains(self.client.get("/sitemap.xml"), "/a-propos/</loc>")
+
     def test_bandeau_admin_si_editeur_vide(self):
         self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
         self.assertContains(self.client.get("/mentions-legales/"), "Visible seulement par les administrateurs")

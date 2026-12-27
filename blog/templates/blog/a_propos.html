@@ -1,0 +1,98 @@
+{% extends "blog/base.html" %}
+{% block titre %}À propos : l'histoire de Kozilou | Kozilou{% endblock %}
+{% block description %}Bailleur depuis 2004, 20 biens en SCI, LMNP et SARL : 2072 sous Excel, baux et états des lieux trop longs. Voici comment est né Kozilou.{% endblock %}
+{% block og_titre %}L'histoire de Kozilou{% endblock %}
+{% block og_description %}Un bailleur en SCI, LMNP et SARL, fatigué des tableurs et des logiciels incomplets, a construit l'outil qu'il cherchait.{% endblock %}
+{% block tete %}
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "AboutPage", "name": "L'histoire de Kozilou", "url": "{{ request.build_absolute_uri }}", "inLanguage": "fr-FR", "author": {"@type": "Person", "name": "{{ auteur }}"}, "about": {"@type": "Organization", "name": "Kozilou", "url": "{{ request.scheme }}://{{ request.get_host }}/"}}</script>
+{% endblock %}
+{% block style %}
+  .histoire { max-width: 760px; margin: 0 auto; padding: 30px 0 0; }
+  .histoire h1 { font-size: 2.8rem; line-height: 1.08; margin: 12px 0 16px; font-weight: 800; }
+  .histoire h1 em { font-style: normal; background: linear-gradient(transparent 62%, #F9D9A6 62%); }
+  .histoire .chapeau { font-size: 1.2rem; color: var(--gris); margin: 0 0 34px; }
+  .histoire h2 { font-size: 1.55rem; margin: 46px 0 12px; font-weight: 800; }
+  .histoire p, .histoire li { color: var(--gris); font-size: 1.05rem; }
+  .histoire strong { color: var(--encre); }
+  .histoire a { color: #1F5A85; text-decoration: underline; text-underline-offset: 3px; }
+  .montages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 22px 0 8px; }
+  .montage { background: #fff; border: 1px solid var(--ligne); border-radius: 20px; padding: 18px; }
+  .montage b { display: block; font-family: Manrope, sans-serif; font-size: 1.25rem; letter-spacing: -.02em; }
+  .montage span { font-size: .92rem; color: var(--ardoise); }
+  .frise { list-style: none; padding: 0; margin: 22px 0 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: #fff; border: 1px solid var(--ligne); border-radius: 20px; overflow: hidden; }
+  .frise li { padding: 16px 18px; border-left: 1px solid var(--ligne); }
+  .frise li:first-child { border-left: 0; }
+  .frise li:last-child { background: #FDF0DC; }
+  .frise b { display: block; font-family: Manrope, sans-serif; font-size: 1.6rem; letter-spacing: -.03em; }
+  .frise span { font-size: .9rem; color: var(--ardoise); }
+  .corvees { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 12px; }
+  .corvees li { background: #fff; border: 1px solid var(--ligne); border-radius: 18px; padding: 16px 18px 16px 54px; position: relative; }
+  .corvees li::before { content: ""; position: absolute; left: 18px; top: 19px; width: 20px; height: 20px; border-radius: 6px; background: #F8E3DE; box-shadow: inset 0 0 0 2px #A23722; }
+  .citation { margin: 34px 0; background: var(--encre); color: var(--craie); border-radius: 24px; padding: 28px 32px; font-family: Manrope, sans-serif; font-size: 1.35rem; line-height: 1.4; letter-spacing: -.02em; font-weight: 700; }
+  .citation span { color: var(--ambre); }
+  .solutions { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .solutions li { background: #fff; border: 1px solid var(--ligne); border-radius: 18px; padding: 16px 18px; }
+  .solutions li b { display: block; color: var(--encre); margin-bottom: 2px; }
+  .signature { margin-top: 40px; display: flex; align-items: center; gap: 14px; padding-top: 22px; border-top: 1px solid var(--ligne); }
+  .signature .sym { width: 46px; height: 46px; flex: none; }
+  .signature p { margin: 0; font-size: .98rem; }
+  .avertissement { margin-top: 18px; font-size: .88rem !important; color: var(--ardoise) !important; }
+  @media (max-width: 680px) { .histoire h1 { font-size: 2.05rem; } .montages, .solutions { grid-template-columns: 1fr; } .frise { grid-template-columns: 1fr 1fr; } .frise li:nth-child(3) { border-left: 0; } .frise li:nth-child(n+3) { border-top: 1px solid var(--ligne); } .citation { padding: 22px; font-size: 1.15rem; } }
+{% endblock %}
+{% block contenu %}
+<article class="histoire">
+  <span class="lab ambre">À propos</span>
+  <h1>Vingt ans de bailleur, <em>un outil introuvable</em>, alors je l'ai construit.</h1>
+  <p class="chapeau">Kozilou n'est pas né dans une start-up. Il est né chez un bailleur de 20 biens, entre un tableur Excel, une pile de baux à rédiger et des états des lieux à refaire à chaque changement de locataire.</p>
+
+  <h2>Un bailleur, plusieurs biens, trois montages</h2>
+  <p>Je m'appelle {{ auteur }} et je suis bailleur depuis 2004. Cette année-là, j'ai créé ma première SCI. Une deuxième a suivi en 2012, puis une SARL de famille en 2024. Au fil de ces vingt ans, j'ai fait l'acquisition de <strong>20 biens</strong>. Et je n'ai pas tout mis dans la même case : selon le projet, le financement et la fiscalité, chaque bien a trouvé sa structure.</p>
+  <ol class="frise">
+    <li><b>2004</b><span>première SCI</span></li>
+    <li><b>2012</b><span>deuxième SCI</span></li>
+    <li><b>2024</b><span>SARL de famille</span></li>
+    <li><b>20</b><span>biens acquis</span></li>
+  </ol>
+  <div class="montages">
+    <div class="montage"><b>2 SCI</b><span>des biens détenus à plusieurs, avec la déclaration 2072 chaque année</span></div>
+    <div class="montage"><b>LMNP</b><span>de la location meublée, avec ses amortissements et sa liasse</span></div>
+    <div class="montage"><b>SARL de famille</b><span>une société de plus, avec sa propre comptabilité</span></div>
+  </div>
+  <p>Sur le papier, chaque montage a du sens. Dans la vraie vie, cela fait plusieurs façons de compter, plusieurs calendriers fiscaux et autant de piles de papiers à tenir en parallèle.</p>
+
+  <h2>Les experts-comptables : chers, et pas pour tout</h2>
+  <p>J'ai d'abord fait ce que tout le monde conseille : confier les comptes à des professionnels. J'ai cherché des solutions auprès de plusieurs cabinets d'expertise comptable. Le constat a été le même à chaque fois : <strong>des honoraires élevés, et peu de fonctionnalités</strong> pour la gestion de tous les jours.</p>
+  <p>Le cabinet s'occupe des déclarations de fin d'année. Mais les loyers du mois, les quittances, les relances, la révision du loyer, le bail du prochain locataire ou l'état des lieux de sortie, ce n'est pas son métier. Tout cela restait à ma charge.</p>
+
+  <h2>Le quotidien d'un bailleur « bien organisé »</h2>
+  <p>Alors je me suis organisé tout seul, avec les outils du bord :</p>
+  <ul class="corvees">
+    <li><strong>La déclaration 2072 sous Excel.</strong> Chaque année, reprendre les loyers et les charges de la SCI, les répartir entre associés, recopier les montants dans le formulaire, et espérer ne pas s'être trompé de ligne.</li>
+    <li><strong>La rédaction des baux, chronophage.</strong> Repartir d'un ancien modèle, vérifier les mentions obligatoires, l'IRL, le dépôt de garantie, les annexes, puis tout ressaisir à chaque nouveau locataire.</li>
+    <li><strong>L'état des lieux, pareil.</strong> Des pièces à décrire une par une, des photos à prendre et à rattacher, puis un document propre à remettre au locataire.</li>
+  </ul>
+
+  <div class="citation">Je ne cherchais pas un tableur de plus. <span>Je cherchais un outil qui connaisse mes montages, et qui fasse la paperasse à ma place.</span></div>
+
+  <h2>Alors est né Kozilou</h2>
+  <p>Faute de trouver cet outil, je l'ai construit, d'abord pour moi, sur mes propres biens. Chaque fonction de Kozilou répond à une corvée que j'ai vécue :</p>
+  <ul class="solutions">
+    <li><b>2044 et 2072 calculées</b>à partir des loyers et des factures saisis, réparties entre associés pour la SCI.</li>
+    <li><b>Baux prêts à signer</b>remplis avec les informations du bien, du locataire et du garant.</li>
+    <li><b>États des lieux sur téléphone</b>pièce par pièce, avec les photos prises sur place.</li>
+    <li><b>Loyers, quittances, relances</b>et la révision IRL rappelée au bon moment.</li>
+    <li><b>Location meublée</b>avec le suivi des amortissements.</li>
+    <li><b>Un seul endroit</b>pour tous les biens, quelle que soit leur structure.</li>
+  </ul>
+  <p>Aujourd'hui, je gère tous mes biens avec Kozilou. Je l'ouvre maintenant aux autres bailleurs qui jonglent, eux aussi, entre plusieurs biens et plusieurs montages, et qui veulent y passer moins de soirées.</p>
+
+  <h2>Ce que vous trouverez ici</h2>
+  <p>Sur <a href="{% url 'blog:liste' %}">le blog</a>, je partage ce que j'ai appris en gérant mes propres locations : régimes fiscaux, SCI et 2072, charges locatives, paiements partiels, avec à chaque fois les sources officielles. Si vous débutez, <a href="{% url 'guide_investisseur' %}">le petit guide de l'investisseur</a> est un bon point de départ.</p>
+
+  <div class="signature">
+    {% include "blog/_mascotte.html" %}
+    <p><strong>{{ auteur }}</strong>, bailleur et créateur de Kozilou</p>
+  </div>
+  <p class="avertissement">Les articles de Kozilou sont des informations générales et ne remplacent pas l'avis d'un professionnel pour votre situation.</p>
+</article>
+{% endblock %}
