@@ -8,7 +8,7 @@
   <dl class="resume-liste">
     <dt>Coût total du projet</dt><dd>{{ r.cout_total|euros }}</dd>
     <dt>Frais de notaire</dt><dd>{{ r.frais_notaire|euros }}</dd>
-    <dt>Apport</dt><dd data-apport="{{ r.apport|euros }}">{{ r.apport|euros }}</dd>
+    <dt>Apport</dt><dd data-apport="{{ r.apport|euros }}" data-effet-apport="Apport total {{ r.apport|euros }} · emprunt {{ r.emprunt|euros }} · cash-flow {{ r.cash_flow_avant_impot|euros_signe }} par mois avant impôt" data-apport-max="{{ apport_max }}">{{ r.apport|euros }}</dd>
     <dt>Emprunt</dt><dd>{{ r.emprunt|euros }}</dd>
     <dt>Mensualité (assurance comprise)</dt><dd>{{ r.mensualite_totale|euros }}</dd>
     <dt>Loyers par mois</dt><dd>{{ r.loyers_mois|euros }}</dd>

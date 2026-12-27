@@ -756,6 +756,12 @@ class InvestissementPagesTests(TestCase):
         r = self.client.get(reverse("simulateurs:rentabilite") + "?exemple=1")
         self.assertContains(r, "Comparatif des régimes fiscaux")
         self.assertContains(r, "Se connecter pour enregistrer")
+        self.assertContains(r, 'id="apport-voulu" min="0" max="285000"')  # curseur jusqu'à l'emprunt (284 741 €)
+
+    def test_curseur_apport_dans_le_fragment(self):
+        r = self.client.post(reverse("simulateurs:rentabilite_calcul"), self.DONNEES, HTTP_X_FRAGMENT="1")
+        self.assertContains(r, "data-effet-apport=")
+        self.assertContains(r, "data-apport-max=")
 
     def test_demarrage_cree_les_lots(self):
         r = self.client.post(reverse("simulateurs:rentabilite"), {"nom": "Immeuble", "adresse": "1 rue X, 06000 Nice",
