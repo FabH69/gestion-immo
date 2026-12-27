@@ -374,7 +374,7 @@ class ReleveAllegeTests(SynchroBase):
 
     def test_importer_dans_une_fenetre(self):
         r = self.page()
-        self.assertContains(r, 'data-fenetre="importer-releve">📥 Importer</button>')
+        self.assertContains(r, 'data-fenetre="importer-releve" title="OFX, CSV, CAMT.053 ou PDF de la banque (les formats sont rappelés dans la fenêtre)">📥 Importer</button>')
         self.assertContains(r, '<dialog class="bq-fenetre" id="importer-releve"')
         self.assertNotContains(r, '<form method="post" enctype="multipart/form-data" class="bq-carte">')  # plus de bloc sur la page
 
