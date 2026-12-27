@@ -69,6 +69,7 @@ from .finances import (  # noqa: F401
 )
 from .compta import a_traiter, compta_accueil, dossier_archive, dossier_cloture, dossier_declaration, compta_recap, conciergerie_ajouter, controle_conciergerie, declaration_revenus, declaration_revenus_detail, declarations, dossier_compta, evolution_depenses, evolution_depenses_detail, revue_comptes_corriger, recap_2044, regimes_fiscaux  # noqa: F401
 from .outils import (  # noqa: F401
+    modes_emploi,
     _lieu,
     a_faire,
     assurance_non_disponible,

@@ -182,7 +182,12 @@ def bulle_aide(context):
     user, droits = context.get("user"), context.get("droits")
     if user is None or not user.is_authenticated or not user.is_staff or context.get("is_popup") or droits is None:
         return {"visible": False}
-    return {"visible": True, "questions": faq.pour(droits), "csrf_token": context.get("csrf_token")}
+    from patrimoine import modes_emploi
+
+    request = context.get("request")
+    chemin = request.path if request else ""
+    return {"visible": True, "questions": faq.pour(droits), "csrf_token": context.get("csrf_token"),
+            "ecran": modes_emploi.guide_de_l_ecran(chemin, droits), "chemin": chemin}
 
 
 @register.simple_tag(takes_context=True)
@@ -398,7 +403,7 @@ AIDES_MENU = {
                          "d'échéance du loyer. « Autre montant » pour un paiement partiel, deux mois d'un coup ou la CAF.",
     "Relevé de banque": "Mode relevé : importez le relevé de la banque (OFX, CSV, CAMT ou PDF). L'appli propose loyers, factures, "
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
-    "Règles de rapprochement": "Ce que l'appli a appris en cochant « Retenir » sur le relevé : un libellé de banque et ce qu'il "
+    "Règles de rapprochement": "Ce que l'appli a appris en cochant « Faire pareil la prochaine fois » sur le relevé : un libellé de banque et ce qu'il "
                                 "faut en faire (fournisseur, rubrique, bien). Supprimer une règle ne touche pas aux lignes déjà rangées.",
     "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
                   "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "

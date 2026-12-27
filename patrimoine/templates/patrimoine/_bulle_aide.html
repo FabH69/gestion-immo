@@ -10,10 +10,12 @@
     <button type="button" class="qa-fermer" aria-label="Fermer l'aide">×</button>
   </header>
   <div class="qa-champ"><input type="search" id="qa-recherche" placeholder="Ex. dépôt de garantie, quittance, assurance…" aria-label="Chercher une question" autocomplete="off"></div>
+  {% if ecran %}<a class="qa-ecran" href="{% url 'modes_emploi' %}?ecran={{ chemin|urlencode }}#guide-{{ ecran.id }}"><span aria-hidden="true">📖</span><span><small>Mode d'emploi de cet écran</small>{{ ecran.titre }}</span></a>{% endif %}
   <div class="qa-sous" id="qa-sous">Questions fréquentes</div>
   <ol class="qa-liste" id="qa-liste"></ol>
   <p class="qa-rien" id="qa-rien" hidden>Pas de réponse toute prête. Essayez d'autres mots, ou la recherche en haut de l'écran pour trouver un locataire, un bail ou un bien.</p>
   <footer class="qa-pied">
+    <a class="qa-lien" href="{% url 'modes_emploi' %}">Tous les modes d'emploi</a> ·
     <form method="post" action="{% url 'guide_premiers_pas' %}">{% csrf_token %}<input type="hidden" name="action" value="revoir"><button type="submit" class="qa-lien">Revoir le guide de démarrage</button></form>
   </footer>
 </section>

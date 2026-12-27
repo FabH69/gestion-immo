@@ -585,3 +585,15 @@ def guide_premiers_pas(request):
         premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS)
         return redirect(reverse("admin:index") + "?bienvenue=1")
     return redirect("admin:index")
+
+
+@staff_member_required
+def modes_emploi(request):
+    """Page « Modes d'emploi » : un mode d'emploi par écran, rangés par rubrique, ceux que l'utilisateur peut ouvrir.
+    ?ecran=<chemin> ouvre celui de cet écran (lien de la bulle d'aide)."""
+    from .. import droits, modes_emploi as me
+
+    d = droits.contexte(request)["droits"]
+    ecran = me.guide_de_l_ecran(request.GET.get("ecran", ""), d) if request.GET.get("ecran") else None
+    return render(request, "patrimoine/modes_emploi.html",
+                  {"title": "Modes d'emploi", "rubriques": me.par_rubrique(d), "ouvert": ecran["id"] if ecran else ""})
