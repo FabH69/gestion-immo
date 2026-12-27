@@ -964,14 +964,13 @@ button.treso-tuile { font: inherit; text-align: left; cursor: pointer; width: 10
 .treso-tuile.neutre .tt-ico, .treso-tuile.neutre .tt-bouton { color: var(--primary); }
 .treso-tuile.neutre .tt-bouton { background: var(--darkened-bg); }
 @media (max-width: 767px) {
-  /* sur téléphone le bandeau prend tout l'écran : les deux boutons passent au-dessus, seule l'alerte Visale reste avant */
+  /* sur téléphone aussi le bandeau bleu reste en premier (seule l'alerte Visale passe avant), les boutons Relevés / Trésorerie / Compta juste dessous */
   .dashboard #content-main.accueil { display: flex; flex-direction: column; }
   .dashboard #content-main.accueil > .alerte-visale { order: -2; }
-  .dashboard #content-main.accueil > .treso-haut { order: -1; margin: 0 0 12px; }
   .treso-haut { gap: 8px; margin: -8px 0 16px; }
   .treso-haut.n3 { grid-template-columns: 1fr 1fr; }
   .treso-haut.n3 > :nth-child(3) { grid-column: span 2; }
-  .dashboard #content-main.accueil > .compta-detail { order: -1; margin: -4px 0 12px; }
+  .dashboard #content-main.accueil > .compta-detail { margin: -4px 0 12px; }
   .treso-tuile { flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; padding: 10px 11px; }
   .treso-tuile .tt-ico { min-width: 0; font-size: 19px; }
   .treso-tuile .tt-texte { flex-basis: calc(100% - 40px); }
