@@ -57,6 +57,15 @@ JEANBRUN_LOYER_INDICATIF = {"A": 14.50, "B1": 11.70}
 JEANBRUN_DECOTE_NIVEAU = {"intermediaire": 1.0, "social": 0.85, "tres_social": 0.70}
 JEANBRUN_TYPES_LOGEMENT = {"studio", "t1", "t2", "t3", "t4", "t5"}
 
+# Frais d'agence : qui les paie, et s'ils sont compris dans le prix. À la charge de l'acquéreur (mandat et acte le
+# disent), ils sortent de la base des droits même compris dans le prix affiché ; à la charge du vendeur, ils restent
+# dans la base (BOI-ENR-DMTOM-10-20-10, § 60 et 70).
+CHARGES_AGENCE = [
+    ("acquereur", "Vous, en plus du prix"),
+    ("acquereur_inclus", "Vous, compris dans le prix (FAI)"),
+    ("vendeur", "Le vendeur, compris dans le prix"),
+]
+
 TYPES_LOT = [
     ("studio", "Studio"), ("t1", "T1"), ("t2", "T2"), ("t3", "T3"), ("t4", "T4"), ("t5", "T5 et +"),
     ("maison", "Maison"), ("local", "Local commercial"), ("parking", "Parking / box"), ("cave", "Cave"),
@@ -228,11 +237,18 @@ class Parametres:
     prix_affiche: float = 0
     prix: float = 0
     frais_agence: float = 0
+    agence_charge: str = "acquereur"   # voir CHARGES_AGENCE
+    mobilier_prix: float = 0           # meubles cédés avec le bien, compris dans le prix
     frais_ingenierie: float = 0
     frais_bancaires_pct: float = 0.6   # dossier, courtier : % du prix
     garantie_pct: float = 0.9          # hypothèque ou caution : % du prix
     # financement
     apport_complement: float = 0
+    # ce que l'apport paie (le reste est emprunté) ; par défaut : notaire, frais bancaires et garantie, meubles
+    apport_notaire: bool = True
+    apport_frais_bancaires: bool = True
+    apport_meubles: bool = True
+    apport_travaux: bool = False
     duree: int = 20
     taux: float = 4.2
     taux_assurance: float = 0.25
@@ -446,6 +462,11 @@ class Resultat:
     lignes_lots: list
     loyers_hc_an: float = 0       # hors charges, après vacance
     alertes: list = field(default_factory=list)   # saisies manquantes ou douteuses
+    detail_apport: dict = field(default_factory=dict)   # poste → montant payé par l'apport
+    agence_en_plus: float = 0     # frais d'agence payés en plus du prix
+    agence_incluse: float = 0     # frais d'agence à votre charge, compris dans le prix (hors base du notaire)
+    mobilier_prix: float = 0      # mobilier compris dans le prix (hors base du notaire)
+    base_notaire: float = 0       # prix retenu pour les droits et les émoluments
     frais_emprunt: float = 0      # frais bancaires + garantie, déduits l'année 1
     projection: list = field(default_factory=list)  # [Annee] : données communes à tous les régimes
     travaux_communs: float = 0
@@ -554,11 +575,22 @@ def loyer_lot(lot, scenario):
     return loyer_hc_lot(lot, scenario) + charges_lot(lot, scenario)
 
 
-def frais_notaire(prix, departement):
+def frais_notaire(prix, departement, mobilier=0):
+    """Frais de notaire sur un prix net vendeur (hors frais d'agence de l'acquéreur), mobilier déduit de la base."""
     if prix <= 0:
         return 0.0
     dep = departement if departement in notaire.NOMS_DEPARTEMENTS else "69"
-    return float(notaire.calculer(Decimal(str(round(prix, 2))), notaire.ANCIEN, dep).total)
+    return float(notaire.calculer(Decimal(str(round(prix, 2))), notaire.ANCIEN, dep,
+                                  mobilier=Decimal(str(round(max(0.0, mobilier or 0), 2)))).total)
+
+
+def decomposer_prix(p):
+    """(frais d'agence compris dans le prix et payés par vous, mobilier compris dans le prix, prix du seul immeuble).
+    Le prix du seul immeuble est la base des frais de notaire et des amortissements du bâti."""
+    prix = p.prix or 0
+    agence = min(p.frais_agence or 0, prix) if p.agence_charge == "acquereur_inclus" else 0.0
+    mobilier = min(p.mobilier_prix or 0, prix - agence)
+    return agence, mobilier, prix - agence - mobilier
 
 
 def prix_effectif(p):
@@ -617,11 +649,23 @@ def simuler(p, prix=None):
     agrandissement = sum(l.chiffrage.agrandissement for l in lots if l.travaux_detail) + (communs.agrandissement if communs else 0)
     travaux_deductibles = max(0.0, travaux - agrandissement)
     meubles = sum(l.meubles or 0 for l in lots)
-    f_not = frais_notaire(p.prix, p.departement)
+    agence_incluse, mobilier, prix_immeuble = decomposer_prix(p)
+    # frais d'agence payés par vous : en plus du prix, ou compris dedans ; ceux du vendeur sont dans le prix
+    agence_en_plus = (p.frais_agence or 0) if p.agence_charge not in ("acquereur_inclus", "vendeur") else 0.0
+    agence_acquereur = agence_en_plus + agence_incluse
+    f_not = frais_notaire(p.prix - agence_incluse, p.departement, mobilier)
     f_banc = p.prix * (p.frais_bancaires_pct or 0) / 100
     garantie = p.prix * (p.garantie_pct or 0) / 100
-    total = p.prix + p.frais_agence + p.frais_ingenierie + f_not + travaux + meubles + f_banc + garantie
-    apport = f_not + f_banc + garantie + meubles + (p.apport_complement or 0)
+    total = p.prix + agence_en_plus + p.frais_ingenierie + f_not + travaux + meubles + f_banc + garantie
+    detail_apport = {
+        "Frais de notaire": f_not if p.apport_notaire else 0.0,
+        "Frais bancaires et garantie": f_banc + garantie if p.apport_frais_bancaires else 0.0,
+        "Meubles": meubles if p.apport_meubles else 0.0,
+        "Travaux": travaux if p.apport_travaux else 0.0,
+        "Apport complémentaire": p.apport_complement or 0.0,
+    }
+    detail_apport = {k: float(v) for k, v in detail_apport.items() if v}
+    apport = min(total, sum(detail_apport.values()))
     emprunt = max(0.0, total - apport)
 
     n = max(1, int(p.duree or 0) * 12)
@@ -662,17 +706,18 @@ def simuler(p, prix=None):
     frais_emprunt = f_banc + garantie
 
     # amortissements (meublé au réel, SCI à l'IS) : (libellé, montant par an, durée)
-    bati = p.prix * (1 - (p.part_terrain or 0) / 100)
+    bati = prix_immeuble * (1 - (p.part_terrain or 0) / 100)
     postes = [(f"Bâti · {lib.lower()} ({part} % sur {duree} ans)", bati * part / 100 / duree, duree)
               for lib, part, duree in COMPOSANTS]
-    frais_achat = p.frais_agence + p.frais_ingenierie + f_not
+    frais_achat = agence_acquereur + p.frais_ingenierie + f_not
+    meubles_amort = meubles + mobilier   # le mobilier compris dans le prix s'amortit comme les meubles achetés
     d_frais, d_trav, d_meub = max(1, p.duree_frais or 1), max(1, p.duree_travaux or 1), max(1, p.duree_meubles or 1)
     if frais_achat:
         postes.append((f"Frais d'achat (sur {d_frais} ans)", frais_achat / d_frais, d_frais))
     if travaux:
         postes.append((f"Travaux (sur {d_trav} ans)", travaux / d_trav, d_trav))
-    if meubles:
-        postes.append((f"Meubles (sur {d_meub} ans)", meubles / d_meub, d_meub))
+    if meubles_amort:
+        postes.append((f"Meubles (sur {d_meub} ans)", meubles_amort / d_meub, d_meub))
     amort = {lib: v for lib, v, _ in postes}
     A = sum(amort.values())
 
@@ -710,6 +755,8 @@ def simuler(p, prix=None):
 
     return Resultat(p=p, alertes=alertes, surface=surface, loyers_mois=loyers_mois, loyers_an=L, loyers_hc_an=L_hc,
                     frais_emprunt=frais_emprunt, projection=base_annees, travaux=travaux, meubles=meubles,
+                    detail_apport=detail_apport, agence_en_plus=agence_en_plus, agence_incluse=agence_incluse, mobilier_prix=mobilier,
+                    base_notaire=max(0.0, p.prix - agence_incluse - mobilier),
                     frais_notaire=f_not, frais_bancaires=f_banc, garantie=garantie, cout_total=total, apport=apport,
                     emprunt=emprunt, mensualite=mens, assurance_mois=ass_mois, annees=annees, interets_an1=I,
                     charges=charges, charges_total=C, amortissements=amort, amortissements_total=A,
@@ -817,7 +864,7 @@ def _jeanbrun(p, lots, travaux):
     ]
 
     taux = JEANBRUN_TAUX[niveau][0 if neuf else 1]
-    base_amort = p.prix * JEANBRUN_PART_AMORTISSABLE / 100 + (0 if neuf else travaux)
+    base_amort = decomposer_prix(p)[2] * JEANBRUN_PART_AMORTISSABLE / 100 + (0 if neuf else travaux)
     plafond_an = max(0.0, JEANBRUN_PLAFOND[niveau] - (p.jeanbrun_autres or 0))
     amort = min(base_amort * taux / 100, plafond_an)
     detail = [f"{taux:g} % de {euros(base_amort)}".replace(".", ","), f"plafond {euros(JEANBRUN_PLAFOND[niveau])} par foyer"]

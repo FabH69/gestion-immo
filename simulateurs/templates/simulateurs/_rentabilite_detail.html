@@ -81,15 +81,19 @@
       <h2>Plan de financement</h2>
       <table><tbody>
         <tr><td>Prix d'achat{% if not p.prix and r.prix %}<span class="detail">Prix affiché, faute de prix proposé</span>{% endif %}</td><td class="m">{{ r.prix|euros }}</td></tr>
-        {% if p.frais_agence %}<tr><td>Frais d'agence</td><td class="m">{{ p.frais_agence|euros }}</td></tr>{% endif %}
+        {% if r.agence_incluse %}<tr><td><span class="detail">dont frais d'agence à votre charge</span></td><td class="m"><span class="detail">{{ r.agence_incluse|euros }}</span></td></tr>{% endif %}
+        {% if r.mobilier_prix %}<tr><td><span class="detail">dont mobilier</span></td><td class="m"><span class="detail">{{ r.mobilier_prix|euros }}</span></td></tr>{% endif %}
+        {% if p.frais_agence and p.agence_charge == "vendeur" %}<tr><td><span class="detail">dont frais d'agence du vendeur</span></td><td class="m"><span class="detail">{{ p.frais_agence|euros }}</span></td></tr>{% endif %}
+        {% if r.agence_en_plus %}<tr><td>Frais d'agence</td><td class="m">{{ r.agence_en_plus|euros }}</td></tr>{% endif %}
         {% if p.frais_ingenierie %}<tr><td>Frais d'ingénierie</td><td class="m">{{ p.frais_ingenierie|euros }}</td></tr>{% endif %}
-        <tr><td>Frais de notaire<span class="detail">Droits {{ p.departement }} et émoluments 2026</span></td><td class="m">{{ r.frais_notaire|euros }}</td></tr>
+        <tr><td>Frais de notaire<span class="detail">Droits {{ p.departement }} et émoluments 2026{% if r.base_notaire and r.base_notaire != r.prix %}, sur {{ r.base_notaire|euros }} (prix hors {% if r.agence_incluse %}frais d'agence{% if r.mobilier_prix %} et {% endif %}{% endif %}{% if r.mobilier_prix %}mobilier{% endif %}){% endif %}</span></td><td class="m">{{ r.frais_notaire|euros }}</td></tr>
         {% if r.travaux %}<tr><td>Travaux</td><td class="m">{{ r.travaux|euros }}</td></tr>{% endif %}
         {% if r.meubles %}<tr><td>Meubles</td><td class="m">{{ r.meubles|euros }}</td></tr>{% endif %}
         <tr><td>Frais bancaires</td><td class="m">{{ r.frais_bancaires|euros }}</td></tr>
         <tr><td>Garantie du prêt</td><td class="m">{{ r.garantie|euros }}</td></tr>
         <tr class="total"><td>Coût total</td><td class="m">{{ r.cout_total|euros }}</td></tr>
         <tr><td>Apport</td><td class="m">{{ r.apport|euros }}</td></tr>
+        {% for poste, montant in r.detail_apport.items %}<tr><td><span class="detail">dont {{ poste|lower }}</span></td><td class="m"><span class="detail">{{ montant|euros }}</span></td></tr>{% endfor %}
         <tr><td>Emprunt sur {{ p.duree }} ans à {{ p.taux|saisie }} %</td><td class="m">{{ r.emprunt|euros }}</td></tr>
         <tr><td>Mensualité hors assurance</td><td class="m">{{ r.mensualite|euros }}</td></tr>
         <tr><td>Assurance par mois</td><td class="m">{{ r.assurance_mois|euros }}</td></tr>
