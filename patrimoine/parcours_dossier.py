@@ -167,7 +167,7 @@ def etapes(dossier, annee, carte=None, banque=True, aujourdhui=None):
     # 5. Trésorerie
     if banque:
         pts = [_point(cl[k]) for k in ("banque", "soldes") if k in cl and cl[k]["etat"] != "na"]
-        ajouter("tresorerie", "Trésorerie et soldes au 31/12", pts, reverse("releve_banque"), "Relevé de banque",
+        ajouter("tresorerie", "Trésorerie et soldes au 31/12", pts, reverse("releve_banque") + f"?dossier={code}&an={annee}", "Relevé de banque",
                 "Relevé complet et soldes au 31/12 vérifiés." if pts else "Aucun compte bancaire suivi pour ce dossier.")
     # 6. Comptes courants d'associés
     if banque and a_des_associes(dossier):

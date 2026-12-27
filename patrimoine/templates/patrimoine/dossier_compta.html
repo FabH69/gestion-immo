@@ -31,8 +31,9 @@
           {% if e.points and e.etat != "ok" %}<ul class="pc-points">{% for p in e.points %}<li{% if p.bloquant %} class="bloquant"{% endif %}>{% if p.url %}<a href="{{ p.url }}{% if p.url|slice:":7" == "/admin/" %}{% if '?' in p.url %}&{% else %}?{% endif %}next={{ request.get_full_path|urlencode }}{% endif %}">{{ p.texte }}</a>{% else %}{{ p.texte }}{% endif %}</li>{% endfor %}</ul>{% endif %}
           {% if e.code == "tresorerie" and not comptes %}<p class="pc-d">Tout est en saisie. <a href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ request.get_full_path|urlencode }}">Ajouter un compte bancaire</a> pour importer ses relevés.</p>{% endif %}
           {% if e.code == "tresorerie" and comptes %}
+          <p class="pc-d"><a class="button" href="{% url 'admin:patrimoine_comptebancaire_changelist' %}?dossier={{ d.code|urlencode }}">🏦 Comptes bancaires du dossier</a></p>
           <details class="param-d"{% if request.GET.ouvert == "comptes" %} open{% endif %}>
-            <summary>⚙️ Comptes bancaires du dossier</summary>
+            <summary>⚙️ Suivi et soldes des comptes</summary>
             <div class="param-corps">
               <div class="param-titre">Encaissements et dépenses <span class="aide-mode" title="Saisie : vous enregistrez à la main les loyers reçus (page Encaisser le mois) et les factures payées. Relevé de banque : vous importez le relevé téléchargé sur le site de la banque ; l'appli propose loyers, factures, prêts et frais, vous validez. On peut changer en cours d'année : ce qui est déjà saisi reste, et le relevé le retrouve sans doublon.">?</span></div>
               <form method="post" action="{% url 'modes_comptes' %}">{% csrf_token %}<input type="hidden" name="retour" value="{{ d.code }}">

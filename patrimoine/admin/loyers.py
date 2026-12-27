@@ -1027,13 +1027,33 @@ class CompteBancaireForm(forms.ModelForm):
         return donnees
 
 
+class DossierCompteFilter(admin.SimpleListFilter):
+    """Filtre « Dossier » : les comptes qui portent les biens d'un dossier de Ma comptabilité (lien depuis le dossier)."""
+    title = "dossier"
+    parameter_name = "dossier"
+
+    def lookups(self, request, model_admin):
+        from .. import dossiers
+
+        return [(d["code"], d["titre"]) for d in dossiers.tous()]
+
+    def queryset(self, request, queryset):
+        from .. import dossiers
+        from ..soldes import comptes_du_dossier
+
+        dossier = dossiers.trouver(self.value()) if self.value() else None
+        if dossier is None:
+            return queryset
+        return queryset.filter(pk__in=[c.pk for c in comptes_du_dossier(dossier)])
+
+
 @admin.register(CompteBancaire)
 class CompteBancaireAdmin(admin.ModelAdmin):
     """Comptes bancaires : chacun choisit sa façon d'être suivi (saisie ou relevé de banque). Un même titulaire peut en
     avoir plusieurs, chacun pour un ou plusieurs de ses biens."""
     form = CompteBancaireForm
     list_display = ["nom", "proprietaire", "biens_du_compte", "banque", "mode_court", "regle_fiscale", "lignes_a_traiter"]
-    list_filter = ["mode", "proprietaire"]
+    list_filter = [DossierCompteFilter, "mode", "proprietaire"]
     fields = ["proprietaire", "nom", "banque", "iban", "placement", "biens", "mode", "validation_auto", "associes", "solde_initial", "date_solde_initial",
               "suivi_depuis", "regle_fiscale_detail", "actif"]
     readonly_fields = ["regle_fiscale_detail"]
