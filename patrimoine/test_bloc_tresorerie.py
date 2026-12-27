@@ -166,3 +166,14 @@ class OrdreAccueilTests(Base):
         self.assertEqual((actions["place"], actions["donnees"], actions["libelles"]), ("largeur", ["encaisser"], {"encaisser": "Encaisser"}))
         self.assertFalse(blocs[-1]["visible"])  # choix gardés
         self.assertEqual(migration.ranger(blocs), blocs)  # rien ne bouge la 2e fois
+
+
+class BandeauEnPremierTelephoneTests(Base):
+    def test_boutons_sous_le_bandeau_aussi_sur_telephone(self):
+        """Demande du 27/12/2026 : sur téléphone, le bandeau bleu passe avant Relevés / Trésorerie / Compta et le détail compta."""
+        from pathlib import Path
+        css = (Path(__file__).parent / "static/patrimoine/theme.css").read_text()
+        self.assertNotRegex(css, r"accueil > \.treso-haut \{ order:")
+        self.assertNotRegex(css, r"accueil > \.compta-detail \{ order:")
+        html = self.client.get("/admin/").content.decode()
+        self.assertLess(html.index('class="bandeau-accueil'), html.index('class="treso-haut'))
