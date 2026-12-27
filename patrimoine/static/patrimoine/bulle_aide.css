@@ -40,7 +40,7 @@ body.qa-ouvert .qa-bouton { display: none; }
 .qa-aller:hover { filter: brightness(.95); }
 .qa-rien { margin: 6px 18px 12px; color: var(--qa-doux); font-size: 13px; line-height: 1.5; }
 .qa-pied { padding: 10px 18px 14px; border-top: 1px solid var(--qa-bord); }
-.qa-pied form { margin: 0; }
+.qa-pied form { margin: 0; display: inline; }
 .qa-lien { border: 0; background: none; padding: 0; color: var(--link-fg, #2f6f73); text-decoration: underline; cursor: pointer; font: 500 12.5px var(--font-family-primary); }
 
 /* téléphone : rond seul au-dessus de la barre d'onglets, panneau en bas sur toute la largeur */
@@ -53,3 +53,9 @@ body.qa-ouvert .qa-bouton { display: none; }
     padding-bottom: env(safe-area-inset-bottom); }
 }
 @media print { .qa-bouton, .qa-panneau { display: none !important; } }
+
+/* lien vers le mode d'emploi de l'écran affiché (modes_emploi.py) */
+.qa-ecran { display: flex; gap: 10px; align-items: center; margin: 12px 18px 2px; padding: 10px 12px; border: 1px solid var(--qa-bord);
+  border-radius: 12px; background: #FBF7EF; color: var(--qa-encre) !important; text-decoration: none; font: 600 13.5px var(--font-family-primary); }
+.qa-ecran:hover { border-color: var(--qa-ambre); }
+.qa-ecran small { display: block; font: 500 11px var(--font-family-primary); color: var(--qa-doux); }

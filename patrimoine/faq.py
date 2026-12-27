@@ -163,8 +163,10 @@ QUESTIONS = [
      "de vos saisies : pour un choix fiscal, voyez votre comptable.",
      ("Mes dossiers", "compta_accueil"), "compta", False, False),
     ("Comment relier ma banque pour recevoir les relevés ?", "connexion bancaire synchronisation banque automatique",
-     "Ma comptabilité › Banque et trésorerie › Connexion à la banque : donnez l'accord une fois, les lignes du compte "
-     "remontent ensuite dans le relevé.",
+     "Il faut votre propre compte gratuit sur enablebanking.com (20 minutes, une fois) : la page Ma comptabilité › "
+     "Banque et trésorerie › Connexion à la banque donne les étapes. Puis, dans le Relevé de banque, « Réglages du "
+     "compte » › « Synchroniser avec la banque » › « Connecter ma banque ». Plus simple pour commencer : importer un "
+     "fichier du site de la banque (bouton « 📥 Importer »). Pas à pas complet dans « 📖 Modes d'emploi ».",
      ("Connexion à la banque", "connexion_bancaire"), "loyers", True, False),
 
     # --- Courte durée

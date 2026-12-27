@@ -908,7 +908,7 @@ class RegleRapprochementInline(admin.TabularInline):
 
     def get_queryset(self, request):  # une copie (mêmes libellé, montant, année) juste sous l'originale
         return super().get_queryset(request).order_by("motif", "montant", "annee", "pk")
-    verbose_name_plural = "règles apprises (créées en cochant « Retenir » sur le relevé ; modifiables ici)"
+    verbose_name_plural = "règles apprises (créées en cochant « Faire pareil la prochaine fois » sur le relevé ; modifiables ici)"
 
     class Media:
         css = {"all": ["patrimoine/regles.css"]}

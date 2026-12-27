@@ -1,0 +1,83 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+.page-me { max-width: 900px; }
+.page-me .me-barre { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0 18px; }
+.page-me .me-barre input { flex: 1 1 280px; min-width: 0; padding: 9px 12px; border-radius: 999px; }
+.page-me .me-barre .button { border-radius: 999px; padding: 8px 14px; }
+.page-me .me-sommaire { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 18px; }
+.page-me .me-sommaire a { font-size: .85rem; padding: 4px 10px; border-radius: 999px; background: var(--darkened-bg); text-decoration: none; }
+.page-me h2.me-rubrique { margin: 22px 0 8px; font-size: 1.05rem; }
+.page-me details.me-guide { border: 1px solid var(--hairline-color, #ddd); border-radius: 10px; margin: 0 0 8px; background: var(--body-bg); }
+.page-me details.me-guide > summary { cursor: pointer; padding: 11px 14px; font-weight: 600; list-style-position: inside; }
+.page-me details.me-guide[open] > summary { border-bottom: 1px solid var(--hairline-color, #ddd); }
+.page-me .me-corps { padding: 10px 16px 14px; }
+.page-me .me-but { margin: 0 0 8px; }
+.page-me .me-corps h3 { font-size: .95rem; margin: 12px 0 4px; }
+.page-me .me-corps ol, .page-me .me-corps ul { margin: 4px 0 8px 1.3em; padding: 0; }
+.page-me .me-corps li { margin: 3px 0; line-height: 1.45; }
+.page-me .me-savoir { background: var(--darkened-bg); border-left: 4px solid var(--accent, #c90); padding: 6px 12px; margin: 10px 0 8px; border-radius: 4px; }
+.page-me .me-savoir ul { margin-left: 1.1em; }
+.page-me .me-ouvrir { border-radius: 999px; padding: 6px 12px; }
+.page-me .me-rien { color: var(--body-quiet-color); }
+@media print { #barre-laterale, #header, .breadcrumbs, .me-barre, .me-sommaire, .me-ouvrir, #qa-bouton { display: none !important; } .page-me details.me-guide { break-inside: avoid; } }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Modes d'emploi</div>{% endblock %}
+{% block content_title %}<h1>📖 Modes d'emploi</h1>
+<p class="sous-titre-page">Pour chaque écran : à quoi il sert, les étapes dans l'ordre et ce qu'il faut savoir. Depuis n'importe quel écran, la bulle « Une question ? » ouvre le mode d'emploi de l'écran affiché.</p>{% endblock %}
+{% block content %}
+<div class="page-me">
+  <div class="me-barre">
+    <label class="visuellement-cache" for="me-recherche" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Chercher un mode d'emploi</label>
+    <input type="search" id="me-recherche" placeholder="Chercher : agenda, banque, facture, bail, quittance…" autocomplete="off">
+    <button type="button" class="button" id="me-tout">Tout déplier</button>
+    <button type="button" class="button" onclick="document.querySelectorAll('details.me-guide').forEach(d=>d.open=true);window.print()">🖨 Imprimer</button>
+  </div>
+  <nav class="me-sommaire" aria-label="Rubriques">{% for rubrique, guides in rubriques %}<a href="#r-{{ forloop.counter }}">{{ rubrique }}</a>{% endfor %}</nav>
+
+  {% for rubrique, guides in rubriques %}
+  <section class="me-section">
+    <h2 class="me-rubrique" id="r-{{ forloop.counter }}">{{ rubrique }}</h2>
+    {% for g in guides %}
+    <details class="me-guide" id="guide-{{ g.id }}"{% if g.id == ouvert %} open{% endif %}>
+      <summary>{{ g.titre }}</summary>
+      <div class="me-corps">
+        <p class="me-but">{{ g.but }}</p>
+        {% for titre, etapes in g.groupes %}
+          {% if titre %}<h3>{{ titre }}</h3>{% endif %}
+          <ol>{% for e in etapes %}<li>{{ e }}</li>{% endfor %}</ol>
+        {% endfor %}
+        {% if g.savoir %}<div class="me-savoir"><b>À savoir</b><ul>{% for s in g.savoir %}<li>{{ s }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if g.url %}<a class="button me-ouvrir" href="{{ g.url }}">Ouvrir l'écran →</a>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <p class="me-rien" id="me-rien" hidden>Aucun mode d'emploi ne contient ces mots. Essayez la bulle « Une question ? » en bas à droite.</p>
+</div>
+<script>
+(function () {
+  var champ = document.getElementById("me-recherche"), guides = document.querySelectorAll("details.me-guide");
+  var sansAccent = function (t) { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); };
+  var cible = location.hash && document.getElementById(location.hash.slice(1));
+  if (cible && cible.matches("details.me-guide")) cible.open = true;
+  var ouvert = document.querySelector("details.me-guide[open]");
+  if (ouvert) ouvert.scrollIntoView({block: "start"});
+  champ.addEventListener("input", function () {
+    var mots = sansAccent(champ.value).split(/\s+/).filter(Boolean), n = 0;
+    guides.forEach(function (d) {
+      var ok = mots.every(function (m) { return sansAccent(d.textContent).indexOf(m) >= 0; });
+      d.hidden = !ok; if (ok) n++;
+      if (mots.length) d.open = ok && n <= 3;
+    });
+    document.querySelectorAll(".me-section").forEach(function (s) { s.hidden = !s.querySelector("details.me-guide:not([hidden])"); });
+    document.getElementById("me-rien").hidden = n > 0;
+  });
+  document.getElementById("me-tout").addEventListener("click", function () {
+    var tout = !Array.prototype.every.call(guides, function (d) { return d.open; });
+    guides.forEach(function (d) { d.open = tout; });
+    this.textContent = tout ? "Tout replier" : "Tout déplier";
+  });
+})();
+</script>
+{% endblock %}
