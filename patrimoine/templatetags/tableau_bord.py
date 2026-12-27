@@ -20,7 +20,10 @@ def bloc_a_faire(context):
 def _items_a_faire(context, aujourdhui):
     """Lignes « À faire » de l'utilisateur, avec les types choisis dans « Personnaliser l'accueil »."""
     relocation = bool((context.get("droits") or {}).get("relocation"))
-    items = a_faire(aujourdhui, avec_taches=relocation)
+    # trois blocs de l'accueil (bandeau, À faire, Cette semaine) lisent la même liste : calculée une fois par page
+    from patrimoine.memo_page import par_page
+
+    items = par_page(a_faire)(aujourdhui, avec_taches=relocation)
     genres = (context.get("choix_accueil") or {}).get("a_faire")
     if genres is not None:  # un rappel important reste toujours affiché
         items = [i for i in items if i.get("genre", "rappels") in genres or i.get("important")]

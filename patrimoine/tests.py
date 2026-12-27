@@ -197,7 +197,8 @@ class ChangementLocataireTests(TestCase):
         self.client.login(username="admin", password="x")
         c = ChangementLocataire.objects.create(lot=self.lot, date_depart=date(2026, 12, 20))
         page = self.client.get("/admin/").content.decode()
-        self.assertIn("tâche d&#x27;entrée ou de sortie", page)  # une ligne dans le résumé À faire de l'accueil
+        # une ligne dans le résumé À faire de l'accueil (au singulier ou au pluriel : le nombre de tâches déjà dues dépend du jour)
+        self.assertRegex(page, r"\d+ tâches? d&#x27;entrée (ou|et) de sortie")
         self.assertNotIn("<h2>Logements", page)
         tache = c.taches.filter(faite=False, echeance__isnull=False).order_by("echeance").first()
         self.assertIn(tache.libelle.replace("'", "&#x27;"), self.client.get("/a-faire/?type=entrees").content.decode())
