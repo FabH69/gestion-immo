@@ -537,7 +537,11 @@ class Resultat:
 
 
 def loyer_hc_lot(lot, scenario):
-    return (lot.loyer_cible if scenario == "cible" else (lot.loyer_actuel if lot.loue else 0)) or 0
+    """Loyer hors charges par mois. Loyer cible non saisi : le loyer actuel du lot loué."""
+    actuel = (lot.loyer_actuel if lot.loue else 0) or 0
+    if scenario == "cible":
+        return (lot.loyer_cible or 0) if (lot.loyer_cible or 0) > 0 else actuel
+    return actuel
 
 
 def charges_lot(lot, scenario):
@@ -787,7 +791,7 @@ def _jeanbrun(p, lots, travaux):
         for i, l in enumerate(lots):
             if l.type not in JEANBRUN_TYPES_LOGEMENT:
                 continue
-            loyer = (l.loyer_cible if p.scenario == "cible" else (l.loyer_actuel if l.loue else 0)) or 0
+            loyer = loyer_hc_lot(l, p.scenario)
             maxi = plafond * (l.surface or 0)
             if loyer > maxi + 0.5:
                 trop.append(f"lot {i + 1:03d} : {euros(loyer)} pour {euros(maxi)} au plus")

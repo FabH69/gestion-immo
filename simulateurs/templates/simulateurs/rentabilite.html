@@ -535,6 +535,18 @@
     champPrix.addEventListener("input", () => { suit = vide(champPrix.value); });
     champAffiche.addEventListener("input", () => { if (suit) champPrix.value = champAffiche.value; });
   }
+  /* loyer cible = loyer actuel tant que vous ne l'avez pas changé (vidé, il se remet à suivre) */
+  const sansValeur = (v) => !(parseFloat(String(v || "").replace(/\s/g, "").replace(",", ".")) > 0);
+  corps.querySelectorAll("tr[data-ligne]").forEach((tr) => {
+    const a = tr.querySelector("[name$=-loyer_actuel]"), c = tr.querySelector("[name$=-loyer_cible]");
+    if (a && c && (sansValeur(c.value) || c.value === a.value)) c.dataset.suit = "1";
+  });
+  corps.addEventListener("input", (e) => {
+    const tr = e.target.closest("tr[data-ligne]"); if (!tr) return;
+    const a = tr.querySelector("[name$=-loyer_actuel]"), c = tr.querySelector("[name$=-loyer_cible]");
+    if (e.target === c) { if (sansValeur(c.value)) c.dataset.suit = "1"; else delete c.dataset.suit; }
+    else if (e.target === a && c.dataset.suit) c.value = a.value;
+  });
   form.addEventListener("input", (e) => { if (!e.target.closest(".carte-nego")) recalculer(); });
   form.addEventListener("change", (e) => {
     if (e.target.closest(".carte-nego")) return;
