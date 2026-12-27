@@ -17,7 +17,7 @@
   </div>
   {% if nb_toutes %}<a class="rl-anneau{% if pct_faites == 100 %} complet{% endif %}" style="--p:{{ pct_faites }}" href="?compte={{ compte.pk }}&onglet=faites&an={% if an %}{{ an }}{% else %}toutes{% endif %}" title="{{ nb_faites }} ligne{{ nb_faites|pluralize }} rapprochée{{ nb_faites|pluralize }} sur {{ nb_toutes }}{% if an %} en {{ an }}{% endif %}"><span><b>{{ nb_faites }}/{{ nb_toutes }}</b><small>rapprochées</small></span></a>{% endif %}
   <div class="rl-actions">
-    {% if peut_modifier %}<span class="champ-aide"><span class="titre"><button type="button" class="button rl-importer js-ouvrir-fenetre" data-fenetre="importer-releve">📥 Importer</button></span><span class="help">OFX (le plus fiable), CSV, CAMT.053 (XML) ou PDF téléchargé sur le site de la banque (pas un scan). Une ligne déjà importée n'est jamais reprise deux fois.</span></span>{% endif %}
+    {% if peut_modifier %}<button type="button" class="button rl-importer js-ouvrir-fenetre" data-fenetre="importer-releve" title="OFX, CSV, CAMT.053 ou PDF de la banque (les formats sont rappelés dans la fenêtre)">📥 Importer</button>{% endif %}
     <details class="bq-menu"><summary class="button">Réglages du compte ▾</summary>
       <div class="bq-menu-liste">
         <a href="{% url 'admin:patrimoine_comptebancaire_change' compte.pk %}">⚙️ Modifier le compte</a>

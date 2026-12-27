@@ -368,13 +368,13 @@ class ReleveAllegeTests(SynchroBase):
     def test_textes_retires_et_aide(self):
         r = self.page()
         self.assertContains(r, 'id="aide-releve"')  # les consignes sont dans la fenêtre Aide
-        self.assertContains(r, '<span class="help">OFX (le plus fiable)')  # devient un « ? » à côté d'Importer
+        self.assertContains(r, '<p class="bq-regle">OFX (le plus fiable)')  # formats rappelés dans la fenêtre Importer
         self.assertNotContains(r, '<p class="bq-intro">Importez')
         self.assertNotContains(r, "à recevoir et à payer")
 
     def test_importer_dans_une_fenetre(self):
         r = self.page()
-        self.assertContains(r, 'data-fenetre="importer-releve">📥 Importer</button>')
+        self.assertContains(r, 'data-fenetre="importer-releve" title="OFX, CSV, CAMT.053 ou PDF de la banque (les formats sont rappelés dans la fenêtre)">📥 Importer</button>')
         self.assertContains(r, '<dialog class="bq-fenetre" id="importer-releve"')
         self.assertNotContains(r, '<form method="post" enctype="multipart/form-data" class="bq-carte">')  # plus de bloc sur la page
 
