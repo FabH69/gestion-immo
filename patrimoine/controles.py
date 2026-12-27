@@ -132,6 +132,25 @@ def prets_sans_tableau():
     return lignes
 
 
+def echeances_prelevees_en_partie():
+    """Échéances de prêt que la banque n'a prélevées qu'en partie (provision insuffisante), complément pas encore reçu.
+    Le lien ouvre le relevé sur la dernière ligne de l'échéance."""
+    from . import echeances_pret
+    from .models import LigneReleve, Pret
+
+    lignes = []
+    prets = Pret.objects.filter(pk__in=LigneReleve.objects.filter(nature=LigneReleve.Nature.PRET, echeance_pret__isnull=False)
+                                .values("pret_id")).select_related("bien")
+    for p in prets:
+        for e in echeances_pret.partielles(p):
+            derniere = max(e.lignes, key=lambda l: (l.date, l.pk))
+            reste = f"{e.reste:,.2f}".replace(",", " ").replace(".", ",")
+            nom = f"{p.banque} {p.reference}".strip() + (f" ({p.bien.nom})" if p.bien else "")
+            lignes.append((f"echeance:{p.pk}:{e.date:%Y%m%d}", f"{nom} – échéance du {e.date:%d/%m/%Y} : reste {reste} € à prélever",
+                           _url_ligne_releve(derniere)))
+    return lignes
+
+
 def _mois_passes(depuis, aujourdhui, delai_jours=0):
     """Mois complets depuis `depuis` (inclus) ; un mois n'est retenu que `delai_jours` après sa fin."""
     mois = depuis.replace(day=1)
@@ -406,6 +425,10 @@ CONTROLES = [
      "dpe", lots_dpe_sans_date, "biens"),
     ("pret_tableau", A_COMPLETER, "Prêts sans tableau de la banque", "L'échéancier est calculé : importez le tableau pour avoir les "
      "montants exacts.", "banque", prets_sans_tableau, "finances"),
+    ("pret_partiel", A_COMPLETER, "Échéances de prêt prélevées en partie",
+     "Provision insuffisante : la banque n'a prélevé qu'une partie de l'échéance. Le complément, quand il passe sur le "
+     "relevé, se rattache à la même échéance (« une échéance de prêt ») et l'alerte disparaît. D'ici là, le reste est noté "
+     "dû à la banque au bilan. Les frais d'impayé se saisissent en dépense.", "banque", echeances_prelevees_en_partie, "finances"),
     ("loyer_sans_reglement", BLOQUANT, "Loyers payés sans règlement reçu",
      "Un loyer n'est payé que par un paiement reçu (ou une remise) : à corriger.", "facture", loyers_payes_sans_reglement, "loyers"),
     ("historique", A_COMPLETER, "Loyers de l'historique pas encore repris",
@@ -453,7 +476,7 @@ SUJETS = {"bail_irl": "IRL des baux", "bail_locataire": "locataires des baux", "
           "lot_interdit": "classes DPE louables", "lot_dpe_date": "dates des DPE",
           "locataire_email": "e-mails des locataires", "bail_depot": "dépôts de garantie", "bail_pdl": "compteurs électriques",
           "chaudiere": "entretien des chaudières", "conciergerie": "factures de conciergerie", "booking": "imports Booking",
-          "pret_tableau": "tableaux des prêts", "loyer_sans_reglement": "règlements des loyers",
+          "pret_tableau": "tableaux des prêts", "pret_partiel": "échéances de prêt prélevées", "loyer_sans_reglement": "règlements des loyers",
           "historique": "reprise de l'historique", "avance": "avances des locataires",
           "bail_dates": "fins et débuts de bail", "releve_justif": "justificatifs du relevé",
           "solde_fin_annee": "soldes bancaires au 31/12",

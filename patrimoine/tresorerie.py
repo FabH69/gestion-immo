@@ -190,8 +190,13 @@ def _noms(bail):
 def _prets(compte, biens, du, au):
     from .soldes import prets_du_compte
 
+    from . import echeances_pret
+
     res = []
     for pret in prets_du_compte(compte, biens):
+        for e in echeances_pret.partielles(pret):  # prélèvement partiel : la banque reprendra le reste dès que possible
+            if e.date <= du:
+                res.append((du + timedelta(days=1), f"Reste de l'échéance du {e.date:%d/%m/%Y} · {pret}", "prélevée en partie", "pret", -e.reste))
         for e in pret.echeancier():
             if du < e["date"] <= au:
                 montant = e["mensualite"] + e["assurance"]

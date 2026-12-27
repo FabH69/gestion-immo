@@ -9,7 +9,9 @@ Ordre des règles :
 3 bis. nom d'une agence de gestion d'un bien du propriétaire : acompte mensuel ou solde du récap annuel (trésorerie,
    jamais un loyer : les loyers de ces biens sont déjà encaissés par l'agence) ;
 4. argent reçu : loyer (nom du locataire dans le libellé + montant), part CAF, paiement déjà saisi à relier ;
-   argent sorti : rejet d'un paiement de loyer, échéance de prêt, facture du même montant, frais bancaires ;
+   argent sorti : rejet d'un paiement de loyer, échéance de prêt (ou son complément après un prélèvement partiel),
+   facture du même montant, frais bancaires ;
+   argent reçu aussi : déblocage d'un prêt, rejet du paiement d'une facture (elle redevient à payer) ;
    « caution » ou « dépôt de garantie » dans le libellé : dépôt encaissé ou rendu (avant le loyer : jamais un loyer).
 Certitude : « sûre » (validable en lot), « à vérifier » (un clic après lecture), « aucune » (choisir à la main).
 Rien n'est enregistré sans validation ; une ligne validée peut être dérapprochée."""
@@ -21,7 +23,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max, Min, Prefetch, Q, Sum, prefetch_related_objects
 
-from . import amortissements
+from . import amortissements, echeances_pret
 from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, Lot, ModePaiement, MouvementDepot, PieceComptable,
                      Pret, RecapAgence, RegleRapprochement, ReservationLCD, Versement, normaliser)
 
@@ -75,6 +77,8 @@ class Proposition:
     retenue: Decimal = Decimal(0)  # dépôt de garantie rendu : part gardée (impayés, dégradations), pour solder le dépôt
     retenue_pour: str = ""
     retenue_motif: str = ""
+    echeance: object = None  # échéance de prêt : date de l'échéance du tableau que la ligne paie
+    frais: Decimal = Decimal(0)  # déblocage de prêt : frais de dossier ou de garantie gardés par la banque sur le versement
 
     @property
     def validable(self):
@@ -112,7 +116,9 @@ class Contexte:
         par_pk = {b.pk: b for b in self.baux}
         for v in self.versements + self.versements_relies:
             v.bail = par_pk[v.bail_id]  # le même objet que dans self.baux : noms et loyers non soldés déjà chargés
-        pieces_reliees = LigneReleve.objects.exclude(piece=None).values("piece_id")
+        # facture dont le paiement a été rejeté (et pas encore repayée) : de nouveau à payer, donc à proposer
+        rejetees = PieceComptable.objects.filter(date_paiement=None, lignes_releve__nature=LigneReleve.Nature.REJET).values("pk")
+        pieces_reliees = LigneReleve.objects.exclude(piece=None).exclude(piece__in=rejetees).values("piece_id")
         self.pieces = list(PieceComptable.objects.filter(bien__in=biens, montant__isnull=False, piece_mere=None, payee_par_associe="")
                            .exclude(pk__in=pieces_reliees).select_related("bien"))  # note de frais : payée par l'associé, pas par la banque
         # facture répartie (Scinder, conciergerie) : payée en un seul virement, on la cherche à son total
@@ -131,6 +137,9 @@ class Contexte:
             prets = prets.filter(Q(bien__in=biens) | Q(bien=None))
         self.prets = list(prets.distinct().select_related("bien").prefetch_related("lots_finances__lot__bien"))
         self._echeances_pret = {}
+        self._etats_pret = {}
+        self._debloque = {}
+        self._factures_payees = None
         self.regles = sorted(RegleRapprochement.objects.filter(compte=compte).select_related("bail__lot__bien", "bien", "pret"),
                              key=lambda r: -r.precision)  # règle avec montant ou année d'abord
         # lignes des autres comptes (virement interne : même montant de sens opposé à 3 jours près) : lues seulement
@@ -189,6 +198,26 @@ class Contexte:
             self._echeances_pret[pret.pk] = [(e["date"], (e["mensualite"] + e["assurance"]).quantize(DEUX)) for e in pret.echeancier()]
         return self._echeances_pret[pret.pk]
 
+    def etats_pret(self, pret):
+        """Échéances du prêt avec les lignes du relevé qui les paient (prélèvement partiel, complément)."""
+        if pret.pk not in self._etats_pret:
+            self._etats_pret[pret.pk] = echeances_pret.etats(pret)
+        return self._etats_pret[pret.pk]
+
+    def reste_a_debloquer(self, pret):
+        if pret.pk not in self._debloque:
+            self._debloque[pret.pk] = echeances_pret.total_debloque(pret)
+        return (pret.montant or Decimal(0)) - self._debloque[pret.pk]
+
+    def factures_payees(self):
+        """Sorties de ce compte qui ont payé une facture (pour en retrouver le rejet) : [(ligne, facture)], récentes d'abord."""
+        if self._factures_payees is None:
+            lignes = (LigneReleve.objects.filter(compte=self.compte, statut=LigneReleve.Statut.RAPPROCHEE, montant__lt=0,
+                                                 piece__isnull=False, piece__date_paiement__isnull=False)
+                      .exclude(nature=LigneReleve.Nature.REJET).select_related("piece__bien").order_by("-date", "-pk"))
+            self._factures_payees = [(l, l.piece) for l in lignes if l.piece.date_paiement == l.date]
+        return self._factures_payees
+
 
 def proposer(ligne, ctx):
     for regle in ctx.regles:
@@ -201,7 +230,8 @@ def proposer(ligne, ctx):
     if p:
         return p
     if ligne.montant > 0:
-        return _vente(ligne, ctx) or _conciergerie(ligne, ctx) or _loyer(ligne, ctx) or _interets(ligne, ctx) or Proposition()
+        return (_vente(ligne, ctx) or _rejet_facture(ligne, ctx) or _deblocage(ligne, ctx) or _conciergerie(ligne, ctx) or _loyer(ligne, ctx)
+                or _interets(ligne, ctx) or Proposition())
     return (_rejet(ligne, ctx) or _pret(ligne, ctx) or _facture(ligne, ctx) or _interets_debit(ligne, ctx) or _frais(ligne, ctx)
             or _pret_introuvable(ligne, ctx) or Proposition())
 
@@ -237,6 +267,9 @@ def _depuis_regle(ligne, regle, ctx):
                                f"{pourquoi} ; même dépense déjà enregistrée : reliée, sans doublon", piece=deja, regle=regle)
         return Proposition("depense", SURE, f"Dépense « {regle.fournisseur or ligne.libelle} » – {regle.bien}", pourquoi,
                            bien=regle.bien, rubrique=regle.rubrique, fournisseur=regle.fournisseur, regle=regle)
+    if regle.action == A.PRET and regle.pret and ligne.montant > 0:  # argent reçu de la banque du prêt : un déblocage
+        return Proposition("deblocage", VERIFIER, f"Déblocage du prêt {regle.pret}", pourquoi, pret=regle.pret, regle=regle,
+                           bien=bien_du_pret(regle.pret))
     if regle.action == A.PRET and regle.pret:
         return Proposition("pret", SURE, f"Échéance du prêt {regle.pret}", pourquoi, pret=regle.pret, regle=regle,
                            bien=bien_du_pret(regle.pret))
@@ -912,19 +945,42 @@ def numero_du_pret_dans(pret, texte):
 ECART_PRET = Decimal("0.03")  # 3 % : assurance qui change d'un mois à l'autre, tableau reconstitué ou estimé
 
 
+def titre_echeance(pret, ligne, ctx):
+    """(titre, date de l'échéance payée) : échéance entière, prélevée en partie (provision insuffisante) ou complément."""
+    etats = ctx.etats_pret(pret)
+    d = echeances_pret.echeance_payee(pret, ligne, etats)
+    nom = f"du prêt {pret.banque} {pret.reference}".strip()
+    if d is None:
+        return f"Échéance {nom}", None
+    e, m = etats[d], -ligne.montant
+    if e.lignes:
+        return f"Complément de l'échéance du {d:%d/%m/%Y} {nom} (déjà prélevé {_e(e.preleve)} sur {_e(e.du)})", d
+    if m < e.du * (1 - echeances_pret.ECART):
+        return f"Échéance du {d:%d/%m/%Y} {nom} prélevée en partie : {_e(m)} sur {_e(e.du)}", d
+    return f"Échéance du {d:%d/%m/%Y} {nom}", d
+
+
 def _pret(ligne, ctx):
     m = -ligne.montant
     texte = ligne.texte
     evoque = bool({"PRET", "ECH", "ECHEANCE", "CREDIT", "EMPRUNT"} & set(texte.split()))
     for pret in ctx.prets:
         if numero_du_pret_dans(pret, texte):
-            return Proposition("pret", SURE, f"Échéance du prêt {pret.banque} n° {pret.reference}", "n° de prêt dans le libellé", pret=pret,
-                               bien=bien_du_pret(pret))
+            titre, d = titre_echeance(pret, ligne, ctx)
+            return Proposition("pret", SURE, titre if d else f"Échéance du prêt {pret.banque} n° {pret.reference}", "n° de prêt dans le libellé",
+                               pret=pret, bien=bien_du_pret(pret), echeance=d)
     for pret in ctx.prets:
         for d, montant in ctx.echeances_pret(pret):
             if montant == m and abs((d - ligne.date).days) <= 10:
                 return Proposition("pret", SURE if evoque else VERIFIER, f"Échéance du {d:%d/%m/%Y} du prêt {pret.banque} {pret.reference}".strip(),
                                    "montant de l'échéancier du prêt", pret=pret, bien=bien_du_pret(pret))
+    # complément d'une échéance prélevée en partie (provision insuffisante) : le montant qui restait à prélever
+    for pret in ctx.prets:
+        for e in echeances_pret.partielles(pret, ctx.etats_pret(pret)):
+            if e.date <= ligne.date <= e.date + timedelta(days=echeances_pret.APRES) and abs(e.reste - m) <= DEUX:
+                titre, _ = titre_echeance(pret, ligne, ctx)
+                return Proposition("pret", SURE if evoque else VERIFIER, titre, f"reste à prélever sur l'échéance ({_e(e.reste)})",
+                                   pret=pret, bien=bien_du_pret(pret), echeance=e.date)
     if not parle_de_pret(texte):
         return None
     # libellé d'échéance de prêt, montant un peu différent de l'échéancier (assurance) : l'échéance la plus proche
@@ -934,7 +990,67 @@ def _pret(ligne, ctx):
         _, _, d, montant, pret = min(proches, key=lambda x: x[:2])
         return Proposition("pret", VERIFIER, f"Échéance du {d:%d/%m/%Y} du prêt {pret.banque} {pret.reference}".strip(),
                            f"montant proche de l'échéancier ({_e(montant)})", pret=pret, bien=bien_du_pret(pret))
+    # libellé d'échéance, montant plus bas : prélèvement partiel (provision insuffisante), si un seul prêt a une échéance
+    partiels = {pret for pret in ctx.prets for d, montant in ctx.echeances_pret(pret) if abs((d - ligne.date).days) <= 10 and m < montant}
+    if len(partiels) == 1:
+        pret = partiels.pop()
+        titre, d = titre_echeance(pret, ligne, ctx)
+        if d:
+            return Proposition("pret", VERIFIER, titre, "libellé d'échéance de prêt, montant plus bas que l'échéance : prélèvement partiel ?",
+                               pret=pret, bien=bien_du_pret(pret), echeance=d)
     return None
+
+
+def _deblocage(ligne, ctx):
+    """Argent reçu de la banque qui prête : capital débloqué (en une ou plusieurs fois). Ni recette ni charge."""
+    texte, mots, m = ligne.texte, set(ligne.texte.split()), ligne.montant
+    evoque = bool({"DEBLOCAGE", "DEBLOCAGES", "DEBLOC", "DECAISSEMENT", "DECAISS"} & mots) or "MISE A DISPO" in texte
+    parle = evoque or parle_de_pret(texte)
+    dans_la_periode = [p for p in ctx.prets if p.date_premiere_echeance - timedelta(days=550) <= ligne.date <= p.date_premiere_echeance + timedelta(days=45)]
+    pret, pourquoi = None, ""
+    for p in ctx.prets:
+        if numero_du_pret_dans(p, texte) and (parle or p in dans_la_periode):
+            pret, pourquoi = p, "n° de prêt dans le libellé"
+            break
+    if pret is None:
+        pareils = [p for p in dans_la_periode if m in (p.montant, ctx.reste_a_debloquer(p))]
+        if len(pareils) == 1:
+            pret, pourquoi = pareils[0], "montant du capital emprunté (ou de ce qui reste à débloquer)"
+        elif parle and len(dans_la_periode) == 1:
+            pret, pourquoi = dans_la_periode[0], "libellé de déblocage, seul prêt qui démarre à cette date"
+    if pret is None:
+        return None
+    reste = ctx.reste_a_debloquer(pret)
+    frais = Decimal(0)
+    ecart = reste - m
+    if reste == pret.montant and Decimal(0) < ecart <= min(pret.montant * Decimal("0.02"), Decimal(3000)):
+        frais = ecart  # versement unique un peu plus bas que le capital : frais de dossier ou de garantie gardés par la banque
+        pourquoi += f" ; écart de {_e(ecart)} avec le capital : frais retenus par la banque (à corriger dans « Changer » sinon)"
+    sure = evoque and pourquoi.startswith("n° de prêt") and m + frais <= reste
+    return Proposition("deblocage", SURE if sure else VERIFIER, f"Déblocage du prêt {pret.banque} {pret.reference}".strip(), pourquoi,
+                       pret=pret, bien=bien_du_pret(pret), frais=frais)
+
+
+MOTS_REJET = {"REJET", "REJETE", "REJ", "IMPAYE", "RETOUR", "ANNULATION", "RETOURNE"}
+
+
+def _rejet_facture(ligne, ctx):
+    """Argent revenu sur le compte après un paiement de facture rejeté (prélèvement impayé, virement retourné) : le paiement
+    est annulé, la facture redevient à payer."""
+    mots = set(ligne.texte.split())
+    if not mots & MOTS_REJET:
+        return None
+    candidates = [(l, p) for l, p in ctx.factures_payees() if -l.montant == ligne.montant and ligne.date - timedelta(days=120) <= l.date <= ligne.date]
+    if not candidates:
+        return None
+    nommees = [(l, p) for l, p in candidates if {w for w in _mots(p.fournisseur) if len(w) >= 3 and w not in MOTS_VIDES} & mots]
+    l, p = (nommees or candidates)[0]
+    return proposition_rejet(l, p, "libellé de rejet, même montant qu'un paiement de facture" + (" et fournisseur" if nommees else ""))
+
+
+def proposition_rejet(paiement, piece, pourquoi=""):
+    return Proposition("rejet", VERIFIER, f"Rejet du paiement du {paiement.date:%d/%m/%Y} : facture {piece.fournisseur or piece.libelle} "
+                       f"{_e(-paiement.montant)} – {piece.bien}", pourquoi or "le paiement est annulé, la facture redevient à payer", piece=piece)
 
 
 def parle_de_pret(texte):
@@ -1147,7 +1263,8 @@ def rubrique_depense(bien, rubrique=""):
 
 
 NATURES_CHOIX = [("loyer", "un loyer"), ("vente", "le virement du notaire"), ("facture", "une facture déjà saisie"),
-                 ("pret", "une échéance de prêt"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
+                 ("pret", "une échéance de prêt"), ("deblocage", "le déblocage d'un prêt"),
+                 ("rejet", "le rejet du paiement d'une facture"), ("depense", "une dépense à créer"), ("avoir", "le remboursement d'un avoir"), ("depot", "un dépôt de garantie"),
                  ("tresorerie", "un mouvement de trésorerie"), ("virement", "un virement depuis ou vers un autre compte de trésorerie"),
                  ("agence", "un acompte de l'agence"),
                  ("lcd", "un versement Airbnb / Booking"), ("conciergerie", "un reversement de la conciergerie"),
@@ -1210,12 +1327,36 @@ def controles(ligne, p, ctx):
     if p.nature == "avoir" and p.piece and p.piece.montant is not None and m > p.piece.montant:
         alertes.append(f"l'avoir ({_e(m)}) dépasse la facture d'origine ({_e(p.piece.montant)}).")
     if p.nature == "pret" and p.pret:
-        proches = [(d, x) for d, x in ctx.echeances_pret(p.pret) if abs((d - ligne.date).days) <= 20]
-        if not proches:
+        etats = ctx.etats_pret(p.pret)
+        d = p.echeance or echeances_pret.echeance_payee(p.pret, ligne, etats)
+        e = etats.get(d) if d else None
+        if e is None:
             alertes.append(f"aucune échéance du prêt {p.pret} à moins de 20 jours du {ligne.date:%d/%m/%Y}.")
-        elif all(x != m for _, x in proches):
-            d, x = min(proches, key=lambda e: abs((e[0] - ligne.date).days))
-            alertes.append(f"l'échéance du {d:%d/%m/%Y} est de {_e(x)} (assurance comprise), la ligne de {_e(m)}.")
+        else:
+            reste = e.du - e.preleve  # avant cette ligne
+            if reste - m > e.du * echeances_pret.ECART:
+                alertes.append(f"prélèvement partiel de l'échéance du {d:%d/%m/%Y} ({_e(e.du)}) : il restera {_e(reste - m)} à prélever. "
+                               "Le complément se rattachera à la même échéance ; d'ici là elle reste signalée dans Contrôles.")
+            elif e.lignes:
+                if m - reste > e.du * echeances_pret.ECART:
+                    alertes.append(f"l'échéance du {d:%d/%m/%Y} n'avait plus que {_e(reste)} à prélever, la ligne fait {_e(m)}.")
+            elif m != e.du:
+                alertes.append(f"l'échéance du {d:%d/%m/%Y} est de {_e(e.du)} (assurance comprise), la ligne de {_e(m)}.")
+    if p.nature == "deblocage" and p.pret:
+        reste = ctx.reste_a_debloquer(p.pret)
+        verse = ligne.montant + p.frais
+        if verse > reste + DEUX:
+            alertes.append(f"le prêt {p.pret} n'avait plus que {_e(reste)} à débloquer (capital {_e(p.pret.montant)}), "
+                           f"ce versement fait {_e(verse)}{' frais retenus compris' if p.frais else ''}.")
+        elif reste - verse > DEUX:
+            alertes.append(f"il restera {_e(reste - verse)} du prêt à débloquer : déblocage en plusieurs fois (travaux, VEFA) ? "
+                           "Si la banque a gardé des frais sur ce versement, indiquez-les dans « Frais retenus » (Changer).")
+        if p.frais and not p.bien:
+            alertes.append("frais retenus : le prêt n'a pas de bien, la dépense ne peut pas être créée (choisissez le bien du prêt).")
+    if p.nature == "rejet" and p.piece:
+        total = total_de_la_facture(p.piece)
+        if total != m:
+            alertes.append(f"la facture fait {_e(total)}, le rejet {_e(m)} : seul un rejet du paiement entier remet la facture à payer.")
     if p.nature in ("depot", "loyer") and p.bail and ligne.montant > 0:
         hors_bail = p.bail.erreur_paiement_hors_bail(ligne.date)
         if hors_bail:
@@ -1288,8 +1429,10 @@ def _biens_touches(p):
         biens.append(p.bail.lot.bien)
     elif n in ("depense", "acompte_immo", "avoir", "vente"):
         biens.append(p.bien)
-    elif n == "facture" and p.piece:  # sa date de paiement devient celle du relevé
+    elif n in ("facture", "rejet") and p.piece:  # sa date de paiement devient celle du relevé (ou s'efface : rejet)
         biens += [x.bien for x in lignes_de_la_facture(p.piece)]
+    elif n == "deblocage" and p.frais:  # frais retenus par la banque : une dépense
+        biens.append(p.bien)
     elif n == "depot" and p.bail and p.retenue:
         biens.append(p.bail.lot.bien)
     elif n == "lcd":
@@ -1324,8 +1467,8 @@ def verrou_saisie(ligne, p):
     (déclaration effectuée, « Bloquer la saisie » sur la 2072, exercice clôturé) ou l'année est clôturée. None sinon."""
     if p.nature == "facture" and p.piece and all(x.date_paiement == ligne.date for x in lignes_de_la_facture(p.piece)):
         return None  # facture déjà notée payée ce jour-là : la relier ne change pas sa comptabilité
-    motif = _verrou(_biens_touches(p), ligne.date.year, p.nature in PIECES)
-    if motif is None and p.nature == "facture" and p.piece:
+    motif = _verrou(_biens_touches(p), ligne.date.year, p.nature in PIECES or (p.nature == "deblocage" and bool(p.frais)))
+    if motif is None and p.nature in ("facture", "rejet") and p.piece:
         x = next((x for x in lignes_de_la_facture(p.piece) if x.est_verrouillee()), None)
         if x:
             motif = f"{x.motif_verrou()} (facture {x}). {x.comment_deverrouiller()}"
@@ -1431,6 +1574,35 @@ def appliquer(ligne, p):
         ligne.note = f"Avoir sur la facture {p.piece}"[:255] if p.piece else ""
     elif p.nature == "pret":
         ligne.pret = p.pret
+        if ligne.montant < 0:  # échéance du tableau payée (un prélèvement partiel et son complément ont la même)
+            ligne.echeance_pret = p.echeance or echeances_pret.echeance_payee(p.pret, ligne)
+            e = echeances_pret.etats(p.pret).get(ligne.echeance_pret) if ligne.echeance_pret else None
+            if e is not None:
+                reste = e.du - e.preleve + ligne.montant
+                if reste > e.du * echeances_pret.ECART:
+                    ligne.note = f"Échéance du {ligne.echeance_pret:%d/%m/%Y} prélevée en partie : reste {_e(reste)} à prélever"[:255]
+                elif e.lignes:
+                    ligne.note = f"Complément de l'échéance du {ligne.echeance_pret:%d/%m/%Y} : échéance soldée"[:255]
+    elif p.nature == "deblocage":
+        # capital emprunté versé par la banque : ni recette ni charge (banque / emprunt 164) ; les frais qu'elle garde sur
+        # le versement (dossier, garantie) deviennent une dépense payée ce jour-là, défaite avec la ligne
+        ligne.pret = p.pret
+        if p.frais and p.bien:
+            code = "17" if famille_depense(p.bien) == "foncier" else "assurance_pret"
+            piece = PieceComptable.objects.create(bien=p.bien, date=ligne.date, date_paiement=ligne.date, fournisseur=(p.pret.banque or "Banque")[:150],
+                                                  libelle=f"Frais retenus au déblocage du prêt {p.pret}"[:200], montant=p.frais,
+                                                  notes="Frais de dossier ou de garantie gardés par la banque sur le déblocage (relevé de banque)",
+                                                  **rubrique_depense(p.bien, code))
+            ligne.piece, ligne.cree = piece, True
+            ligne.note = f"Versé {_e(ligne.montant)} + frais retenus {_e(p.frais)} = {_e(ligne.montant + p.frais)} débloqués"[:255]
+    elif p.nature == "rejet":
+        # paiement de la facture revenu sur le compte : la facture redevient à payer (le prochain paiement la soldera)
+        ligne.piece, ligne.cree = p.piece, False
+        ligne.date_paiement_avant = p.piece.date_paiement
+        for x in lignes_de_la_facture(p.piece):
+            x.date_paiement = None
+            x.save(update_fields=["date_paiement"])
+        ligne.note = f"Paiement rejeté : facture {p.piece.fournisseur or p.piece.libelle} de nouveau à payer"[:255]
     elif p.nature == "tresorerie":
         ligne.associe = (p.associe or ", ".join(n for n, _ in p.parts_associes))[:120]
         ligne.parts_associes = [{"associe": n, "montant": str(m)} for n, m in p.parts_associes]
@@ -1628,6 +1800,11 @@ def derapprocher_simple(ligne):
                 from .immos_en_cours import recalculer
 
                 recalculer(immo)
+        elif ligne.nature == "rejet":  # le paiement d'origine compte de nouveau, sauf si la facture a été repayée depuis
+            for x in lignes_de_la_facture(ligne.piece):
+                if x.date_paiement is None:
+                    x.date_paiement = ligne.date_paiement_avant
+                    x.save(update_fields=["date_paiement"])
         else:
             for x in lignes_de_la_facture(ligne.piece):
                 x.date_paiement = ligne.date_paiement_avant
@@ -1635,7 +1812,8 @@ def derapprocher_simple(ligne):
     RecapAgence.objects.filter(ligne_solde=ligne).update(ligne_solde=None)
     LigneReleve.objects.filter(pk=ligne.pk).update(statut=LigneReleve.Statut.A_TRAITER, nature="", versement=None, piece=None, pret=None,
                                                    bien=None, note="", associe="", parts_associes=[], agence=None, cree=False, date_paiement_avant=None,
-                                                   mouvement_depot=None, compte_lie=None, contrepartie=None, validee_auto=None)
+                                                   mouvement_depot=None, compte_lie=None, contrepartie=None, validee_auto=None,
+                                                   echeance_pret=None)
     ligne.refresh_from_db()
     return ligne
 
