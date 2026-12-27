@@ -878,7 +878,7 @@ class ModesSurAccueilCompta(Base):
     def test_parametres_dans_l_etape_tresorerie_du_dossier(self):
         self.assertNotIn("⚙️", self.client.get("/comptabilite/").content.decode())  # Mes dossiers : les tuiles seulement
         page = self.client.get(self.page()).content.decode()
-        self.assertIn("⚙️ Comptes bancaires du dossier", page)
+        self.assertIn("⚙️ Suivi et soldes des comptes", page)
         etape = page[page.index('id="etape-tresorerie"'):]
         etape = etape[:etape.index('class="pc-actions"')]
         for texte in ("Compte SCI", "Compte Roses", f'name="mode_{self.compte.pk}" value="releve" checked',
@@ -938,11 +938,47 @@ class ModesSurAccueilCompta(Base):
         droits.appliquer(u, {"loyers": droits.CONSULTATION, "compta": droits.CONSULTATION})
         self.client.force_login(u)
         r = self.client.get(self.page())
-        self.assertContains(r, "⚙️ Comptes bancaires du dossier")
+        self.assertContains(r, "⚙️ Suivi et soldes des comptes")
         self.assertNotContains(r, f'name="mode_{self.compte.pk}"')
         self.assertNotContains(r, "Valider l'étape")  # consultation : pas de validation des étapes
         r = self.client.post("/comptabilite/modes-des-comptes/", {"tous": "saisie"})
         self.assertEqual(r.status_code, 403)
+
+    def _compte_d_un_autre_dossier(self):
+        sci = Proprietaire.objects.create(nom="SCI Tulipes", type=Proprietaire.Type.SCI_IR)
+        Bien.objects.create(proprietaire=sci, nom="Les Tulipes", adresse="2 rue", code_postal="69000", ville="Lyon")
+        return CompteBancaire.objects.create(proprietaire=sci, nom="Compte Tulipes", mode=CompteBancaire.Mode.RELEVE)
+
+    def test_bouton_comptes_bancaires_ouvre_la_liste_filtree_sur_le_dossier(self):
+        ailleurs = self._compte_d_un_autre_dossier()
+        page = self.client.get(self.page()).content.decode()
+        lien = f"/admin/patrimoine/comptebancaire/?dossier={self.code}"
+        self.assertIn(f'href="{lien}">🏦 Comptes bancaires du dossier</a>', page)
+        r = self.client.get(lien)
+        noms = [c.nom for c in r.context["cl"].result_list]
+        self.assertEqual(sorted(noms), ["Compte Roses", "Compte SCI"])
+        self.assertNotIn(ailleurs.nom, noms)
+        self.assertEqual(len(self.client.get("/admin/patrimoine/comptebancaire/").context["cl"].result_list), 3)
+
+    def test_bouton_releve_ouvre_le_releve_filtre_sur_le_dossier(self):
+        ailleurs = self._compte_d_un_autre_dossier()
+        page = self.client.get(self.page()).content.decode()
+        self.assertIn(f"/loyers/releve-de-banque/?dossier={self.code}&amp;an=", page)
+        r = self.client.get(f"/loyers/releve-de-banque/?dossier={self.code}")
+        self.assertEqual({c.pk for c in r.context["comptes"]}, {self.compte.pk, self.autre.pk})
+        self.assertContains(r, "Comptes du dossier")
+        # la navigation dans le relevé (?compte=) garde le filtre
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={self.autre.pk}&onglet=faites")
+        self.assertEqual({c.pk for c in r.context["comptes"]}, {self.compte.pk, self.autre.pk})
+        # le compte d'un autre dossier (virement) et le menu (sans paramètre) montrent tous les comptes
+        r = self.client.get(f"/loyers/releve-de-banque/?compte={ailleurs.pk}")
+        self.assertEqual(len(r.context["comptes"]), 3)
+        self.client.get(f"/loyers/releve-de-banque/?dossier={self.code}")
+        r = self.client.get("/loyers/releve-de-banque/")
+        self.assertEqual(len(r.context["comptes"]), 3)
+        self.assertNotContains(r, "Comptes du dossier")
+        self.client.get(f"/loyers/releve-de-banque/?dossier={self.code}")
+        self.assertEqual(len(self.client.get("/loyers/releve-de-banque/?dossier=tous").context["comptes"]), 3)
         self.compte.refresh_from_db()
         self.assertEqual(self.compte.mode, "releve")
 

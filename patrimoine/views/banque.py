@@ -560,13 +560,35 @@ def _choix_categories(categories):
             for g in GROUPES_CATEGORIES if any(gg == g for gg, _ in categories.values())]
 
 
+def _dossier_du_releve(request):
+    """Dossier de Ma comptabilité dont on regarde les comptes : ?dossier=<code> (lien depuis le dossier) le retient pour
+    la suite de la navigation sur le relevé (liens et formulaires avec ?compte=) ; ?dossier=tous ou le relevé ouvert sans
+    paramètre (menu) l'oublie."""
+    from .. import dossiers
+
+    if "dossier" in request.GET:
+        code = request.GET["dossier"]
+        request.session["releve_dossier"] = code if dossiers.trouver(code) else ""
+    elif request.method == "GET" and "compte" not in request.GET:
+        request.session.pop("releve_dossier", None)
+    return dossiers.trouver(request.session.get("releve_dossier") or "")
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
+    dossier = _dossier_du_releve(request)
+    if dossier:
+        ids = {c.pk for c in soldes.comptes_du_dossier(dossier)}
+        if request.GET.get("compte") and not any(str(i) == request.GET["compte"] for i in ids):
+            dossier = None  # compte d'un autre dossier (virement vers un autre compte) : tous les comptes
+            request.session.pop("releve_dossier", None)
+        else:
+            comptes = [c for c in comptes if c.pk in ids]
     compte = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None) or next(
         (c for c in comptes if c.mode == CompteBancaire.Mode.RELEVE), None) or (comptes[0] if comptes else None)
     peut_modifier = droits.niveau(request.user, "loyers") == droits.MODIFICATION
     contexte = {**admin.site.each_context(request), "title": "Relevé de banque", "comptes": comptes, "compte": compte,
-                "peut_modifier": peut_modifier}
+                "peut_modifier": peut_modifier, "dossier": dossier}
     if compte is None:
         return render(request, "patrimoine/releve.html", contexte)
     # filtre « Année » : seules les lignes de cette année (onglets, compteurs, « Valider les sûres ») ; vide = toutes
