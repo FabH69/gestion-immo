@@ -31,6 +31,26 @@ CHEMINS_DU_SITE = ("/admin/auth/", "/admin/blog/", "/admin/espaces/", "/admin/se
 _titulaire = contextvars.ContextVar("titulaire_espace", default=None)
 _verrou = threading.Lock()
 _a_jour = set()  # alias dont ce processus a vérifié les mises à jour (migrations)
+_tables_pretes = False
+MODELE = "modele"  # le modèle vierge a son propre dossier de fichiers (modèles Word…), recopié dans chaque nouvel espace
+
+
+def tables_pretes():
+    """Les tables des espaces existent-elles dans la base principale ? Non pendant une mise à jour, entre le nouveau
+    code et ses migrations (sauvegarde d'avant mise à jour, redémarrage du service) : il n'y a alors encore aucun
+    espace, tout le monde travaille dans l'espace principal comme avant."""
+    global _tables_pretes
+    if not _tables_pretes:
+        from django.db import connections
+
+        from .models import Espace, LienInscription, Membre
+
+        try:
+            existantes = set(connections[PRINCIPAL].introspection.table_names())
+        except Exception:
+            return False
+        _tables_pretes = {m._meta.db_table for m in (Espace, Membre, LienInscription)} <= existantes
+    return _tables_pretes
 
 
 def dossier():
@@ -50,7 +70,8 @@ def alias(espace_id):
 def id_de(alias_base):
     """Numéro de l'espace d'un alias de base, ou None (base principale, base de test)."""
     if alias_base and alias_base.startswith(PREFIXE):
-        return int(alias_base[len(PREFIXE):])
+        reste = alias_base[len(PREFIXE):]
+        return MODELE if reste == MODELE else int(reste)
     return None
 
 
@@ -122,10 +143,13 @@ def preparer_modele():
     """(Re)fait le modèle vierge à jour : la création d'un espace devient une simple copie (sinon ~15 s)."""
     from django.db import connections
 
+    from .stockage import dossier_espace
+
     modele = _modele_vierge()
     provisoire = modele.with_suffix(".tmp")
     provisoire.unlink(missing_ok=True)
-    nom = "espace_modele"
+    shutil.rmtree(Path(dossier_espace(MODELE, "media")).parent, ignore_errors=True)  # fichiers écrits par les migrations
+    nom = PREFIXE + MODELE
     reglage = dict(connections.settings[PRINCIPAL])
     reglage["NAME"] = str(provisoire)
     reglage["TEST"] = {**reglage.get("TEST", {}), "NAME": str(provisoire)}
@@ -142,17 +166,23 @@ def creer_fichier(espace_id):
     """Crée le fichier vierge d'un nouvel espace (copie du modèle vierge, puis mises à jour)."""
     from django.db import connections
 
+    from .stockage import dossier_espace
+
     cible = fichier(espace_id)
     if cible.exists():
         raise FileExistsError(cible)
     nom = _declarer(espace_id)
     modele = _modele_vierge()
-    if modele.exists():
-        shutil.copyfile(modele, cible)
-    _migrer(nom)
-    connections[nom].close()
     if not modele.exists():
-        shutil.copyfile(cible, modele)  # prochain espace : copie rapide au lieu de toutes les mises à jour
+        preparer_modele()  # premier espace : ~15 s, les suivants sont une simple copie
+    shutil.copyfile(modele, cible)
+    # les fiches recopiées (modèles de bail Word…) citent des fichiers écrits dans le dossier du modèle
+    for sorte in ("media", "prive"):
+        source = Path(dossier_espace(MODELE, sorte))
+        if source.exists():
+            shutil.copytree(source, dossier_espace(espace_id, sorte), dirs_exist_ok=True)
+    _migrer(nom)  # mises à jour arrivées depuis la préparation du modèle
+    connections[nom].close()
     _a_jour.add(nom)
     return nom
 
@@ -161,6 +191,8 @@ def tous_les_alias():
     """Alias des espaces actifs dont le fichier existe (pour les tâches de nuit)."""
     from .models import Espace
 
+    if not tables_pretes():
+        return []
     noms = []
     for e in Espace.objects.using(PRINCIPAL).filter(actif=True).order_by("pk"):
         if fichier(e.pk).exists():
@@ -203,7 +235,7 @@ def espace_de(user):
 def membre(user):
     from .models import Membre
 
-    if user is None or not getattr(user, "pk", None):
+    if user is None or not getattr(user, "pk", None) or not tables_pretes():
         return None
     cache = getattr(user, "_membre_espace_cache", False)
     if cache is not False:
@@ -224,6 +256,8 @@ def utilisateurs_de_l_espace(qs=None):
 
     qs = qs if qs is not None else User.objects.using(PRINCIPAL).all()
     e = actif()
+    if not tables_pretes():
+        return qs
     if e is None:
         return qs.exclude(pk__in=Membre.objects.using(PRINCIPAL).values("utilisateur_id"))
     return qs.filter(pk__in=Membre.objects.using(PRINCIPAL).filter(espace_id=e).values("utilisateur_id"))
@@ -291,6 +325,9 @@ class EspaceMiddleware:
             if len(morceaux) < 4 or not morceaux[2].isdigit():
                 return HttpResponseNotFound()
             from .models import Espace
+
+            if not tables_pretes():
+                return HttpResponseNotFound()
 
             e = Espace.objects.using(PRINCIPAL).filter(pk=int(morceaux[2]), actif=True).first()
             if e is None or not fichier(e.pk).exists():

@@ -363,3 +363,72 @@ class SauvegardeTests(EspacesBase):
         self.assertEqual([c.name for c in copies], [f"espace-{self.espace.pk}.sqlite3"])
         noms = sqlite3.connect(copies[0]).execute("select nom from patrimoine_bien").fetchall()
         self.assertEqual(noms, [(f"Immeuble {MARQUE_TESTEUR}",)])
+
+
+class ModeleViergeTests(EspacesBase):
+    def test_chaque_nouvel_espace_a_les_fichiers_de_ses_modeles(self):
+        """Les modèles Word créés par les migrations sont recopiés avec le modèle vierge (2e espace compris)."""
+        from patrimoine.models import ModeleDocument
+
+        with override_settings(CHARGER_MODELES=True):  # hors tests, les migrations créent les modèles Word
+            aiguillage.preparer_modele()
+        aliases = []
+        for nom in ("paul", "lea"):
+            compte = User.objects.create_user(f"{nom}@example.com", f"{nom}@example.com", "mdp-compte-2027")
+            aliases.append(aiguillage.creer_espace(compte, nom).alias)
+        aiguillage.preparer_modele()  # les tests suivants retrouvent un modèle sans modèles Word
+        for alias in aliases:
+            with aiguillage.ouvrir(alias):
+                modeles = list(ModeleDocument.objects.exclude(fichier=""))
+                self.assertTrue(modeles, alias)
+                for m in modeles:
+                    self.assertTrue(m.fichier.storage.exists(m.fichier.name), f"{alias} : {m.fichier.name}")
+
+    def test_commande_migrer_espaces(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        sortie = StringIO()
+        call_command("migrer_espaces", stdout=sortie, stderr=sortie)
+        self.assertIn("1 espace(s) à jour", sortie.getvalue())
+        self.assertNotIn("non préparé", sortie.getvalue())
+        self.assertTrue(aiguillage._modele_vierge().exists())
+
+
+@override_settings(SAUVEGARDE_AUTO=False, LOYERS_AUTO=False)
+class AvantMigrationTests(TestCase):
+    """Mise à jour du serveur : le nouveau code tourne avant ses migrations (sauvegarde d'avant mise à jour, service
+    redémarré, tâche de nuit). Sans les tables des espaces, tout doit marcher comme avant, dans l'espace principal."""
+
+    def setUp(self):
+        from django.db import connection
+
+        with connection.cursor() as c:  # annulé à la fin du test (transaction)
+            for table in ("espaces_lieninscription", "espaces_membre", "espaces_espace"):
+                c.execute(f'DROP TABLE "{table}"')
+        aiguillage._tables_pretes = False
+        self.addCleanup(setattr, aiguillage, "_tables_pretes", False)
+        self.fabien = User.objects.create_superuser("fabien", "fabien@example.com", "mdp-fabien-2027")
+        _remplir(MARQUE_FABIEN)
+
+    def test_sauvegarde_d_avant_mise_a_jour(self):
+        from patrimoine import sauvegarde
+
+        dossier = Path(tempfile.mkdtemp(prefix="espaces-maj-"))
+        self.addCleanup(shutil.rmtree, dossier, True)
+        self.assertEqual(sauvegarde._copier_espaces(dossier), [])
+        self.assertFalse(aiguillage.tables_pretes())
+
+    def test_pages_et_taches_de_nuit(self):
+        self.client.force_login(self.fabien)
+        for page in ("/admin/", "/admin/patrimoine/bien/", "/a-faire/", "/e/1/candidature/x/"):
+            r = self.client.get(page)
+            self.assertIn(r.status_code, (200, 404) if page.startswith("/e/") else (200,), page)
+        self.assertContains(self.client.get("/admin/patrimoine/bien/"), MARQUE_FABIEN)
+        self.assertEqual(list(aiguillage.utilisateurs_de_l_espace()), [self.fabien])
+        # tâche de nuit (sa sauvegarde complète est rejouée sur une copie du serveur, pas ici : bloquée dans un test)
+        self.assertEqual(aiguillage.tous_les_alias(), [])
+        from patrimoine import notifications
+
+        notifications.envoyer_resumes()

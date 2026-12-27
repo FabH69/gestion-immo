@@ -487,6 +487,12 @@ GUIDES = [
       "Garder une copie de vos données.",
       ["Paramètres › Sauvegardes › « Créer et télécharger une sauvegarde » : un fichier sur votre ordinateur.",
        "Les sauvegardes faites chaque nuit sur le serveur sont listées dessous, à télécharger."], droit=ADMIN),
+    G("inscriptions", "Paramètres", "Inscriptions", ["lien_inscription"],
+      "Inviter quelqu'un à créer son propre compte, avec son espace à lui, séparé du vôtre.",
+      ["Paramètres › Inscriptions › « Créer un lien d'inscription », puis « Copier » et envoyez le lien à la personne.",
+       "Le lien sert une seule fois et reste valable 14 jours. La personne choisit son mot de passe et arrive dans un "
+       "espace vide : elle ne voit pas vos données, et vous ne voyez pas les siennes.",
+       "Un lien pas encore utilisé peut être supprimé."], droit=ADMIN),
     G("toutes-les-tables", "Paramètres", "Toutes les tables", ["toutes_les_tables"],
       "Accéder directement à toutes les listes de l'appli (pour un besoin précis).",
       ["Paramètres › Toutes les tables : chaque liste, rangée par thème. À utiliser avec prudence."], droit=None,
