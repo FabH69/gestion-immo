@@ -18,8 +18,8 @@ Voici qui est concerné, ce que vous devez faire, et ce que Kozilou fait pour vo
 
 Pour un bailleur, cela vise en pratique :
 
-- **les SCI à l'IS** et les sociétés commerciales de location (SARL de famille, SAS) : en règle générale assujetties, elles doivent recevoir leurs factures. Ce n'est pas l'IS qui les y oblige, mais l'activité de location exercée ;
-- **les loueurs en meublé, LMNP comme LMP** : la location meublée habituelle fait d'eux des assujettis, inscrits au SIREN. Leurs loyers d'habitation restent exonérés, mais la réception s'applique ;
+- **les SCI à l'IS** qui louent en meublé ou des locaux professionnels, et les sociétés commerciales de location (SARL de famille, SAS) : elles doivent recevoir leurs factures. Ce n'est pas l'IS qui les y oblige, mais l'activité de location exercée ([SCI à l'IS](/blog/facture-electronique-sci-is/), [SARL de famille](/blog/facture-electronique-sarl-de-famille/)) ;
+- **les loueurs en meublé, LMNP comme LMP** : la location meublée habituelle fait d'eux des assujettis, inscrits au SIREN. Leurs loyers d'habitation restent exonérés, mais la réception s'applique ([le détail pour le LMNP](/blog/facture-electronique-lmnp/)) ;
 - **les SCI à l'IR** qui sont assujetties à la TVA (par exemple parce qu'elles louent des locaux professionnels avec option) ;
 - **la courte durée**, avec ou sans services para-hôteliers.
 
@@ -91,7 +91,7 @@ L'émission et l'e-reporting, obligatoires pour les PME au plus tard le 1er sept
 
 ### Ma SCI à l'IS doit-elle recevoir ses factures électroniques ?
 
-En règle générale, oui. Une SCI à l'IS qui loue ses biens est assujettie à la TVA, même si ses loyers d'habitation sont exonérés : elle doit avoir choisi une plateforme agréée et être inscrite dans l'annuaire depuis le 1er septembre 2026. En cas de doute sur votre situation, faites-le confirmer par votre comptable.
+Oui si elle loue en meublé ou des locaux professionnels : elle est alors assujettie à la TVA, même si ses loyers d'habitation sont exonérés, et doit avoir choisi une plateforme agréée depuis le 1er septembre 2026. Une SCI qui ne loue que des logements nus est présumée non assujettie : faites confirmer sa situation par votre comptable. Tous les cas sont dans notre article [facture électronique et SCI à l'IS](/blog/facture-electronique-sci-is/).
 
 ### Un LMNP est-il concerné par la réception ?
 

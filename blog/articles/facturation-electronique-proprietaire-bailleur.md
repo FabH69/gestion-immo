@@ -10,7 +10,7 @@ chapeau: Depuis le 1er septembre 2026, toute entreprise assujettie à la TVA doi
 
 La réforme de la facturation électronique est souvent présentée comme un sujet d'entreprises. Pourtant, un bailleur qui loue un meublé, détient ses biens via une SCI ou propose des séjours courte durée peut être, aux yeux du fisc, un assujetti à la TVA, même quand il n'en facture pas. **En location nue d'habitation, un particulier n'a rien à faire. Un loueur en meublé doit seulement recevoir ses factures sur une plateforme agréée depuis septembre 2026. Seules les locations taxables (locaux professionnels avec TVA, meublés para-hôteliers) devront émettre des factures électroniques et faire de l'e-reporting à partir de septembre 2027.**
 
-Voici le point, mode de location par mode de location. Pour la mise en place pratique de la réception, voyez notre guide [recevoir ses factures électroniques avec Kozilou](/blog/recevoir-factures-electroniques-kozilou/).
+Voici le point, mode de location par mode de location. Pour la mise en place pratique de la réception, voyez notre guide [recevoir ses factures électroniques avec Kozilou](/blog/recevoir-factures-electroniques-kozilou/). Nous avons aussi un article dédié à chaque statut : [LMNP](/blog/facture-electronique-lmnp/), [SCI à l'IS](/blog/facture-electronique-sci-is/) et [SARL de famille](/blog/facture-electronique-sarl-de-famille/).
 
 ## Quelles sont les règles de la réforme ?
 
