@@ -1,6 +1,6 @@
 {% extends "blog/base.html" %}
 {% block titre %}À propos : l'histoire de Kozilou | Kozilou{% endblock %}
-{% block description %}Kozilou est né chez un bailleur qui gère plusieurs biens en SCI, LMNP et SARL : 2072 sous Excel, baux et états des lieux trop longs. Son histoire.{% endblock %}
+{% block description %}Bailleur depuis 2004, 20 biens en SCI, LMNP et SARL : 2072 sous Excel, baux et états des lieux trop longs. Voici comment est né Kozilou.{% endblock %}
 {% block og_titre %}L'histoire de Kozilou{% endblock %}
 {% block og_description %}Un bailleur en SCI, LMNP et SARL, fatigué des tableurs et des logiciels incomplets, a construit l'outil qu'il cherchait.{% endblock %}
 {% block tete %}
@@ -19,6 +19,12 @@
   .montage { background: #fff; border: 1px solid var(--ligne); border-radius: 20px; padding: 18px; }
   .montage b { display: block; font-family: Manrope, sans-serif; font-size: 1.25rem; letter-spacing: -.02em; }
   .montage span { font-size: .92rem; color: var(--ardoise); }
+  .frise { list-style: none; padding: 0; margin: 22px 0 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: #fff; border: 1px solid var(--ligne); border-radius: 20px; overflow: hidden; }
+  .frise li { padding: 16px 18px; border-left: 1px solid var(--ligne); }
+  .frise li:first-child { border-left: 0; }
+  .frise li:last-child { background: #FDF0DC; }
+  .frise b { display: block; font-family: Manrope, sans-serif; font-size: 1.6rem; letter-spacing: -.03em; }
+  .frise span { font-size: .9rem; color: var(--ardoise); }
   .corvees { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 12px; }
   .corvees li { background: #fff; border: 1px solid var(--ligne); border-radius: 18px; padding: 16px 18px 16px 54px; position: relative; }
   .corvees li::before { content: ""; position: absolute; left: 18px; top: 19px; width: 20px; height: 20px; border-radius: 6px; background: #F8E3DE; box-shadow: inset 0 0 0 2px #A23722; }
@@ -31,25 +37,31 @@
   .signature .sym { width: 46px; height: 46px; flex: none; }
   .signature p { margin: 0; font-size: .98rem; }
   .avertissement { margin-top: 18px; font-size: .88rem !important; color: var(--ardoise) !important; }
-  @media (max-width: 680px) { .histoire h1 { font-size: 2.05rem; } .montages, .solutions { grid-template-columns: 1fr; } .citation { padding: 22px; font-size: 1.15rem; } }
+  @media (max-width: 680px) { .histoire h1 { font-size: 2.05rem; } .montages, .solutions { grid-template-columns: 1fr; } .frise { grid-template-columns: 1fr 1fr; } .frise li:nth-child(3) { border-left: 0; } .frise li:nth-child(n+3) { border-top: 1px solid var(--ligne); } .citation { padding: 22px; font-size: 1.15rem; } }
 {% endblock %}
 {% block contenu %}
 <article class="histoire">
   <span class="lab ambre">À propos</span>
-  <h1>Kozilou, l'outil qu'un bailleur <em>n'a pas trouvé</em>, alors il l'a construit.</h1>
-  <p class="chapeau">Kozilou n'est pas né dans une start-up. Il est né chez un bailleur, entre un tableur Excel, une pile de baux à rédiger et des états des lieux à refaire à chaque changement de locataire.</p>
+  <h1>Vingt ans de bailleur, <em>un outil introuvable</em>, alors je l'ai construit.</h1>
+  <p class="chapeau">Kozilou n'est pas né dans une start-up. Il est né chez un bailleur de 20 biens, entre un tableur Excel, une pile de baux à rédiger et des états des lieux à refaire à chaque changement de locataire.</p>
 
   <h2>Un bailleur, plusieurs biens, trois montages</h2>
-  <p>Je m'appelle {{ auteur }}. Comme beaucoup de propriétaires, j'ai acheté un premier bien, puis un autre. Et comme beaucoup, je n'ai pas tout mis dans la même case : selon le projet, le financement et la fiscalité, chaque bien a trouvé sa structure.</p>
+  <p>Je m'appelle {{ auteur }} et je suis bailleur depuis 2004. Cette année-là, j'ai créé ma première SCI. Une deuxième a suivi en 2012, puis une SARL de famille en 2024. Au fil de ces vingt ans, j'ai fait l'acquisition de <strong>20 biens</strong>. Et je n'ai pas tout mis dans la même case : selon le projet, le financement et la fiscalité, chaque bien a trouvé sa structure.</p>
+  <ol class="frise">
+    <li><b>2004</b><span>première SCI</span></li>
+    <li><b>2012</b><span>deuxième SCI</span></li>
+    <li><b>2024</b><span>SARL de famille</span></li>
+    <li><b>20</b><span>biens acquis</span></li>
+  </ol>
   <div class="montages">
-    <div class="montage"><b>SCI</b><span>des biens détenus à plusieurs, avec la déclaration 2072 chaque année</span></div>
+    <div class="montage"><b>2 SCI</b><span>des biens détenus à plusieurs, avec la déclaration 2072 chaque année</span></div>
     <div class="montage"><b>LMNP</b><span>de la location meublée, avec ses amortissements et sa liasse</span></div>
-    <div class="montage"><b>SARL</b><span>une société de plus, avec sa propre comptabilité</span></div>
+    <div class="montage"><b>SARL de famille</b><span>une société de plus, avec sa propre comptabilité</span></div>
   </div>
-  <p>Sur le papier, chaque montage a du sens. Dans la vraie vie, cela fait trois façons de compter, trois calendriers fiscaux et trois piles de papiers à tenir en parallèle.</p>
+  <p>Sur le papier, chaque montage a du sens. Dans la vraie vie, cela fait plusieurs façons de compter, plusieurs calendriers fiscaux et autant de piles de papiers à tenir en parallèle.</p>
 
   <h2>Les experts-comptables : chers, et pas pour tout</h2>
-  <p>J'ai d'abord fait ce que tout le monde conseille : confier les comptes à des professionnels. J'ai cherché des solutions auprès de plusieurs cabinets d'expertise comptable. Le constat a été le même à chaque fois : <strong>des honoraires élevés pour un petit patrimoine, et peu de fonctionnalités</strong> pour la gestion de tous les jours.</p>
+  <p>J'ai d'abord fait ce que tout le monde conseille : confier les comptes à des professionnels. J'ai cherché des solutions auprès de plusieurs cabinets d'expertise comptable. Le constat a été le même à chaque fois : <strong>des honoraires élevés, et peu de fonctionnalités</strong> pour la gestion de tous les jours.</p>
   <p>Le cabinet s'occupe des déclarations de fin d'année. Mais les loyers du mois, les quittances, les relances, la révision du loyer, le bail du prochain locataire ou l'état des lieux de sortie, ce n'est pas son métier. Tout cela restait à ma charge.</p>
 
   <h2>Le quotidien d'un bailleur « bien organisé »</h2>
