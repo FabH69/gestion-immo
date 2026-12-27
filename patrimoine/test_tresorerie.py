@@ -181,5 +181,5 @@ class PageTresorerieTests(TresorerieBase):
     def test_releve_affiche_le_solde_actuel(self):
         self.releve(JOUR, "1234.56")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
-        self.assertContains(r, "Solde au 20/11/2026")
+        self.assertContains(r, "<small>au 20/11/2026</small>")  # solde et sa date côte à côte
         self.assertContains(r, "234,56\u00a0€")

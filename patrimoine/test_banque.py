@@ -837,9 +837,9 @@ class PlusieursComptesTests(Base):
         self.compte.biens.clear()
         self.assertContains(self.client.get("/admin/patrimoine/comptebancaire/"), "Tous ses biens")
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte2.pk}")
-        self.assertContains(r, "Biens : Les Roses")
+        self.assertContains(r, "<span>Les Roses</span>")  # biens en puces dans le bandeau du compte
         r = self.client.get(f"/loyers/releve-de-banque/?compte={self.compte.pk}")
-        self.assertContains(r, "tous ceux de SCI Lilas")
+        self.assertContains(r, "Tous les biens de SCI Lilas")
 
 
 class ModesSurAccueilCompta(Base):
