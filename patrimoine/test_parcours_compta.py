@@ -522,7 +522,8 @@ class Lot5Tests(Base):
         page = self.client.get("/comptabilite/").content.decode()
         for libelle in ("Mes dossiers", "Factures", "Banque et trésorerie", "Réglages compta"):
             self.assertIn(libelle, page)
-        self.assertIn("/comptabilite/banque/", page)
+        self.assertIn("/loyers/tresorerie/", page)  # l'entrée Banque et trésorerie ouvre la Prévision (27/12/2026)
+        self.assertNotIn("/comptabilite/banque/", page)
         self.assertIn("Revue des comptes", page)  # rangée sous Mes dossiers
         self.assertContains(self.client.get("/comptabilite/revue-des-comptes/"), "Mes dossiers")
 
@@ -581,14 +582,23 @@ class Lot5Tests(Base):
         self.assertIn("Travaux", prevues)  # 5 jours de retard, pas encore vue : toujours attendue
         self.assertNotIn("Vieux", prevues)
 
-    def test_page_banque_et_tresorerie(self):
+    def test_ancienne_page_banque_redirige_vers_la_prevision(self):
+        """Demande du 27/12/2026 : l'écran « Banque et trésorerie » est retiré, il ne reste que la Prévision, qui reprend
+        les lignes à classer, les loyers pas vus sur le relevé, la fiche du compte et l'ajout d'un compte."""
         from .models import ImportReleve
 
         ImportReleve.objects.create(compte=self.compte, fichier="r.ofx", format="OFX", date_debut=date(2026, 11, 1),
                                     date_fin=date.today(), solde_debut=D("0"), solde_fin=D("2500"))
         self.ligne("PRLV EDF", "-10.00", date.today())
-        r = self.client.get("/comptabilite/banque/")
+        self.assertRedirects(self.client.get("/comptabilite/banque/"), "/loyers/tresorerie/", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(f"/comptabilite/banque/?compte={self.compte.pk}"),
+                             f"/loyers/tresorerie/?compte={self.compte.pk}", fetch_redirect_response=False)
+        r = self.client.get("/loyers/tresorerie/")
+        self.assertContains(r, "<h1>Prévision</h1>", html=True)
         self.assertContains(r, "Compte SCI")
-        self.assertContains(r, "1 à classer")
-        self.assertContains(r, "Loyers pas vus sur le relevé")
-        self.assertContains(r, "Prévision")
+        self.assertContains(r, "de relevé à classer")
+        self.assertContains(r, "Ajouter un compte")
+        self.assertNotContains(r, "Banque et trésorerie</a> ›")
+        r = self.client.get(f"/loyers/tresorerie/?compte={self.compte.pk}")
+        self.assertContains(r, "Fiche du compte")
+        self.assertContains(r, f"/loyers/releve-de-banque/?compte={self.compte.pk}")

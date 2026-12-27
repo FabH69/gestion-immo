@@ -150,7 +150,7 @@
 
 <aside class="etroit">
 {% if voir_banque %}
-<section class="bloc-d"><div class="at-titre"><h2>Mes comptes</h2><a class="petit-d" href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a></div>
+<section class="bloc-d"><div class="at-titre"><h2>Mes comptes</h2><a class="petit-d" href="{% url 'tresorerie_prevision' %}">Prévision</a></div>
   {% for c in comptes %}<div class="at-compte"><div class="h"><a href="{% url 'releve_banque' %}?compte={{ c.pk }}"><b>{{ c.nom }}</b></a><span>{% if c.solde %}{{ c.solde.solde|euros:0 }}{% endif %}</span></div>
     <div class="petit-d">{% if c.solde %}au {{ c.solde.date|date:"d/m/Y" }} · {% endif %}{% if c.validation_auto %}sûres validées toutes seules · {% endif %}{% if c.nb_a_traiter %}{{ c.nb_a_traiter }} à classer{% else %}à jour{% endif %}</div></div>
   {% empty %}<p class="petit-d">Aucun compte bancaire{% if dossier %} pour ce dossier{% endif %}.</p>{% endfor %}

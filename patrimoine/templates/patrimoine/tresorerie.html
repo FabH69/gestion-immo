@@ -13,16 +13,25 @@
 .tr-table small { display: block; color: var(--body-quiet-color, #666); }
 .tr-alerte { border-left: 4px solid #b42318; padding: 8px 12px; margin: 0 0 10px; background: rgba(180, 35, 24, .07); border-radius: 6px; }
 .tr-ok { border-left: 4px solid #1a7f37; padding: 8px 12px; margin: 0 0 10px; background: rgba(26, 127, 55, .07); border-radius: 6px; }
+.tr-a-faire { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; padding: 10px 14px; margin: 0 0 12px; border-radius: 10px; background: rgba(217, 119, 6, .1); color: #92400e; }
+.tr-a-faire a { color: inherit; text-decoration: underline; }
+.tr-a-faire .tr-note { font-size: .85em; opacity: .85; }
 @media (max-width: 700px) { .tr-table .tr-nature { display: none; } }
 </style>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › Trésorerie</div>{% endblock %}
+{% block content_title %}<h1>Prévision{% if choisi %} · {{ choisi.nom }}{% endif %}</h1>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Prévision</div>{% endblock %}
 {% block content %}
-<p class="bq-intro">Le <b>solde actuel</b> est celui du compte à la date des dernières lignes remontées (relevé importé ou synchronisé). La <b>prévision</b> ajoute, jour par jour, les loyers attendus et les décaissements connus : échéances de prêt, dépenses récurrentes (taxe foncière, copropriété, assurance…), factures pas encore payées et vos <b>opérations prévues</b> (impôt, CFE, travaux, apport…). Un solde qui passe sous zéro est signalé sur l'accueil.</p>
+<p class="bq-intro">Le solde de chaque compte à la date des dernières lignes du relevé, puis jour par jour les loyers attendus et les sorties connues (prêts, dépenses récurrentes, factures à payer, opérations prévues).</p>
+{% if nb_a_classer or nb_loyers %}<div class="tr-a-faire" role="status"><b>À faire</b>
+  {% if nb_a_classer %}<a href="{% if choisi %}{% url 'releve_banque' %}?compte={{ choisi.pk }}{% else %}{% url 'a_traiter' %}{% endif %}"><b>{{ nb_a_classer }} ligne{{ nb_a_classer|pluralize }}</b> de relevé à classer</a>{% endif %}
+  {% if nb_loyers %}<a href="{% url 'a_traiter' %}#loyers-pas-vus"><b>{{ nb_loyers }} loyer{{ nb_loyers|pluralize }}</b> pas vu{{ nb_loyers|pluralize }} sur le relevé</a>{% endif %}
+  <span class="tr-note">À régler avant de se fier à la prévision.</span></div>{% endif %}
 <div class="bq-barre">
   <form method="get" class="bq-annee"><select name="compte" onchange="this.form.submit()" aria-label="Compte"><option value="">Tous les comptes</option>{% for c in comptes %}<option value="{{ c.pk }}"{% if c == choisi %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
   <label>Prévision sur <select name="jours" onchange="this.form.submit()">{% for j in horizons %}<option value="{{ j }}"{% if j == horizon %} selected{% endif %}>{{ j }} jours</option>{% endfor %}</select></label></form>
   <span class="espace"></span>
-  {% if peut_modifier %}<a class="button" href="{% url 'admin:patrimoine_operationprevue_add' %}{% if choisi %}?compte={{ choisi.pk }}{% endif %}">+ Opération prévue</a> <a class="button" href="{% url 'admin:patrimoine_operationprevue_changelist' %}">Opérations prévues</a>{% endif %}
+  {% if choisi %}{% if not choisi.placement %}<a class="button default" href="{% url 'releve_banque' %}?compte={{ choisi.pk }}">Relevé</a> {% endif %}<a class="button" href="{% url 'admin:patrimoine_comptebancaire_change' choisi.pk %}?next={{ request.get_full_path|urlencode }}">Fiche du compte</a> {% endif %}
+  {% if peut_modifier %}<a class="button" href="{% url 'admin:patrimoine_operationprevue_add' %}?{% if choisi %}compte={{ choisi.pk }}&{% endif %}next={{ request.get_full_path|urlencode }}">+ Opération prévue</a> <a class="button" href="{% url 'admin:patrimoine_operationprevue_changelist' %}">Opérations prévues</a>{% if not choisi %} <a class="button addlink" href="{% url 'admin:patrimoine_comptebancaire_add' %}?next={{ request.path|urlencode }}">Ajouter un compte</a>{% endif %}{% endif %}
 </div>
 {% if not choisi %}<div class="tr-soldes">{% bloc_tresorerie True %}</div>{% endif %}
 {% if total_actuel is not None %}<div class="tr-resume"><div><small>Tous les comptes, aujourd'hui</small><b class="{% if total_actuel < 0 %}tr-neg{% endif %}">{{ total_actuel|euros:2 }}</b></div><div><small>Tous les comptes, dans {{ horizon }} jours</small><b class="{% if total_final < 0 %}tr-neg{% endif %}">{{ total_final|euros:2 }}</b></div></div>{% endif %}

@@ -140,13 +140,22 @@ def bloc_compta(context):
 @register.inclusion_tag("patrimoine/_bloc_tresorerie.html", takes_context=True)
 def bloc_tresorerie(context, sur_page=False):
     """Bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte suivi.
-    Depuis décembre 2026 il est en haut de la page Trésorerie (sur_page) ; l'accueil n'a plus que deux boutons (tresorerie_haut)."""
+    Depuis décembre 2026 il est en haut de la page Prévision (sur_page) ; l'accueil n'a plus que deux boutons (tresorerie_haut).
+    Sur la page, les comptes à découvert ou qui passent sous zéro viennent en premier (et leur titulaire aussi), et les
+    lignes à classer sont dans le bandeau « À faire » de la page."""
     from patrimoine import tresorerie
 
     if not (context.get("droits") or {}).get("loyers"):
         return {"visible": False}
-    return {"visible": True, **tresorerie.pour_accueil(timezone.localdate()), "sur_page": sur_page,
-            "montrer_lignes": True, "montrer_soldes": True}
+    donnees = tresorerie.pour_accueil(timezone.localdate())
+    if sur_page:
+        def risque(ligne):
+            return ligne["negatif"] or bool(ligne["prevu"])
+
+        for t in donnees["titulaires"]:
+            t["comptes"].sort(key=lambda l: not risque(l))  # tri stable : l'ordre habituel reste entre comptes calmes
+        donnees["titulaires"].sort(key=lambda t: not any(risque(l) for l in t["comptes"]))
+    return {"visible": True, **donnees, "sur_page": sur_page, "montrer_lignes": not sur_page, "montrer_soldes": True}
 
 
 @register.inclusion_tag("patrimoine/_tresorerie_haut.html", takes_context=True)
@@ -409,7 +418,7 @@ AIDES_MENU = {
                         "prêts, frais et apports d'associés ; vous validez les lignes sûres d'un coup.",
     "Règles de rapprochement": "Ce que l'appli a appris en cochant « Faire pareil la prochaine fois » sur le relevé : un libellé de banque et ce qu'il "
                                 "faut en faire (fournisseur, rubrique, bien). Supprimer une règle ne touche pas aux lignes déjà rangées.",
-    "Trésorerie": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
+    "Prévision": "Solde de chaque compte à la date des dernières lignes remontées, et prévision jour par jour : loyers "
                   "attendus, échéances de prêt, dépenses récurrentes, factures à payer et opérations prévues. Un solde qui "
                   "passe sous zéro est signalé sur l'accueil.",
     "Comptes bancaires": "Un compte par compte en banque, avec sa façon d'être suivi : saisie ou relevé de banque. La règle fiscale "
@@ -446,7 +455,8 @@ def _menu_compta():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
     # Ma comptabilité en 4 entrées : Mes dossiers (onglet « À traiter » dans chaque dossier, déclarations, évolution,
     # juridique), Factures,
-    # Banque et trésorerie (une carte par compte, relevé, prévision), Réglages compta
+    # Banque et trésorerie (l'entrée ouvre la Prévision : soldes des comptes puis prévision ; l'ancien écran à
+    # cartes est retiré le 27/12/2026), Réglages compta
     banque = [r("banque_tresorerie"), r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
               r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
               r("tresorerie_prevision"), r("admin:patrimoine_operationprevue_changelist")]
@@ -455,8 +465,8 @@ def _menu_compta():
              [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
               ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
             ("saisie", "Factures", factures, [factures, conciergerie, recurrentes, r("factures_recues")], sous_saisie),
-            ("banque", "Banque et trésorerie", r("banque_tresorerie"), banque,
-             [("Relevé de banque", r("releve_banque")), ("Trésorerie", r("tresorerie_prevision")),
+            ("banque", "Banque et trésorerie", r("tresorerie_prevision"), banque,
+             [("Prévision", r("tresorerie_prevision")), ("Relevé de banque", r("releve_banque")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
             ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles, r("facture_electronique")],

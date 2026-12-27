@@ -94,7 +94,7 @@ class EncaisserLeMoisTests(Base):
         loyers = next(l for titre, liens in _menu() for l in liens if l[1] == "Loyers")
         self.assertEqual([s[0] for s in loyers[4]][:2], ["Encaisser le mois", "Paiements reçus"])
         r = self.client.get("/loyers/releve-de-banque/")
-        self.assertContains(r, "Banque et trésorerie</a> › Relevé de banque")
+        self.assertContains(r, "Prévision</a> › Relevé de banque")
 
 
 class LectureRelevesTests(TestCase):

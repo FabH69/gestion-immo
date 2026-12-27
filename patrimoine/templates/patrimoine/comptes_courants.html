@@ -26,7 +26,7 @@
   @media (max-width: 767px) { #cc-fenetre { bottom: 10px; width: calc(100vw - 20px); } }
   @media print { .cc-table col.cc-c-coche { width: 0; } #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
 </style>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'banque_tresorerie' %}">Banque et trésorerie</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'tresorerie_prevision' %}">Prévision</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Apports et remboursements validés sur les relevés de banque de {{ titulaire }}, et notes de frais (dépenses payées par un associé avec sa carte ou son compte personnel), avec le solde cumulé : ce que la société doit à chaque associé.{% if peut_modifier and noms_associes %} Cochez des lignes pour les passer au nom d'un autre associé.{% endif %}</p>
 <form method="get" class="bq-barre">

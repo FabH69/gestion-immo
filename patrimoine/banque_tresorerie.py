@@ -1,9 +1,8 @@
-"""Parcours compta, lot 5 : « Banque et trésorerie » (une carte par compte) et loyers pas vus sur le relevé.
+"""Parcours compta, lot 5 : loyers pas vus sur le relevé (À traiter, page Prévision).
 
 - loyers_pas_vus(comptes) : loyer exigible depuis 5 jours ou plus, toujours pas payé, alors que le relevé du compte est
   arrivé au-delà de cette date (sinon on ne sait pas encore : le relevé n'est simplement pas importé).
-- cartes(comptes) : pour la page Banque et trésorerie, chaque compte avec son solde à date, ce qui reste à classer,
-  la frise des 12 mois, le point bas des 60 prochains jours, les loyers pas vus et les prochaines opérations prévues."""
+L'ancienne page « Banque et trésorerie » (une carte par compte) est retirée depuis le 27/12/2026 : tout est sur la Prévision."""
 from datetime import timedelta
 
 from django.db.models import Max
@@ -11,7 +10,6 @@ from django.utils import timezone
 
 JOURS_LOYER = 5       # un loyer pas vu sur le relevé 5 jours après son échéance est signalé
 FENETRE_LOYER = 62    # au-delà de 2 mois, c'est un impayé : il est déjà dans Loyers et dans les relances
-HORIZON_CARTE = 60
 
 
 def _par_agence(bien, periode):
@@ -50,26 +48,3 @@ def loyers_pas_vus(comptes, aujourdhui=None):
                         "locataires": ", ".join(str(l) for l in e.bail.locataires.all())})
     return res
 
-
-def cartes(comptes, aujourdhui=None):
-    from . import cloture, tresorerie
-
-    aujourdhui = aujourdhui or timezone.localdate()
-    res = []
-    for c in comptes:
-        depart = tresorerie.solde_actuel(c)
-        p = tresorerie.prevision(c, aujourdhui, HORIZON_CARTE, depart) if depart else None
-        synchro = getattr(c, "synchro", None)
-        res.append({
-            "compte": c, "solde": depart, "prevision": p,
-            "negatif": p.premier_negatif if p and not depart.negatif else None,
-            "plus_bas": p.plus_bas if p else None,
-            "a_classer": c.lignes.filter(statut="a_traiter").count(),
-            "mois": cloture.mois_du_dossier([c], aujourdhui.year) if not c.placement else None,
-            "synchro": synchro.derniere_synchro if synchro else None,
-            "retard": bool(depart and (aujourdhui - depart.date).days > 7 and not c.placement),
-            "loyers_pas_vus": loyers_pas_vus([c], aujourdhui),
-            "prochaines": [m for m in (p.mouvements if p else []) if m["nature"] == "prevue"][:3],
-            "passees": p.passees if p else [],
-        })
-    return res
