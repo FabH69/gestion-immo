@@ -68,7 +68,7 @@ C'est très encadré et rarement possible. Avant toute location meublée dans un
 
 ## Ce que fait Kozilou
 
-Kozilou range chaque logement de la SCI dans son mode de location, nu ou meublé, et calcule la part des recettes meublées dans le total de la société. Vous voyez si vous approchez de la limite de 10 % avant la fin de l'exercice. Pour la 2072 de la SCI à l'IR, voyez notre [exemple avec deux associés](/blog/sci-ir-2072-2044-associes/).
+Kozilou range chaque logement de la SCI dans son mode de location, nu ou meublé, et calcule la part des recettes meublées dans le total de la société. Vous voyez si vous approchez de la limite de 10 % avant la fin de l'exercice. Si vos factures arrivent par une plateforme agréée, Kozilou les [relève et les range au bon bien](/blog/recevoir-factures-electroniques-kozilou/). Pour la 2072 de la SCI à l'IR, voyez notre [exemple avec deux associés](/blog/sci-ir-2072-2044-associes/).
 
 *Cet article est une information générale à jour au 24 décembre 2026. Le changement de régime d'une société a des conséquences importantes : faites-vous accompagner par un expert-comptable.*
 

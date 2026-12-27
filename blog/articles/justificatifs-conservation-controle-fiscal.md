@@ -70,7 +70,7 @@ Les mêmes pièces, au nom de la SCI, plus ses 2072, ses comptes annuels et les 
 
 ## Ce que fait Kozilou
 
-Kozilou rattache chaque facture à son logement et à sa ligne de déclaration, au moment où vous la saisissez depuis le relevé bancaire. Les pièces restent classées par année et par bien, avec les quittances, les baux et les attestations de prêt. En cas de demande, vous retrouvez le justificatif de chaque montant en quelques clics. Pour la méthode de suivi au quotidien, voyez notre article sur [la comptabilité simple de ses locations](/blog/comptabilite-simple-locations/).
+Kozilou rattache chaque facture à son logement et à sa ligne de déclaration, au moment où vous la saisissez depuis le relevé bancaire. Si vos factures arrivent par une plateforme agréée, Kozilou les [relève et les range au bon bien](/blog/recevoir-factures-electroniques-kozilou/). Les pièces restent classées par année et par bien, avec les quittances, les baux et les attestations de prêt. En cas de demande, vous retrouvez le justificatif de chaque montant en quelques clics. Pour la méthode de suivi au quotidien, voyez notre article sur [la comptabilité simple de ses locations](/blog/comptabilite-simple-locations/).
 
 *Cet article est une information générale à jour au 24 décembre 2026. Les durées indiquées sont des minimums.*
 

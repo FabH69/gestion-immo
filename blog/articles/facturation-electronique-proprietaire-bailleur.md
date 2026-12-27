@@ -10,7 +10,7 @@ chapeau: Depuis le 1er septembre 2026, toute entreprise assujettie à la TVA doi
 
 La réforme de la facturation électronique est souvent présentée comme un sujet d'entreprises. Pourtant, un bailleur qui loue un meublé, détient ses biens via une SCI ou propose des séjours courte durée peut être, aux yeux du fisc, un assujetti à la TVA, même quand il n'en facture pas. **En location nue d'habitation, un particulier n'a rien à faire. Un loueur en meublé doit seulement recevoir ses factures sur une plateforme agréée depuis septembre 2026. Seules les locations taxables (locaux professionnels avec TVA, meublés para-hôteliers) devront émettre des factures électroniques et faire de l'e-reporting à partir de septembre 2027.**
 
-Voici le point, mode de location par mode de location.
+Voici le point, mode de location par mode de location. Pour la mise en place pratique de la réception, voyez notre guide [recevoir ses factures électroniques avec Kozilou](/blog/recevoir-factures-electroniques-kozilou/).
 
 ## Quelles sont les règles de la réforme ?
 
@@ -116,7 +116,7 @@ Pour une PME ou un particulier, la seule échéance déjà passée est la récep
 ### Check-list avant septembre 2027
 
 - Faire le point, bien par bien, sur le régime TVA de chaque location (exonérée, taxable de plein droit, sur option).
-- Choisir une plateforme agréée pour chaque structure assujettie (SCI, société, SIREN de LMNP) et vérifier son inscription à l'annuaire.
+- Choisir une plateforme agréée pour chaque structure assujettie (SCI, société, SIREN de LMNP) et vérifier son inscription à l'annuaire. Kozilou se branche sur une [plateforme agréée partenaire](/blog/recevoir-factures-electroniques-kozilou/) pour relever vos factures.
 - Demander à l'expert-comptable comment il récupère les factures reçues sur la plateforme.
 - Pour la courte durée, compter les services fournis et tenir un registre des séjours par date, canal et montant.
 - Exiger de la conciergerie un relevé détaillé par séjour et, si besoin, signer un mandat de facturation.
@@ -132,6 +132,10 @@ Non, s'il loue des logements vides à usage d'habitation en nom propre. Ces loca
 
 Oui. Le loueur en meublé est assujetti à la TVA, même si ses loyers sont exonérés. Il doit pouvoir recevoir ses factures électroniques depuis le 1er septembre 2026, mais il n'émet rien pour ses loyers.
 
+### Comment recevoir ses factures électroniques sans changer de logiciel ?
+
+En choisissant une plateforme agréée et en la reliant à son outil de gestion. Kozilou se branche sur une plateforme agréée partenaire : les factures reçues sont relevées chaque nuit et rangées au bon bien.
+
 ### La quittance de loyer devient-elle une facture électronique ?
 
 Non. La quittance est un reçu prévu par la loi du 6 juillet 1989. La réforme ne la change pas.
@@ -146,7 +150,7 @@ Après une mise en demeure de trois mois : 500 €, puis 1 000 € par nouvelle 
 
 ## Ce que fait Kozilou
 
-Kozilou classe chaque bien selon son mode de location (nu, meublé, courte durée) et rattache chaque facture de dépense au bien concerné. Le jour où vos factures arrivent par une plateforme agréée, elles se rapprochent de vos dépenses au même endroit. Pour situer chaque mode de location côté impôt, voyez aussi notre [tableau des régimes fiscaux 2026](/blog/regimes-fiscaux-location-2026/).
+Kozilou classe chaque bien selon son mode de location (nu, meublé, courte durée) et rattache chaque facture de dépense au bien concerné. **Pour la réception, Kozilou se branche sur une plateforme agréée partenaire** : chaque structure (SCI, SARL, LMNP en nom propre) a sa connexion, les factures électroniques sont relevées chaque nuit, rangées au bon bien et rapprochées de vos dépenses. Tout est expliqué dans notre guide [recevoir ses factures électroniques avec Kozilou](/blog/recevoir-factures-electroniques-kozilou/). Kozilou ne gère pas aujourd'hui l'émission ni l'e-reporting. Pour situer chaque mode de location côté impôt, voyez aussi notre [tableau des régimes fiscaux 2026](/blog/regimes-fiscaux-location-2026/).
 
 *Cet article est une information générale à jour au 17 novembre 2026. Il ne remplace pas l'avis d'un expert-comptable ou d'un avocat fiscaliste sur votre situation.*
 

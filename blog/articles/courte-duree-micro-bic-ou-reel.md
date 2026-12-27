@@ -98,7 +98,7 @@ Oui. On retient le montant payé par le voyageur, ménage compris. La commission
 
 ## Ce que fait Kozilou
 
-Kozilou suit chaque logement en courte durée à part : recettes des plateformes, commissions et factures de conciergerie lues depuis votre relevé bancaire, ménage, consommables. Vous voyez vos recettes de l'année face aux plafonds de 15 000 € et 23 000 €, et vos charges réelles sont déjà classées si vous passez au réel. Pour situer la courte durée parmi les autres régimes, voyez notre [tableau des régimes fiscaux](/blog/regimes-fiscaux-location-2026/).
+Kozilou suit chaque logement en courte durée à part : recettes des plateformes, commissions et factures de conciergerie lues depuis votre relevé bancaire, ménage, consommables. Si vos factures arrivent par une plateforme agréée, Kozilou les [relève et les range au bon bien](/blog/recevoir-factures-electroniques-kozilou/). Vous voyez vos recettes de l'année face aux plafonds de 15 000 € et 23 000 €, et vos charges réelles sont déjà classées si vous passez au réel. Pour situer la courte durée parmi les autres régimes, voyez notre [tableau des régimes fiscaux](/blog/regimes-fiscaux-location-2026/).
 
 *Cet article est une information générale à jour au 24 décembre 2026. Les règles du budget 2027 seront mises à jour après la décision du Conseil constitutionnel. Il ne remplace pas l'avis d'un expert-comptable.*
 

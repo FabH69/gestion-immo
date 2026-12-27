@@ -55,7 +55,7 @@ Au plus tard le 15 décembre, depuis l'espace professionnel.
 
 ## Ce que fait Kozilou
 
-Kozilou totalise les recettes de vos locations meublées par année : vous voyez tout de suite si vous passez au-dessus de 5 000 €. Au régime réel, la CFE s'enregistre comme une charge du bien et entre dans le résultat.
+Kozilou totalise les recettes de vos locations meublées par année : vous voyez tout de suite si vous passez au-dessus de 5 000 €. Au régime réel, la CFE s'enregistre comme une charge du bien et entre dans le résultat. Et comme tout loueur en meublé doit pouvoir recevoir ses factures électroniques, Kozilou les [relève via une plateforme agréée partenaire](/blog/recevoir-factures-electroniques-kozilou/).
 
 *Cet article est une information générale à jour au 24 décembre 2026.*
 
