@@ -223,7 +223,7 @@
             {% else %}<input type="text" inputmode="decimal" id="{{ c.nom }}" name="{{ c.nom }}" value="{{ c.valeur|saisie }}" autocomplete="off">{% endif %}
             {% if c.aide %}<div class="aide">{{ c.aide }}</div>{% endif %}</div>
           {% endfor %}
-          {% if code == "financement" %}<div class="champ"><label for="apport-total">Apport total</label><input type="text" id="apport-total" value="{{ r.apport|euros }}" readonly></div>{% endif %}
+          {% if code == "financement" %}<div class="champ"><label for="apport-total">Apport total</label><input type="text" id="apport-total" value="{{ r.apport|euros }}" readonly><div class="aide">La somme des cases cochées et de l'apport complémentaire</div></div>{% endif %}
           {% if code == "fiscalite" %}<div class="champ"><label for="regime">Régime retenu pour le résumé</label><select id="regime" name="regime">{% for v, t in regimes_possibles %}<option value="{{ v }}"{% if v == p.regime %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>{% endif %}
         </div>
         {% if code == "fiscalite" %}

@@ -526,6 +526,57 @@ class InvestissementCalculTests(SimpleTestCase):
         self.assertEqual(r.lignes_lots[1].loyer, 0)
         self.assertEqual(r.lignes_lots[2].loyer, 730)
 
+    def test_frais_agence_selon_qui_les_paie(self):
+        base = inv.exemple()
+        base.frais_agence = 10000
+        en_plus = inv.simuler(base)
+        self.assertAlmostEqual(en_plus.frais_notaire, inv.frais_notaire(190000, "69"))
+        self.assertAlmostEqual(en_plus.cout_total - en_plus.frais_notaire, inv.simuler(inv.exemple()).cout_total
+                               - inv.simuler(inv.exemple()).frais_notaire + 10000)
+        # à votre charge, compris dans le prix : hors base du notaire, pas comptés deux fois
+        base.agence_charge = "acquereur_inclus"
+        inclus = inv.simuler(base)
+        self.assertAlmostEqual(inclus.frais_notaire, inv.frais_notaire(180000, "69"))
+        self.assertEqual(inclus.base_notaire, 180000)
+        self.assertAlmostEqual(inclus.cout_total, en_plus.cout_total - 10000 - (en_plus.frais_notaire - inclus.frais_notaire))
+        self.assertIn("Frais d'achat", " ".join(inclus.amortissements))
+        # à la charge du vendeur : restent dans la base
+        base.agence_charge = "vendeur"
+        vendeur = inv.simuler(base)
+        self.assertAlmostEqual(vendeur.frais_notaire, inv.frais_notaire(190000, "69"))
+        self.assertAlmostEqual(vendeur.cout_total, en_plus.cout_total - 10000)
+
+    def test_mobilier_compris_dans_le_prix_hors_base(self):
+        p = inv.exemple()
+        p.mobilier_prix = 8000
+        r = inv.simuler(p)
+        self.assertEqual(r.base_notaire, 182000)
+        self.assertLess(r.frais_notaire, inv.simuler(inv.exemple()).frais_notaire)
+        self.assertGreater(r.amortissements_total, inv.simuler(inv.exemple()).amortissements_total)  # 5 ans au lieu de 50
+        self.assertEqual(r.meubles, inv.simuler(inv.exemple()).meubles)  # pas ajouté au coût
+
+    def test_formulaire_charge_agence(self):
+        p = lire_parametres({"nb_lots": "1", "agence_charge": "vendeur", "mobilier_prix": "5 000"})
+        self.assertEqual((p.agence_charge, p.mobilier_prix), ("vendeur", 5000))
+        self.assertEqual(lire_parametres({"nb_lots": "1", "agence_charge": "x"}).agence_charge, "acquereur")
+
+    def test_apport_selon_les_cases(self):
+        p = inv.exemple()
+        r = inv.simuler(p)
+        self.assertEqual(set(r.detail_apport), {"Frais de notaire", "Frais bancaires et garantie", "Meubles"})
+        self.assertAlmostEqual(r.apport, sum(r.detail_apport.values()))
+        p.apport_travaux, p.apport_notaire, p.apport_complement = True, False, 5000
+        r2 = inv.simuler(p)
+        self.assertAlmostEqual(r2.apport, r.apport - r.frais_notaire + r.travaux + 5000)
+        self.assertAlmostEqual(r2.emprunt, r2.cout_total - r2.apport)
+        self.assertEqual(r2.detail_apport["Travaux"], r.travaux)
+
+    def test_formulaire_cases_apport(self):
+        p = lire_parametres({"nb_lots": "1", "apport_notaire": "1", "apport_travaux": "1"})
+        self.assertEqual((p.apport_notaire, p.apport_frais_bancaires, p.apport_meubles, p.apport_travaux),
+                         (True, False, False, True))
+        self.assertTrue(inv.Parametres.depuis_dict({"lots": []}).apport_notaire)  # simulations déjà enregistrées
+
     def test_detail_par_lot_au_prorata_de_la_surface(self):
         r = inv.simuler(inv.exemple())
         self.assertAlmostEqual(sum(l.part_prix for l in r.lignes_lots), 190000)
