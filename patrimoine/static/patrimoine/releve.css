@@ -60,29 +60,32 @@ a.rl-filtre { padding: 7px 14px; }
 /* ---- lignes ---- */
 .rl-lignes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .rl-lignes tr.rl-ligne, .rl-lignes tr.rl-jour, .rl-lignes tr.rl-ligne:hover { background: transparent !important; }
-.rl-lignes tr.rl-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--hairline-color); }
+.rl-lignes tr.rl-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px solid #D9D3C7; }
 .rl-lignes tr.rl-ligne > td { border: 0; padding: 0; width: auto !important; }
-.rl-lignes tr.rl-ligne > td:first-child { display: flex; align-items: center; gap: 10px; padding: 10px 6px 2px; font-size: 14px; line-height: 1.3; }
-.rl-lignes tr.rl-ligne > td.m { padding: 10px 6px 2px 12px; font: 700 15px Manrope, Inter, sans-serif; }
-.rl-lignes tr.rl-ligne > td:last-child { grid-column: 1 / -1; padding: 0 6px 10px 52px; }
+.rl-lignes tr.rl-ligne > td:first-child { display: flex; align-items: center; gap: 10px; padding: 6px 8px 0; font-size: 13.5px; line-height: 1.25; }
+.rl-lignes tr.rl-ligne > td.m { padding: 6px 8px 0 12px; font: 700 14px Manrope, Inter, sans-serif; }
+.rl-lignes tr.rl-ligne > td:last-child { grid-column: 1 / -1; padding: 1px 8px 6px 46px; }
 .rl-lignes .bq-coche { margin: 0; flex: none; }
-.rl-ico-ligne { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-size: 17px; flex: none; background: #EFEDE7; }
+.rl-ico-ligne { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 14px; flex: none; background: #EFEDE7; }
 .rl-lib { min-width: 0; }
 .rl-lib b { color: #13293D; font-weight: 600; }
 .rl-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .rl-lignes tr.rl-jour { display: block; }
-.rl-lignes tr.rl-jour td { display: block; border: 0; padding: 14px 6px 4px; font-size: 12px; font-weight: 700; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: .06em; }
-.rl-lignes tr.rl-jour:first-child td { padding-top: 4px; }
+.rl-lignes tr.rl-jour td { width: auto !important; display: block; border: 0; border-top: 1px solid #D9D3C7; background: #F3EEE4; padding: 5px 8px; font-size: 11.5px; font-weight: 700; color: var(--body-quiet-color); text-transform: uppercase; letter-spacing: .06em; }
+.rl-lignes tr.rl-jour:first-child td { border-top: 0; border-radius: 8px 8px 0 0; }
 .rl-lignes tr.rl-jour + tr.rl-ligne { border-top: 0; }
 /* la proposition sous le libellé, ses boutons à droite */
 .rl-lignes .bq-prop { border: 0; background: none; padding: 0; border-radius: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; }
-.rl-lignes .bq-prop > .pourquoi { flex-basis: 100%; order: 3; }
-.rl-lignes .bq-prop > .boutons { margin: 0 0 0 auto; order: 2; }
+.rl-lignes .bq-prop > .pourquoi { order: 1; font-size: 12px; }
+.rl-lignes .bq-prop > .pourquoi + .pourquoi::before { content: "· "; }
+.rl-lignes .bq-prop > .boutons { margin: 0 0 0 auto; order: 5; }
 .rl-lignes .bq-prop > .bq-erreur { flex-basis: 100%; order: -1; }
 .rl-lignes .bq-prop > .bq-joindre { flex-basis: 100%; order: 4; }
 .rl-lignes .bq-prop.sure > b { color: #2E8B57; }
 .rl-lignes .bq-prop.verifier > b { color: #A86508; }
-.rl-lignes .bq-prop .boutons .button { padding: 5px 12px; font-size: 12.5px; }
+.rl-lignes .bq-prop .boutons { margin-top: 0; }
+.rl-lignes .bq-prop .boutons .button { padding: 3px 10px; font-size: 12px; min-height: 0; line-height: 1.4; }
+.rl-lignes tr.rl-ligne:hover > td { background: #FBFAF7; }
 
 /* état vide : tout est rapproché */
 .rl-vide { text-align: center; padding: 30px 16px 26px; }
@@ -111,7 +114,9 @@ a.rl-filtre { padding: 7px 14px; }
   .rl-tuile { padding: 9px 10px; gap: 9px; } .rl-tuile.actif { padding: 8px 9px; }
   .rl-recherche { flex-basis: 100%; }
   .rl-lignes .rl-ico-ligne { display: none; }
-  .rl-lignes tr.rl-ligne > td:last-child { padding-left: 6px; }
-  .rl-lignes .bq-prop > .boutons { margin: 6px 0 0; flex-basis: 100%; }
+  .rl-lignes tr.rl-ligne > td:last-child { padding-left: 8px; }
+  .rl-lignes .bq-prop > .pourquoi { flex-basis: 100%; }
+  .rl-lignes .bq-prop > .pourquoi + .pourquoi::before { content: none; }
+  .rl-lignes .bq-prop > .boutons { margin: 4px 0 0; flex-basis: 100%; }
   #form-sures.bq-pied { position: sticky; }
 }
