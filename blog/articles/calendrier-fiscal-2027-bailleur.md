@@ -20,12 +20,15 @@ Toutes les dates ci-dessous viennent du calendrier fiscal d'impots.gouv.fr, cons
 | 4 mai (+ 15 jours en ligne) | Déclaration 2072 des SCI non soumises à l'IS | SCI à l'IR |
 | 4 mai (+ 15 jours en ligne) | Déclaration de résultats BIC 2026 des entreprises individuelles (liasse 2031 du LMNP au réel) | Loueurs en meublé au réel |
 | 4 mai (+ 15 jours en ligne) | Déclaration de résultats 2065 (exercice clos le 31 décembre 2026) | SCI à l'IS |
+| 1er septembre | Émission de factures électroniques et e-reporting pour les PME et micro-entreprises | Seulement les locations soumises à la TVA : locaux professionnels avec option, meublés para-hôteliers |
 | 15 octobre (20 octobre en ligne) | Paiement de la taxe foncière, pour qui n'est pas mensualisé | Tous les propriétaires |
 | 25 octobre | Deuxième prélèvement du solde d'impôt sur le revenu, s'il dépasse 300 € | Foyers ayant un solde à payer |
 | 15 décembre (20 décembre en ligne) | Taxe d'habitation sur les résidences secondaires et taxe sur les logements vacants | Propriétaires concernés |
 | 27 décembre | Dernier prélèvement du solde d'impôt sur le revenu | Foyers ayant un solde à payer |
 
 Le calendrier des professionnels indique, pour mai 2027, une date « dès le 4 mai » pour la 2072, la 2065 et les déclarations de résultats BIC, avec la mention « + 15 jours » pour les téléprocédures. Le 1er mai 2027 tombe un samedi : le 4 mai correspond bien à la règle habituelle du deuxième jour ouvré qui suit le 1er mai.
+
+La réception des factures électroniques, elle, est obligatoire depuis le 1er septembre 2026 pour les SCI et sociétés assujetties à la TVA et pour les loueurs en meublé. Le détail par mode de location est dans notre article sur [la facturation électronique du bailleur](/blog/facturation-electronique-proprietaire-bailleur/), et la mise en place dans [recevoir ses factures électroniques avec Kozilou](/blog/recevoir-factures-electroniques-kozilou/).
 
 ## Quand faudra-t-il faire sa déclaration de revenus 2027 ?
 

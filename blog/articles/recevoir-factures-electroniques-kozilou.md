@@ -1,7 +1,7 @@
 ---
 titre: Recevoir ses factures électroniques avec Kozilou : SCI à l'IS, LMNP, comment être en règle
-titre_seo: Factures électroniques : les recevoir dans Kozilou
-description: SCI à l'IS, LMNP, SARL : Kozilou se branche sur une plateforme agréée partenaire pour recevoir vos factures électroniques et les ranger dans vos comptes.
+titre_seo: Recevoir ses factures électroniques en SCI ou LMNP
+description: SCI à l'IS, LMNP, SARL : depuis septembre 2026, vous devez recevoir vos factures électroniques. Kozilou les relève via une plateforme agréée partenaire.
 mot_cle: recevoir factures électroniques SCI LMNP
 theme: actualite
 date: 2026-12-23
@@ -18,8 +18,8 @@ Voici qui est concerné, ce que vous devez faire, et ce que Kozilou fait pour vo
 
 Pour un bailleur, cela vise en pratique :
 
-- **les SCI à l'IS** et les sociétés commerciales de location (SARL de famille, SAS) : en règle générale assujetties, elles doivent recevoir leurs factures. Ce n'est pas l'IS qui les y oblige, mais l'activité de location exercée ;
-- **les loueurs en meublé, LMNP comme LMP** : la location meublée habituelle fait d'eux des assujettis, inscrits au SIREN. Leurs loyers d'habitation restent exonérés, mais la réception s'applique ;
+- **les SCI à l'IS** qui louent en meublé ou des locaux professionnels, et les sociétés commerciales de location (SARL de famille, SAS) : elles doivent recevoir leurs factures. Ce n'est pas l'IS qui les y oblige, mais l'activité de location exercée ([SCI à l'IS](/blog/facture-electronique-sci-is/), [SARL de famille](/blog/facture-electronique-sarl-de-famille/)) ;
+- **les loueurs en meublé, LMNP comme LMP** : la location meublée habituelle fait d'eux des assujettis, inscrits au SIREN. Leurs loyers d'habitation restent exonérés, mais la réception s'applique ([le détail pour le LMNP](/blog/facture-electronique-lmnp/)) ;
 - **les SCI à l'IR** qui sont assujetties à la TVA (par exemple parce qu'elles louent des locaux professionnels avec option) ;
 - **la courte durée**, avec ou sans services para-hôteliers.
 
@@ -59,6 +59,22 @@ Une connexion par propriétaire : si vous avez une SCI et une activité de LMNP 
 
 Vous pouvez aussi lancer la relève à la demande, avec *Relever maintenant*.
 
+## Plateforme seule ou plateforme + Kozilou : qu'est-ce qui change ?
+
+**La plateforme agréée vous met en règle ; Kozilou vous évite de ressaisir.** Une plateforme seule reçoit vos factures et vous les présente dans son propre espace : il reste à les télécharger, à les classer par bien et à les reporter dans vos comptes. Branchée sur Kozilou, la même facture arrive directement là où vous en avez besoin.
+
+| Étape | Avec la plateforme seule | Avec la plateforme branchée sur Kozilou |
+|---|---|---|
+| Recevoir la facture | Dans l'espace de la plateforme | Relevée chaque nuit, ou à la demande |
+| Savoir à quelle structure elle appartient | À vérifier vous-même | Rattachée par le SIREN du destinataire |
+| La ranger au bon bien | À la main | Automatique quand le bien est connu, sinon en un clic |
+| La rapprocher du paiement | À la main | Sur votre relevé de banque, avec les autres dépenses |
+| La retrouver pour la déclaration ou un contrôle | Dans un dossier à part | Avec les autres pièces du bien, par année |
+
+## Et les factures qui arrivent encore en PDF ?
+
+**Elles restent nombreuses jusqu'en 2027, et Kozilou les accepte comme avant.** Vos fournisseurs PME ou micro-entreprises n'ont l'obligation d'émettre des factures électroniques qu'au plus tard le 1er septembre 2027. D'ici là, l'artisan ou le petit syndic peut continuer à vous envoyer un PDF par mail. Vous l'ajoutez alors dans Kozilou depuis votre relevé de banque, et il rejoint les autres factures du bien, comme celles reçues par la plateforme.
+
 *Exemple : une SCI à l'IS possède trois appartements. Le syndic de l'immeuble A envoie son appel de fonds par sa plateforme. La nuit suivante, la facture apparaît dans Kozilou, rangée dans l'immeuble A comme les appels précédents du même syndic. Il ne reste qu'à la valider.*
 
 ## Combien coûte la réception des factures ?
@@ -75,7 +91,7 @@ L'émission et l'e-reporting, obligatoires pour les PME au plus tard le 1er sept
 
 ### Ma SCI à l'IS doit-elle recevoir ses factures électroniques ?
 
-En règle générale, oui. Une SCI à l'IS qui loue ses biens est assujettie à la TVA, même si ses loyers d'habitation sont exonérés : elle doit avoir choisi une plateforme agréée et être inscrite dans l'annuaire depuis le 1er septembre 2026. En cas de doute sur votre situation, faites-le confirmer par votre comptable.
+Oui si elle loue en meublé ou des locaux professionnels : elle est alors assujettie à la TVA, même si ses loyers d'habitation sont exonérés, et doit avoir choisi une plateforme agréée depuis le 1er septembre 2026. Une SCI qui ne loue que des logements nus est présumée non assujettie : faites confirmer sa situation par votre comptable. Tous les cas sont dans notre article [facture électronique et SCI à l'IS](/blog/facture-electronique-sci-is/).
 
 ### Un LMNP est-il concerné par la réception ?
 
@@ -89,13 +105,17 @@ Non. Kozilou se connecte à une plateforme agréée partenaire, immatriculée pa
 
 Oui. Le choix de la plateforme est libre et peut être modifié à tout moment, en mettant à jour l'annuaire.
 
+### Je reçois encore des factures en PDF : est-ce normal ?
+
+Oui. Les fournisseurs PME et micro-entreprises n'ont l'obligation d'émettre des factures électroniques qu'au plus tard le 1er septembre 2027. En attendant, vous ajoutez ces PDF dans Kozilou comme avant : ils sont rangés au même bien que les factures reçues par la plateforme.
+
 ### Kozilou émet-il les factures électroniques ou l'e-reporting ?
 
 Pas aujourd'hui. Kozilou gère la réception des factures. L'émission et l'e-reporting ne concernent que les locations soumises à la TVA, au plus tard en septembre 2027 pour les PME.
 
 ## Ce que fait Kozilou
 
-Kozilou se connecte à une plateforme agréée partenaire pour chacune de vos structures (SCI, SARL, LMNP en nom propre), relève vos factures électroniques chaque nuit, les rattache au bon propriétaire et au bon bien, évite les doublons et les fait entrer dans votre comptabilité et vos déclarations. Pour situer chaque structure côté impôt, voyez aussi notre [tableau des régimes fiscaux 2026](/blog/regimes-fiscaux-location-2026/).
+Kozilou se connecte à une plateforme agréée partenaire pour chacune de vos structures (SCI, SARL, LMNP en nom propre), relève vos factures électroniques chaque nuit, les rattache au bon propriétaire et au bon bien, évite les doublons et les fait entrer dans votre comptabilité et vos déclarations. Pour savoir si chaque mode de location (nu, meublé, courte durée, SCI) est concerné par la réception, l'émission ou l'e-reporting, voyez notre article sur [la facturation électronique pour un propriétaire bailleur](/blog/facturation-electronique-proprietaire-bailleur/). Pour situer chaque structure côté impôt, voyez aussi notre [tableau des régimes fiscaux 2026](/blog/regimes-fiscaux-location-2026/).
 
 *Cet article est une information générale à jour au 23 décembre 2026. Il ne remplace pas l'avis d'un expert-comptable sur votre situation.*
 

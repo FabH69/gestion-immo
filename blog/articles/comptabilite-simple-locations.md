@@ -78,7 +78,7 @@ C'est possible avec un logiciel adapté, mais la liasse 2031 et le tableau des a
 
 ## Ce que fait Kozilou
 
-Kozilou fait cette comptabilité pour vous, à partir de votre relevé bancaire : chaque ligne est rattachée à un logement et à une rubrique de la 2044 ou de la 2072, avec la facture en pièce jointe. Les loyers sont rapprochés des quittances, et les intérêts repris de l'échéancier de chaque prêt. Au printemps, les montants sont prêts. Pour la liste des leviers à ne pas oublier, voyez nos [10 leviers légaux](/blog/payer-moins-impot-loyers-astuces-legales/).
+Kozilou fait cette comptabilité pour vous, à partir de votre relevé bancaire : chaque ligne est rattachée à un logement et à une rubrique de la 2044 ou de la 2072, avec la facture en pièce jointe. Si vos factures arrivent par une plateforme agréée, Kozilou les [relève et les range au bon bien](/blog/recevoir-factures-electroniques-kozilou/). Les loyers sont rapprochés des quittances, et les intérêts repris de l'échéancier de chaque prêt. Au printemps, les montants sont prêts. Pour la liste des leviers à ne pas oublier, voyez nos [10 leviers légaux](/blog/payer-moins-impot-loyers-astuces-legales/).
 
 *Cet article est une information générale à jour au 24 décembre 2026. Il ne remplace pas l'avis d'un expert-comptable.*
 

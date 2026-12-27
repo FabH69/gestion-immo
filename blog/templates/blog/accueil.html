@@ -1,5 +1,10 @@
 {% extends "blog/base.html" %}
+{% block description %}Baux, quittances, déclarations 2044 / 2072 et réception des factures électroniques (SCI, LMNP) : Kozilou s'occupe de la paperasse des petits bailleurs.{% endblock %}
 {% block style %}
+  .fe { margin: 0; background: #E3F2EB; border-radius: 24px; padding: 28px 32px; display: flex; align-items: center; justify-content: space-between; gap: 22px; }
+  .fe h2 { margin: 6px 0 6px; font-size: 1.5rem; font-weight: 800; }
+  .fe p { margin: 0; color: var(--gris); max-width: 600px; }
+  @media (max-width: 680px) { .fe { flex-direction: column; align-items: flex-start; } }
   .debutant { margin: 56px 0 0; background: #FDF0DC; border-radius: 24px; padding: 28px 32px; display: flex; align-items: center; justify-content: space-between; gap: 22px; }
   .debutant h2 { margin: 6px 0 6px; font-size: 1.5rem; font-weight: 800; }
   .debutant p { margin: 0; color: var(--gris); max-width: 560px; }
@@ -38,7 +43,7 @@
   <div>
     <span class="lab ambre">Pour les petits bailleurs</span>
     <h1>Vos locations, gérées <em>tranquillement.</em></h1>
-    <p>Baux, quittances, relances et déclarations 2044 / 2072 : Kozilou s'occupe de la paperasse, et vous prévient avant chaque échéance.</p>
+    <p>Baux, quittances, relances, déclarations 2044 / 2072 et factures électroniques : Kozilou s'occupe de la paperasse, et vous prévient avant chaque échéance.</p>
     <div class="boutons"><a class="btn btn-ambre" href="{% url 'blog:liste' %}">Découvrir le blog</a>{% if user.is_authenticated %}<a class="btn btn-ligne" href="{% url 'admin:index' %}">Mon espace</a>{% else %}<a class="btn btn-ligne" href="{% url 'admin:login' %}">Se connecter</a>{% endif %}</div>
   </div>
   <div class="apercu" role="img" aria-label="Exemple d'écran de Kozilou : les loyers du mois">
@@ -55,6 +60,11 @@
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span><h3>Vos biens et vos baux</h3><p>Lots, locataires, baux prêts à signer, dépôts de garantie, révision IRL.</p></div>
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span><h3>Quittances et relances</h3><p>Quittance envoyée chaque mois, relance polie si le loyer n'arrive pas.</p></div>
   <div class="feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13l2 2 4-4"/></svg></span><h3>2044 et 2072 remplies</h3><p>Vos déclarations calculées à partir de vos loyers et de vos factures.</p></div>
+</section>
+
+<section class="fe" id="factures-electroniques">
+  <div><span class="lab">Facture électronique</span><h2>Vos factures électroniques arrivent directement dans vos comptes</h2><p>SCI, SARL, LMNP : depuis le 1er septembre 2026, vous devez pouvoir recevoir vos factures par une plateforme agréée. Kozilou se branche sur une plateforme agréée partenaire, relève vos factures chaque nuit et les range au bon bien.</p></div>
+  <a class="btn btn-encre" href="/blog/recevoir-factures-electroniques-kozilou/">Comment ça marche</a>
 </section>
 
 <section class="debutant">

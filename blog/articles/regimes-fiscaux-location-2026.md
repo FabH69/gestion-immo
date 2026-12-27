@@ -101,7 +101,7 @@ Ponctuellement, oui, mais la location meublée habituelle est une activité comm
 
 ## Ce que fait Kozilou
 
-Kozilou range chaque bien dans son régime (nu, meublé, courte durée, SCI à l'IR ou à l'IS) et prépare les montants de chaque formulaire : 2044, 2072, 2042-C-PRO. Si vous cumulez plusieurs régimes, vous voyez au même endroit ce qui va dans chaque case, et vous êtes alerté à l'approche des seuils (15 000 €, 23 000 €, plafonds du micro-BIC).
+Kozilou range chaque bien dans son régime (nu, meublé, courte durée, SCI à l'IR ou à l'IS) et prépare les montants de chaque formulaire : 2044, 2072, 2042-C-PRO. Si vous cumulez plusieurs régimes, vous voyez au même endroit ce qui va dans chaque case, et vous êtes alerté à l'approche des seuils (15 000 €, 23 000 €, plafonds du micro-BIC). Pour vos SCI, sociétés et activités de LMNP, Kozilou [reçoit aussi vos factures électroniques](/blog/recevoir-factures-electroniques-kozilou/) via une plateforme agréée partenaire.
 
 *Cet article est une information générale à jour au 17 décembre 2026. Il ne remplace pas l'avis d'un expert-comptable ou d'un conseiller sur votre situation.*
 
