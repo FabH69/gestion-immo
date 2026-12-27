@@ -167,6 +167,7 @@ urlpatterns = [
     path("guide-investisseur-debutant/", blog_views.guide_investisseur, name="guide_investisseur"),
     path("guide-investisseur-debutant/merci/", blog_views.guide_investisseur_merci, name="guide_investisseur_merci"),
     path("guide-investisseur-debutant/telecharger/", blog_views.guide_investisseur_pdf, name="guide_investisseur_pdf"),
+    path("a-propos/", blog_views.a_propos, name="a_propos"),
     path("mentions-legales/", blog_views.mentions_legales, name="mentions_legales"),
     path("confidentialite/", blog_views.confidentialite, name="confidentialite"),
     path("sitemap.xml", blog_views.sitemap, name="sitemap"),
