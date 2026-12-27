@@ -32,6 +32,7 @@ if [ -f db.sqlite3 ]; then
     || { echo "ERREUR : la sauvegarde avant mise à jour a échoué, rien n'a été modifié."; exit 1; }
 fi
 "$VENV/bin/python" manage.py migrate -v0
+"$VENV/bin/python" manage.py migrer_espaces -v0
 "$VENV/bin/python" manage.py collectstatic --noinput -v0
 # Reprises de données : chacune ne tourne qu'une fois (puis de nouveau seulement si le fichier change),
 # pour ne jamais recréer ce que vous avez supprimé ni écraser ce que vous avez corrigé dans l'appli.

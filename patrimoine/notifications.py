@@ -203,7 +203,10 @@ def envoyer_resumes(maintenant=None):
     for r in a_faire:
         # noté avant l'envoi : une erreur ne fait pas repartir le résumé toutes les heures
         ReglagesNotifications.objects.using(BASE).filter(pk=r.pk).update(dernier_resume=aujourdhui)
-        envoyes += 1 if envoyer_resume(r.utilisateur, aujourdhui) else 0
+        from espaces.aiguillage import espace_de
+
+        with espace_de(r.utilisateur):  # résumé calculé dans l'espace de la personne, jamais dans celui d'un autre
+            envoyes += 1 if envoyer_resume(r.utilisateur, aujourdhui) else 0
     return envoyes
 
 
@@ -217,8 +220,11 @@ def candidature_recue(candidature, etape="dossier"):
     titre = "Dossier de bail reçu" if etape == "bail" else "Nouvelle candidature"
     texte = f"{nom} · {candidature.lot}" + (" : le bail est à créer" if etape == "bail" else "")
     url = reverse("admin:patrimoine_candidature_change", args=[candidature.pk])
-    for user in User.objects.using(BASE).filter(is_active=True, is_staff=True, reglages_notifications__actif=True,
-                                                reglages_notifications__types__contains="candidatures"):
+    from espaces.aiguillage import utilisateurs_de_l_espace
+
+    # seulement les comptes de l'espace où la candidature est arrivée
+    for user in utilisateurs_de_l_espace(User.objects.using(BASE).filter(is_active=True, is_staff=True, reglages_notifications__actif=True,
+                                                                         reglages_notifications__types__contains="candidatures")):
         if droits.niveau(user, "relocation"):
             try:
                 envoyer(user, titre, texte, url=url, tag=f"candidature-{candidature.pk}")

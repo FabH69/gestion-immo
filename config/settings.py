@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "patrimoine",
     "simulateurs",  # simulateurs publics, sans compte (/simulateurs/)
     "blog",  # site public : page d'accueil kozilou.fr et blog (/, /blog/)
+    "espaces",  # un fichier de données par espace (espaces/aiguillage.py)
 ]
 
 MIDDLEWARE = [
@@ -55,6 +56,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "patrimoine.connexion_protegee.ConnexionProtegeeMiddleware",  # 5 mots de passe faux → 15 min d'attente
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "espaces.aiguillage.EspaceMiddleware",  # juste après la connexion : ouvre le fichier de l'espace du compte
     "django.contrib.messages.middleware.MessageMiddleware",
     "patrimoine.base_essai.ComptesProtegesMiddleware",
     "patrimoine.droits.DroitsMiddleware",
@@ -81,6 +83,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "patrimoine.droits.contexte",
                 "patrimoine.base_essai.contexte",
+                "espaces.aiguillage.contexte",
             ],
         },
     },
@@ -162,6 +165,13 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 # pièces d'identité des garants : hors de media (non publié), servies seulement aux personnes connectées
 PRIVE_ROOT = BASE_DIR / "prive"
+# Espaces séparés : un fichier de base par espace (espaces/aiguillage.py) ; leurs photos et pièces vont dans
+# PRIVE_ROOT/espaces/<n>/ (espaces/stockage.py)
+ESPACES_ROOT = Path(os.environ.get("DJANGO_ESPACES_ROOT", BASE_DIR / "donnees-espaces"))
+STORAGES = {
+    "default": {"BACKEND": "espaces.stockage.StockageMedia"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 # sauvegardes : Paramètres › Sauvegardes
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
 # Hébergement : « pythonanywhere » (par défaut) ou « vps » (kozilou.fr, deploiement/vps/). Sur le VPS, la sauvegarde,

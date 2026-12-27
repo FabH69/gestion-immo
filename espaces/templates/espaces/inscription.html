@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{# Lien d'inscription (espaces/views.py) : la personne crée son compte ; un espace vide, séparé, est créé pour elle. #}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/forms.css" %}">{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}<h1>Créer mon compte Kozilou</h1>{% endblock %}
+{% block content %}
+{% if lien_mort %}
+<p>Ce lien d'inscription ne marche plus : il a déjà servi, ou il date de plus de 14 jours.</p>
+<p>Demandez un nouveau lien à la personne qui vous l'a envoyé. Si vous avez déjà créé votre compte, <a href="{% url 'admin:login' %}">connectez-vous</a>.</p>
+{% elif deja_connecte %}
+<p>Vous êtes déjà connecté. Pour créer un autre compte, déconnectez-vous d'abord.</p>
+{% else %}
+<p>Vous aurez votre propre espace, vide et séparé : personne d'autre n'y voit vos données, et vous ne voyez celles de personne.</p>
+<form method="post" novalidate>{% csrf_token %}
+  <fieldset class="module aligned">
+    {% for champ in form %}
+    <div class="form-row field-{{ champ.name }}">
+      {{ champ.errors }}
+      <div class="flex-container">
+        <label for="{{ champ.id_for_label }}" class="required">{{ champ.label }} :</label>
+        {{ champ }}
+      </div>
+      {% if champ.help_text %}<div class="help">{{ champ.help_text|safe }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </fieldset>
+  <div class="submit-row">
+    <input type="submit" value="Créer mon compte">
+  </div>
+</form>
+<p class="help">Déjà un compte ? <a href="{% url 'admin:login' %}">Se connecter</a>.</p>
+{% endif %}
+{% endblock %}

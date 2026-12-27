@@ -9,3 +9,4 @@ prive/
 sauvegardes/
 db-essai*.sqlite3
 db-essai*.sqlite3-journal
+donnees-espaces/

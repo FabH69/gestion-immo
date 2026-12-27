@@ -1,4 +1,5 @@
-"""Tâches de nuit (VPS, minuteur systemd kozilou-nuit vers 3 h) : sauvegarde complète, loyers du jour, puis la tâche
+"""Tâches de nuit (VPS, minuteur systemd kozilou-nuit vers 3 h) : sauvegarde complète, puis pour l'espace principal et
+chaque espace séparé : loyers du jour et la tâche
 quotidienne (mails des rappels, calendriers .ics, synchro des banques). Remplace, sur le VPS, ce que l'appli lance
 sur PythonAnywhere à la première page ouverte. Une étape en erreur n'empêche pas les suivantes ; le code de sortie
 est 1 si l'une a échoué (visible dans « systemctl status kozilou-nuit »)."""
@@ -31,13 +32,25 @@ class Command(BaseCommand):
         if not options["sans_sauvegarde"]:
             etape("Sauvegarde", lambda: sauvegarde.creer().name)
         loyers_auto._dernier_jour.clear()
-        etape("Loyers du jour", lambda: f"{loyers_auto.generer_si_besoin()} loyer(s) créé(s)")
 
         def quotidienne():
             if not tache_quotidienne.prendre():
                 return "déjà faite aujourd'hui"
             return " | ".join(tache_quotidienne.lancer())
 
-        etape("Rappels, calendriers, banques", quotidienne)
+        # espace principal, puis chaque espace séparé dans son propre fichier (une erreur n'arrête pas les autres)
+        from espaces import aiguillage
+
+        bases = [(aiguillage.PRINCIPAL, None, "")]
+        try:
+            bases += [(nom, aiguillage.titulaire_de(aiguillage.id_de(nom)), f" [espace {aiguillage.id_de(nom)}]")
+                      for nom in aiguillage.tous_les_alias()]
+        except Exception as e:  # noqa: BLE001
+            erreurs += 1
+            self.stderr.write(f"Liste des espaces : ERREUR {e.__class__.__name__} : {e}")
+        for nom, titulaire, suffixe in bases:
+            with aiguillage.ouvrir(nom, titulaire):
+                etape("Loyers du jour" + suffixe, lambda: f"{loyers_auto.generer_si_besoin()} loyer(s) créé(s)")
+                etape("Rappels, calendriers, banques" + suffixe, quotidienne)
         if erreurs:
             raise SystemExit(1)

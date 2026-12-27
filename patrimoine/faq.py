@@ -12,6 +12,7 @@ test_faq.py vérifie que chaque lien s'ouvre.
 from django.urls import reverse
 
 ADMIN = "admin"
+SITE = "site"  # écrans communs à tout le site (comptes, sauvegardes) : administrateur de l'espace principal
 
 # (question, autres mots qui la retrouvent, réponse, (bouton, nom d'URL ou fonction), droit, expert, fréquente)
 # droit : « module » (consultation suffit), « module:modification », ADMIN ou None.
@@ -183,13 +184,13 @@ QUESTIONS = [
     ("Comment donner accès à une autre personne ?", "utilisateur acces compte inviter droits associe comptable",
      "Paramètres › Utilisateurs › Ajouter : vous choisissez pour chaque module « Aucun accès », « Consultation » ou "
      "« Modification ».",
-     ("Utilisateurs", "admin:auth_user_changelist"), ADMIN, False, False),
+     ("Utilisateurs", "admin:auth_user_changelist"), SITE, False, False),
     ("Comment changer mon mot de passe ?", "mot de passe changer connexion securite",
      "Lien « Mot de passe » en bas du menu, sous votre nom (Paramètres › Mot de passe pour un administrateur).",
      ("Mot de passe", "admin:password_change"), None, False, False),
     ("Comment sauvegarder mes données ?", "sauvegarde export donnees telecharger copie",
      "Paramètres › Sauvegardes : les dernières sauvegardes, à télécharger.",
-     ("Sauvegardes", "sauvegardes"), ADMIN, False, False),
+     ("Sauvegardes", "sauvegardes"), SITE, False, False),
     ("Il y a trop de menus, comment simplifier ?", "mode simplifie menus experts simple complet",
      "Bouton « Passer au mode simplifié » en bas du menu : les écrans experts (LMNP, société, courte durée, clôture) "
      "sont masqués. « Passer au mode complet » les remet.",
@@ -206,6 +207,8 @@ def _autorise(droit, droits):
         return True
     if droit == ADMIN:
         return bool(droits.get("admin"))
+    if droit == SITE:
+        return bool(droits.get("site"))
     module, _, niveau = droit.partition(":")
     valeur = droits.get(module)
     return valeur == "modification" if niveau else bool(valeur)

@@ -83,8 +83,20 @@ class TacheQuotidienneMiddleware:
                 and user.is_staff and not getattr(request, "base_essai", False)):
             closers = getattr(response, "_resource_closers", None)
             if closers is not None:
-                closers.append(_sans_erreur)  # exécuté à la fermeture de la réponse : la page est déjà affichée
+                # exécuté à la fermeture de la réponse : la page est déjà affichée. La base de la page (espace séparé
+                # compris) est notée maintenant : à la fermeture, la requête a déjà rendu la main.
+                from . import base_essai
+
+                base = base_essai.active()
+                closers.append(lambda: _dans(base))
         return response
+
+
+def _dans(base):
+    from . import base_essai
+
+    with base_essai.utiliser(base):
+        _sans_erreur()
 
 
 def _sans_erreur():

@@ -377,7 +377,7 @@ def _menu():
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
              [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), r("notifications_reglages"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/",
+              r("sauvegardes"), a("parametresmail"), r("notifications_reglages"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/", r("lien_inscription"),
               r("toutes_les_tables"), "/admin/blog/"],
              [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
               ("Modèles d'annonces", a("modeleannonce"), "outils"),
@@ -388,6 +388,7 @@ def _menu():
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
               ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),
+              ("Inscriptions", r("lien_inscription"), ADMIN),
               ("Mot de passe", r("admin:password_change"), ADMIN), ("Toutes les tables", r("toutes_les_tables"))]),
         ]),
     ]
@@ -493,6 +494,10 @@ def _correspond(prefixe, chemin, params):
     return chemin.startswith(base) and all(params.get(k) == v for k, v in parse_qsl(requete))
 
 
+# entrées de Paramètres qui touchent à tout le site : seulement dans l'espace principal
+ECRANS_DU_SITE_MENU = {"Articles du blog", "Sauvegardes", "Utilisateurs", "Inscriptions"}
+
+
 @register.inclusion_tag("admin/_menu_lateral.html", takes_context=True)
 def menu_lateral(context):
     from patrimoine.models import Candidature, Echeance
@@ -512,6 +517,9 @@ def menu_lateral(context):
 
     user = context.get("user")
     acces = droits.niveaux(user) if user is not None and user.is_authenticated else {}
+    from espaces.aiguillage import principal as _principal
+
+    principal = _principal()  # espace séparé : pas les écrans communs à tout le site (sauvegardes, comptes, blog)
     module_du_lien = {"biens": "biens", "locataires": "locataires", "baux": "baux", "loyers": "loyers",
                       "candidatures": "relocation", "annonces": "relocation", "cles": "relocation", "lcd": "lcd",
                       "encaissements": "finances", "prets": "finances", "maison": "finances", "etats": "etats",
@@ -549,7 +557,7 @@ def menu_lateral(context):
 
                 pastille = regimes.nombre_alertes_rouges()  # incohérences entre régime, propriétaire et lots
             sous_liens = [{"libelle": s[0], "url": s[1], "actif": _correspond(s[1], chemin, params), "aide": AIDES_MENU.get(s[0], "")}
-                          for s in sous if len(s) < 3 or acces.get(s[2]) or (s[2] == ADMIN and user is not None and user.is_superuser)]
+                          for s in sous if len(s) < 3 or acces.get(s[2]) or (s[2] == ADMIN and droits.est_admin(user) and (principal or s[0] not in ECRANS_DU_SITE_MENU))]
             if ico == "reglages":
                 # Paramètres : chacun n'y voit que ce que ses droits permettent ; on ouvre sur le premier lien visible
                 if not sous_liens:

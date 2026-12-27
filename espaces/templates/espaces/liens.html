@@ -1,0 +1,54 @@
+{% extends "admin/base_site.html" %}
+{# Paramètres › Inscriptions (espaces/views.py) : liens d'inscription à usage unique et espaces créés. #}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<p>Un lien d'inscription permet à une personne de créer elle-même son compte. Elle arrive dans son <strong>propre espace, vide et séparé</strong> :
+elle ne voit rien de vos données (biens, locataires, comptes, photos, pièces), et vous ne voyez pas les siennes dans vos écrans.
+Chaque lien ne sert qu'une fois et marche {{ duree }} jours.</p>
+
+{% if nouveau %}
+<div class="module" style="padding:12px 14px;border-left:4px solid var(--accent,#d98c1f)">
+  <p><strong>Lien créé{% if nouveau.note %} pour {{ nouveau.note }}{% endif %}.</strong> Copiez-le et envoyez-le à la personne (mail, SMS) :</p>
+  {% for l in liens %}{% if l.pk == nouveau.pk %}
+  <p><input type="text" readonly value="{{ l.url }}" style="width:100%;max-width:640px" onclick="this.select()" id="lien-nouveau">
+     <button type="button" class="button" onclick="navigator.clipboard.writeText(document.getElementById('lien-nouveau').value);this.textContent='Copié'">Copier</button></p>
+  {% endif %}{% endfor %}
+</div>
+{% endif %}
+
+<form method="post" style="margin:16px 0">{% csrf_token %}
+  <label for="note">Pour qui (pour vous y retrouver) :</label>
+  <input type="text" name="note" id="note" maxlength="120" placeholder="ex. Marie, testeuse">
+  <button type="submit" class="button default">Créer un lien d'inscription</button>
+</form>
+
+<h2>Liens</h2>
+{% if liens %}
+<table>
+  <thead><tr><th>Créé le</th><th>Pour qui</th><th>État</th><th></th></tr></thead>
+  <tbody>
+  {% for l in liens %}
+  <tr>
+    <td>{{ l.cree_le|date:"d/m/Y H:i" }}</td>
+    <td>{{ l.note|default:"–" }}</td>
+    <td>{% if l.utilise_le %}Utilisé le {{ l.utilise_le|date:"d/m/Y" }}{% if l.espace %} · {{ l.espace }}{% endif %}{% elif l.valable %}En attente{% else %}Expiré{% endif %}</td>
+    <td>{% if not l.utilise_le %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="supprimer"><input type="hidden" name="lien" value="{{ l.pk }}"><button type="submit" class="button">Supprimer</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Aucun lien pour l'instant.</p>{% endif %}
+
+<h2>Espaces séparés</h2>
+{% if espaces %}
+<table>
+  <thead><tr><th>N°</th><th>Espace</th><th>Créé le</th><th>Compte</th></tr></thead>
+  <tbody>
+  {% for e in espaces %}
+  <tr><td>{{ e.pk }}</td><td>{{ e.nom }}{% if not e.actif %} (désactivé){% endif %}</td><td>{{ e.cree_le|date:"d/m/Y" }}</td>
+      <td>{% for m in e.membres.all %}{{ m.utilisateur.get_username }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Aucun espace séparé pour l'instant : tous les comptes travaillent dans votre espace.</p>{% endif %}
+{% endblock %}
