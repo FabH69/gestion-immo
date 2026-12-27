@@ -19,5 +19,8 @@ class Command(BaseCommand):
             nom = aiguillage._declarer(e.pk)
             aiguillage._migrer(nom)
             n += 1
-        aiguillage.preparer_modele()  # la prochaine inscription sera une simple copie, déjà à jour
+        try:  # la prochaine inscription sera une simple copie, déjà à jour
+            aiguillage.preparer_modele()
+        except Exception as exc:  # pas bloquant : la prochaine inscription le refera (~15 s de plus)
+            self.stderr.write(f"Modèle vierge non préparé : {type(exc).__name__} : {exc}")
         self.stdout.write(f"{n} espace(s) à jour")
