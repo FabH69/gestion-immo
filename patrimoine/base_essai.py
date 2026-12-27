@@ -48,6 +48,7 @@ class Routeur:
     """Envoie les données de l'appli vers la base active ; les comptes et sessions vers la vraie base."""
 
     def _alias(self, model):
+        # espaces (liste des espaces et de leurs membres) : toujours dans la base principale
         return active() if model._meta.app_label in APPLIS_SUIVIES else "default"
 
     def db_for_read(self, model, **hints):
@@ -60,7 +61,7 @@ class Routeur:
         return True  # un enregistrement de test peut citer le compte connecté (copié dans la base de test)
 
     def allow_migrate(self, db, app_label, **hints):
-        return True
+        return app_label != "espaces" or db == "default"
 
 
 class BaseEssaiMiddleware:

@@ -32,7 +32,7 @@ class BulleAideTests(TestCase):
     def test_chaque_lien_ouvre_un_ecran(self):
         """Un menu renommé ou une page retirée casse la réponse : chaque lien doit s'ouvrir."""
         self.client.force_login(self.admin)
-        tout = faq.pour({**droits.niveaux(self.admin), "admin": True})
+        tout = faq.pour({**droits.niveaux(self.admin), "admin": True, "site": True})
         self.assertEqual(len(tout), len(faq.QUESTIONS))
         for q in tout:
             if "u" in q:

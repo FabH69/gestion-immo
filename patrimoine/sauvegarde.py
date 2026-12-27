@@ -126,17 +126,40 @@ def creer(sorte_voulue="jour"):
         with destination:
             connection.connection.backup(destination)  # même connexion que l'appli : pas de blocage
         destination.close()
+        espaces = _copier_espaces(Path(tmp))
         with zipfile.ZipFile(temporaire, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.write(copie, "db.sqlite3")
+            for chemin in espaces:  # un fichier par espace séparé (leurs photos et pièces sont dans prive/espaces/)
+                archive.write(chemin, f"donnees-espaces/{chemin.name}")
             _ajouter_dossier(archive, settings.MEDIA_ROOT, "media")
             _ajouter_dossier(archive, settings.PRIVE_ROOT, "prive")
             archive.writestr("LISEZMOI.txt", (
                 "Sauvegarde de Gestion immobilière.\n"
-                "db.sqlite3 : toutes les données. media : photos. prive : pièces d'identité (confidentiel).\n"
-                "Pour restaurer : remplacer db.sqlite3, media et prive dans le dossier gestion-immo, puis recharger l'application.\n"))
+                "db.sqlite3 : toutes les données de l'espace principal et les comptes. donnees-espaces : un fichier par espace séparé.\n"
+                "media : photos. prive : pièces d'identité (confidentiel), et photos et pièces des espaces séparés (prive/espaces).\n"
+                "Pour restaurer : remplacer db.sqlite3, donnees-espaces, media et prive dans le dossier gestion-immo, puis recharger l'application.\n"))
     temporaire.rename(cible)
     nettoyer(sorte_voulue)
     return cible
+
+
+def _copier_espaces(tmp):
+    """Copie cohérente du fichier de chaque espace séparé ; rend la liste des copies."""
+    from django.db import connections
+
+    from espaces import aiguillage
+
+    copies = []
+    for nom in aiguillage.tous_les_alias():
+        connexion = connections[nom]
+        connexion.ensure_connection()
+        cible = tmp / f"espace-{aiguillage.id_de(nom)}.sqlite3"
+        destination = sqlite3.connect(str(cible))
+        with destination:
+            connexion.connection.backup(destination)
+        destination.close()
+        copies.append(cible)
+    return copies
 
 
 _derniere_verification = 0.0

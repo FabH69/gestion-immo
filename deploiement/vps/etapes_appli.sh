@@ -21,6 +21,7 @@ fi
 
 echo "  • Base de données et fichiers de style…"
 "$PY" manage.py migrate -v0
+"$PY" manage.py migrer_espaces -v0
 "$PY" manage.py collectstatic --noinput -v0
 
 mkdir -p "$KOZ_FAIT"

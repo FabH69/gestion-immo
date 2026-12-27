@@ -23,15 +23,17 @@ echo "2/4 Mise de côté de la base actuelle et remplacement…"
 systemctl stop kozilou
 COTE="$KOZ_RACINE/avant-restauration-$(date +%Y-%m-%d-%Hh%M)"
 mkdir -p "$COTE"
-for f in db.sqlite3 media prive; do [ -e "$KOZ_APPLI/$f" ] && mv "$KOZ_APPLI/$f" "$COTE/"; done
+for f in db.sqlite3 donnees-espaces media prive; do [ -e "$KOZ_APPLI/$f" ] && mv "$KOZ_APPLI/$f" "$COTE/"; done
 rm -f "$KOZ_APPLI/db.sqlite3-wal" "$KOZ_APPLI/db.sqlite3-shm"
 cp "$TMP/db.sqlite3" "$KOZ_APPLI/db.sqlite3"
 mkdir -p "$KOZ_APPLI/media" "$KOZ_APPLI/prive"
 [ -d "$TMP/media" ] && rsync -a "$TMP/media/" "$KOZ_APPLI/media/"
 [ -d "$TMP/prive" ] && rsync -a "$TMP/prive/" "$KOZ_APPLI/prive/"
+mkdir -p "$KOZ_APPLI/donnees-espaces"
+[ -d "$TMP/donnees-espaces" ] && rsync -a "$TMP/donnees-espaces/" "$KOZ_APPLI/donnees-espaces/"
 chown -R "$KOZ_UTILISATEUR:$KOZ_UTILISATEUR" "$KOZ_APPLI" "$COTE"
 chmod -R g+rX,o-rwx "$KOZ_APPLI/media"
-chmod -R go-rwx "$KOZ_APPLI/prive" "$KOZ_APPLI/db.sqlite3" "$COTE"
+chmod -R go-rwx "$KOZ_APPLI/prive" "$KOZ_APPLI/donnees-espaces" "$KOZ_APPLI/db.sqlite3" "$COTE"
 
 echo "3/4 Mise à niveau de la base…"
 sudo -u "$KOZ_UTILISATEUR" -H bash "$KOZ_APPLI/deploiement/vps/etapes_appli.sh" --reprises-deja-faites

@@ -75,6 +75,18 @@ DOSSIERS_PRIVES = {"factures/": ["compta"], "devis-travaux/": ["investissement"]
                    "pieces-identite/": ["locataires", "baux", "relocation"], "etats-des-lieux/": ["baux"]}
 
 
+def est_admin(user):
+    """Administrateur : du site (superutilisateur), ou titulaire de l'espace séparé ouvert (tous les droits dans son
+    espace, sauf les écrans communs à tout le site : voir espaces/aiguillage.py)."""
+    if user is None or not user.is_authenticated or not user.is_active:
+        return False
+    if user.is_superuser:
+        return True
+    from espaces.aiguillage import titulaire_actif
+
+    return titulaire_actif() is not None and titulaire_actif() == user.pk
+
+
 def _tables(code):
     return next(m[2] for m in MODULES if m[0] == code)
 
@@ -83,7 +95,7 @@ def niveau(user, code):
     """Niveau de l'utilisateur sur un module (les administrateurs ont tout)."""
     if not user.is_authenticated or not user.is_active:
         return AUCUN
-    if user.is_superuser:
+    if est_admin(user):
         return MODIFICATION
     if code in MODULES_RESERVES_ADMIN and settings.SIMULATEUR_INVEST_RESERVE_ADMIN:
         return AUCUN
@@ -107,7 +119,10 @@ def contexte(request):
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
-    return {"droits": {**niveaux(user), "admin": user.is_superuser, "mode_simple": mode_simple.actif(user)}}
+    from espaces.aiguillage import principal
+
+    return {"droits": {**niveaux(user), "admin": est_admin(user), "site": user.is_superuser and principal(),
+                       "mode_simple": mode_simple.actif(user)}}
 
 
 def appliquer(user, choix):
@@ -144,7 +159,7 @@ class DroitsMiddleware:
     def process_view(self, request, vue, args, kwargs):
         user = getattr(request, "user", None)
         match = request.resolver_match
-        if user is None or not user.is_authenticated or user.is_superuser or match is None:
+        if user is None or not user.is_authenticated or est_admin(user) or match is None:
             return None
         nom = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         ecriture = request.method not in ("GET", "HEAD", "OPTIONS")
@@ -155,6 +170,11 @@ class DroitsMiddleware:
             return self._verifier(user, [code], MODIFICATION if ecriture or modifie else CONSULTATION)
         if match.url_name == "fichier_prive":
             chemin = kwargs.get("chemin", "")
+            if chemin.startswith("espaces/"):  # fichier d'un espace séparé : prive/espaces/<n>/<media|prive>/…
+                morceaux = chemin.split("/", 3)
+                if len(morceaux) < 4 or morceaux[2] == "media":
+                    return None  # photos : tout membre de l'espace (contrôle de l'espace dans la vue)
+                chemin = morceaux[3]
             codes = next((c for d, c in DOSSIERS_PRIVES.items() if chemin.startswith(d)), None)
             return self._verifier(user, codes, CONSULTATION) if codes else self._refuser()
         if ecriture and request.path.startswith("/admin/"):

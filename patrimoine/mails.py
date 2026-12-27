@@ -63,8 +63,13 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
 def lien_candidature(candidature, request):
     from django.urls import reverse
 
+    from espaces.aiguillage import actif
+
     nom = "candidature_bail" if candidature.statut == "retenue" else "candidature_publique"
-    return request.build_absolute_uri(reverse(nom, args=[candidature.jeton]))
+    url, espace = reverse(nom, args=[candidature.jeton]), actif()
+    if espace is not None and not url.startswith(f"/e/{espace}/"):
+        url = f"/e/{espace}{url}"  # espace séparé : le lien public dit dans quel espace chercher la candidature
+    return request.build_absolute_uri(url)
 
 
 def objet_invitation(candidature):

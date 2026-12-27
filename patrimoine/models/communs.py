@@ -3,22 +3,11 @@ import calendar
 
 
 def stockage_prive():
-    """Pièces d'identité : rangées hors du dossier media public (réglage PRIVE_ROOT), visibles seulement depuis l'administration."""
-    import os
+    """Pièces d'identité, factures… : rangées hors du dossier media public (réglage PRIVE_ROOT), servies seulement par
+    l'appli à une personne connectée. Dans un espace séparé, elles vont dans le dossier de cet espace (espaces/stockage.py)."""
+    from espaces.stockage import StockagePrive
 
-    from django.conf import settings
-    from django.core.files.storage import FileSystemStorage
-
-    class StockagePrive(FileSystemStorage):
-        @property
-        def base_location(self):
-            return str(settings.PRIVE_ROOT)
-
-        @property
-        def location(self):
-            return os.path.abspath(self.base_location)
-
-    return StockagePrive(base_url="/prive/")
+    return StockagePrive()
 
 
 def _chemin_piece(instance, nom):

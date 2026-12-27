@@ -219,13 +219,27 @@ def fichier_prive(request, chemin):
 
     from ..models import stockage_prive
 
-    stockage = stockage_prive()
+    espace = getattr(request, "espace", None)
+    dossier = chemin
+    if chemin.startswith("espaces/"):
+        # fichier d'un espace séparé (prive/espaces/<n>/<media|prive>/…) : seulement pour un membre de cet espace
+        from django.conf import settings
+        from django.core.files.storage import FileSystemStorage
+
+        morceaux = chemin.split("/", 3)
+        if (espace is None or len(morceaux) < 4 or morceaux[1] != str(espace.pk) or morceaux[2] not in ("media", "prive")):
+            raise Http404
+        stockage, dossier = FileSystemStorage(location=str(settings.PRIVE_ROOT)), morceaux[3]
+    elif espace is not None:
+        raise Http404  # les fichiers de l'espace principal ne s'ouvrent jamais depuis un espace séparé
+    else:
+        stockage = stockage_prive()
     try:
         if not stockage.exists(chemin):
             raise Http404
     except SuspiciousFileOperation:
         raise Http404
-    if chemin.startswith("etats-des-lieux/"):
+    if dossier.startswith("etats-des-lieux/"):
         # Photos d'état des lieux : nom tiré au hasard et jamais réécrit, le téléphone peut les garder en cache ;
         # ?vignette = petite image pour l'écran de saisie (la photo gardée, qui porte l'empreinte, n'est pas touchée)
         if request.GET.get("vignette"):
@@ -511,7 +525,11 @@ def agenda_flux(request, jeton):
         raise Http404
     AbonnementAgenda.objects.using("default").filter(pk=abonnement.pk).update(dernier_acces=timezone.now())
     base = request.build_absolute_uri("/").rstrip("/")
-    reponse = HttpResponse(flux_ics(abonnement.utilisateur, abonnement.liste_types, base), content_type="text/calendar; charset=utf-8")
+    from espaces.aiguillage import espace_de
+
+    with espace_de(abonnement.utilisateur):  # les rappels de l'espace de cette personne, jamais d'un autre
+        contenu = flux_ics(abonnement.utilisateur, abonnement.liste_types, base)
+    reponse = HttpResponse(contenu, content_type="text/calendar; charset=utf-8")
     reponse["Content-Disposition"] = 'inline; filename="gestion-immo.ics"'
     reponse["Cache-Control"] = "private, max-age=900"
     return reponse
@@ -522,7 +540,7 @@ def personnaliser_accueil(request):
     """Accueil › Personnaliser : chacun range ses blocs (ordre, place), les affiche ou non et choisit les données montrées."""
     from .. import accueil, droits, mode_simple
 
-    acces = {**droits.niveaux(request.user), "admin": request.user.is_superuser, "mode_simple": mode_simple.actif(request.user)}
+    acces = {**droits.niveaux(request.user), "admin": droits.est_admin(request.user), "mode_simple": mode_simple.actif(request.user)}
     if request.method == "POST":
         if request.POST.get("action") == "origine":
             accueil.enregistrer(request.user, accueil.reglages_d_origine())

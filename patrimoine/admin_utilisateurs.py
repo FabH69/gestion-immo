@@ -151,10 +151,19 @@ class UtilisateurAdmin(UserAdmin):
 
     @admin.display(description="rôle")
     def role(self, obj):
+        from espaces.aiguillage import membre
+
+        m = membre(obj)
+        if m is not None:
+            return f"Espace séparé · {m.espace}"
         return "Administrateur" if obj.is_superuser else "Utilisateur"
 
     @admin.display(description="droits")
     def resume_droits(self, obj):
+        from espaces.aiguillage import membre
+
+        if membre(obj) is not None:
+            return "Tout, dans son espace (rien de vos données)"
         if obj.is_superuser:
             return "Tout"
         n = droits.niveaux(obj)
@@ -167,7 +176,16 @@ class UtilisateurAdmin(UserAdmin):
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        droits.appliquer(form.instance, {} if form.instance.is_superuser else form.choix_droits())
+        from espaces import aiguillage
+
+        if aiguillage.membre(form.instance) is not None:
+            # titulaire d'un espace séparé : tous les droits dans SON espace, jamais administrateur du site
+            if form.instance.is_superuser:
+                form.instance.is_superuser = False
+                form.instance.save(update_fields=["is_superuser"])
+            aiguillage.donner_tous_les_droits(form.instance)
+        else:
+            droits.appliquer(form.instance, {} if form.instance.is_superuser else form.choix_droits())
         from . import mode_simple
 
         if "mode_simplifie" in form.cleaned_data:

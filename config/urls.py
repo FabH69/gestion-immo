@@ -5,6 +5,7 @@ from django.views.static import serve
 from django.views.generic import RedirectView
 
 from blog import views as blog_views
+from espaces import views as espaces_vues
 from patrimoine import comptes, views
 
 urlpatterns = [
@@ -14,6 +15,8 @@ urlpatterns = [
     path("mot-de-passe/<uidb64>/<token>/", comptes.NouveauMotDePasseView.as_view(), name="password_reset_confirm"),
     path("mot-de-passe/enregistre/", comptes.NouveauMotDePasseFaitView.as_view(), name="password_reset_complete"),
     path("bienvenue/<uidb64>/<token>/", comptes.InvitationView.as_view(), name="invitation_confirmer"),
+    path("inscription/<str:jeton>/", espaces_vues.inscription, name="inscription"),
+    path("reglages/inscriptions/", espaces_vues.liens_inscription, name="lien_inscription"),
     path("admin/", admin.site.urls),
     path("echeances/<int:pk>/document.pdf", views.document_echeance, name="document_echeance"),
     path("quittances/envoyer/", views.envoyer_quittance, name="envoyer_quittance"),

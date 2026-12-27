@@ -64,7 +64,9 @@ def _message_http(reponse):
 
 def jeton(connexion, renouveler=False):
     """Jeton d'accès OAuth2 (client_credentials), gardé en cache jusqu'à 30 s avant son expiration."""
-    cle = f"superpdp-jeton-{connexion.pk}-{connexion.client_id}"
+    from . import base_essai
+
+    cle = f"superpdp-jeton-{base_essai.active()}-{connexion.pk}-{connexion.client_id}"
     if not renouveler:
         deja = cache.get(cle)
         if deja:

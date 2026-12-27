@@ -89,5 +89,8 @@ Chaque nuit à 3 h, l'appli fait une sauvegarde complète (sur le serveur : une 
   renvoyez le lien depuis kozilou.fr aux candidats en cours.
 - L'abonnement agenda du téléphone change d'adresse : réabonnez-vous depuis kozilou.fr (page Agenda).
 - Les calendriers Airbnb/Booking (liens .ics) se mettent à jour chaque nuit : ce n'était pas possible sur PythonAnywhere gratuit.
-- La base reste SQLite (un simple fichier, copié tel quel depuis PythonAnywhere). Le passage à PostgreSQL se fera avec
-  les comptes séparés, quand il y aura plusieurs utilisateurs.
+- La base reste SQLite (un simple fichier, copié tel quel depuis PythonAnywhere).
+- **Espaces séparés** (Paramètres › Inscriptions) : chaque personne inscrite par un lien a son propre fichier,
+  `donnees-espaces/espace-<n>.sqlite3`, et ses photos et pièces dans `prive/espaces/<n>/`. `db.sqlite3` garde les comptes
+  et vos données. `sudo kozilou-maj` met à jour tous les fichiers ; la sauvegarde de nuit et `restaurer.sh` les
+  prennent avec le reste. Désactiver un espace : Administration › Espaces (décocher « actif »).
