@@ -39,6 +39,8 @@ class DemandeSignature(models.Model):
     cree_le = models.DateTimeField(auto_now_add=True)
     termine_le = models.DateTimeField(null=True, blank=True)
     envoye_le = models.DateTimeField("exemplaires signés envoyés le", null=True, blank=True)
+    relances_actives = models.BooleanField("relancer ceux qui n'ont pas signé", default=True)
+    alerte_le = models.DateTimeField("bailleur prévenu que rien ne bouge le", null=True, blank=True)
 
     class Meta:
         verbose_name = "signature électronique"
@@ -71,6 +73,8 @@ class Signataire(models.Model):
     ordre = models.PositiveSmallIntegerField(default=0)
     jeton = models.CharField(max_length=64, unique=True, default=_jeton)
     invite_le = models.DateTimeField("invitation envoyée le", null=True, blank=True)
+    relances = models.PositiveSmallIntegerField("relances envoyées", default=0)
+    relance_le = models.DateTimeField("dernière relance le", null=True, blank=True)
     code_empreinte = models.CharField(max_length=64, blank=True, editable=False)
     code_envoye_le = models.DateTimeField(null=True, blank=True)
     code_canal = models.CharField(max_length=10, blank=True)  # « sms » ou « mail »
@@ -105,3 +109,20 @@ class EvenementSignature(models.Model):
 
     class Meta:
         ordering = ["quand", "pk"]
+
+
+class ReglageSignature(models.Model):
+    """Paramètres › Signature électronique : relances automatiques de ceux qui n'ont pas encore signé (une seule ligne)."""
+
+    relances_actives = models.BooleanField("relancer automatiquement", default=True,
+                                           help_text="Un mail de relance avec le même lien, seulement à ceux qui n'ont pas encore signé")
+    premiere_relance_jours = models.PositiveSmallIntegerField("première relance après (jours)", default=2)
+    intervalle_jours = models.PositiveSmallIntegerField("puis tous les (jours)", default=3)
+    relances_max = models.PositiveSmallIntegerField("nombre maximum de relances", default=3)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "réglage de la signature électronique"
+
+    @classmethod
+    def actuel(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)

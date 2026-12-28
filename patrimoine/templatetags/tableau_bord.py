@@ -380,7 +380,7 @@ def _menu():
         (None, [
             ("reglages", "Paramètres", r("sauvegardes"),
              [a("modeledocument"), a("documentannexe"), a("modeleannonce"), r("liste_champs"), a("siteutile"), r("import_excel"), r("controles"),
-              r("sauvegardes"), a("parametresmail"), r("notifications_reglages"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/", r("lien_inscription"),
+              r("sauvegardes"), a("parametresmail"), r("notifications_reglages"), r("signature_reglages"), r("envois_automatiques"), r("envois_a_valider"), a("envoiautomatique"), a("tachepardefaut"), "/admin/auth/", "/admin/password_change/", r("lien_inscription"),
               r("toutes_les_tables"), "/admin/blog/"],
              [("Modèles location", a("modeledocument"), "outils"), ("Documents annexes", a("documentannexe"), "outils"),
               ("Modèles d'annonces", a("modeleannonce"), "outils"),
@@ -388,6 +388,7 @@ def _menu():
               ("Import Excel", r("import_excel"), "biens"), ("Contrôles", r("controles"), "outils"),
               ("Articles du blog", r("admin:blog_article_changelist"), ADMIN),
               ("Notifications", r("notifications_reglages")),
+              ("Signature électronique", r("signature_reglages"), "baux"),
               ("Sauvegardes", r("sauvegardes"), ADMIN), ("Mails (Gmail)", a("parametresmail"), ADMIN),
               ("Envois automatiques", r("envois_automatiques"), ADMIN),
               ("Tâches entrée / sortie", a("tachepardefaut"), ADMIN), ("Utilisateurs", r("admin:auth_user_changelist"), ADMIN),

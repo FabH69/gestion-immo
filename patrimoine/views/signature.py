@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 
 from .. import mails, sms
 from .. import signature as logique
-from ..models import Bail, DemandeSignature, Signataire
+from ..models import Bail, DemandeSignature, ReglageSignature, Signataire
 
 
 def _rendu(request, gabarit, contexte):
@@ -81,12 +81,13 @@ def signature_suivi(request, pk):
         d.est_integre = logique.integre(d)
         groupes[-1]["demandes"].append(d)
         groupes[-1]["en_cours"] |= d.en_cours
+        groupes[-1]["relances_actives"] = groupes[-1].get("relances_actives", False) or d.relances_actives
     if not groupes:
         return redirect("signature_preparer", bail.pk)
     for g in groupes:
         g["demandes"].sort(key=lambda d: d.pk)  # le bail d'abord, puis l'acte de cautionnement
     return _rendu(request, "patrimoine/signature_suivi.html", {
-        "title": "Signature électronique du bail", "bail": bail, "groupes": groupes,
+        "title": "Signature électronique du bail", "bail": bail, "groupes": groupes, "reglage": ReglageSignature.actuel(),
         "retour": reverse("admin:patrimoine_bail_change", args=[bail.pk]),
     })
 
@@ -109,6 +110,11 @@ def signature_action(request, pk):
         messages.success(request, "Signature annulée : les liens envoyés ne fonctionnent plus." if n else "Rien à annuler.")
         if n:
             return redirect("admin:patrimoine_bail_change", bail.pk)
+    elif action in ("relances_couper", "relances_reprendre"):
+        actives = action == "relances_reprendre"
+        n = bail.demandes_signature.filter(groupe=request.POST.get("groupe", "")).update(relances_actives=actives)
+        if n:
+            messages.success(request, "Relances automatiques reprises pour ce bail." if actives else "Relances automatiques coupées pour ce bail.")
     elif action == "exemplaires":
         demandes = list(bail.demandes_signature.filter(groupe=request.POST.get("groupe", ""), statut=DemandeSignature.Statut.SIGNE))
         if demandes and logique.envoyer_exemplaires(demandes, request):
@@ -181,3 +187,27 @@ def signature_publique(request, jeton):
         "mention": logique.mention_caution(s.garant) if s.role == Signataire.Role.GARANT and s.garant_id else "",
         "bail_du_groupe": bail_du_groupe, "autres": d.signataires.exclude(pk=s.pk),
     })
+
+
+@staff_member_required
+def signature_reglages(request):
+    """Paramètres › Signature électronique : relances automatiques (délais, nombre)."""
+    from django import forms
+
+    class Formulaire(forms.ModelForm):
+        class Meta:
+            model = ReglageSignature
+            fields = ["relances_actives", "premiere_relance_jours", "intervalle_jours", "relances_max"]
+
+    reglage = ReglageSignature.actuel()
+    if request.method == "POST":
+        _droit(request)
+        form = Formulaire(request.POST, instance=reglage)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Réglage des relances enregistré.")
+            return redirect("signature_reglages")
+    else:
+        form = Formulaire(instance=reglage)
+    return _rendu(request, "patrimoine/signature_reglages.html", {
+        "title": "Signature électronique", "form": form, "sms_actif": sms.actif(), "envoi_mail": bool(mails.reglage())})
