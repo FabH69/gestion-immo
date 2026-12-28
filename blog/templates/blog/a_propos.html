@@ -1,7 +1,7 @@
 {% extends "blog/base.html" %}
 {% block titre %}À propos : l'histoire de Kozilou | Kozilou{% endblock %}
 {% block description %}Bailleur depuis 2004, 20 biens en SCI, LMNP et SARL : 2072 sous Excel, baux et états des lieux trop longs. Voici comment est né Kozilou.{% endblock %}
-{% block og_titre %}L'histoire de Kozilou{% endblock %}
+{% block og_titre %}Bailleur depuis 2004, j'ai créé l'outil qui me manquait{% endblock %}
 {% block og_description %}Un bailleur en SCI, LMNP et SARL, fatigué des tableurs et des logiciels incomplets, a construit l'outil qu'il cherchait.{% endblock %}
 {% block tete %}
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "AboutPage", "name": "L'histoire de Kozilou", "url": "{{ request.build_absolute_uri }}", "inLanguage": "fr-FR", "author": {"@type": "Person", "name": "{{ auteur }}"}, "about": {"@type": "Organization", "name": "Kozilou", "url": "{{ request.scheme }}://{{ request.get_host }}/"}}</script>
@@ -32,6 +32,7 @@
   .citation span { color: var(--ambre); }
   .solutions { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .solutions li { background: #fff; border: 1px solid var(--ligne); border-radius: 18px; padding: 16px 18px; }
+  .solutions li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .solutions li b { display: block; color: var(--encre); margin-bottom: 2px; }
   .signature { margin-top: 40px; display: flex; align-items: center; gap: 14px; padding-top: 22px; border-top: 1px solid var(--ligne); }
   .signature .sym { width: 46px; height: 46px; flex: none; }
@@ -42,7 +43,7 @@
 {% block contenu %}
 <article class="histoire">
   <span class="lab ambre">À propos</span>
-  <h1>Vingt ans de bailleur, <em>un outil introuvable</em>, alors je l'ai construit.</h1>
+  <h1>Bailleur depuis 2004, j'ai créé <em>l'outil qui me manquait</em>.</h1>
   <p class="chapeau">Kozilou n'est pas né dans une start-up. Il est né chez un bailleur de 20 biens, entre un tableur Excel, une pile de baux à rédiger et des états des lieux à refaire à chaque changement de locataire.</p>
 
   <h2>Un bailleur, plusieurs biens, trois montages</h2>
@@ -63,6 +64,7 @@
   <h2>Les experts-comptables : chers, et pas pour tout</h2>
   <p>J'ai d'abord fait ce que tout le monde conseille : confier les comptes à des professionnels. J'ai cherché des solutions auprès de plusieurs cabinets d'expertise comptable. Le constat a été le même à chaque fois : <strong>des honoraires élevés, et peu de fonctionnalités</strong> pour la gestion de tous les jours.</p>
   <p>Le cabinet s'occupe des déclarations de fin d'année. Mais les loyers du mois, les quittances, les relances, la révision du loyer, le bail du prochain locataire ou l'état des lieux de sortie, ce n'est pas son métier. Tout cela restait à ma charge.</p>
+  <p>Puis est arrivée la <strong>facture électronique</strong>. Depuis le 1er septembre 2026, une SCI à l'IS, un loueur en meublé ou une société de location doit pouvoir recevoir ses factures par une plateforme agréée. Une SCI qui loue seulement des logements vides n'est en principe pas concernée, mais la location meublée et la SARL de famille, si. J'ai eu le sentiment que cette réforme allait me rendre encore plus dépendant des experts-comptables. Pourtant, il existe des solutions alternatives : chaque structure peut ouvrir elle-même son compte sur la plateforme agréée de son choix. C'est ce que fait Kozilou, branché sur une plateforme agréée partenaire.</p>
 
   <h2>Le quotidien d'un bailleur « bien organisé »</h2>
   <p>Alors je me suis organisé tout seul, avec les outils du bord :</p>
@@ -82,12 +84,13 @@
     <li><b>États des lieux sur téléphone</b>pièce par pièce, avec les photos prises sur place.</li>
     <li><b>Loyers, quittances, relances</b>et la révision IRL rappelée au bon moment.</li>
     <li><b>Location meublée</b>avec le suivi des amortissements.</li>
+    <li><b>Factures électroniques reçues</b>via une plateforme agréée partenaire, relevées chaque nuit et rangées au bon bien.</li>
     <li><b>Un seul endroit</b>pour tous les biens, quelle que soit leur structure.</li>
   </ul>
   <p>Aujourd'hui, je gère tous mes biens avec Kozilou. Je l'ouvre maintenant aux autres bailleurs qui jonglent, eux aussi, entre plusieurs biens et plusieurs montages, et qui veulent y passer moins de soirées.</p>
 
   <h2>Ce que vous trouverez ici</h2>
-  <p>Sur <a href="{% url 'blog:liste' %}">le blog</a>, je partage ce que j'ai appris en gérant mes propres locations : régimes fiscaux, SCI et 2072, charges locatives, paiements partiels, avec à chaque fois les sources officielles. Si vous débutez, <a href="{% url 'guide_investisseur' %}">le petit guide de l'investisseur</a> est un bon point de départ.</p>
+  <p>Sur <a href="{% url 'blog:liste' %}">le blog</a>, je partage ce que j'ai appris en gérant mes propres locations : régimes fiscaux, SCI et 2072, charges locatives, paiements partiels, <a href="/blog/recevoir-factures-electroniques-kozilou/">réception des factures électroniques</a>, avec à chaque fois les sources officielles. Si vous débutez, <a href="{% url 'guide_investisseur' %}">le petit guide de l'investisseur</a> est un bon point de départ.</p>
 
   <div class="signature">
     {% include "blog/_mascotte.html" %}
