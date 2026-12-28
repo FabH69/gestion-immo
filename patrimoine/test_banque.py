@@ -1693,6 +1693,8 @@ class DetailComptesCourantsTests(Base):
 
     def setUp(self):
         super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")  # comptes courants : sociétés à l'IS
+        self.proprio.refresh_from_db()
         for jour, montant, qui in ((date(2025, 3, 1), "1000.00", "Martin Paul"), (date(2026, 2, 1), "500.00", "Martin Paul"),
                                    (date(2026, 5, 1), "-300.00", "Martin Paul"), (date(2026, 6, 1), "200.00", "Durand Anne")):
             l = self.ligne(f"VIR {qui.upper()}", montant, jour=jour)

@@ -812,7 +812,7 @@ def releve(request):
         "associes": compte.noms_associes, "comptes_tresorerie": ctx.comptes_tresorerie,
         "factures": sorted(ctx.pieces, key=lambda p: p.date or date.min, reverse=True)[:200],
         "factures_payees": ctx.factures_payees()[:200],
-        "comptes_courants": rapprochement.comptes_courants(compte.proprietaire),
+        "comptes_courants": rapprochement.comptes_courants(compte.proprietaire) if compte.proprietaire.tient_comptes_courants else [],
         "annees_verrouillees": sorted(ExerciceBancaire.annees_verrouillees(compte.pk)),
         "solde_actuel": tresorerie.solde_actuel(compte),
         "nb_regles": compte.regles.count(),
@@ -980,8 +980,10 @@ def comptes_courants(request, proprietaire):
     if not droits.niveau(request.user, "loyers"):
         raise Http404
     titulaire = get_object_or_404(Proprietaire, pk=proprietaire)
+    if not titulaire.tient_comptes_courants:  # SCI à l'IR : pas de comptes courants suivis
+        raise Http404
     annees = sorted({d.year for d in LigneReleve.objects.filter(compte__proprietaire=titulaire, nature="tresorerie")
-                     .dates("date", "year")}, reverse=True)
+                     .dates("date", "year")} | set(rapprochement.ouvertures_comptes_courants(titulaire)), reverse=True)
     # même année que les autres pages de comptabilité : ?an=2025 la change pour toutes, ?an=toutes (ou vide) montre tout ;
     # sans paramètre, l'année fiscale gardée en session (si le compte a des lignes cette année-là), sinon toutes
     from ..declarations import annee_fiscale
@@ -1008,8 +1010,11 @@ def comptes_courants(request, proprietaire):
         fr = lambda d: "" if d is None else f"{d:.2f}".replace(".", ",")
         w.writerow(["Associé", "Date", "Libellé", "Compte bancaire", "Apport", "Remboursement", "Solde"])
         for c in comptes:
-            if an:
-                w.writerow([c["associe"], f"01/01/{an}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
+            if an or c["ouverture"]:
+                if c["ouverture"] == c["date_report"]:
+                    w.writerow([c["associe"], f"31/12/{c['date_report'] - 1}", "Solde d'ouverture (bilan du comptable)", "", "", "", fr(c["report"])])
+                else:
+                    w.writerow([c["associe"], f"01/01/{c['date_report']}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
             for m in c["mouvements"]:
                 w.writerow([c["associe"], f"{m['date']:%d/%m/%Y}", m["libelle"], m["compte"], fr(m["apport"]), fr(m["remboursement"]), fr(m["solde"])])
         return reponse
@@ -1019,6 +1024,9 @@ def comptes_courants(request, proprietaire):
         "noms_associes": noms, "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION,
         **admin.site.each_context(request), "title": f"Comptes courants d'associés – {titulaire}", "titulaire": titulaire,
         "comptes": comptes, "annees": annees, "an": an, "associe": associe, "compte": compte,
+        "total": {k: sum((c[k] for c in comptes), Decimal(0)) for k in ("report", "apports", "remboursements", "solde")},
+        "en_cours": an is not None and an >= timezone.localdate().year,
+        "ouverture": next((c["ouverture"] for c in comptes if c["ouverture"]), None),
         "associes": [c["associe"] for c in rapprochement.detail_comptes_courants(titulaire)],
     })
 

@@ -11,6 +11,8 @@ from .test_banque import Base
 class ChangerAssocieTests(Base):
     def setUp(self):
         super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")  # comptes courants : sociétés à l'IS
+        self.proprio.refresh_from_db()
         Associe.objects.create(proprietaire=self.proprio, nom="Durand Anne")
         self.l1 = self.ligne("VIR MARTIN", "1000", jour=date(2026, 3, 1))
         self.l2 = self.ligne("VIR MARTIN BIS", "200", jour=date(2026, 4, 1))
@@ -46,6 +48,8 @@ class ChangerAssocieTests(Base):
 class NoteDeFraisTests(Base):
     def setUp(self):
         super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")  # comptes courants : sociétés à l'IS
+        self.proprio.refresh_from_db()
         self.url = f"/loyers/comptes-courants/{self.proprio.pk}/"
 
     def note(self, **kw):
