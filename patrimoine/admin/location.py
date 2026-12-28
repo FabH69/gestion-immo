@@ -1088,11 +1088,29 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                 "<p style='margin-top:10px'><strong>Mes modèles Word :</strong> {}</p>",
                 format_html(" · ".join('<a href="{}">{}</a>' for _ in mes_modeles), *[x for l in mes_modeles for x in l]))
         return format_html(
-            "{}{}{}{}<p class='help'>Les champs manquants restent vides : complétez la fiche du lot, du locataire ou du propriétaire. "
+            "{}{}{}{}{}<p class='help'>Les champs manquants restent vides : complétez la fiche du lot, du locataire ou du propriétaire. "
             "Vérifiez le bail avec le modèle officiel (décret n° 2015-587) avant signature. Vos modèles Word se gèrent dans le menu Modèles.</p>",
-            edl_tel, format_html(" · ".join('<a href="{}" target="_blank">{}</a>' for _ in liens), *[x for l in liens for x in l]), bloc_word,
+            self._bloc_signature(obj), edl_tel,
+            format_html(" · ".join('<a href="{}" target="_blank">{}</a>' for _ in liens), *[x for l in liens for x in l]), bloc_word,
             bloc_annexes,
         )
+
+    @staticmethod
+    def _bloc_signature(obj):
+        """Signature électronique dans l'appli : envoyer le bail, ou voir où en est la signature."""
+        from ..signature import etat_bail
+
+        etat = etat_bail(obj)
+        if etat is None:
+            return format_html("<p style='margin:0 0 10px'><strong>Signature électronique :</strong> <a href='{}'>Envoyer le bail pour signature</a>"
+                               " <span class='help'>(lien par mail, code de confirmation, signature au doigt, exemplaires signés envoyés à chacun)</span></p>",
+                               reverse("signature_preparer", args=[obj.pk]))
+        suivi = reverse("signature_suivi", args=[obj.pk])
+        if etat["en_cours"]:
+            return format_html("<p style='margin:0 0 10px'><strong>Signature électronique :</strong> en cours, {} signature{} sur {} · <a href='{}'>Suivre</a></p>",
+                               etat["faits"], "s" if etat["faits"] > 1 else "", etat["total"], suivi)
+        return format_html("<p style='margin:0 0 10px'><strong>Signature électronique :</strong> ✓ signé par tous le {} · <a href='{}'>Voir les documents signés</a></p>",
+                           f"{timezone.localtime(etat['termine_le']):%d/%m/%Y}" if etat["termine_le"] else "", suivi)
 
     @admin.display(description="locataires", ordering="locataires__nom")
     def liste_locataires(self, obj):

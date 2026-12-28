@@ -1,0 +1,86 @@
+{% extends "patrimoine/_public_base.html" %}
+{% load static %}
+{% block titre %}Signature – {{ d.titre }}{% endblock %}
+{% block entete %}{% if d.document == "bail" %}Signature du bail{% else %}Signature de l'acte de cautionnement{% endif %}{% endblock %}
+{% block contenu %}
+<style>
+  .message { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+  .message.success { background: #ecfdf3; color: #05603a; } .message.error { background: #fef3f2; color: #b42318; }
+  .etapes { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .etapes span { font-size: .82rem; padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--bord); color: var(--doux); }
+  .etapes span.actuelle { background: var(--primaire); color: #fff; border-color: var(--primaire); }
+  .etapes span.faite { background: #ecfdf3; color: #05603a; border-color: #abefc6; }
+  a.bouton-doc { display: block; text-align: center; padding: 12px; border: 1px solid var(--primaire); border-radius: 999px; color: var(--primaire); font-weight: 600; text-decoration: none; margin: 8px 0; }
+  canvas.signature { width: 100%; height: 180px; background: #fff; border: 1px dashed var(--bord); border-radius: 12px; touch-action: none; display: block; margin: 8px 0; }
+  .lien-secondaire { background: none; color: var(--primaire); padding: 8px 0; width: auto; text-decoration: underline; font-weight: 500; }
+  .lien-secondaire:hover { background: none; color: var(--fonce); }
+  .code { font-size: 1.6rem; letter-spacing: .4em; text-align: center; }
+  .mention-modele { background: #fff8eb; border: 1px solid #f5d9a8; border-radius: 10px; padding: 10px 12px; font-size: .92rem; }
+  .ligne { display: flex; gap: 10px; } .ligne > * { flex: 1; }
+  .secondaire { background: #fff; color: var(--primaire); border: 1px solid var(--primaire); }
+</style>
+{% for m in messages %}<div class="message {{ m.tags }}">{{ m }}</div>{% endfor %}
+
+{% if annule %}
+<div class="carte"><h2>Signature annulée</h2><p>Le bailleur a annulé cette demande de signature. Si un nouveau document doit être signé, vous recevrez un nouveau lien.</p></div>
+{% elif etape == "fini" %}
+<div class="carte"><h2>Merci {{ s.nom }}, c'est signé ✓</h2>
+  <p>Votre signature a été enregistrée le {{ s.signe_le|date:"d/m/Y à H:i" }}.</p>
+  {% if d.pdf_signe %}<p>Tout le monde a signé : votre exemplaire signé vous a été envoyé par mail.</p>
+    <a class="bouton-doc" href="{% url 'signature_document' s.jeton %}" target="_blank">Télécharger le document signé</a>
+  {% else %}<p>Vous recevrez votre exemplaire signé par mail quand tous les signataires auront signé
+    ({% for a in autres %}{{ a.nom }}{% if a.signe_le %} ✓{% else %} : en attente{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}).</p>{% endif %}
+</div>
+{% else %}
+<div class="etapes">
+  <span class="{% if etape == 'lire' %}actuelle{% else %}faite{% endif %}">1. Lire</span>
+  <span class="{% if etape == 'code' %}actuelle{% elif etape == 'signer' %}faite{% endif %}">2. Code</span>
+  <span class="{% if etape == 'signer' %}actuelle{% endif %}">3. Signer</span>
+</div>
+<div class="carte">
+  <h2>Bonjour {{ s.nom }}</h2>
+  <p>Vous êtes invité{% if s.garant.civilite == "Mme" or s.locataire.civilite == "Mme" %}e{% endif %} à signer en tant que <strong>{{ s.get_role_display|lower }}</strong> : {{ d.titre }}.</p>
+  <a class="bouton-doc" href="{% url 'signature_document' s.jeton %}" target="_blank">📄 Lire le document à signer (PDF)</a>
+  {% if bail_du_groupe %}<a class="bouton-doc" href="{% url 'signature_document' s.jeton %}?bail=1" target="_blank">📄 Lire le bail que vous garantissez</a>{% endif %}
+  <p class="aide">Prenez le temps de tout lire. Les annexes du bail vous seront envoyées avec votre exemplaire signé.</p>
+</div>
+
+{% if etape == "lire" or etape == "code" %}
+<div class="carte">
+  <h2>{% if etape == "lire" %}Recevoir mon code{% else %}Taper le code reçu{% endif %}</h2>
+  {% if etape == "code" %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="verifier">
+    <p class="aide">Code envoyé par {% if s.code_canal == "sms" %}SMS au {% else %}mail à {% endif %}{{ s.code_destination }}. Il est valable 15 minutes.</p>
+    <input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required>
+    <p><button type="submit">Valider le code</button></p>
+  </form>
+  {% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="code">
+    {% if etape == "code" %}<p class="aide">Pas reçu ? Regardez dans les courriers indésirables, ou demandez-en un autre.</p>
+    {% elif sms_possible %}<p class="aide">Pour vérifier que c'est bien vous, un code à 6 chiffres va vous être envoyé par SMS au {{ numero }}.</p>
+    {% else %}<p class="aide">Pour vérifier que c'est bien vous, un code à 6 chiffres va vous être envoyé par mail.</p>{% endif %}
+    <button type="submit" class="{% if etape == 'code' %}secondaire{% endif %}">{% if etape == "code" %}Renvoyer un code{% else %}Recevoir mon code{% endif %}</button>
+  </form>
+  {% if sms_possible %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="code"><input type="hidden" name="canal" value="mail">
+    <button type="submit" class="lien-secondaire">Recevoir le code par mail plutôt</button></form>{% endif %}
+</div>
+{% elif etape == "signer" %}
+<form method="post" class="form-signature carte" data-confirm="Votre signature sera enregistrée et horodatée. Continuer ?">{% csrf_token %}
+  <input type="hidden" name="action" value="signer"><input type="hidden" name="signature" value="">
+  <h2>Signer</h2>
+  {% if mention %}
+  <p>Recopiez ci-dessous la mention suivante, en entier : elle vous engage comme caution (article 2297 du Code civil).</p>
+  <div class="mention-modele">{{ mention }}</div>
+  <label for="mention" style="margin-top:10px">Votre mention, tapée par vous-même</label>
+  <textarea id="mention" name="mention" rows="5" required autocomplete="off" onpaste="return false"></textarea>
+  {% endif %}
+  <label class="case" style="margin-top:12px"><input type="checkbox" name="lu" value="1" required> J'ai lu le document et je l'accepte. Je signe électroniquement, ce qui a la même valeur qu'une signature sur papier.</label>
+  <p class="aide">Signez avec le doigt (ou la souris) dans le cadre :</p>
+  <canvas class="signature" aria-label="Cadre de signature"></canvas>
+  <div class="ligne"><button type="button" class="secondaire effacer">Effacer</button><button type="submit">Signer</button></div>
+</form>
+{% endif %}
+{% endif %}
+<p class="aide" style="text-align:center">Signature électronique : votre adresse e-mail, le code reçu, l'heure et l'adresse internet de votre appareil sont conservés comme preuve, avec l'empreinte du document.</p>
+<script src="{% static 'patrimoine/signature.js' %}"></script>
+{% endblock %}

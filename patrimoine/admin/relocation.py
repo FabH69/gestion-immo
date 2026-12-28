@@ -576,9 +576,18 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             return
         champ = format_html('<input type="date" name="date_signature" value="{}" aria-label="Date de signature" '
                             'style="margin-right:6px">', timezone.localdate().isoformat())
-        etape("signe", "Bail signé", "✍️", False, None,
-              "Signature électronique faite de votre côté : notez-la ici, le premier loyer est calculé aussitôt. "
-              f"{texte_premier_loyer(bail.premier_loyer())}.",
+        from ..signature import etat_bail
+
+        signature = etat_bail(bail)
+        if signature and signature["en_cours"]:
+            texte = format_html("Signature électronique en cours dans l'appli : {} sur {} · <a href=\"{}\">Suivre</a>. "
+                                "Le bail sera noté signé tout seul à la dernière signature.", signature["faits"], signature["total"],
+                                reverse("signature_suivi", args=[bail.pk]))
+        else:
+            texte = format_html("<a href=\"{}\">Envoyer le bail pour signature dans l'appli</a> (noté signé tout seul à la fin), "
+                                "ou, signé de votre côté, notez-le ici : le premier loyer est calculé aussitôt. {}.",
+                                reverse("signature_preparer", args=[bail.pk]), texte_premier_loyer(bail.premier_loyer()))
+        etape("signe", "Bail signé", "✍️", False, None, texte,
               [champ, bouton(reverse("bail_signe_candidature", args=[obj.pk]), "Bail signé", True,
                              "Le bail est bien signé ? Le premier loyer va être créé dans Loyers.")])
 

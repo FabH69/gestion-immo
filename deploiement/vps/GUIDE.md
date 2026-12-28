@@ -58,6 +58,19 @@ Dans le Control Panel d'Enable Banking, ouvrez votre application et ajoutez-la d
 5. Dans l'appli : **Paramètres › Mails › M'envoyer un mail de test**. Les mails partent de contact@kozilou.fr avec votre nom,
    les réponses arrivent sur votre adresse habituelle.
 
+## 5 bis. Code de signature par SMS (facultatif)
+Sans ce réglage, la signature électronique du bail marche déjà : le code de confirmation part par mail.
+Pour l'envoyer par SMS (preuve plus solide, quelques centimes par code), au choix :
+- **Brevo** (le compte des mails) : **SMTP et API › Clés API** → générer une clé API, puis acheter un pack de SMS ;
+- **OVH** : commander un compte SMS (Télécom › SMS, environ 6 € HT les 100), puis créer des clés sur
+  https://eu.api.ovh.com/createToken/ avec les droits `GET /sms/*` et `POST /sms/*`.
+
+Puis sur le VPS :
+
+       sudo bash /srv/kozilou/gestion-immo/deploiement/vps/configurer_sms.sh
+
+Si un SMS ne part pas (plus de crédit, numéro fixe), le code part par mail tout seul.
+
 ## 6. Sauvegarde hors du serveur (Object Storage OVH, quelques centimes par mois)
 Chaque nuit à 3 h, l'appli fait une sauvegarde complète (sur le serveur : une par jour sur 7 jours et une par semaine sur 4 semaines, plus les 2 dernières d'avant mise à jour). Pour en envoyer une copie ailleurs :
 1. Espace client OVH › **Public Cloud** (créez un projet si besoin) › **Object Storage** › onglet **Utilisateurs S3** :

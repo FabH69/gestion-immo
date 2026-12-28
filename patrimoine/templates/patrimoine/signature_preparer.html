@@ -1,0 +1,58 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_bail_changelist' %}">Baux</a> › <a href="{{ retour }}">{{ bail }}</a> › Signature électronique</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 900px; }
+.carte h2 { margin: 0 0 10px; font-size: 1.05rem; background: none; color: inherit; padding: 0; }
+.carte label { display: block; font-weight: 600; margin: 10px 0 4px; }
+.carte label.case { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+.carte input[type=text] { width: 100%; max-width: 600px; box-sizing: border-box; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); line-height: 1.55; }
+.erreur-liste { color: #b42318; }
+table.signataires { width: 100%; border-collapse: collapse; }
+table.signataires td, table.signataires th { padding: 6px 8px; border-bottom: 1px solid var(--hairline-color); text-align: left; }
+canvas.signature { width: 100%; max-width: 520px; height: 170px; background: #fff; border: 1px dashed var(--border-color); border-radius: 10px; touch-action: none; display: block; }
+.actions-conf { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>{% endblock %}
+{% block content %}
+<form method="post" class="form-signature" data-confirm="Votre signature est posée sur le bail{% if avec_caution %} et l'acte de cautionnement{% endif %}, puis les liens partent par mail. Continuer ?">{% csrf_token %}
+<input type="hidden" name="signature" value="">
+<div class="carte">
+  <h2>1. Le document</h2>
+  {% if modeles %}
+    {% for m in modeles %}<label class="case"><input type="radio" name="modele" value="{{ m.pk }}"{% if forloop.first %} checked{% endif %}> {{ m.nom }}
+      · <a href="{% url 'remplir_modele' m.pk bail.pk %}?format=pdf" target="_blank">relire le PDF</a></label>{% endfor %}
+    <p class="aide">Le bail est rempli avec votre modèle Word puis transformé en PDF : c'est ce PDF, tel quel, que chacun lira et signera.
+      Les annexes cochées sur le bail seront jointes aux exemplaires signés.</p>
+  {% else %}
+    <p class="erreur-liste">Aucun modèle Word de bail ne convient à ce bail. Ajoutez-en un dans Paramètres › Modèles location.</p>
+  {% endif %}
+  {% if garants %}
+    <label class="case"><input type="checkbox" name="caution" value="1"{% if avec_caution %} checked{% endif %}> Faire signer aussi l'acte de cautionnement au garant{{ garants|length|pluralize }}</label>
+    <p class="aide">L'acte est signé à part, avec son propre lien et son propre code. Le garant y recopie la mention d'engagement (montant en lettres et en chiffres) et reçoit aussi le bail signé.</p>
+  {% endif %}
+</div>
+<div class="carte">
+  <h2>2. Qui signe</h2>
+  <table class="signataires"><tr><th>Rôle</th><th>Nom</th><th>E-mail</th><th>Code reçu par</th></tr>
+  {% for p in personnes %}<tr><td>{{ p.role }}</td><td>{{ p.nom }}</td><td>{{ p.email|default:"—" }}</td><td>{% if p.sms %}SMS ({{ p.telephone }}){% else %}mail{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% if erreurs %}<ul class="erreur-liste">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <p class="aide">Chacun reçoit un lien personnel par mail, puis un code à taper avant de signer{% if not sms_actif %} (par mail : aucun compte SMS n'est réglé sur le serveur){% endif %}.
+    Quand tout le monde a signé, chacun reçoit son exemplaire signé avec la page de signatures et le fichier de preuve, et le bail est noté signé : le premier loyer est créé.</p>
+</div>
+<div class="carte">
+  <h2>3. Vous signez</h2>
+  <label for="nom_bailleur">Nom du signataire pour le bailleur</label>
+  <input type="text" id="nom_bailleur" name="nom_bailleur" value="{{ nom_bailleur }}">
+  <canvas class="signature" aria-label="Cadre de signature du bailleur"></canvas>
+  <div class="actions-conf">
+    <button type="button" class="button effacer">Effacer</button>
+    {% if modeles and not erreurs and mails_ok %}<button type="submit" class="button default">Signer et envoyer</button>{% endif %}
+    <a class="button annuler" href="{{ retour }}">Retour au bail</a>
+  </div>
+  {% if not mails_ok %}<p class="erreur-liste">Remplissez d'abord les Paramètres › Mails : les liens partent par mail.</p>{% endif %}
+</div>
+</form>
+<script src="{% static 'patrimoine/signature.js' %}"></script>
+{% endblock %}
