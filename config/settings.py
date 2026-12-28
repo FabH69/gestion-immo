@@ -207,6 +207,15 @@ MAIL_SMTP_IDENTIFIANT = os.environ.get("MAIL_SMTP_IDENTIFIANT", "")
 MAIL_SMTP_MOT_DE_PASSE = os.environ.get("MAIL_SMTP_MOT_DE_PASSE", "")
 MAIL_ADRESSE_ENVOI = os.environ.get("MAIL_ADRESSE_ENVOI", "")
 
+# Code de la signature électronique par SMS (patrimoine/sms.py) : sans ces réglages, le code part par mail.
+SMS_FOURNISSEUR = os.environ.get("SMS_FOURNISSEUR", "")  # « brevo » ou « ovh »
+SMS_EXPEDITEUR = os.environ.get("SMS_EXPEDITEUR", "Kozilou")
+SMS_BREVO_CLE = os.environ.get("SMS_BREVO_CLE", "")
+SMS_OVH_CLE_APPLI = os.environ.get("SMS_OVH_CLE_APPLI", "")
+SMS_OVH_SECRET_APPLI = os.environ.get("SMS_OVH_SECRET_APPLI", "")
+SMS_OVH_CLE_CLIENT = os.environ.get("SMS_OVH_CLE_CLIENT", "")
+SMS_OVH_COMPTE = os.environ.get("SMS_OVH_COMPTE", "")
+
 if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><style>{% include "patrimoine/_style_document.css" %}
+.signature-bloc { border: 1px solid #bbb; border-radius: 4pt; padding: 8pt 10pt; margin: 0 0 8pt; page-break-inside: avoid; }
+.signature-bloc img { max-height: 70pt; max-width: 220pt; display: block; margin: 4pt 0; }
+.mention { font-style: italic; margin: 4pt 0; }
+table.journal td { font-size: 8pt; padding: 2pt 4pt; }
+.empreinte { font-family: "DejaVu Sans Mono", monospace; font-size: 7.5pt; word-break: break-all; }
+</style></head>
+<body>
+<h1>SIGNATURES ÉLECTRONIQUES</h1>
+<div class="sous-titre">{{ d.titre }} · {{ bail.lot.designation }}, {{ bail.lot.bien.adresse }} {{ bail.lot.bien.code_postal }} {{ bail.lot.bien.ville }}</div>
+<p>Les pages qui précèdent ont été signées électroniquement par les personnes ci-dessous (signature électronique au sens de l'article 1367 du Code civil et du règlement (UE) n° 910/2014 « eIDAS »).
+Le document signé est le PDF d'origine, non modifié, dont l'empreinte SHA-256 est :</p>
+<p class="empreinte">{{ d.empreinte }}</p>
+{% for s in signataires %}
+<div class="signature-bloc">
+  <strong>{{ s.nom }}</strong> · {{ s.get_role_display }}<br>
+  Signé le {{ s.signe_le|date:"d/m/Y à H:i:s" }} (heure de Paris){% if s.adresse_ip %} · adresse IP {{ s.adresse_ip }}{% endif %}<br>
+  {% if s.role == "bailleur" %}Identifié par son compte connecté à l'application{% else %}Identifié par son lien personnel envoyé à {{ s.email }} et un code à usage unique reçu par {% if s.code_canal == "sms" %}SMS ({{ s.code_destination }}){% else %}mail{% endif %}, confirmé le {{ s.code_valide_le|date:"d/m/Y à H:i:s" }}{% endif %}
+  {% if s.mention %}<div class="mention">Mention recopiée par la caution : « {{ s.mention }} »</div>{% endif %}
+  {% if s.image %}<img src="{{ s.image }}" alt="Signature de {{ s.nom }}">{% endif %}
+</div>
+{% endfor %}
+
+<h2>Fichier de preuve</h2>
+<table class="journal">
+  <tr><th>Date et heure</th><th>Événement</th><th>Adresse IP</th></tr>
+  {% for e in evenements %}<tr><td>{{ e.quand|date:"d/m/Y H:i:s" }}</td><td>{{ e.quoi }}</td><td>{{ e.adresse_ip|default:"" }}</td></tr>{% endfor %}
+</table>
+<p class="petit">Page générée le {{ maintenant|date:"d/m/Y à H:i:s" }}. L'empreinte du PDF complet (avec cette page) est conservée par le bailleur : elle permet de vérifier que le fichier n'a pas été modifié.</p>
+</body></html>

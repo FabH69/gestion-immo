@@ -21,7 +21,7 @@ from django.conf import settings
 journal = logging.getLogger(__name__)
 PRINCIPAL = "default"
 PREFIXE = "espace_"
-PAGES_PUBLIQUES = {"candidature_publique", "candidature_bail"}
+PAGES_PUBLIQUES = {"candidature_publique", "candidature_bail", "signature_publique", "signature_document"}
 # écrans réservés à l'administrateur du site (espace principal) : ils touchent à tout le site
 ECRANS_DU_SITE = {"sauvegardes", "telecharger_sauvegarde", "essai_entrer", "essai_reinitialiser", "essai_demo", "essai_sortir",
                   "lien_inscription"}

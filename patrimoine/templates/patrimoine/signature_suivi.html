@@ -1,0 +1,52 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'admin:patrimoine_bail_changelist' %}">Baux</a> › <a href="{{ retour }}">{{ bail }}</a> › Signature électronique</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 980px; }
+.carte h2 { margin: 0 0 10px; font-size: 1.05rem; background: none; color: inherit; padding: 0; }
+.carte.annule { opacity: .6; }
+table.suivi { width: 100%; border-collapse: collapse; }
+table.suivi td, table.suivi th { padding: 6px 8px; border-bottom: 1px solid var(--hairline-color); text-align: left; vertical-align: top; }
+.ok { color: #067647; font-weight: 600; } .attente { color: #b54708; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); line-height: 1.55; }
+details summary { cursor: pointer; margin-top: 8px; }
+.journal { font-size: .82rem; } .journal td { padding: 2px 8px; }
+form.inline { display: inline; }
+.actions-conf { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>{% endblock %}
+{% block content %}
+{% for g in groupes %}
+<div class="actions-conf" style="margin:0 0 10px">
+  {% if g.en_cours %}
+  <form method="post" action="{% url 'signature_action' bail.pk %}" class="inline" onsubmit="return confirm('Annuler la signature ? Les liens envoyés ne fonctionneront plus.')">{% csrf_token %}
+    <input type="hidden" name="action" value="annuler"><input type="hidden" name="groupe" value="{{ g.groupe }}"><button class="button annuler" type="submit">Annuler cette signature</button></form>
+  {% elif not g.demandes.0.statut == "annule" %}
+  <form method="post" action="{% url 'signature_action' bail.pk %}" class="inline">{% csrf_token %}
+    <input type="hidden" name="action" value="exemplaires"><input type="hidden" name="groupe" value="{{ g.groupe }}"><button class="button" type="submit">Renvoyer les exemplaires signés</button></form>
+  {% endif %}
+  {% if not g.en_cours and forloop.first %}<a class="button" href="{% url 'signature_preparer' bail.pk %}">Nouvelle signature</a>{% endif %}
+</div>
+{% for d in g.demandes %}
+<div class="carte{% if d.statut == 'annule' %} annule{% endif %}">
+  <h2>{{ d.titre }} · {{ d.get_statut_display }}</h2>
+  <p class="aide">Envoyé le {{ d.cree_le|date:"d/m/Y à H:i" }}{% if d.termine_le %} · signé par tous le {{ d.termine_le|date:"d/m/Y à H:i" }}{% endif %}{% if d.envoye_le %} · exemplaires envoyés le {{ d.envoye_le|date:"d/m/Y à H:i" }}{% endif %}.
+    <a href="{% url 'signature_fichier' d.pk 'origine' %}" target="_blank">Document envoyé (PDF)</a>{% if d.pdf_signe %} · <a href="{% url 'signature_fichier' d.pk 'signe' %}" target="_blank"><strong>Document signé (PDF)</strong></a>
+    {% if d.est_integre %}<span class="ok">✓ intact</span>{% else %}<span class="attente">⚠ le fichier signé ne correspond plus à son empreinte</span>{% endif %}{% endif %}</p>
+  <table class="suivi"><tr><th>Signataire</th><th>E-mail</th><th>Code</th><th>Signature</th><th></th></tr>
+  {% for s in d.signataires.all %}<tr>
+    <td>{{ s.nom }}<br><span class="aide">{{ s.get_role_display }}</span></td>
+    <td>{{ s.email|default:"—" }}</td>
+    <td>{% if s.role == "bailleur" %}connecté à l'appli{% elif s.code_valide_le %}confirmé ({{ s.code_canal }}){% elif s.code_envoye_le %}envoyé le {{ s.code_envoye_le|date:"d/m à H:i" }}{% else %}—{% endif %}</td>
+    <td>{% if s.signe_le %}<span class="ok">✓ {{ s.signe_le|date:"d/m/Y à H:i" }}</span>{% else %}<span class="attente">en attente</span>{% if s.invite_le %}<br><span class="aide">invité le {{ s.invite_le|date:"d/m à H:i" }}</span>{% endif %}{% endif %}</td>
+    <td>{% if d.en_cours and not s.signe_le and s.role != "bailleur" %}<form method="post" action="{% url 'signature_action' bail.pk %}" class="inline">{% csrf_token %}
+      <input type="hidden" name="action" value="renvoyer"><input type="hidden" name="signataire" value="{{ s.pk }}"><button class="button" type="submit">Renvoyer l'invitation</button></form>{% endif %}</td>
+  </tr>{% endfor %}
+  </table>
+  <details><summary>Journal (fichier de preuve)</summary>
+    <table class="journal">{% for e in d.evenements.all %}<tr><td>{{ e.quand|date:"d/m/Y H:i:s" }}</td><td>{{ e.quoi }}</td><td>{{ e.adresse_ip|default:"" }}</td></tr>{% endfor %}</table>
+    <p class="aide">Empreinte SHA-256 du document envoyé : {{ d.empreinte }}{% if d.empreinte_signee %}<br>Empreinte du document signé : {{ d.empreinte_signee }}{% endif %}</p>
+  </details>
+</div>
+{% endfor %}
+{% endfor %}
+<p><a href="{{ retour }}">← Retour au bail</a></p>
+{% endblock %}

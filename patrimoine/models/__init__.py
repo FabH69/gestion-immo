@@ -38,3 +38,4 @@ from .banque import (AccesBanque, CompteBancaire, ExerciceBancaire, ImportReleve
 from .plateforme import ConnexionPlateforme, FactureRecue  # noqa: F401
 from .agence import ChargeRecapAgence, LigneRecapAgence, RecapAgence  # noqa: F401
 from .reprise import AjustementComptable, ClotureExercice, EditionPlaquette, ImportFEC, LigneBilanOuverture, SoldeFEC  # noqa: F401
+from .signature import DemandeSignature, EvenementSignature, Signataire  # noqa: F401,E402

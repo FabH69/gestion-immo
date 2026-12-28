@@ -284,8 +284,12 @@ GUIDES = [
        "« Enregistrer le bail » : les loyers de chaque mois se créent tout seuls.",
        "Sur la fiche du bail, menu « Bail » : le contrat en Word ou en PDF, rempli avec vos informations.",
        "Autres boutons de la fiche : « Acte de caution », « État des lieux », « Quittance », « Réviser le loyer », "
-       "« Reçu de dépôt », « Déclarer un départ »."],
-      ["Le dépôt de garantie se suit dans l'encart « Dépôt de garantie » de la fiche (bouton « Restituer » au départ)."],
+       "« Reçu de dépôt », « Déclarer un départ ».",
+       "Pour faire signer à distance : fiche du bail › Documents › « Envoyer le bail pour signature ». Choisissez le modèle, "
+       "signez au doigt : locataire et garant reçoivent un lien, un code (par SMS si réglé, sinon par mail) puis signent. "
+       "À la dernière signature, chacun reçoit son exemplaire avec la page de preuve et le bail est noté signé."],
+      ["Le garant signe l'acte de cautionnement à part et y recopie la mention d'engagement ; il reçoit aussi le bail signé.",
+       "Le dépôt de garantie se suit dans l'encart « Dépôt de garantie » de la fiche (bouton « Restituer » au départ)."],
       droit="baux"),
     G("etats-des-lieux", "Locataires et baux", "États des lieux", [_a("etatdeslieux")],
       "Faire l'état des lieux d'entrée ou de sortie sur le téléphone, pièce par pièce, avec photos.",
