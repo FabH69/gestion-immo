@@ -111,6 +111,7 @@ urlpatterns = [
     path("comptabilite/dossier/<str:code>/a-traiter/", views.a_traiter, name="dossier_a_traiter"),
     path("comptabilite/dossier/<str:code>/cloture/", views.dossier_cloture, name="dossier_cloture"),
     path("comptabilite/dossier/<str:code>/factures-non-parvenues/", views.factures_non_parvenues, name="factures_non_parvenues"),
+    path("comptabilite/dossier/<str:code>/compte-exploitant/", views.compte_exploitant, name="compte_exploitant"),
     path("comptabilite/dossier/<str:code>/tva/", views.tva_dossier, name="tva_dossier"),
     path("comptabilite/dossier/<str:code>/declaration/", views.dossier_declaration, name="dossier_declaration"),
     path("comptabilite/dossier/<str:code>/archive/", views.dossier_archive, name="dossier_archive"),

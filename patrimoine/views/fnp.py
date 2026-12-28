@@ -96,3 +96,23 @@ def factures_non_parvenues(request, code):
          "onglets": dossiers.onglets(dossier, "fnp", annee), "libelle_regime": dossier["titre"],
          "title": f"Factures non parvenues · {dossier['titre']}"}
     return render(request, "patrimoine/factures_non_parvenues.html", {**admin.site.each_context(request), **c})
+
+
+@staff_member_required
+def compte_exploitant(request, code):
+    """LMNP : compte de l'exploitant de l'année, comme les comptes courants d'associés (ouverture, apports,
+    prélèvements, solde)."""
+    from django.utils import timezone
+
+    from .. import compte_exploitant as ce
+
+    dossier = dossiers.trouver(code)
+    if not ce.concerne(dossier) or not droits.niveau(request.user, "compta"):
+        raise Http404
+    annee = annee_fiscale(request)
+    t = ce.tableau(dossier, annee)
+    c = {"d": {**dossier, **dossiers.resume_liens(dossier, annee)}, "annee": annee, "annees": _annees(), "t": t,
+         "en_cours": annee >= timezone.localdate().year, "annees_connues": ce.annees(dossier, timezone.localdate().year),
+         "onglets": dossiers.onglets(dossier, "exploitant", annee), "libelle_regime": dossier["titre"],
+         "title": f"Compte de l'exploitant · {dossier['titre']}"}
+    return render(request, "patrimoine/compte_exploitant.html", {**admin.site.each_context(request), **c})
