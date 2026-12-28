@@ -55,7 +55,8 @@ def _pire(points):
 
 
 def a_des_associes(dossier):
-    return dossier["formulaire"] in ("2072", "societe") and dossier["proprietaire"] is not None
+    return (dossier["formulaire"] in ("2072", "societe") and dossier["proprietaire"] is not None
+            and dossier["proprietaire"].tient_comptes_courants)
 
 
 def juridique_concerne(dossier):

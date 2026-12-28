@@ -106,8 +106,8 @@ class BadgeDossierTests(Base):
         from . import parcours_dossier, dossiers
 
         codes = [e["code"] for e in parcours_dossier.etapes(dossiers.trouver(self.code), 2025)]
-        # SCI à l'IR : ni FNP, ni immobilisations, ni plaquette
-        self.assertEqual(codes, ["recettes", "depenses", "tresorerie", "comptes_courants", "cloture", "juridique"])
+        # SCI à l'IR : ni FNP, ni immobilisations, ni plaquette, ni comptes courants d'associés
+        self.assertEqual(codes, ["recettes", "depenses", "tresorerie", "cloture", "juridique"])
         from .models import Proprietaire
 
         moi = Proprietaire.objects.create(nom="Martin Paul", type=Proprietaire.Type.NOM_PROPRE)

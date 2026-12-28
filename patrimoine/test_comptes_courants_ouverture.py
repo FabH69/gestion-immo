@@ -11,6 +11,8 @@ from .test_banque import Base
 class OuvertureComptesCourantsTests(Base):
     def setUp(self):
         super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")  # comptes courants : sociétés à l'IS
+        self.proprio.refresh_from_db()
         Associe.objects.get_or_create(proprietaire=self.proprio, nom="Martin Paul")
         Associe.objects.get_or_create(proprietaire=self.proprio, nom="Durand Anne")
         code = f"societe-{self.proprio.pk}"
@@ -35,13 +37,11 @@ class OuvertureComptesCourantsTests(Base):
         self.assertEqual(cc["Martin Paul"]["remboursements"], D("100"))
         self.assertEqual(cc["Durand Anne"]["report"], D("50.00"))  # sans mouvement : affiché quand même
 
-    def test_annee_precedente_comparee_au_comptable(self):
+    def test_annee_precedente_partie_de_son_ouverture(self):
         cc = {c["associe"]: c for c in rapprochement.detail_comptes_courants(self.proprio, None, 2025)}
         # 2024 est déjà dans le solde du comptable au 31/12/2024 : pas ajouté
         self.assertEqual(cc["Martin Paul"]["report"], D("1000.00"))
         self.assertEqual(cc["Martin Paul"]["solde"], D("1300.00"))
-        self.assertEqual(cc["Martin Paul"]["cloture_comptable"], D("1300.00"))
-        self.assertEqual(cc["Martin Paul"]["ecart_comptable"], D("0"))
 
     def test_toutes_annees_depuis_la_derniere_ouverture(self):
         cc = {c["associe"]: c["solde"] for c in rapprochement.comptes_courants(self.proprio)}
@@ -53,5 +53,26 @@ class OuvertureComptesCourantsTests(Base):
         self.assertContains(r, "Synthèse 2026")
         self.assertContains(r, "Solde d'ouverture (bilan du comptable)")
         r = self.client.get(self.url + "?an=2025")
-        self.assertContains(r, "Comptable au 31/12/2025")
+        self.assertNotContains(r, "Comptable au 31/12/2025")  # pas de comparaison avec le comptable
         self.assertContains(r, "Solde au 31/12/2025")
+
+
+class SciIrSansComptesCourantsTests(Base):
+    """SCI à l'IR : pas de comptes courants d'associés suivis (écran, carte du relevé, parcours de clôture)."""
+
+    def setUp(self):
+        super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_ir")
+        self.proprio.refresh_from_db()
+        l = self.ligne("VIR APPORT", "500", jour=date(2026, 3, 1))
+        LigneReleve.objects.filter(pk=l.pk).update(statut=LigneReleve.Statut.RAPPROCHEE, nature="tresorerie", associe="Martin Paul")
+
+    def test_ecran_absent(self):
+        self.assertFalse(self.proprio.tient_comptes_courants)
+        r = self.client.get(f"/loyers/comptes-courants/{self.proprio.pk}/")
+        self.assertEqual(r.status_code, 404)
+
+    def test_societe_is_garde_l_ecran(self):
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")
+        r = self.client.get(f"/loyers/comptes-courants/{self.proprio.pk}/")
+        self.assertEqual(r.status_code, 200)

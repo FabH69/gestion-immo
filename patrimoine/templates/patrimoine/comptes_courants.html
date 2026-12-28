@@ -42,13 +42,10 @@
 {% if ouverture %}<p class="bq-intro">Point de départ : soldes de chaque associé au bilan du comptable au 31/12/{{ ouverture|add:-1 }} (bilan d'ouverture). Les mouvements d'avant y sont déjà compris.</p>{% endif %}
 <table class="bq-table cc-synthese"><thead><tr><th>Associé</th>
   <th class="m">{% if an %}Ouverture au 31/12/{{ an|add:-1 }}{% elif ouverture %}Ouverture au 31/12/{{ ouverture|add:-1 }}{% else %}Ouverture{% endif %}</th>
-  <th class="m">Apports</th><th class="m">Remboursements</th><th class="m">{% if an and not en_cours %}Solde au 31/12/{{ an }}{% else %}Solde à ce jour{% endif %}</th>
-  {% if cloture_comptable %}<th class="m">Comptable au 31/12/{{ an }}</th><th class="m">Écart</th>{% endif %}</tr></thead><tbody>
-{% for c in comptes %}<tr><td><a href="?associe={{ c.associe|urlencode }}{% if an %}&an={{ an }}{% endif %}">{{ c.associe }}</a></td><td class="m">{{ c.report|euros:2 }}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td>
-  {% if cloture_comptable %}<td class="m">{% if c.cloture_comptable is not None %}{{ c.cloture_comptable|euros:2 }}{% endif %}</td><td class="m">{% if c.ecart_comptable %}<b style="color:var(--error-fg)">{{ c.ecart_comptable|euros:2 }}</b>{% elif c.ecart_comptable is not None %}0{% endif %}</td>{% endif %}</tr>{% endfor %}
-{% if comptes|length > 1 %}<tr class="cc-total"><td>Total</td><td class="m">{{ total.report|euros:2 }}</td><td class="m">{{ total.apports|euros:2 }}</td><td class="m">{{ total.remboursements|euros:2 }}</td><td class="m">{{ total.solde|euros:2 }}</td>{% if cloture_comptable %}<td></td><td></td>{% endif %}</tr>{% endif %}
+  <th class="m">Apports</th><th class="m">Remboursements</th><th class="m">{% if an and not en_cours %}Solde au 31/12/{{ an }}{% else %}Solde à ce jour{% endif %}</th></tr></thead><tbody>
+{% for c in comptes %}<tr><td><a href="?associe={{ c.associe|urlencode }}{% if an %}&an={{ an }}{% endif %}">{{ c.associe }}</a></td><td class="m">{{ c.report|euros:2 }}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}
+{% if comptes|length > 1 %}<tr class="cc-total"><td>Total</td><td class="m">{{ total.report|euros:2 }}</td><td class="m">{{ total.apports|euros:2 }}</td><td class="m">{{ total.remboursements|euros:2 }}</td><td class="m">{{ total.solde|euros:2 }}</td></tr>{% endif %}
 </tbody></table>
-{% if cloture_comptable %}<p class="bq-intro">« Comptable » : solde repris du bilan d'ouverture {{ an|add:1 }}. Un écart signale un mouvement de {{ an }} manquant ou en trop dans l'appli.</p>{% endif %}
 </div>
 {% endif %}
 <form method="post" id="cc-form">{% csrf_token %}<input type="hidden" name="action" value="changer_associe">

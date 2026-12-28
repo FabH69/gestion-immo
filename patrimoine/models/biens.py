@@ -83,6 +83,12 @@ class Proprietaire(models.Model):
         aligner_biens_sur_proprietaire(self)
 
     @property
+    def tient_comptes_courants(self):
+        """Comptes courants d'associés suivis dans l'appli : sociétés à l'IS et SARL ; pas les SCI à l'IR ni le nom propre
+        (choix de Fabien, 2026-12-28). Les apports et remboursements restent classés sur le relevé."""
+        return self.type not in (self.Type.NOM_PROPRE, self.Type.SCI_IR)
+
+    @property
     def adresse_complete(self):
         return "\n".join(filter(None, [self.adresse, f"{self.code_postal} {self.ville}".strip()]))
 

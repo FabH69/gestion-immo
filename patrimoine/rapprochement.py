@@ -2159,8 +2159,7 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
 
     Société reprise d'un comptable : le point de départ est le solde de chaque associé dans le bilan d'ouverture le plus
     récent jusqu'à l'année choisie (au 31/12 de l'année d'avant) ; les mouvements antérieurs sont déjà dans ce solde et
-    ne sont plus ajoutés. Si le bilan d'ouverture de l'année suivante existe (comptes du comptable), son solde est
-    donné pour comparaison (« cloture_comptable »)."""
+    ne sont plus ajoutés."""
     ouvertures = ouvertures_comptes_courants(proprietaire)
     depart = max((a for a in ouvertures if annee is None or a <= annee), default=None)
     base = ouvertures.get(depart, {})
@@ -2169,7 +2168,6 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
         if depart and m["date"].year < depart:
             continue
         par_associe.setdefault(m["associe"], []).append(m)
-    suivante = ouvertures.get(annee + 1) if annee else None
     resultat = []
     for nom, mouvements in sorted(par_associe.items()):
         if associe and nom != associe:
@@ -2183,10 +2181,8 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
             detail.append({**m, "apport": m["montant"] if m["montant"] > 0 else None,
                            "remboursement": -m["montant"] if m["montant"] < 0 else None, "solde": solde})
         if detail or report or nom in base:
-            cloture = suivante.get(nom, Decimal(0)) if suivante is not None else None
             resultat.append({"associe": nom, "report": report, "mouvements": detail, "solde": solde,
                              "ouverture": depart, "date_report": (annee or depart),
-                             "cloture_comptable": cloture, "ecart_comptable": (solde - cloture) if cloture is not None else None,
                              "apports": sum((d["apport"] or 0 for d in detail), Decimal(0)),
                              "remboursements": sum((d["remboursement"] or 0 for d in detail), Decimal(0))})
     return resultat

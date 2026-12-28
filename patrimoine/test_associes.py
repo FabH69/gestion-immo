@@ -93,6 +93,8 @@ class ApportRepartiTests(Base):
     """Apport en compte courant réparti entre plusieurs associés ; mouvement interne limité aux comptes de l'entité."""
     def setUp(self):
         super().setUp()
+        type(self.proprio).objects.filter(pk=self.proprio.pk).update(type="sci_is")  # comptes courants : sociétés à l'IS
+        self.proprio.refresh_from_db()
         Associe.objects.create(proprietaire=self.proprio, nom="Jean-Pierre Dupont")
         self.url = f"/loyers/releve-de-banque/?compte={self.compte.pk}"
 
