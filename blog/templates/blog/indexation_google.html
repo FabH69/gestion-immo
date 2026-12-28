@@ -1,0 +1,105 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+.page-index { max-width: 980px; }
+.page-index .module { padding: 14px 16px; margin-bottom: 18px; }
+.page-index .module h2 { margin: -14px -16px 12px; }
+.page-index .etat { padding: 8px 12px; border-radius: 8px; background: var(--darkened-bg); margin: 8px 0; }
+.page-index .etat.ok { background: #e8f5e9; color: #1b5e20; }
+.page-index .etat.ko { background: #fdecea; color: #8a1c1c; }
+.page-index .discret { color: var(--body-quiet-color); font-size: .85rem; }
+.page-index .chiffres { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 12px; }
+.page-index .chiffre { flex: 1 1 140px; padding: 10px 12px; border-radius: 10px; background: var(--darkened-bg); }
+.page-index .chiffre b { display: block; font-size: 1.5rem; }
+.page-index .chiffre.vert { background: #e8f5e9; } .page-index .chiffre.orange { background: #fff4e0; } .page-index .chiffre.rouge { background: #fdecea; }
+.page-index table { width: 100%; }
+.page-index td { vertical-align: top; }
+.page-index td.adresse { word-break: break-all; }
+.page-index .pastille { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.page-index .pastille.indexee { background: #e8f5e9; color: #1b5e20; }
+.page-index .pastille.a_demander { background: #fff4e0; color: #8a5300; }
+.page-index .pastille.a_corriger, .page-index .pastille.erreur { background: #fdecea; color: #8a1c1c; }
+.page-index button.button, .page-index .button { border-radius: 999px; padding: 8px 14px; }
+.page-index .mode-emploi { margin: 12px 0; padding: 10px 14px; border-radius: 10px; background: var(--darkened-bg); }
+.page-index .mode-emploi h3 { margin: 14px 0 4px; font-size: 1rem; }
+.page-index .mode-emploi ol { margin: 4px 0 8px; padding-left: 22px; }
+.page-index .mode-emploi li { margin: 5px 0; }
+.page-index details summary { cursor: pointer; font-weight: 600; }
+.page-index code, .page-index pre { background: #fff; border: 1px solid var(--hairline-color); border-radius: 6px; padding: 1px 5px; }
+.page-index pre { padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
+@media (max-width: 700px) { .page-index .col-tel-cache { display: none; } }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Indexation Google</div>{% endblock %}
+{% block content_title %}<h1>🔎 Indexation Google</h1>
+<p class="sous-titre-page">Les pages publiques de {{ domaine }} que Google a indexées, la date de son dernier passage, et celles qui restent à demander.</p>{% endblock %}
+{% block content %}
+<div class="page-index">
+
+{% if email %}
+  <div class="module">
+    <h2>Pages du site ({{ nb_adresses }} dans le plan du site)</h2>
+    <form method="post" style="margin:0 0 10px">{% csrf_token %}
+      <input type="hidden" name="action" value="verifier">
+      <button type="submit" class="button default" onclick="this.disabled=true;this.textContent='Vérification en cours… (jusqu’à une minute)';this.form.submit();">🔄 Vérifier maintenant</button>
+      {% if etat.le %}<span class="discret">Dernière vérification le {{ etat.le|date:"j F Y à H\hi" }}.</span>{% endif %}
+    </form>
+    {% if etat %}
+      <div class="chiffres">
+        <div class="chiffre vert"><b>{{ etat.compte.indexee }}</b>indexée{{ etat.compte.indexee|pluralize }}</div>
+        <div class="chiffre orange"><b>{{ etat.compte.a_demander }}</b>à demander</div>
+        {% if etat.compte.a_corriger or etat.compte.erreur %}<div class="chiffre rouge"><b>{{ etat.compte.a_corriger|add:etat.compte.erreur }}</b>à corriger ou en erreur</div>{% endif %}
+      </div>
+      {% for p in etat.plans %}
+        <p class="etat {% if p.erreurs %}ko{% elif p.lu_le %}ok{% endif %}">🗺️ Plan du site <b>{{ p.adresse }}</b> :
+          {% if p.lu_le %}lu par Google le {{ p.lu_le|date:"j F Y à H\hi" }}{% else %}pas encore lu par Google{% endif %}{% if p.en_attente %} (lecture en attente){% endif %}{% if p.erreurs %}, {{ p.erreurs }} erreur{{ p.erreurs|pluralize }}{% endif %}.</p>
+      {% empty %}
+        <p class="etat ko">🗺️ Aucun plan du site déclaré dans Search Console. Ajoutez <b>{{ site }}/sitemap.xml</b> dans Search Console › Sitemaps.</p>
+      {% endfor %}
+      {% if etat.nouvelles %}
+        <p class="etat">🆕 {{ etat.nouvelles|length }} page{{ etat.nouvelles|length|pluralize }} du plan pas encore vérifiée{{ etat.nouvelles|length|pluralize }} (ajoutée{{ etat.nouvelles|length|pluralize }} depuis) : cliquez sur « Vérifier maintenant ».</p>
+      {% endif %}
+      {% if etat.compte.a_demander %}
+        <details class="mode-emploi"><summary>📖 Demander l'indexation d'une page (à la main, Google ne permet pas de le faire automatiquement)</summary>
+          <ol>
+            <li>Cliquez sur <b>Ouvrir dans Search Console</b> sur la ligne de la page.</li>
+            <li>Dans Search Console, cliquez sur <b>Demander une indexation</b> (Google teste la page, environ une minute).</li>
+            <li>Google passe en général sous quelques jours. Inutile de redemander la même page : revenez ici « Vérifier maintenant » dans quelques jours.</li>
+          </ol>
+          <p class="discret">Google limite ces demandes à une dizaine par jour : commencez par l'accueil et les articles du blog.</p>
+        </details>
+      {% endif %}
+      <table>
+        <thead><tr><th>Page</th><th>État</th><th class="col-tel-cache">Ce que dit Google</th><th>Dernier passage de Google</th><th></th></tr></thead>
+        <tbody>
+        {% for p in etat.lignes %}
+          <tr>
+            <td class="adresse"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url|cut:site|default:"/" }}</a>{% if p.retiree %} <span class="discret">(plus dans le plan du site)</span>{% endif %}</td>
+            <td><span class="pastille {{ p.etat }}">{% if p.etat == "indexee" %}✓ Indexée{% elif p.etat == "a_demander" %}À demander{% elif p.etat == "a_corriger" %}À corriger{% else %}Erreur{% endif %}</span></td>
+            <td class="col-tel-cache">{{ p.couverture }}{% if p.probleme %}<br><span class="discret">{{ p.probleme }}</span>{% endif %}</td>
+            <td>{% if p.dernier_passage %}{{ p.dernier_passage|date:"j M Y" }}{% else %}<span class="discret">jamais</span>{% endif %}</td>
+            <td>{% if p.lien and p.etat != "indexee" %}<a href="{{ p.lien }}" target="_blank" rel="noopener">Ouvrir dans Search Console</a>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="etat">Pas encore de vérification : cliquez sur « Vérifier maintenant ». Elle se refait aussi seule chaque nuit.</p>
+    {% endif %}
+  </div>
+
+  <div class="module">
+    <h2>Accès Google</h2>
+    <p class="etat ok">✓ Clé déposée sur le serveur. Compte de service : <code>{{ email }}</code></p>
+    <p class="discret">Lecture seule : l'appli ne peut rien changer dans Search Console. Vérification automatique chaque nuit (environ {{ nb_adresses }} demandes, Google en accepte 2 000 par jour).
+      Pour changer de clé, refaites les étapes 3 et 5 du pas à pas ; pour couper l'accès, supprimez la clé dans Google Cloud.</p>
+    <details class="mode-emploi"><summary>📖 Revoir le pas à pas</summary>{% include "blog/_pas_a_pas_search_console.html" %}</details>
+  </div>
+{% else %}
+  <div class="module">
+    <h2>Pas encore relié à Google</h2>
+    {% if erreur_cle %}<p class="etat ko">⚠️ La clé déposée ne marche pas : {{ erreur_cle }}</p>
+    {% else %}<p class="etat">Il faut créer une fois un accès Google en lecture (environ 10 minutes), puis le déposer sur le serveur. Ensuite la page se remplit toute seule.</p>{% endif %}
+    <div class="mode-emploi">{% include "blog/_pas_a_pas_search_console.html" %}</div>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,41 @@
+<p>À faire <b>une seule fois</b>, depuis l'ordinateur, connecté avec le compte Google qui est <b>propriétaire</b> de {{ domaine }} dans Search Console.</p>
+
+<h3>1. Créer un projet Google Cloud (gratuit)</h3>
+<ol>
+  <li>Ouvrez <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com/projectcreate</a>. Acceptez les conditions si Google les demande. Aucune carte bancaire n'est nécessaire.</li>
+  <li>Nom du projet : <b>Kozilou</b>, puis <b>Créer</b>. Attendez quelques secondes et vérifiez en haut de la page que le projet <b>Kozilou</b> est bien sélectionné.</li>
+</ol>
+
+<h3>2. Activer l'API Search Console</h3>
+<ol>
+  <li>Ouvrez <a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" target="_blank" rel="noopener">la page « Google Search Console API »</a> (projet Kozilou sélectionné).</li>
+  <li>Cliquez sur <b>Activer</b>.</li>
+</ol>
+
+<h3>3. Créer le compte de service et sa clé</h3>
+<ol>
+  <li>Ouvrez <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener">IAM et administration › Comptes de service</a>, puis <b>+ Créer un compte de service</b>.</li>
+  <li>Nom : <b>kozilou-search-console</b>, puis <b>Créer et continuer</b>. Ne donnez <b>aucun rôle</b> : cliquez sur <b>Continuer</b> puis <b>OK</b>.</li>
+  <li>Dans la liste, notez son adresse e-mail (elle finit par <code>.iam.gserviceaccount.com</code>) : elle sert à l'étape 4.</li>
+  <li>Cliquez sur ce compte, onglet <b>Clés</b>, <b>Ajouter une clé › Créer une clé</b>, type <b>JSON</b>, <b>Créer</b>. Un fichier <code>.json</code> se télécharge dans <b>Téléchargements</b>.</li>
+  <li>Ce fichier est un mot de passe : ne l'envoyez à personne, ni par mail ni dans le chat. Il ne va que sur le serveur (étape 5).</li>
+</ol>
+<p class="discret">Si Google refuse de créer la clé (message « création de clé désactivée par une règle d'administration »), votre compte dépend d'une organisation : dites-le-moi, on passera par une autre méthode.</p>
+
+<h3>4. Donner l'accès dans Search Console</h3>
+<ol>
+  <li>Ouvrez <a href="https://search.google.com/search-console/users?resource_id={{ propriete|urlencode:'' }}" target="_blank" rel="noopener">Search Console › Paramètres › Utilisateurs et autorisations</a> (propriété <b>{{ domaine }}</b>).</li>
+  <li><b>Ajouter un utilisateur</b>, collez l'adresse e-mail du compte de service (étape 3), autorisation <b>Complet</b>, puis <b>Ajouter</b>.</li>
+  <li>Google n'envoie pas d'invitation à accepter : l'accès marche tout de suite. L'appli, elle, ne demande qu'un accès en lecture.</li>
+</ol>
+
+<h3>5. Déposer la clé sur le serveur</h3>
+<ol>
+  <li>Sur le PC, ouvrez <b>PowerShell</b> (pas besoin d'être connecté au serveur) et envoyez le fichier, en remplaçant <code>NOM-DU-FICHIER</code> par le nom du fichier téléchargé :
+    <pre>scp "$HOME\Downloads\NOM-DU-FICHIER.json" root@{{ domaine }}:/root/cle-google.json</pre></li>
+  <li>Connectez-vous au serveur comme d'habitude (<code>ssh root@{{ domaine }}</code>), puis lancez :
+    <pre>sudo bash /srv/kozilou/gestion-immo/deploiement/vps/configurer_search_console.sh /root/cle-google.json</pre>
+    Le script range la clé dans <code>{{ chemin_cle }}</code> (lisible par l'appli seule), efface la copie envoyée, puis fait une première vérification et affiche le résultat.</li>
+  <li>Supprimez le fichier <code>.json</code> de vos Téléchargements : inutile de le garder, une nouvelle clé se crée en une minute si besoin.</li>
+  <li>Revenez sur cette page : elle affiche l'état de chaque page.</li>
+</ol>

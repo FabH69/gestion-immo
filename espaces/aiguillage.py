@@ -24,7 +24,7 @@ PREFIXE = "espace_"
 PAGES_PUBLIQUES = {"candidature_publique", "candidature_bail", "signature_publique", "signature_document"}
 # écrans réservés à l'administrateur du site (espace principal) : ils touchent à tout le site
 ECRANS_DU_SITE = {"sauvegardes", "telecharger_sauvegarde", "essai_entrer", "essai_reinitialiser", "essai_demo", "essai_sortir",
-                  "lien_inscription"}
+                  "lien_inscription", "indexation_google"}
 CHEMINS_DU_SITE = ("/admin/auth/", "/admin/blog/", "/admin/espaces/", "/admin/sessions/")
 
 # titulaire de l'espace ouvert pendant cette requête ou cette tâche (id du compte), pour les droits « administrateur »

@@ -174,6 +174,13 @@ STORAGES = {
 }
 # sauvegardes : Paramètres › Sauvegardes
 SAUVEGARDES_ROOT = BASE_DIR / "sauvegardes"
+# Paramètres › Indexation Google (blog/search_console.py) : propriété Search Console, adresse du site, clé du compte de
+# service Google (déposée sur le serveur par deploiement/vps/configurer_search_console.sh, jamais dans le dépôt) et
+# dernier résultat gardé pour l'affichage.
+SEARCH_CONSOLE_PROPRIETE = os.environ.get("DJANGO_SEARCH_CONSOLE_PROPRIETE", "sc-domain:kozilou.fr")
+SEARCH_CONSOLE_SITE = os.environ.get("DJANGO_SEARCH_CONSOLE_SITE", "https://kozilou.fr")
+SEARCH_CONSOLE_CLE = os.environ.get("DJANGO_SEARCH_CONSOLE_CLE", "/etc/kozilou/google-search-console.json")
+SEARCH_CONSOLE_ETAT = os.environ.get("DJANGO_SEARCH_CONSOLE_ETAT", str(BASE_DIR / "donnees" / "search-console.json"))
 # Hébergement : « pythonanywhere » (par défaut) ou « vps » (kozilou.fr, deploiement/vps/). Sur le VPS, la sauvegarde,
 # les loyers du jour, les mails des rappels, les calendriers et la synchro bancaire tournent la nuit (minuteur systemd,
 # commande taches_de_nuit) au lieu de la première page ouverte.

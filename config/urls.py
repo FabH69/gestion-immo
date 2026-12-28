@@ -4,6 +4,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 from django.views.generic import RedirectView
 
+from blog import indexation as blog_indexation
 from blog import views as blog_views
 from espaces import views as espaces_vues
 from patrimoine import comptes, views
@@ -17,6 +18,7 @@ urlpatterns = [
     path("bienvenue/<uidb64>/<token>/", comptes.InvitationView.as_view(), name="invitation_confirmer"),
     path("inscription/<str:jeton>/", espaces_vues.inscription, name="inscription"),
     path("reglages/inscriptions/", espaces_vues.liens_inscription, name="lien_inscription"),
+    path("reglages/indexation-google/", blog_indexation.indexation_google, name="indexation_google"),
     path("admin/", admin.site.urls),
     path("echeances/<int:pk>/document.pdf", views.document_echeance, name="document_echeance"),
     path("quittances/envoyer/", views.envoyer_quittance, name="envoyer_quittance"),
