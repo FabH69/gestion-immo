@@ -43,6 +43,25 @@ class OuvertureComptesCourantsTests(Base):
         self.assertEqual(cc["Martin Paul"]["report"], D("1000.00"))
         self.assertEqual(cc["Martin Paul"]["solde"], D("1300.00"))
 
+    def test_annee_close_finit_sur_le_solde_du_comptable(self):
+        # Durand Anne : 50 au 31/12/2024, aucun mouvement 2025 → 50 ; le comptable dit 80 au 31/12/2025
+        LigneBilanOuverture.objects.filter(annee=2026, libelle__contains="Durand").update(montant=D("80.00"))
+        cc = {c["associe"]: c for c in rapprochement.detail_comptes_courants(self.proprio, None, 2025)}
+        anne = cc["Durand Anne"]
+        self.assertEqual((anne["report"], anne["solde"], anne["apports"]), (D("50.00"), D("80.00"), D("30.00")))
+        self.assertEqual(anne["mouvements"][-1]["type"], "ajustement")
+        self.assertNotIn("ajustement", [m["type"] for m in cc["Martin Paul"]["mouvements"]])  # déjà juste : pas de ligne
+        # 2026 repart du solde du comptable
+        self.assertEqual({c["associe"]: c["report"] for c in rapprochement.detail_comptes_courants(self.proprio, None, 2026)}["Durand Anne"], D("80.00"))
+        r = self.client.get(self.url + "?an=2025")
+        self.assertContains(r, "Ajustement sur le bilan du comptable au 31/12/2025")
+
+    def test_ouverture_plus_mouvements_egale_solde(self):
+        LigneBilanOuverture.objects.filter(annee=2026, libelle__contains="Durand").update(montant=D("10.00"))
+        for an in (None, 2024, 2025, 2026):
+            for c in rapprochement.detail_comptes_courants(self.proprio, None, an):
+                self.assertEqual(c["report"] + c["apports"] - c["remboursements"], c["solde"], (an, c["associe"]))
+
     def test_toutes_annees_depuis_la_derniere_ouverture(self):
         cc = {c["associe"]: c["solde"] for c in rapprochement.comptes_courants(self.proprio)}
         self.assertEqual(cc, {"Martin Paul": D("1200.00"), "Durand Anne": D("50.00")})

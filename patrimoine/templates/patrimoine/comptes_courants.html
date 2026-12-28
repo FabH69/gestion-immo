@@ -2,7 +2,7 @@
 {% load tableau_bord %}
 {% block extrastyle %}{{ block.super }}
 <style>
-  .cc-report td { color: var(--body-quiet-color); font-style: italic; }
+  .cc-report td, .cc-ajustement td { color: var(--body-quiet-color); font-style: italic; }
   .cc-total td { font-weight: 700; border-top: 2px solid var(--hairline-color); }
   .cc-coche { width: 28px; text-align: center; }
   /* Largeurs fixes : les colonnes tombent au même endroit dans le tableau de chaque associé */
@@ -53,7 +53,7 @@
 <div class="bq-carte"><h2>{{ c.associe }}{% if an %} – {{ an }}{% endif %}</h2>
 <table class="bq-table cc-table"><colgroup>{% if peut_modifier and noms_associes %}<col class="cc-c-coche">{% endif %}<col class="cc-c-date"><col class="cc-c-libelle"><col class="cc-c-compte"><col class="cc-c-apport"><col class="cc-c-remb"><col class="cc-c-solde"></colgroup><thead><tr>{% if peut_modifier and noms_associes %}<th class="cc-coche"><input type="checkbox" class="cc-tout" title="Tout cocher" aria-label="Tout cocher"></th>{% endif %}<th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
 {% if an or c.ouverture %}<tr class="cc-report">{% if peut_modifier and noms_associes %}<td class="cc-coche"></td>{% endif %}{% if c.ouverture == c.date_report %}<td>31/12/{{ c.date_report|add:-1 }}</td><td colspan="4">Solde d'ouverture (bilan du comptable)</td>{% else %}<td>01/01/{{ c.date_report }}</td><td colspan="4">Solde au 1er janvier</td>{% endif %}<td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
-{% for m in c.mouvements %}<tr>{% if peut_modifier and noms_associes %}<td class="cc-coche"><input type="checkbox" name="mouvement" value="{{ m.type }}:{{ m.pk }}" aria-label="Cocher"></td>{% endif %}<td>{{ m.date|date:"d/m/Y" }}</td><td><a href="{{ m.url }}{% if m.type == 'note' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{{ m.libelle }}</a></td><td>{% if m.type == 'note' %}<span class="cc-note">{{ m.compte }}</span>{% else %}{{ m.compte }}{% endif %}</td>
+{% for m in c.mouvements %}<tr{% if m.type == 'ajustement' %} class="cc-ajustement"{% endif %}>{% if peut_modifier and noms_associes %}<td class="cc-coche">{% if m.type != 'ajustement' %}<input type="checkbox" name="mouvement" value="{{ m.type }}:{{ m.pk }}" aria-label="Cocher">{% endif %}</td>{% endif %}<td>{{ m.date|date:"d/m/Y" }}</td><td>{% if m.url %}<a href="{{ m.url }}{% if m.type == 'note' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{{ m.libelle }}</a>{% else %}{{ m.libelle }}{% endif %}</td><td>{% if m.type == 'note' or m.type == 'ajustement' %}<span class="cc-note">{{ m.compte }}</span>{% else %}{{ m.compte }}{% endif %}</td>
   <td class="m">{% if m.apport %}{{ m.apport|euros:2 }}{% endif %}</td><td class="m">{% if m.remboursement %}{{ m.remboursement|euros:2 }}{% endif %}</td><td class="m">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
 <tr class="cc-total"><td colspan="{% if peut_modifier and noms_associes %}4{% else %}3{% endif %}">{% if an %}Total {{ an }} et solde au 31/12/{{ an }}{% else %}Total et solde à ce jour{% endif %}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m">{{ c.solde|euros:2 }}</td></tr>
 </tbody></table></div>

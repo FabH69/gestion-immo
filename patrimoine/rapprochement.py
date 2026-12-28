@@ -2159,11 +2159,19 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
 
     Société reprise d'un comptable : le point de départ est le solde de chaque associé dans le bilan d'ouverture le plus
     récent jusqu'à l'année choisie (au 31/12 de l'année d'avant) ; les mouvements antérieurs sont déjà dans ce solde et
-    ne sont plus ajoutés."""
+    ne sont plus ajoutés.
+
+    Année close par le comptable (bilan d'ouverture de l'année suivante repris) : le solde au 31/12 est le sien, celui qui
+    est repris au 1er janvier suivant. Si les mouvements de l'appli n'y mènent pas, une ligne « Ajustement sur le bilan
+    du comptable » au 31/12 porte la différence, comptée en apport ou en remboursement : ouverture + apports −
+    remboursements = solde, toujours."""
+    from datetime import date
+
     ouvertures = ouvertures_comptes_courants(proprietaire)
     depart = max((a for a in ouvertures if annee is None or a <= annee), default=None)
     base = ouvertures.get(depart, {})
-    par_associe = {nom: [] for nom in base}
+    cloture = ouvertures.get(annee + 1) if annee else None  # solde du comptable au 31/12 de l'année choisie
+    par_associe = {nom: [] for nom in {**base, **(cloture or {})}}
     for m in mouvements_comptes_courants(proprietaire):
         if depart and m["date"].year < depart:
             continue
@@ -2180,6 +2188,13 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
             solde += m["montant"]
             detail.append({**m, "apport": m["montant"] if m["montant"] > 0 else None,
                            "remboursement": -m["montant"] if m["montant"] < 0 else None, "solde": solde})
+        if cloture is not None and cloture.get(nom, Decimal(0)) != solde:
+            ajustement = cloture.get(nom, Decimal(0)) - solde
+            solde += ajustement
+            detail.append({"type": "ajustement", "pk": "", "date": date(annee, 12, 31), "compte": "Comptable", "url": "",
+                           "libelle": f"Ajustement sur le bilan du comptable au 31/12/{annee} (repris au 01/01/{annee + 1})",
+                           "montant": ajustement, "associe": nom, "apport": ajustement if ajustement > 0 else None,
+                           "remboursement": -ajustement if ajustement < 0 else None, "solde": solde})
         if detail or report or nom in base:
             resultat.append({"associe": nom, "report": report, "mouvements": detail, "solde": solde,
                              "ouverture": depart, "date_report": (annee or depart),
