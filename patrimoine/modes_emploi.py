@@ -36,7 +36,7 @@ GUIDES = [
        "Biens et lots › « Ajouter un bien » : l'immeuble ou la maison, puis en bas de la fiche, ses lots (chaque "
        "appartement, garage ou local loué est un lot).",
        "Baux › « Ajouter un bail » : le locataire se crée avec le bail, et les loyers de chaque mois se créent tout seuls.",
-       "Ma comptabilité › Banque et trésorerie › « Ajouter un compte » : un compte par compte en banque (facultatif, "
+       "Ma comptabilité › Banque et trésorerie › Comptes bancaires › « Ajouter un compte » : un compte par compte en banque (facultatif, "
        "voir le mode d'emploi « Comptes bancaires et relevés »).",
        "Revenez sur le Tableau de bord : la carte « Vos premiers pas » coche ce qui est fait."],
       ["Beaucoup de biens à saisir ? Paramètres › Import Excel remplit biens, lots, locataires et baux en une fois.",
@@ -100,11 +100,11 @@ GUIDES = [
 
     # ------------------------------------------------------------------ Banque
     G("comptes-bancaires", "Banque", "Comptes bancaires et relevés (import d'un fichier)",
-      [_a("comptebancaire"), "banque_tresorerie", "admin:patrimoine_comptebancaire_add"],
+      [_a("comptebancaire"), "admin:patrimoine_comptebancaire_add"],
       "Créer vos comptes et faire entrer vos opérations bancaires avec un fichier téléchargé sur le site de la banque. "
       "C'est la façon la plus simple, conseillée pour commencer.",
       [("1. Créer le compte (une fois par compte en banque)", [
-          "Ma comptabilité › Banque et trésorerie › « Ajouter un compte ».",
+          "Ma comptabilité › Banque et trésorerie › Comptes bancaires › « Ajouter un compte ».",
           "Titulaire : vous-même ou la société. Nom du compte : comme vous l'appelez. Banque et IBAN : facultatifs.",
           "« biens gérés sur ce compte » : cochez les biens dont les loyers et factures passent par ce compte (rien de "
           "coché = tous les biens du titulaire).",
@@ -167,9 +167,11 @@ GUIDES = [
       ["Une année verrouillée (🔒) ne se modifie plus : c'est voulu après la déclaration.",
        "Menu « Réglages du compte » › « Modifier le compte » pour les biens du compte, le solde de départ ou les règles apprises."],
       droit="loyers"),
-    G("tresorerie", "Banque", "Trésorerie et prévision", ["tresorerie_prevision", _a("operationprevue")],
-      "Voir le solde de chaque compte et sa prévision jour par jour.",
-      ["Ma comptabilité › Banque et trésorerie › Trésorerie.",
+    G("tresorerie", "Banque", "Prévision de trésorerie", ["tresorerie_prevision", _a("operationprevue")],
+      "Voir le solde de chaque compte, ceux qui vont passer sous zéro, et la prévision jour par jour.",
+      ["Ma comptabilité › Banque et trésorerie › Prévision.",
+       "En haut, un compte par ligne : son solde, et la date où il passe sous zéro s'il y en a un. Les comptes à risque "
+       "viennent en premier. Touchez un compte pour voir sa prévision détaillée.",
        "Le solde est celui des dernières lignes du relevé. La prévision ajoute loyers attendus, échéances de prêt, "
        "dépenses récurrentes et factures à payer.",
        "« + Opération prévue » pour une dépense ou une rentrée connue à l'avance (travaux, impôt…)."],

@@ -1,7 +1,7 @@
 """Les deux façons d'encaisser : « Encaisser le mois » (saisie) et « Relevé de banque » (import et rapprochement)."""
 from datetime import date, timedelta
 from decimal import Decimal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -1093,7 +1093,13 @@ def tresorerie_prevision(request):
     choisi = next((c for c in comptes if str(c.pk) == request.GET.get("compte")), None)
     previsions = [tresorerie.prevision(c, aujourdhui, horizon) for c in ([choisi] if choisi else comptes)]
     connus = [p for p in previsions if p.depart]
-    contexte = {**admin.site.each_context(request), "title": "Trésorerie", "comptes": comptes, "choisi": choisi,
+    # repris de l'ancienne page « Banque et trésorerie » : lignes à classer et loyers pas vus sur le relevé
+    from ..banque_tresorerie import loyers_pas_vus
+
+    vus = [choisi] if choisi else comptes
+    contexte = {**admin.site.each_context(request), "title": "Prévision", "comptes": comptes, "choisi": choisi,
+                "nb_a_classer": sum(c.lignes.filter(statut="a_traiter").count() for c in vus),
+                "nb_loyers": len(loyers_pas_vus(vus, aujourdhui)),
                 "previsions": previsions, "horizon": horizon, "horizons": tresorerie.HORIZONS, "aujourdhui": aujourdhui,
                 "total_actuel": sum((p.depart.solde for p in connus), Decimal(0)) if len(connus) > 1 else None,
                 "total_final": sum((p.solde_final for p in connus), Decimal(0)) if len(connus) > 1 else None,
@@ -1103,21 +1109,10 @@ def tresorerie_prevision(request):
 
 @staff_member_required
 def banque_tresorerie(request):
-    """Ma comptabilité › Banque et trésorerie : une carte par compte (solde à date, lignes à classer, frise des 12 mois,
-    point bas des 60 prochains jours, loyers pas vus sur le relevé, opérations prévues retrouvées ou à venir)."""
-    from .. import banque_tresorerie as bt
-
-    if droits.niveau(request.user, "loyers") == droits.AUCUN:
-        raise Http404
-    aujourdhui = timezone.localdate()
-    comptes = list(tresorerie.comptes_suivis().select_related("synchro").order_by("proprietaire__nom", "placement", "nom"))
-    cartes = bt.cartes(comptes, aujourdhui)
-    titulaires = {}
-    for c in cartes:
-        titulaires.setdefault(c["compte"].proprietaire_id, {"nom": str(c["compte"].proprietaire), "cartes": []})["cartes"].append(c)
-    contexte = {**admin.site.each_context(request), "title": "Banque et trésorerie", "titulaires": list(titulaires.values()),
-                "aujourdhui": aujourdhui, "horizon": bt.HORIZON_CARTE, "jours_loyer": bt.JOURS_LOYER,
-                "nb_a_classer": sum(c["a_classer"] for c in cartes),
-                "nb_loyers": sum(len(c["loyers_pas_vus"]) for c in cartes),
-                "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION}
-    return render(request, "patrimoine/banque_tresorerie.html", contexte)
+    """Ancienne page « Banque et trésorerie » (une carte par compte), retirée le 27/12/2026 à la demande de Fabien : son
+    contenu utile (solde, passage sous zéro, lignes à classer, loyers pas vus, opérations prévues) est sur la Prévision.
+    L'adresse reste pour les favoris et redirige."""
+    url = reverse("tresorerie_prevision")
+    if request.GET.get("compte"):
+        url += "?" + urlencode({"compte": request.GET["compte"]})
+    return redirect(url)

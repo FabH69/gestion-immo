@@ -49,11 +49,31 @@ class BlocTresorerieTests(Base):
         self.assertIn(f"{self.compte.nom} : 2", html)
         self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
         self.assertNotIn("Compte à terme", html)
-        page = self.page()  # la liste est en haut de la page Trésorerie
+        page = self.page()  # la liste est en haut de la page Prévision, les lignes à classer dans son bandeau « À faire »
         self.assertIn("Soldes des comptes", page)
         self.assertIn("Compte à terme", page)
-        self.assertIn("nouvelles lignes de relevé à classer", page)
+        self.assertIn("<b>2 lignes</b> de relevé à classer", page)
+        self.assertNotIn("nouvelles lignes de relevé à classer", page)
         self.assertNotIn("Total des comptes", page)
+
+    def test_page_prevision_comptes_a_risque_en_premier(self):
+        """Demande du 27/12/2026 : sur la Prévision, les comptes à découvert ou qui passent sous zéro viennent en premier,
+        et leur titulaire aussi."""
+        from unittest import mock
+
+        from .templatetags.tableau_bord import bloc_tresorerie
+
+        def l(nom, negatif=False, prevu=None):
+            return {"compte": nom, "negatif": negatif, "prevu": prevu}
+
+        donnees = {"titulaires": [{"nom": "A", "comptes": [l("a1"), l("a2")]},
+                                  {"nom": "B", "comptes": [l("b1"), l("b2", prevu={"solde": -5}), l("b3", negatif=True)]}],
+                   "a_saisir": 0, "premier_a_saisir": None, "total": 0}
+        with mock.patch("patrimoine.tresorerie.pour_accueil", return_value=donnees):
+            r = bloc_tresorerie({"droits": {"loyers": True}}, True)
+        self.assertEqual([t["nom"] for t in r["titulaires"]], ["B", "A"])
+        self.assertEqual([x["compte"] for x in r["titulaires"][0]["comptes"]], ["b2", "b3", "b1"])
+        self.assertFalse(r["montrer_lignes"])
 
     def test_a_jour_sans_ligne(self):
         html = self.accueil()
