@@ -981,7 +981,7 @@ def comptes_courants(request, proprietaire):
         raise Http404
     titulaire = get_object_or_404(Proprietaire, pk=proprietaire)
     annees = sorted({d.year for d in LigneReleve.objects.filter(compte__proprietaire=titulaire, nature="tresorerie")
-                     .dates("date", "year")}, reverse=True)
+                     .dates("date", "year")} | set(rapprochement.ouvertures_comptes_courants(titulaire)), reverse=True)
     # même année que les autres pages de comptabilité : ?an=2025 la change pour toutes, ?an=toutes (ou vide) montre tout ;
     # sans paramètre, l'année fiscale gardée en session (si le compte a des lignes cette année-là), sinon toutes
     from ..declarations import annee_fiscale
@@ -1008,8 +1008,11 @@ def comptes_courants(request, proprietaire):
         fr = lambda d: "" if d is None else f"{d:.2f}".replace(".", ",")
         w.writerow(["Associé", "Date", "Libellé", "Compte bancaire", "Apport", "Remboursement", "Solde"])
         for c in comptes:
-            if an:
-                w.writerow([c["associe"], f"01/01/{an}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
+            if an or c["ouverture"]:
+                if c["ouverture"] == c["date_report"]:
+                    w.writerow([c["associe"], f"31/12/{c['date_report'] - 1}", "Solde d'ouverture (bilan du comptable)", "", "", "", fr(c["report"])])
+                else:
+                    w.writerow([c["associe"], f"01/01/{c['date_report']}", "Solde au 1er janvier", "", "", "", fr(c["report"])])
             for m in c["mouvements"]:
                 w.writerow([c["associe"], f"{m['date']:%d/%m/%Y}", m["libelle"], m["compte"], fr(m["apport"]), fr(m["remboursement"]), fr(m["solde"])])
         return reponse
@@ -1019,6 +1022,10 @@ def comptes_courants(request, proprietaire):
         "noms_associes": noms, "peut_modifier": droits.niveau(request.user, "loyers") == droits.MODIFICATION,
         **admin.site.each_context(request), "title": f"Comptes courants d'associés – {titulaire}", "titulaire": titulaire,
         "comptes": comptes, "annees": annees, "an": an, "associe": associe, "compte": compte,
+        "total": {k: sum((c[k] for c in comptes), Decimal(0)) for k in ("report", "apports", "remboursements", "solde")},
+        "en_cours": an is not None and an >= timezone.localdate().year,
+        "ouverture": next((c["ouverture"] for c in comptes if c["ouverture"]), None),
+        "cloture_comptable": any(c["cloture_comptable"] is not None for c in comptes),
         "associes": [c["associe"] for c in rapprochement.detail_comptes_courants(titulaire)],
     })
 

@@ -2111,17 +2111,70 @@ def mouvements_comptes_courants(proprietaire):
     return res
 
 
+def _norm_nom(t):
+    import unicodedata
+
+    return " ".join(unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().upper().replace("-", " ").split())
+
+
+def associe_de_la_ligne(libelle, noms):
+    """Associé d'une ligne « comptes courants » du bilan d'ouverture : le nom entre parenthèses (« 455002 Compte courant
+    d'associé (Clément) ») ou le nom de l'associé écrit dans le libellé, rapproché des associés du titulaire (nom complet,
+    ou prénom seul s'il n'y a qu'un associé de ce prénom). Sans correspondance : le nom entre parenthèses tel quel,
+    sinon le libellé."""
+    lib = _norm_nom(libelle)
+    entre = re.search(r"\(([^)]+)\)", libelle or "")
+    cible = _norm_nom(entre.group(1)) if entre else ""
+    for nom in noms:
+        if cible and _norm_nom(nom) == cible:
+            return nom
+    if cible:
+        memes = [n for n in noms if cible in _norm_nom(n).split() or _norm_nom(n) in cible.split()]
+        if len(memes) == 1:
+            return memes[0]
+    dans = [n for n in noms if _norm_nom(n) and re.search(rf"\b{re.escape(_norm_nom(n))}\b", lib)]
+    if len(dans) == 1:
+        return dans[0]
+    return entre.group(1).strip() if entre else (libelle or "Associé")
+
+
+def ouvertures_comptes_courants(proprietaire):
+    """Soldes des comptes courants par associé repris du comptable : {année d'ouverture: {associé: montant}}, d'après
+    les lignes « Comptes courants d'associés » du bilan d'ouverture de la société (bilan au 31/12 de l'année d'avant).
+    Vide pour un titulaire sans bilan d'ouverture (SCI à l'IR, société pas encore reprise)."""
+    from .models import LigneBilanOuverture
+
+    noms = list(proprietaire.associes.values_list("nom", flat=True))
+    res = {}
+    for l in LigneBilanOuverture.objects.filter(dossier=f"societe-{proprietaire.pk}", rubrique=LigneBilanOuverture.Rubrique.ASSOCIES):
+        nom = associe_de_la_ligne(l.libelle, noms)
+        par_nom = res.setdefault(l.annee, {})
+        par_nom[nom] = par_nom.get(nom, Decimal(0)) + l.montant
+    return res
+
+
 def detail_comptes_courants(proprietaire, associe=None, annee=None):
     """Détail par associé : chaque apport ou remboursement (ligne du relevé validée, ou note de frais) avec le solde
-    cumulé. Une année choisie : solde au 1er janvier (report), mouvements de l'année, solde au 31/12."""
-    par_associe = {}
+    cumulé. Une année choisie : solde au 1er janvier (report), mouvements de l'année, solde au 31/12.
+
+    Société reprise d'un comptable : le point de départ est le solde de chaque associé dans le bilan d'ouverture le plus
+    récent jusqu'à l'année choisie (au 31/12 de l'année d'avant) ; les mouvements antérieurs sont déjà dans ce solde et
+    ne sont plus ajoutés. Si le bilan d'ouverture de l'année suivante existe (comptes du comptable), son solde est
+    donné pour comparaison (« cloture_comptable »)."""
+    ouvertures = ouvertures_comptes_courants(proprietaire)
+    depart = max((a for a in ouvertures if annee is None or a <= annee), default=None)
+    base = ouvertures.get(depart, {})
+    par_associe = {nom: [] for nom in base}
     for m in mouvements_comptes_courants(proprietaire):
+        if depart and m["date"].year < depart:
+            continue
         par_associe.setdefault(m["associe"], []).append(m)
+    suivante = ouvertures.get(annee + 1) if annee else None
     resultat = []
     for nom, mouvements in sorted(par_associe.items()):
         if associe and nom != associe:
             continue
-        report = sum((m["montant"] for m in mouvements if annee and m["date"].year < annee), Decimal(0))
+        report = base.get(nom, Decimal(0)) + sum((m["montant"] for m in mouvements if annee and m["date"].year < annee), Decimal(0))
         solde, detail = report, []
         for m in mouvements:
             if annee and m["date"].year != annee:
@@ -2129,8 +2182,11 @@ def detail_comptes_courants(proprietaire, associe=None, annee=None):
             solde += m["montant"]
             detail.append({**m, "apport": m["montant"] if m["montant"] > 0 else None,
                            "remboursement": -m["montant"] if m["montant"] < 0 else None, "solde": solde})
-        if detail or report:
+        if detail or report or nom in base:
+            cloture = suivante.get(nom, Decimal(0)) if suivante is not None else None
             resultat.append({"associe": nom, "report": report, "mouvements": detail, "solde": solde,
+                             "ouverture": depart, "date_report": (annee or depart),
+                             "cloture_comptable": cloture, "ecart_comptable": (solde - cloture) if cloture is not None else None,
                              "apports": sum((d["apport"] or 0 for d in detail), Decimal(0)),
                              "remboursements": sum((d["remboursement"] or 0 for d in detail), Decimal(0))})
     return resultat
