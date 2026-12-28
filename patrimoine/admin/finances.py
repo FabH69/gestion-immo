@@ -379,6 +379,19 @@ def _dossier(request):
     return dossiers.trouver(code) if code else None
 
 
+REGIME_DU_FORMULAIRE = {"2044": "foncier", "2072": "foncier", "2031": "lmnp", "societe": "societe"}
+
+
+def _regime_codification(request):
+    """Codification à montrer (ligne 2072 ou rubrique) : le régime du menu, sinon celui du dossier ouvert
+    (dossier d'une société ou du LMNP : rubriques seulement, jamais les lignes 2072)."""
+    regime = _regime(request)
+    if regime:
+        return regime
+    dossier = _dossier(request)
+    return REGIME_DU_FORMULAIRE.get(dossier["formulaire"], "") if dossier else ""
+
+
 def _saisie_retenue(request):
     """Dernier propriétaire (et bien) choisis dans la liste des factures, gardés en session pour l'ajout de factures.
     ?proprietaire=tous sur la page d'ajout les ignore une fois (tous les biens)."""
@@ -788,14 +801,14 @@ class PieceComptableAdmin(admin.ModelAdmin):
         return request.GET.get("a_codifier") == "oui"
 
     def _champs_codification(self, request):
-        regime = _regime(request)
+        regime = _regime_codification(request)
         return {"foncier": ["ligne"], "lmnp": ["rubrique"], "societe": ["rubrique"]}.get(regime, ["ligne", "rubrique"])
 
     def _liste_codifier(self, request):
         return ["piece", "etat_lecture", "bien", "date", "date_paiement", "fournisseur", "libelle", "montant"] + self._champs_codification(request)
 
     def get_list_filter(self, request):
-        regime = _regime(request)
+        regime = _regime_codification(request)
         codif = {"foncier": ["ligne"], "lmnp": [RubriqueFilter], "societe": [RubriqueFilter]}.get(regime, ["ligne", RubriqueFilter])
         # dans un dossier, le propriétaire est déjà fixé : pas de filtre propriétaire
         proprietaire = [] if _dossier(request) else ["bien__proprietaire"]
@@ -805,7 +818,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
         if self._codifier(request):
             liste = self._liste_codifier(request)
             return liste[:1] + ["scinder"] + liste[1:]  # près du PDF : les dernières colonnes sortent de l'écran
-        codif = {"foncier": "ligne_courte", "lmnp": "rubrique_courte", "societe": "rubrique_courte"}.get(_regime(request), "codification")
+        codif = {"foncier": "ligne_courte", "lmnp": "rubrique_courte", "societe": "rubrique_courte"}.get(_regime_codification(request), "codification")
         # toutes les factures (hors dossier) : la déclaration où chacune compte
         declaration = [] if _dossier(request) else ["declaration"]
         return ["date_affichee", "payee_le", "bien"] + declaration + ["fournisseur", "libelle", codif, "montant_affiche", "piece", "scinder"]
@@ -865,7 +878,7 @@ class PieceComptableAdmin(admin.ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         # la fiche ne montre que la codification du bien (les deux pour une nouvelle pièce, le choix du bien les départage)
-        regime = (obj.bien.comptabilite if obj and obj.bien_id else "") or _regime(request)
+        regime = (obj.bien.comptabilite if obj and obj.bien_id else "") or _regime_codification(request)
         retirer = {"foncier": {("rubrique", "mois_concerne"), "charge_confirmee"}, "lmnp": {"ligne"}, "societe": {"ligne"}}.get(regime, set())
         if obj and obj.est_maison:
             retirer = retirer | {"payee_par_associe"}  # ma maison : hors comptabilité, pas de compte courant
