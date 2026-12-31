@@ -57,6 +57,7 @@ urlpatterns = [
     path("candidature/<str:jeton>/bail/", views.candidature_bail, name="candidature_bail"),
     path("signer/<str:jeton>/", views.signature_publique, name="signature_publique"),
     path("signer/<str:jeton>/document.pdf", views.signature_document, name="signature_document"),
+    path("reglages/signature/", views.signature_reglages, name="signature_reglages"),
     path("baux/<int:pk>/signature/", views.signature_preparer, name="signature_preparer"),
     path("baux/<int:pk>/signature/suivi/", views.signature_suivi, name="signature_suivi"),
     path("baux/<int:pk>/signature/action/", views.signature_action, name="signature_action"),

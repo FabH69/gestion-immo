@@ -18,7 +18,7 @@ from pypdf import PdfReader
 from . import signature as logique
 from . import sms
 from .models import (Bail, Bien, DemandeSignature, DocumentLocataire, Echeance, Garant, Locataire, Lot, ModeleDocument, ParametresMail,
-                     Proprietaire, Signataire)
+                     Proprietaire, ReglageSignature, Signataire)
 from .word import MODELES
 
 LOCMEM = "django.core.mail.backends.locmem.EmailBackend"
@@ -360,3 +360,88 @@ class NumerosSmsTests(TestCase):
     def test_sans_reglage_pas_de_sms(self):
         self.assertFalse(sms.actif())
         self.assertFalse(sms.envoyer("0612345678", "x"))
+
+
+@override_settings(ENVOI_MAIL_BACKEND=LOCMEM, SMS_FOURNISSEUR="", ALLOWED_HOSTS=["kozilou.fr", "testserver"])
+@mock.patch("patrimoine.pdf_word.docx_en_pdf", side_effect=_pdf_test)
+class RelancesSignatureTests(Base):
+    def setUp(self):
+        super().setUp()
+        self._envoyer()
+        self.lea = Signataire.objects.get(role="locataire")
+        self.d = DemandeSignature.objects.get()
+        self.jour = timezone.localdate(self.lea.invite_le)
+
+    def _relances_du_jour(self, jours):
+        return logique.relancer(self.jour + timedelta(days=jours))
+
+    def _rappels(self):
+        return [m for m in mail.outbox if m.subject.startswith("Rappel – ")]
+
+    def test_calendrier_2_jours_puis_tous_les_3_jours_3_au_plus(self, _pdf):
+        self.assertEqual(self._relances_du_jour(1), (0, 0))
+        self.assertEqual(self._relances_du_jour(2), (1, 0))
+        rappel = self._rappels()[-1]
+        self.assertEqual(rappel.to, ["lea@exemple.fr"])
+        self.assertIn("Petit rappel", rappel.body)
+        self.assertIn(f"https://kozilou.fr/signer/{self.lea.jeton}/", rappel.body)
+        # le jour de la relance compte comme point de départ du délai suivant
+        self.lea.refresh_from_db()
+        depart = timezone.localdate(self.lea.relance_le)
+        self.assertEqual(logique.relancer(depart + timedelta(days=2)), (0, 0))
+        self.assertEqual(logique.relancer(depart + timedelta(days=3)), (1, 0))
+        self.lea.refresh_from_db()
+        depart = timezone.localdate(self.lea.relance_le)
+        self.assertEqual(logique.relancer(depart + timedelta(days=3)), (1, 0))
+        self.lea.refresh_from_db()
+        self.assertEqual(self.lea.relances, 3)
+        # plus de relance après la 3e ; le bailleur est prévenu une fois, un intervalle plus tard
+        depart = timezone.localdate(self.lea.relance_le)
+        self.assertEqual(logique.relancer(depart + timedelta(days=2)), (0, 0))
+        self.assertEqual(logique.relancer(depart + timedelta(days=3)), (0, 1))
+        alerte = mail.outbox[-1]
+        self.assertEqual(alerte.to, ["proprio@gmail.com"])
+        self.assertIn("malgré 3 relances", alerte.body)
+        self.assertIn(f"/baux/{self.bail.pk}/signature/suivi/", alerte.body)
+        self.assertEqual(logique.relancer(depart + timedelta(days=30)), (0, 0))
+        self.assertEqual(len(self._rappels()), 3)
+
+    def test_qui_a_signe_n_est_pas_relance(self, _pdf):
+        self._signer(self.lea)
+        self.assertEqual(self._relances_du_jour(5), (0, 0))
+
+    def test_relances_coupees_pour_ce_bail(self, _pdf):
+        page = self.client.get(f"/baux/{self.bail.pk}/signature/suivi/").content.decode()
+        self.assertIn("Relance automatique après 2 jours, puis tous les 3 jours, 3 au plus", page)
+        self.client.post(f"/baux/{self.bail.pk}/signature/action/", {"action": "relances_couper", "groupe": self.d.groupe})
+        self.assertEqual(self._relances_du_jour(5), (0, 0))
+        self.assertIn("Reprendre les relances", self.client.get(f"/baux/{self.bail.pk}/signature/suivi/").content.decode())
+        self.client.post(f"/baux/{self.bail.pk}/signature/action/", {"action": "relances_reprendre", "groupe": self.d.groupe})
+        self.assertEqual(self._relances_du_jour(5), (1, 0))
+
+    def test_reglage_dans_parametres(self, _pdf):
+        page = self.client.get("/reglages/signature/").content.decode()
+        self.assertIn("Relances automatiques", page)
+        self.client.post("/reglages/signature/", {"premiere_relance_jours": 1, "intervalle_jours": 2, "relances_max": 1})
+        reglage = ReglageSignature.actuel()
+        self.assertFalse(reglage.relances_actives)
+        self.assertEqual(self._relances_du_jour(5), (0, 0))
+        self.client.post("/reglages/signature/", {"relances_actives": "on", "premiere_relance_jours": 1, "intervalle_jours": 2, "relances_max": 1})
+        self.assertEqual(self._relances_du_jour(1), (1, 0))
+        self.assertIn("Signature électronique", self.client.get("/admin/").content.decode())
+
+    def test_annulee_pas_de_relance(self, _pdf):
+        self.client.post(f"/baux/{self.bail.pk}/signature/action/", {"action": "annuler", "groupe": self.d.groupe})
+        self.assertEqual(self._relances_du_jour(5), (0, 0))
+
+    def test_commande_de_la_tache_du_jour(self, _pdf):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from .tache_quotidienne import ETAPES
+
+        self.assertIn("relancer_signatures", [c for c, _ in ETAPES])
+        sortie = StringIO()
+        call_command("relancer_signatures", stdout=sortie)
+        self.assertIn("Aucune relance", sortie.getvalue())
