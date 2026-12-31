@@ -574,6 +574,22 @@ def _dossier_du_releve(request):
     return dossiers.trouver(request.session.get("releve_dossier") or "")
 
 
+TRIS = {"": "Date : récentes d'abord", "date_asc": "Date : anciennes d'abord",
+        "montant_desc": "Montant décroissant", "montant_asc": "Montant croissant"}
+
+
+def _trier_lignes(lignes, tri):
+    """Ordre des lignes affichées (choix « Trier » du relevé). Les lignes arrivent triées par date décroissante ;
+    à date ou montant égal, l'ordre d'arrivée est gardé (dernière importée d'abord)."""
+    if tri == "date_asc":
+        return sorted(lignes, key=lambda l: (l.date, l.pk))
+    if tri == "montant_asc":
+        return sorted(lignes, key=lambda l: l.montant)
+    if tri == "montant_desc":
+        return sorted(lignes, key=lambda l: l.montant, reverse=True)
+    return lignes
+
+
 def releve(request):
     comptes = list(CompteBancaire.objects.filter(actif=True).select_related("proprietaire"))
     dossier = _dossier_du_releve(request)
@@ -612,8 +628,10 @@ def releve(request):
         if montant is not None:
             f |= Q(montant=montant) | Q(montant=-montant)
         filtre &= f
+    # tri de la liste : date (récentes d'abord par défaut, ou anciennes d'abord) ou montant (croissant / décroissant)
+    tri = request.GET.get("tri", "") if request.GET.get("tri", "") in TRIS else ""
     suite = (f"&an={an}" if an else "&an=toutes") + (f"&q={quote(cherche)}" if cherche else "") + (
-        f"&cat={quote(request.GET['cat'])}" if request.GET.get("cat") else "")
+        f"&cat={quote(request.GET['cat'])}" if request.GET.get("cat") else "") + (f"&tri={tri}" if tri else "")
     retour = f"{reverse('releve_banque')}?compte={compte.pk}&onglet={request.GET.get('onglet', 'a_verifier')}{suite}"
     if request.method == "POST" and peut_modifier:
         action = request.POST.get("action")
@@ -796,7 +814,9 @@ def releve(request):
             ailleurs[d.year] = ailleurs.get(d.year, 0) + 1
     contexte["a_classer_ailleurs"] = sorted(ailleurs.items())
     contexte.update({
-        "onglets": [(c, t, len(compte_onglets[c])) for c, t in ONGLETS], "onglet": onglet, "lignes": compte_onglets.get(onglet, []),
+        "onglets": [(c, t, len(compte_onglets[c])) for c, t in ONGLETS], "onglet": onglet,
+        "lignes": _trier_lignes(compte_onglets.get(onglet, []), tri), "tri": tri, "tris": TRIS.items(),
+        "par_jour": tri in ("", "date_asc"),
         "nb_sures": len(compte_onglets["sures"]), "dernier_import": compte.imports.first(),
         "baux": ctx.baux, "prets": ctx.prets, "biens": ctx.biens, "tous_les_biens": ctx.tous_les_biens, "agences": ctx.agences,
         "biens_vendus": [b for b in ctx.biens if b.vendu],

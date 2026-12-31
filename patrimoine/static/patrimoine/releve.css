@@ -118,3 +118,5 @@ a.rl-filtre { padding: 7px 14px; }
   .rl-lignes .bq-prop > .boutons { margin: 4px 0 0; flex-basis: 100%; }
   #form-sures.bq-pied { position: sticky; }
 }
+/* tri par montant : plus de bandeau par jour, la date s'affiche devant le libellé */
+.rl-lignes tr.rl-sans-jour .rl-date { position: static; width: auto; height: auto; overflow: visible; clip: auto; color: var(--body-quiet-color); font-size: 12px; margin-right: 6px; }
