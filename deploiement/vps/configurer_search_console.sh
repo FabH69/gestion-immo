@@ -34,6 +34,7 @@ echo "Première vérification auprès de Google…"
 kozilou_manage verifier_indexation || {
   echo "La clé est rangée, mais Google refuse encore : lisez le message ci-dessus (étapes 2 et 4 du pas à pas)."
   echo "Une fois corrigé : Paramètres › Indexation Google › « Vérifier maintenant »."
+  echo "Si Search Console refuse d'ajouter le compte (« adresse e-mail introuvable ») : plan B, sudo kozilou-manage relier_search_console"
   exit 1
 }
 echo "C'est réglé : ouvrez Paramètres › Indexation Google dans l'appli."

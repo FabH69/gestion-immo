@@ -39,3 +39,15 @@
   <li>Supprimez le fichier <code>.json</code> de vos Téléchargements : inutile de le garder, une nouvelle clé se crée en une minute si besoin.</li>
   <li>Revenez sur cette page : elle affiche l'état de chaque page.</li>
 </ol>
+
+<h3 id="plan-b">Plan B : si Search Console répond « Échec de l'ajout de l'utilisateur : adresse e-mail introuvable »</h3>
+<p>C'est un défaut de Google avec les comptes de service récents, pas une erreur de saisie. À la place de l'étape 4, le compte de service prouve lui-même qu'il gère {{ domaine }}, par une ligne TXT dans le DNS, comme vous l'avez fait pour votre propre compte. La clé déjà déposée (étape 5) sert telle quelle.</p>
+<ol>
+  <li>Activez l'API de validation dans le même projet Google Cloud : <a href="https://console.cloud.google.com/apis/library/siteverification.googleapis.com" target="_blank" rel="noopener">page « Google Site Verification API »</a>, bouton <b>Activer</b>.</li>
+  <li>Connecté au serveur (<code>ssh root@{{ domaine }}</code>), lancez :
+    <pre>sudo kozilou-manage relier_search_console</pre>
+    La commande affiche une ligne qui commence par <code>google-site-verification=</code>.</li>
+  <li>Chez OVH : <b>Domaines › {{ domaine }} › Zone DNS › Ajouter une entrée › TXT</b>. Sous-domaine <b>@</b>, valeur : la ligne affichée. <b>Ne supprimez pas</b> la ligne <code>google-site-verification</code> qui existe déjà (c'est celle de votre propre compte).</li>
+  <li>Attendez 10 à 30 minutes, puis relancez <b>la même commande</b>. Elle valide le domaine, ajoute la propriété au compte de service et fait une première vérification.</li>
+</ol>
+<p class="discret">Conséquence : le compte de service apparaît comme <b>propriétaire validé</b> de {{ domaine }} dans Search Console (droit plus large qu'« utilisateur Complet »). Kozilou ne s'en sert que pour lire : seule cette commande de mise en place demande un accès en écriture, la vérification de chaque nuit reste en lecture seule. Pour retirer l'accès un jour : supprimez la ligne TXT chez OVH et la clé dans Google Cloud.</p>
