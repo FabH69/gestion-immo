@@ -203,6 +203,15 @@ def creer(bail, modele, signature_bailleur, nom_bailleur, request, avec_caution=
 
 # --- liens et mails ----------------------------------------------------------------------------------------------------
 
+def _absolue(url, request):
+    """Adresse complète : depuis la page ouverte, ou (tâche du jour, sans page) depuis le nom du site."""
+    if request is not None:
+        return request.build_absolute_uri(url)
+    from .management.commands.rappels_par_mail import adresse_du_site
+
+    return adresse_du_site() + url
+
+
 def lien(signataire, request, nom="signature_publique"):
     """Adresse publique du signataire ; dans un espace séparé, précédée de /e/<n>/ (comme le lien de candidature)."""
     from espaces.aiguillage import actif
@@ -210,7 +219,7 @@ def lien(signataire, request, nom="signature_publique"):
     url, espace = reverse(nom, args=[signataire.jeton]), actif()
     if espace is not None and not url.startswith(f"/e/{espace}/"):
         url = f"/e/{espace}{url}"
-    return request.build_absolute_uri(url)
+    return _absolue(url, request)
 
 
 def _bailleur(demande):
@@ -222,22 +231,73 @@ def _signature_mail():
     return (r.nom_expediteur or "").strip() if r else ""
 
 
-def inviter(signataire, request):
+def inviter(signataire, request, relance=False):
     d = signataire.demande
     if not d.en_cours or signataire.a_signe or not signataire.email:
         return False
     bailleur = _bailleur(d)
     quoi = "le bail" if d.document == "bail" else "l'acte de cautionnement"
-    texte = (f"Bonjour,\n\n{bailleur.nom if bailleur else 'Le bailleur'} vous invite à signer électroniquement {quoi} du logement "
+    debut = "Petit rappel : il vous reste à signer" if relance else "vous invite à signer"
+    texte = (f"Bonjour,\n\n{bailleur.nom if bailleur else 'Le bailleur'} {debut} électroniquement {quoi} du logement "
              f"{d.bail.lot.designation}, {d.bail.lot.bien.adresse} {d.bail.lot.bien.code_postal} {d.bail.lot.bien.ville}.\n\n"
              f"Ouvrez ce lien personnel pour lire le document et le signer :\n{lien(signataire, request)}\n\n"
              "Un code de confirmation vous sera envoyé au moment de signer. Ce lien vous est réservé : ne le transférez pas.\n\n"
              f"Bien cordialement.\n\n{_signature_mail()}").rstrip()
-    objet = f"À signer : {'bail' if d.document == 'bail' else 'acte de cautionnement'} – {d.bail.lot.designation}"
+    objet = f"{'Rappel – ' if relance else ''}À signer : {'bail' if d.document == 'bail' else 'acte de cautionnement'} – {d.bail.lot.designation}"
     if mails.envoyer([signataire.email], objet, texte, html=mails.html_texte(texte)):
-        signataire.invite_le = timezone.now()
-        signataire.save(update_fields=["invite_le"])
-        _trace(d, f"Invitation envoyée à {signataire.nom} ({signataire.email})", request, signataire)
+        if relance:
+            signataire.relances, signataire.relance_le = signataire.relances + 1, timezone.now()
+            signataire.save(update_fields=["relances", "relance_le"])
+            _trace(d, f"Relance automatique n° {signataire.relances} envoyée à {signataire.nom} ({signataire.email})", request, signataire)
+        else:
+            signataire.invite_le = timezone.now()
+            signataire.save(update_fields=["invite_le"])
+            _trace(d, f"Invitation envoyée à {signataire.nom} ({signataire.email})", request, signataire)
+        return True
+    return False
+
+
+def relancer(aujourdhui=None):
+    """Tâche du jour : relance ceux qui n'ont pas signé (Paramètres › Signature électronique), puis, une fois les relances
+    épuisées et un intervalle passé sans signature, prévient le bailleur une fois. Renvoie (relances envoyées, alertes)."""
+    from .models import ReglageSignature
+
+    reglage = ReglageSignature.actuel()
+    aujourdhui = aujourdhui or timezone.localdate()
+    envoyees, alertes = 0, 0
+    if not reglage.relances_actives:
+        return envoyees, alertes
+    for d in DemandeSignature.objects.filter(statut=DemandeSignature.Statut.EN_COURS, relances_actives=True).select_related("bail__lot__bien"):
+        attente = [s for s in d.signataires.exclude(role=Signataire.Role.BAILLEUR) if not s.a_signe and s.invite_le]
+        avant = envoyees
+        for s in attente:
+            if s.relances >= reglage.relances_max:
+                continue
+            depuis = timezone.localdate(s.relance_le or s.invite_le)
+            delai = reglage.premiere_relance_jours if s.relances == 0 else reglage.intervalle_jours
+            if (aujourdhui - depuis).days >= delai and inviter(s, None, relance=True):
+                envoyees += 1
+        if attente and envoyees == avant and not d.alerte_le and all(s.relances >= reglage.relances_max for s in attente):
+            derniere = max(timezone.localdate(s.relance_le or s.invite_le) for s in attente)
+            if (aujourdhui - derniere).days >= reglage.intervalle_jours and _alerter_bailleur(d, attente):
+                alertes += 1
+    return envoyees, alertes
+
+
+def _alerter_bailleur(demande, attente):
+    r = mails.reglage()
+    if not r or not r.adresse:
+        return False
+    suivi = _absolue(reverse("signature_suivi", args=[demande.bail_id]), None)
+    noms = ", ".join(f"{s.nom} ({s.email})" for s in attente)
+    n = max(s.relances for s in attente)
+    texte = (f"Bonjour,\n\n« {demande.titre} » attend toujours la signature de : {noms}, malgré {n} relance{'s' if n > 1 else ''}. "
+             f"Les relances automatiques s'arrêtent là.\n\nVous pouvez renvoyer le lien à la main ou annuler la "
+             f"signature depuis le suivi :\n{suivi}").rstrip()
+    if mails.envoyer([r.adresse], f"Signature en attente – {demande.bail.lot.designation}", texte, html=mails.html_texte(texte)):
+        demande.alerte_le = timezone.now()
+        demande.save(update_fields=["alerte_le"])
+        _trace(demande, "Bailleur prévenu : toujours pas signé après la dernière relance")
         return True
     return False
 

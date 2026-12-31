@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › Paramètres › Signature électronique</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+.carte { background: var(--body-bg); border: 1px solid var(--hairline-color); border-radius: 12px; box-shadow: 0 1px 6px rgba(16,24,40,.06); padding: 16px 18px; margin-bottom: 18px; max-width: 760px; }
+.carte h2 { margin: 0 0 10px; font-size: 1.05rem; background: none; color: inherit; padding: 0; }
+.carte p.champ { margin: 10px 0; } .carte p.champ label { font-weight: 600; margin-right: 8px; }
+.carte input[type=number] { width: 70px; }
+.aide { font-size: .85rem; color: var(--body-quiet-color); line-height: 1.55; }
+</style>{% endblock %}
+{% block content %}
+<form method="post">{% csrf_token %}
+<div class="carte">
+  <h2>Relances automatiques</h2>
+  {% for champ in form %}<p class="champ">{% if champ.field.widget.input_type == "checkbox" %}{{ champ }} {{ champ.label_tag }}{% else %}{{ champ.label_tag }} {{ champ }}{% endif %}
+    {% if champ.help_text %}<br><span class="aide">{{ champ.help_text }}</span>{% endif %}{{ champ.errors }}</p>{% endfor %}
+  <p class="aide">Chaque jour, l'appli relance par mail, avec le même lien, ceux qui n'ont pas encore signé. Après la dernière relance, si rien n'a bougé
+    au bout du même délai, vous recevez un mail. Quand tout le monde a signé, vous recevez les exemplaires signés.
+    Les relances se coupent pour un bail précis depuis le suivi de sa signature.</p>
+  <input type="submit" class="default" value="Enregistrer">
+</div>
+</form>
+<div class="carte">
+  <h2>Code de confirmation</h2>
+  <p class="aide">{% if sms_actif %}Le code part par SMS quand le portable du signataire est connu, sinon par mail.{% else %}Le code part par mail : aucun compte SMS n'est réglé sur le serveur (voir le guide du serveur, § 5 bis).{% endif %}
+  {% if not envoi_mail %}<br><strong>Remplissez les Paramètres › Mails : invitations, codes et relances partent par mail.</strong>{% endif %}</p>
+</div>
+{% endblock %}

@@ -101,7 +101,7 @@ from .juridique import juridique, juridique_document  # noqa: F401
 from .export_fec import export_fec  # noqa: F401
 from .reprise_fec import bilan_ouverture, reprise_fec, reprise_fec_annuler, reprise_fec_detail  # noqa: F401
 from .comparatif import comparatif_lcd  # noqa: F401
-from .signature import signature_action, signature_document, signature_fichier, signature_preparer, signature_publique, signature_suivi  # noqa: F401,E501
+from .signature import signature_action, signature_document, signature_fichier, signature_preparer, signature_publique, signature_reglages, signature_suivi  # noqa: F401,E501
 from .edl import edl_commencer, edl_envoyer, edl_notes, edl_resume, edl_saisie  # noqa: F401
 from .gerer_lcd import lcd_accueil, lcd_calendrier, lcd_calendriers  # noqa: F401
 from .essai import essai_demo, essai_entrer, essai_reinitialiser, essai_sortir  # noqa: F401
