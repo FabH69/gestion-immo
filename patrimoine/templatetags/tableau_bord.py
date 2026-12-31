@@ -466,7 +466,7 @@ def _menu_compta():
               ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
             ("saisie", "Factures", factures, [factures, conciergerie, recurrentes, r("factures_recues")], sous_saisie),
             ("banque", "Banque et trésorerie", r("tresorerie_prevision"), banque,
-             [("Prévision", r("tresorerie_prevision")), ("Relevé de banque", r("releve_banque")),
+             [("Relevé de banque", r("releve_banque")), ("Prévision", r("tresorerie_prevision")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),
             ("regimes", "Réglages compta", r("regimes_fiscaux"), [r("regimes_fiscaux"), regles, r("facture_electronique")],

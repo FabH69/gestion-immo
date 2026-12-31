@@ -96,6 +96,13 @@ class EncaisserLeMoisTests(Base):
         r = self.client.get("/loyers/releve-de-banque/")
         self.assertContains(r, "Prévision</a> › Relevé de banque")
 
+    def test_releve_en_premier_dans_banque(self):
+        """Menu Banque et trésorerie : « Relevé de banque » est le 1er sous-menu (demande du 2026-12-31)."""
+        from .templatetags.tableau_bord import _menu_compta
+
+        banque = next(e for e in _menu_compta() if e[0] == "banque")
+        self.assertEqual([s[0] for s in banque[4]][:2], ["Relevé de banque", "Prévision"])
+
 
 class LectureRelevesTests(TestCase):
     def test_ofx(self):
