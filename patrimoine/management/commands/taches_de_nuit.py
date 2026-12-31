@@ -52,5 +52,16 @@ class Command(BaseCommand):
             with aiguillage.ouvrir(nom, titulaire):
                 etape("Loyers du jour" + suffixe, lambda: f"{loyers_auto.generer_si_besoin()} loyer(s) créé(s)")
                 etape("Rappels, calendriers, banques" + suffixe, quotidienne)
+
+        # Paramètres › Indexation Google : seulement si la clé Google est déposée sur le serveur
+        from blog import search_console
+
+        if search_console.chemin_cle().exists():
+            from blog.management.commands.verifier_indexation import resume
+            from blog.views import adresses_du_plan
+            from django.conf import settings
+
+            etape("Indexation Google", lambda: resume(search_console.verifier(
+                [a for a, _ in adresses_du_plan(settings.SEARCH_CONSOLE_SITE)])))
         if erreurs:
             raise SystemExit(1)

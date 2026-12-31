@@ -507,6 +507,12 @@ GUIDES = [
        "Le lien sert une seule fois et reste valable 14 jours. La personne choisit son mot de passe et arrive dans un "
        "espace vide : elle ne voit pas vos données, et vous ne voyez pas les siennes.",
        "Un lien pas encore utilisé peut être supprimé."], droit=ADMIN),
+    G("indexation-google", "Paramètres", "Indexation Google", ["indexation_google"],
+      "Voir quelles pages publiques du site Google a indexées, et celles qui restent à demander.",
+      ["Une fois pour toutes : suivez le pas à pas de la page (accès Google en lecture, clé déposée sur le serveur).",
+       "Ensuite, la vérification se refait chaque nuit ; « Vérifier maintenant » la relance tout de suite.",
+       "Pour une page « À demander » : « Ouvrir dans Search Console », puis « Demander une indexation » (Google ne "
+       "permet pas de le faire automatiquement)."], droit=ADMIN),
     G("toutes-les-tables", "Paramètres", "Toutes les tables", ["toutes_les_tables"],
       "Accéder directement à toutes les listes de l'appli (pour un besoin précis).",
       ["Paramètres › Toutes les tables : chaque liste, rangée par thème. À utiliser avec prudence."], droit=None,

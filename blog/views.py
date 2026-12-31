@@ -106,16 +106,23 @@ def a_propos(request):
     return render(request, "blog/a_propos.html", {"auteur": AUTEUR_SITE, "rubrique": "a_propos"})
 
 
-def sitemap(request):
+def adresses_du_plan(base):
+    """Pages publiques du plan du site (sitemap.xml), avec leur date de mise à jour quand elle est connue. Sert aussi
+    à Paramètres › Indexation Google."""
     from simulateurs.registre import disponibles as simulateurs_publics
 
-    base = request.build_absolute_uri("/").rstrip("/")
+    base = base.rstrip("/")
     lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None),
               (base + reverse("a_propos"), None),
               (base + reverse("mentions_legales"), None), (base + reverse("confidentialite"), None)]
     lignes += [(base + reverse("simulateurs:accueil"), None)]
     lignes += [(base + reverse(s.nom_url), None) for s in simulateurs_publics() if not s.vedette and not s.reserve_admin]
     lignes += [(base + a.get_absolute_url(), a.mis_a_jour.date().isoformat()) for a in Article.en_ligne()]
+    return lignes
+
+
+def sitemap(request):
+    lignes = adresses_du_plan(request.build_absolute_uri("/"))
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for url, modif in lignes:
         xml.append(f"<url><loc>{url}</loc>" + (f"<lastmod>{modif}</lastmod>" if modif else "") + "</url>")
