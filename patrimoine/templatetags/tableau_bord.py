@@ -455,7 +455,7 @@ def _menu_compta():
         sous_saisie.append(("Contrôle conciergerie", conciergerie))
     # Ma comptabilité en 4 entrées : Mes dossiers (onglet « À traiter » dans chaque dossier, déclarations, évolution,
     # juridique), Factures,
-    # Banque et trésorerie (l'entrée ouvre la Prévision : soldes des comptes puis prévision ; l'ancien écran à
+    # Banque et trésorerie (l'entrée ouvre le Relevé de banque depuis le 31/12/2026 ; l'ancien écran à
     # cartes est retiré le 27/12/2026), Réglages compta
     banque = [r("banque_tresorerie"), r("releve_banque"), r("admin:patrimoine_comptebancaire_changelist"),
               r("admin:patrimoine_agencegestion_changelist"), "/loyers/agence/", r("connexion_bancaire"),
@@ -465,7 +465,7 @@ def _menu_compta():
              [("Toutes les déclarations", r("declarations")), ("Ma déclaration de revenus", r("declaration_revenus")),
               ("Revue des comptes", r("evolution_depenses")), ("Juridique", r("juridique"))]),
             ("saisie", "Factures", factures, [factures, conciergerie, recurrentes, r("factures_recues")], sous_saisie),
-            ("banque", "Banque et trésorerie", r("tresorerie_prevision"), banque,
+            ("banque", "Banque et trésorerie", r("releve_banque"), banque,
              [("Relevé de banque", r("releve_banque")), ("Prévision", r("tresorerie_prevision")),
               ("Comptes bancaires", r("admin:patrimoine_comptebancaire_changelist")),
               ("Agences de gestion", r("admin:patrimoine_agencegestion_changelist")), ("Connexion à la banque", r("connexion_bancaire"))]),

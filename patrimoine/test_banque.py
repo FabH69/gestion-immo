@@ -102,6 +102,7 @@ class EncaisserLeMoisTests(Base):
 
         banque = next(e for e in _menu_compta() if e[0] == "banque")
         self.assertEqual([s[0] for s in banque[4]][:2], ["Relevé de banque", "Prévision"])
+        self.assertEqual(banque[2], "/loyers/releve-de-banque/")
 
 
 class LectureRelevesTests(TestCase):
