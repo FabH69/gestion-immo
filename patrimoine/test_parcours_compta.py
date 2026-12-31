@@ -115,7 +115,8 @@ class BadgeDossierTests(Base):
                             regime_fiscal="lmnp")
         lmnp = next(d for d in dossiers.tous() if d["formulaire"] == "2031")
         codes = [e["code"] for e in parcours_dossier.etapes(lmnp, 2025)]
-        self.assertEqual(codes, ["recettes", "depenses", "fnp", "immos", "tresorerie", "cloture", "plaquette"])
+        self.assertEqual(codes, ["recettes", "depenses", "fnp", "immos", "tresorerie", "exploitant", "cloture",
+                                 "plaquette"])
 
     def test_calendrier_du_dossier_en_haut(self):
         page = self.dossier(2025)

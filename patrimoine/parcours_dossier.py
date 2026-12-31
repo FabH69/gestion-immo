@@ -2,11 +2,13 @@
 chacune avec son état et le lien vers l'écran qui la traite.
 
 1. Revue des recettes · 2. Revue des dépenses · 3. Factures non parvenues (LMNP, sociétés) · 4. Immobilisations et
-amortissements (LMNP, sociétés) · 5. Trésorerie et soldes · 6. Comptes courants d'associés (SCI, sociétés) ;
+amortissements (LMNP, sociétés) · 5. Trésorerie et soldes · 6. Comptes courants d'associés (SCI, sociétés) ou
+compte de l'exploitant (LMNP) ;
 puis 7. Clôture · 8. Plaquette et envoi des comptes (LMNP, sociétés) · 9. Juridique (SCI, sociétés).
 
 L'état calculé vient de la checklist de clôture (cloture.etapes) : factures à classer, relevé, soldes, attestations,
-acomptes d'immobilisation… Les revues (recettes, dépenses, FNP, comptes courants) n'ont rien de calculable : elles
+acomptes d'immobilisation… Les revues (recettes, dépenses, FNP, comptes courants,
+compte de l'exploitant) n'ont rien de calculable : elles
 passent au vert quand on les valide (« Valider l'étape »), trace gardée dans ControleIgnore (code CODE_VALIDEE),
 réversible. Un point bloquant (rouge) empêche de valider."""
 
@@ -17,7 +19,7 @@ from . import cloture, dossiers, fnp
 from .models import ClotureExercice, ClotureSaisie, ControleIgnore
 
 CODE_VALIDEE = "etape_validee"
-A_VALIDER = ("recettes", "depenses", "fnp", "comptes_courants")
+A_VALIDER = ("recettes", "depenses", "fnp", "comptes_courants", "exploitant")
 ORDRE_ETATS = {"ko": 0, "todo": 1, "ok": 2, "na": 2}
 
 
@@ -181,6 +183,18 @@ def etapes(dossier, annee, carte=None, banque=True, aujourdhui=None):
             texte = f"Aucun mouvement en compte courant en {annee}."
         ajouter("comptes_courants", "Comptes courants d'associés", [],
                 reverse("comptes_courants", args=[dossier["proprietaire"].pk]) + f"?an={annee}", "Détail des comptes courants", texte)
+    # 6 bis. Compte de l'exploitant (LMNP) : l'équivalent des comptes courants, son solde entre dans le bilan
+    from . import compte_exploitant
+
+    if compte_exploitant.concerne(dossier):
+        t = compte_exploitant.tableau(dossier, annee)
+        if t is None:
+            texte = f"Ouverture au 31/12/{annee - 1} inconnue (année tenue par le comptable)."
+        else:
+            texte = (f"Ouverture {_fr(t['ouverture'])} · apports {_fr(t['apports'])} · prélèvements "
+                     f"{_fr(t['prelevements'])} · solde {_fr(t['solde'])} au 31/12.")
+        ajouter("exploitant", "Compte de l'exploitant", [],
+                reverse("compte_exploitant", args=[code]) + f"?annee={annee}", "Compte de l'exploitant", texte)
     avant = list(res)
     # 7. Clôture
     cs = ClotureSaisie.active_de(code, annee)
