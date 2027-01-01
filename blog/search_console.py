@@ -21,6 +21,14 @@ from django.conf import settings
 from django.utils import timezone
 
 PORTEE = "https://www.googleapis.com/auth/webmasters.readonly"
+# Mise en place seulement (commande relier_search_console), quand Search Console refuse d'ajouter le compte de service
+# comme utilisateur (« adresse e-mail introuvable ») : le compte prouve lui-même qu'il gère le domaine (API Site
+# Verification, ligne TXT dans le DNS), puis s'ajoute la propriété. La vérification de chaque nuit reste en lecture seule.
+PORTEE_VALIDATION = "https://www.googleapis.com/auth/siteverification"
+PORTEE_ECRITURE = "https://www.googleapis.com/auth/webmasters"
+URL_JETON_DNS = "https://www.googleapis.com/siteVerification/v1/token"
+URL_VALIDATION = "https://www.googleapis.com/siteVerification/v1/webResource"
+URL_SITE = "https://www.googleapis.com/webmasters/v3/sites/{site}"
 URL_JETON = "https://oauth2.googleapis.com/token"
 URL_INSPECTION = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
 URL_PLANS = "https://www.googleapis.com/webmasters/v3/sites/{site}/sitemaps"
@@ -87,22 +95,26 @@ def _message(reponse, email=""):
     if reponse.status_code == 400 and "invalid_grant" in json.dumps(corps):
         return ("Google refuse la clé (clé supprimée dans Google Cloud, ou horloge du serveur décalée). Créez une nouvelle "
                 f"clé (étape 3) et déposez-la à nouveau. Détail : {texte}")
+    if reponse.status_code == 403 and "siteverification" in texte.lower() and ("has not been used" in texte or "is disabled" in texte):
+        return ("L'API « Google Site Verification API » n'est pas activée dans le projet Google Cloud : activez-la "
+                "(lien dans le plan B de la page), attendez quelques minutes et relancez la commande.")
     if reponse.status_code == 403 and ("has not been used" in texte or "is disabled" in texte or "SERVICE_DISABLED" in json.dumps(corps)):
         return ("L'API « Google Search Console API » n'est pas activée dans le projet Google Cloud : faites l'étape 2 "
                 "du pas à pas, puis attendez quelques minutes.")
     if reponse.status_code == 403:
         return (f"Le compte de service {email or ''} n'a pas accès à la propriété {propriete()} dans Search Console : "
-                "ajoutez-le comme utilisateur « Complet » (étape 4 du pas à pas).").replace("  ", " ")
+                "ajoutez-le comme utilisateur « Complet » (étape 4 du pas à pas). Si Search Console répond « adresse e-mail "
+                "introuvable », suivez le plan B de la page.").replace("  ", " ")
     if reponse.status_code == 429:
         return "Google a reçu trop de demandes aujourd'hui (2 000 par jour au plus). Réessayez demain."
     return f"Google a répondu {reponse.status_code} : {texte}"
 
 
-def jeton(cle):
-    """Jeton d'accès Google (lecture seule) obtenu en signant une demande avec la clé du compte de service."""
+def jeton(cle, portee=PORTEE):
+    """Jeton d'accès Google (lecture seule par défaut) obtenu en signant une demande avec la clé du compte de service."""
     maintenant = int(time.time())
     demande = jwt.encode(
-        {"iss": cle["client_email"], "scope": PORTEE, "aud": cle.get("token_uri") or URL_JETON,
+        {"iss": cle["client_email"], "scope": portee, "aud": cle.get("token_uri") or URL_JETON,
          "iat": maintenant, "exp": maintenant + 3600},
         cle["private_key"], algorithm="RS256", headers={"kid": cle.get("private_key_id", "")})
     try:
@@ -224,3 +236,52 @@ def pour_affichage(etat, adresses):
     le = _date(etat.get("le"))
     return {"le": timezone.localtime(le) if le else None, "lignes": lignes, "compte": compte, "plans": plans,
             "nouvelles": [a for a in adresses if a not in vues], "total": len(adresses)}
+
+
+def domaine():
+    return propriete().removeprefix("sc-domain:")
+
+
+def _site_dns():
+    return {"type": "INET_DOMAIN", "identifier": domaine()}
+
+
+def ligne_dns(cle):
+    """Valeur de la ligne TXT à ajouter dans le DNS du domaine pour que le compte de service prouve qu'il le gère."""
+    acces = jeton(cle, PORTEE_VALIDATION)
+    try:
+        r = requests.post(URL_JETON_DNS, timeout=DELAI, headers={"Authorization": f"Bearer {acces}"},
+                          json={"site": _site_dns(), "verificationMethod": "DNS_TXT"})
+    except requests.RequestException as e:
+        raise ErreurGoogle(f"Google ne répond pas ({e.__class__.__name__}). Réessayez dans un moment.")
+    if r.status_code != 200:
+        raise ErreurGoogle(_message(r, cle["client_email"]))
+    return r.json()["token"]
+
+
+def valider_domaine(cle):
+    """Demande à Google de lire la ligne TXT : True si le compte de service est désormais propriétaire validé du
+    domaine, False si Google ne voit pas encore la ligne (DNS pas encore à jour)."""
+    acces = jeton(cle, PORTEE_VALIDATION)
+    try:
+        r = requests.post(URL_VALIDATION, params={"verificationMethod": "DNS_TXT"}, timeout=DELAI,
+                          headers={"Authorization": f"Bearer {acces}"}, json={"site": _site_dns()})
+    except requests.RequestException as e:
+        raise ErreurGoogle(f"Google ne répond pas ({e.__class__.__name__}). Réessayez dans un moment.")
+    if r.status_code == 200:
+        return True
+    if r.status_code == 400:  # « The necessary verification token could not be found on your site »
+        return False
+    raise ErreurGoogle(_message(r, cle["client_email"]))
+
+
+def ajouter_propriete(cle):
+    """Ajoute la propriété de domaine à la liste Search Console du compte de service (une fois validé)."""
+    acces = jeton(cle, PORTEE_ECRITURE)
+    try:
+        r = requests.put(URL_SITE.format(site=requests.utils.quote(propriete(), safe="")), timeout=DELAI,
+                         headers={"Authorization": f"Bearer {acces}"})
+    except requests.RequestException as e:
+        raise ErreurGoogle(f"Google ne répond pas ({e.__class__.__name__}). Réessayez dans un moment.")
+    if r.status_code not in (200, 204):
+        raise ErreurGoogle(_message(r, cle["client_email"]))

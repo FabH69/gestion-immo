@@ -154,3 +154,76 @@ class IndexationGoogleTests(TestCase):
     def test_entree_dans_le_menu_parametres(self):
         html = self.client.get(reverse("admin:index")).content.decode()
         self.assertIn(self.url, html)
+
+
+class PlanBDnsTests(IndexationGoogleTests.__base__):
+    """Plan B : le compte de service se valide lui-même par une ligne TXT (Search Console refuse de l'ajouter)."""
+
+    def setUp(self):
+        IndexationGoogleTests.setUp(self)
+        IndexationGoogleTests.deposer_cle(self)
+        self.portees = []
+
+    def faux_google(self, dns_vu):
+        avant = google(indexees=["kozilou.fr/"])
+        avant.start()
+        self.addCleanup(avant.stop)
+        inspection = search_console.requests.post.side_effect
+
+        def post(url, **kw):
+            if url == search_console.URL_JETON:
+                self.portees.append(jwt.decode(kw["data"]["assertion"], options={"verify_signature": False})["scope"])
+                return Reponse(200, {"access_token": "jeton-de-test"})
+            if url == search_console.URL_JETON_DNS:
+                assert kw["json"] == {"site": {"type": "INET_DOMAIN", "identifier": "kozilou.fr"}, "verificationMethod": "DNS_TXT"}
+                return Reponse(200, {"method": "DNS_TXT", "token": "google-site-verification=abc123"})
+            if url == search_console.URL_VALIDATION:
+                assert kw["params"] == {"verificationMethod": "DNS_TXT"}
+                if not dns_vu:
+                    return Reponse(400, {"error": {"code": 400, "message": "The necessary verification token could not be found on your site."}})
+                return Reponse(200, {"id": "dns%3A%2F%2Fkozilou.fr", "owners": [EMAIL, "f@example.com"]})
+            return inspection(url, **kw)
+
+        search_console.requests.post.side_effect = post
+        put = mock.patch("blog.search_console.requests.put", return_value=Reponse(204, {}))
+        self.put = put.start()
+        self.addCleanup(put.stop)
+
+    def test_premier_lancement_donne_la_ligne_txt(self):
+        self.faux_google(dns_vu=False)
+        sortie = StringIO()
+        call_command("relier_search_console", stdout=sortie)
+        texte = sortie.getvalue()
+        self.assertIn("google-site-verification=abc123", texte)
+        self.assertIn("SANS supprimer", texte)
+        self.assertIn("relancez exactement la même commande", texte)
+        self.put.assert_not_called()
+        self.assertFalse((self.dossier / "etat.json").exists())
+
+    def test_ligne_vue_le_compte_devient_proprietaire_et_verifie(self):
+        self.faux_google(dns_vu=True)
+        sortie = StringIO()
+        call_command("relier_search_console", stdout=sortie)
+        texte = sortie.getvalue()
+        self.assertIn("propriétaire validé", texte)
+        self.assertIn("1 indexée(s)", texte)
+        self.assertIn("sc-domain%3Akozilou.fr", self.put.call_args.args[0])
+        # écriture seulement pour la mise en place, l'inspection reste en lecture seule
+        self.assertIn(search_console.PORTEE_VALIDATION, self.portees)
+        self.assertIn(search_console.PORTEE_ECRITURE, self.portees)
+        self.assertEqual(self.portees[-1], search_console.PORTEE)
+
+    def test_api_de_validation_pas_activee(self):
+        self.faux_google(dns_vu=False)
+        search_console.requests.post.side_effect = lambda url, **kw: (
+            Reponse(200, {"access_token": "t"}) if url == search_console.URL_JETON else
+            Reponse(403, {"error": {"message": "Google Site Verification API has not been used in project 1 before or it is disabled. siteverification.googleapis.com"}}))
+        from django.core.management.base import CommandError
+        with self.assertRaisesMessage(CommandError, "Google Site Verification API"):
+            call_command("relier_search_console", stdout=StringIO())
+
+    def test_plan_b_dans_le_pas_a_pas(self):
+        html = self.client.get(self.url).content.decode()
+        self.assertIn("adresse e-mail introuvable", html)
+        self.assertIn("relier_search_console", html)
+        self.assertIn("propriétaire validé", html)
