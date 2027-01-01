@@ -71,6 +71,7 @@
     {% if sortie %}{% if differences %}<div class="differences"><strong>{{ differences|length }} élément{{ differences|length|pluralize }} dégradé{{ differences|length|pluralize }} depuis l'entrée</strong><ul>{% for e in differences %}<li>{{ e.piece }} – {{ e.nom }} : {{ e.get_etat_entree_display }} → {{ e.get_etat_display }}{% if e.commentaire %} ({{ e.commentaire }}){% endif %}</li>{% endfor %}</ul></div>{% else %}<p class="note">Aucun élément dégradé par rapport à l'entrée.</p>{% endif %}{% endif %}
   {% else %}
     <h2 class="piece">{{ piece }}</h2>
+    <button type="button" class="plus-ajout" data-ouvre="ajout-element"><span class="rond" aria-hidden="true">+</span>{% if piece == inventaire %}Ajouter un meuble{% else %}Ajouter un élément{% endif %}</button>
     {% for e in elements %}
     <div class="carte{% if e.degrade %} degrade{% endif %}" id="element-{{ e.pk }}">
       <div class="titre"><span>{{ e.nom }}</span>{% if not e.photos.all %}<button type="submit" name="action" value="retirer:{{ e.pk }}" data-confirm="Retirer « {{ e.nom }} » ?">Retirer</button>{% endif %}</div>
@@ -86,7 +87,10 @@
       </div>
     </div>
     {% endfor %}
-    <div class="ajout" id="bas"><label class="visuellement-cache" for="nouvel_element">Nouvel élément</label><input type="text" id="nouvel_element" name="nouvel_element" placeholder="Ajouter un élément (ex. Placard, Hotte)"><button type="submit" class="button" name="action" value="ajouter">Ajouter</button></div>
+    <div id="bas">
+      <button type="button" class="plus-ajout" data-ouvre="ajout-element"><span class="rond" aria-hidden="true">+</span>{% if piece == inventaire %}Ajouter un meuble{% else %}Ajouter un élément{% endif %}</button>
+      <div class="ajout repliable" id="ajout-element"><label class="visuellement-cache" for="nouvel_element">{% if piece == inventaire %}Nouveau meuble{% else %}Nouvel élément{% endif %}</label><input type="text" id="nouvel_element" name="nouvel_element" placeholder="{% if piece == inventaire %}Nom du meuble (ex. Canapé, Lave-linge){% else %}Ajouter un élément (ex. Placard, Hotte){% endif %}"><button type="submit" class="button" name="action" value="ajouter">Ajouter</button></div>
+    </div>
   {% endif %}
 
   {% if etape != rang_signature %}

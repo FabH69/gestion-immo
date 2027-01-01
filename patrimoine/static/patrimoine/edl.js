@@ -89,7 +89,27 @@
     }).catch(function () {});
   }
 
+  // « + Ajouter un meuble / un élément » : en haut ou en bas de la pièce, ouvre le champ du bas et y place le curseur.
+  // Entrée dans ce champ ajoute l'élément (sans cela, le bouton par défaut du formulaire passerait à l'étape suivante).
+  function boutonsAjout() {
+    var edl = document.querySelector(".edl"), champ = document.getElementById("ajout-element"), bas = document.getElementById("bas");
+    if (!edl || !champ || !bas) return;
+    edl.classList.add("js-ajout");
+    var saisie = champ.querySelector("input"), valider = champ.querySelector("button");
+    document.querySelectorAll(".edl .plus-ajout").forEach(function (b) {
+      b.addEventListener("click", function () {
+        champ.classList.add("ouvert"); bas.classList.add("ouvert");
+        champ.scrollIntoView({ block: "center", behavior: "smooth" });
+        saisie.focus({ preventScroll: true });
+      });
+    });
+    saisie.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); if (saisie.value.trim()) valider.click(); }
+    });
+  }
+
   function demarrer() {
+    boutonsAjout();
     var form = document.getElementById("form-edl");
     var envoi = document.querySelector(".edl .envoi");
     if (form) {
