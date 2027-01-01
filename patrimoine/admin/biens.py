@@ -512,7 +512,7 @@ class BienAdmin(admin.ModelAdmin):
                                               "en fin d'année. Les loyers du bien sont marqués <b>encaissés par l'agence</b> à leur "
                                               "échéance (jamais à relancer) ; en fin d'année, saisissez son récap depuis "
                                               "Ma comptabilité › Banque › Agences de gestion.")}),
-        ("Vente", {"classes": ["cases-a-cocher"], "fields": [("vendu", "date_vente", "prix_vente")],
+        ("Vente", {"classes": ["vente-bien"], "fields": [("vendu", "date_vente", "prix_vente")],
                    "description": "Un bien vendu (et tous ses lots) n'est plus proposé pour les baux, candidatures et annonces, "
                                   "mais reste dans les états des loyers. La date de vente est facultative."}),
         ("Remboursements de l'acquéreur", {
