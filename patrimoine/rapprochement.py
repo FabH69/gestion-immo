@@ -25,7 +25,7 @@ from django.db.models import Max, Min, Prefetch, Q, Sum, prefetch_related_object
 
 from . import amortissements, echeances_pret
 from .models import (AgenceGestion, Bail, CompteBancaire, Echeance, LigneReleve, Lot, ModePaiement, MouvementDepot, PieceComptable,
-                     Pret, RecapAgence, RegleRapprochement, ReservationLCD, Versement, normaliser)
+                     Paiement, Pret, RecapAgence, RegleRapprochement, ReservationLCD, Versement, normaliser)
 
 SURE, VERIFIER, AUCUNE = "sure", "verifier", "aucune"
 MOTS_VIDES = {"MME", "MR", "MLLE", "MONSIEUR", "MADAME", "M", "OU", "ET", "LES", "DES", "DE", "DU", "LA", "LE", "SCI", "SARL",
@@ -79,6 +79,7 @@ class Proposition:
     retenue_motif: str = ""
     echeance: object = None  # échéance de prêt : date de l'échéance du tableau que la ligne paie
     frais: Decimal = Decimal(0)  # déblocage de prêt : frais de dossier ou de garantie gardés par la banque sur le versement
+    remplace: object = None  # dépôt + premier loyer déjà encaissé dans l'appli (historique, saisie) : paiement en double remplacé
 
     @property
     def validable(self):
@@ -574,6 +575,110 @@ def _deja_encaisse(ligne, bail, qui, ctx):
                        f"paiement {origine} dans l'appli ; {quoi} : on le relie, sans doublon ni avance", bail=bail, versement=v)
 
 
+def _doublon_a_remplacer(ligne, bail, ctx, montant):
+    """Paiement du même bail, pas encore relié au relevé, du montant de la part loyer (à 1 € près), à 45 jours près et
+    affecté à des loyers : le virement (dépôt + premier loyer) est ce même argent."""
+    if ctx is None:
+        return None
+    possibles = [v for v in ctx.versements
+                 if v.bail_id == bail.pk and abs((v.date - ligne.date).days) <= 45 and abs(v.montant - montant) <= ARRONDI
+                 and not v.part_depot and not v.rembourse and not ctx.deja_pointe.get(v.pk) and v.paiements.exists()]
+    return min(possibles, key=lambda v: abs((v.date - ligne.date).days), default=None)
+
+
+MOTIF_ARRONDI = "Arrondi du prorata (virement du relevé)"
+
+
+def remplacer_doublon(nouveau, ancien):
+    """Le paiement reçu `nouveau` (ligne du relevé) est le même argent que `ancien` (repris de l'historique, saisi à la
+    main) : les loyers réglés par l'ancien le sont maintenant par le nouveau, dans la limite de ce qu'il lui reste ;
+    l'ancien est annulé (gardé dans l'historique, motif qui nomme le nouveau). Un écart d'arrondi (653,33 reçus pour
+    653,34 dus) devient une remise."""
+    dispo = nouveau.avance
+    for p in list(ancien.paiements.select_related("echeance").order_by("echeance__periode", "pk")):
+        e, montant = p.echeance, p.montant
+        p.delete()
+        part = min(montant, dispo)
+        if part > 0:
+            Paiement.objects.create(echeance=e, versement=nouveau, date=nouveau.date, montant=part, mode=nouveau.mode,
+                                    notes=f"{nouveau.get_mode_display()} du {nouveau.date:%d/%m/%Y}")
+            dispo -= part
+        e.refresh_from_db()
+        reste = e.reste_du
+        if 0 < reste <= ARRONDI and montant - part <= ARRONDI:
+            e.remise = (e.remise or 0) + reste
+            e.motif_remise = e.motif_remise or MOTIF_ARRONDI
+            e.save(update_fields=["remise", "motif_remise"])
+            e.mettre_a_jour_statut()
+    ancien.annule = True
+    ancien.motif_annulation = f"Doublon du virement du relevé du {nouveau.date:%d/%m/%Y} (paiement reçu {nouveau.pk})"[:255]
+    ancien.save(update_fields=["annule", "motif_annulation"])
+
+
+def _retablir_doublons(nouveau):
+    """Défaire la ligne du relevé : le paiement qu'elle remplaçait compte de nouveau, sur les mêmes loyers."""
+    anciens = list(Versement.objects.filter(bail=nouveau.bail_id, annule=True,
+                                            motif_annulation__endswith=f"(paiement reçu {nouveau.pk})"))
+    if not anciens:
+        return
+    loyers = [p.echeance for p in nouveau.paiements.select_related("echeance").order_by("echeance__periode")]
+    nouveau.delete()
+    for ancien in anciens:
+        ancien.annule, ancien.motif_annulation = False, ""
+        ancien.save(update_fields=["annule", "motif_annulation"])
+        reste, parts = ancien.montant, []
+        for e in loyers:
+            e.refresh_from_db()
+            if e.motif_remise == MOTIF_ARRONDI:
+                e.remise, e.motif_remise = 0, ""
+                e.save(update_fields=["remise", "motif_remise"])
+            part = min(e.reste_du, reste)
+            if part > 0:
+                parts.append((e, part))
+                reste -= part
+        ancien.repartir(parts)
+
+
+def corriger_doublons_entree():
+    """Reprise des données d'avant le remplacement automatique : virement du relevé (dépôt + premier loyer) validé alors
+    que le premier loyer était déjà réglé par un paiement repris de l'historique ou saisi à la main. Sa part loyer restait
+    en avance et s'est imputée sur un loyer suivant (« Avance du virement du … »). Ces avances sont retirées, le paiement en
+    double est remplacé par le virement, et ce qui reste vraiment en avance est réimputé. Renvoie les messages ; une année
+    déclarée ou bloquée n'est pas touchée (message)."""
+    messages = []
+    nouveaux = (Versement.objects.filter(annule=False, lignes_releve__cree=True, lignes_releve__nature="loyer")
+                .select_related("bail__lot__bien").distinct().order_by("date", "pk"))
+    for v in nouveaux:
+        avances = list(v.paiements.filter(notes__startswith="Avance du").select_related("echeance"))
+        regle = sum((p.montant for p in v.paiements.all() if p not in avances), Decimal(0))
+        disponible = v.montant - (v.part_depot or 0) - (v.rembourse or 0) - regle
+        if disponible <= ARRONDI:
+            continue
+        possibles = [a for a in Versement.objects.filter(bail=v.bail_id, annule=False, lignes_releve=None, part_depot=0, rembourse=0)
+                     .exclude(pk=v.pk).exclude(mode__in=(ModePaiement.AGENCE, ModePaiement.DEPOT))
+                     if abs((a.date - v.date).days) <= 45 and abs(a.montant - disponible) <= ARRONDI and a.paiements.exists()]
+        if not possibles:
+            continue
+        ancien = min(possibles, key=lambda a: abs((a.date - v.date).days))
+        nom = f"{v.bail} : virement du {v.date:%d/%m/%Y} ({_e(v.montant)})"
+        bien = v.bail.lot.bien
+        motif = _verrou([bien], v.date.year) or _verrou([bien], ancien.date.year)
+        if motif:
+            messages.append(f"{nom} : saisie bloquée ({motif}), rien fait.")
+            continue
+        with transaction.atomic():
+            loyers = [p.echeance for p in avances]
+            for p in avances:
+                p.delete()
+            remplacer_doublon(v, ancien)
+            for e in loyers:
+                Versement.imputer_avances(Echeance.objects.get(pk=e.pk))
+        mois = ", ".join(f"{e.periode:%m/%Y}" for e in loyers) or "aucun"
+        messages.append(f"{nom} remplace le paiement en double du {ancien.date:%d/%m/%Y} ({_e(ancien.montant)}) ; "
+                        f"avance retirée des loyers : {mois}.")
+    return messages
+
+
 def _mois_manquant(ligne, bail):
     """Loyer d'un mois du bail jamais créé autour de la date du virement : mois d'entrée d'un bail saisi après coup, mois de
     départ d'un bail terminé avant sa création (départ le 02/06 : juin jamais généré)… Échéance non enregistrée, au
@@ -622,6 +727,18 @@ def _loyer_du_bail(ligne, bail, nomme, ctx=None, depot=None):
         p2, bon2 = _loyer_montant(ligne, bail, nomme, ctx, m - a_recevoir, avec_deja=False)
         if bon2:
             return _avec_depot(p2, a_recevoir, f"{_e(m - a_recevoir)} de loyer + {_e(a_recevoir)} de dépôt de garantie prévu au bail")
+        doublon = _doublon_a_remplacer(ligne, bail, ctx, m - a_recevoir)
+        if doublon is not None:
+            # premier loyer déjà marqué payé par un paiement repris de l'historique (ou saisi à la main) sans ligne de relevé :
+            # ce virement est ce même argent, plus le dépôt. Sans ça, la part loyer restait en avance et s'imputait sur un
+            # loyer suivant (janvier 2027 « payé en partie » par le virement d'entrée de juin 2026)
+            qui = f"{', '.join(str(l) for l in bail.locataires.all())} – {bail.lot}"
+            mois = ", ".join(f"{x.echeance.periode:%m/%Y}" for x in doublon.paiements.all())
+            return Proposition("loyer", VERIFIER, f"Dépôt de garantie + loyer {mois} déjà encaissé : {qui}",
+                               f"{_e(m - a_recevoir)} de loyer + {_e(a_recevoir)} de dépôt de garantie prévu au bail ; le loyer "
+                               f"est déjà réglé par le paiement du {doublon.date:%d/%m/%Y} ({_e(doublon.montant)}, sans ligne de "
+                               "relevé) : ce virement le remplace, sans doublon ni avance",
+                               bail=bail, mode=_mode(ligne), part_depot=a_recevoir, remplace=doublon)
     if a_recevoir > 0 and abs(m - a_recevoir) <= ARRONDI and not p.parts and not p.versement:
         return depot_du_bail(ligne, bail, VERIFIER, f"{'nom reconnu' if nomme else 'nom absent du libellé'} + montant du dépôt "
                                                     "de garantie prévu au bail, aucun loyer à payer")
@@ -1532,6 +1649,8 @@ def appliquer(ligne, p):
                         e.save()
                 parts.append((e, x))
             v.repartir(parts)
+            if p.remplace is not None:
+                remplacer_doublon(v, p.remplace)
             ligne.versement, ligne.cree = v, True
     elif p.nature == "facture":
         if p.piece.fichier and not p.piece.piece_mere_id and not p.piece.parts.exists():
@@ -1771,7 +1890,9 @@ def derapprocher_simple(ligne):
     if ligne.versement_id:
         v = ligne.versement
         if ligne.cree:
-            v.delete()  # ses parts partent avec lui : les loyers redeviennent à payer
+            _retablir_doublons(v)  # il remplaçait un paiement en double : celui-ci compte de nouveau
+            if v.pk:
+                v.delete()  # ses parts partent avec lui : les loyers redeviennent à payer
         elif v.annule and v.motif_annulation.startswith("Rejet bancaire"):
             v.annule, v.motif_annulation = False, ""
             v.save(update_fields=["annule", "motif_annulation"])
