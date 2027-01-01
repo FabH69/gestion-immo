@@ -46,6 +46,15 @@
 .edl .carte.depot-actif { outline: 3px dashed var(--primary); outline-offset: 2px; }
 .edl .ajout { display: flex; gap: 8px; margin: 6px 0 18px; }
 .edl .ajout input { flex: 1; }
+/* bouton « + Ajouter un meuble / un élément » en haut et en bas de la pièce : il ouvre le champ du bas */
+.edl .plus-ajout { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 6px 0 14px; padding: 12px; border: 2px dashed var(--primary); border-radius: var(--radius, 12px); background: var(--body-bg); color: var(--primary); font-size: 1rem; font-weight: 600; cursor: pointer; }
+.edl .plus-ajout .rond { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 1.4rem; line-height: 1; }
+.edl .plus-ajout:hover { background: var(--darkened-bg); }
+.edl .plus-ajout { display: none; }
+.edl.js-ajout .plus-ajout { display: flex; }
+.edl.js-ajout .ajout.repliable { display: none; }
+.edl.js-ajout .ajout.repliable.ouvert { display: flex; }
+.edl.js-ajout #bas.ouvert .plus-ajout { display: none; }
 .edl .edl-nav { display: flex; gap: 10px; justify-content: space-between; position: sticky; bottom: 0; background: var(--body-bg); padding: 10px 0; border-top: 1px solid var(--hairline-color); }
 .edl .edl-nav .button, .edl .edl-nav button { flex: 1; padding: 12px; font-size: 1rem; border-radius: 999px; text-align: center; }
 .edl .edl-nav .secondaire { background: var(--darkened-bg); color: var(--body-fg); border: 1px solid var(--border-color); }
@@ -73,6 +82,8 @@
 .edl .defaut { position: absolute; left: -9999px; }
 @media (max-width: 767px) {
   .edl .edl-nav { bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 6; }
+  /* place sous le formulaire pour la barre d'onglets : sinon Précédent / Suivant recouvre le champ d'ajout en bas de page */
+  .edl { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .edl-entete .ligne { flex-wrap: wrap; }
   .edl-entete select { max-width: 100%; width: 100%; }
   .edl .grille2 { grid-template-columns: 1fr; }
