@@ -354,8 +354,24 @@ class BienForm(forms.ModelForm):
 
 
 @admin.register(Bien)
-class BienAdmin(admin.ModelAdmin):
+class BienAdmin(FicheMixin, admin.ModelAdmin):
     form = BienForm
+    # rubriques pliables : (code, titre, [titres des blocs], [sous-listes], icône, libellé court du menu)
+    onglets = [
+        ("general", "Identité et acquisition", [None, "Photo"], [], "🪪", "Identité"),
+        ("lots", "Lots du bien", [], ["LotInline"], "🚪", "Lots"),
+        ("fiscal", "Régime fiscal", ["Régime fiscal", "Usage"], [], "💼", "Fiscalité"),
+        ("immeuble", "L'immeuble et ses équipements", ["L'immeuble (repris dans les baux)", "Équipements à usage commun"], [], "🏗️", "Immeuble"),
+        ("zone", "Zone tendue", ["Zone tendue"], [], "📍"),
+        ("agence", "Gestion par une agence", ["Gestion confiée à une agence"], [], "🤝", "Agence"),
+        ("vente", "Vente et remboursements", ["Vente", "Remboursements de l'acquéreur"], [], "🏷️", "Vente"),
+        ("notes", "Notes", ["Notes"], [], "📝"),
+    ]
+
+    def contenu_fiche(self, request, obj):
+        from .. import fiches
+
+        return fiches.fiche_bien(obj)
     list_display = ["nom_bien", "ville", "proprietaire", "regime", "syndic", "nb_lots", "loyers_mois", "rendement"]
     list_filter = [VenduFilter, "proprietaire", "regime_fiscal"]
     # sous le bouton « Filtre » (en dessous de la recherche) plutôt qu'en barres de boutons séparées
@@ -601,13 +617,18 @@ class BienAdmin(admin.ModelAdmin):
 
 @admin.register(Lot)
 class LotAdmin(FicheMixin, admin.ModelAdmin):
+    # rubriques pliables : (code, titre, [titres des blocs], [sous-listes], icône, libellé court du menu)
     onglets = [
-        ("general", "Général", [None, "Notes"], []),
-        ("caracteristiques", "Caractéristiques", ["Caractéristiques (reprises dans le bail)", "Chaudière gaz", "Compteurs"], []),
-        ("configuration", "Pièces et état des lieux", ["Configuration du logement (état des lieux)", "Équipements par pièce (état des lieux)"], []),
-        ("relocation", "Location et photos", ["Location et annonce"], ["PhotoInline"]),
-        ("baux", "Baux", [], ["BailInline"]),
-        ("vente", "Vente", ["Vente"], []),
+        ("general", "Le logement", [None], [], "🏠", "Logement"),
+        ("exploitation", "Exploitation et fiscalité", ["Exploitation", "TVA (société soumise à la TVA)"], [], "💼", "Fiscalité"),
+        ("chauffage", "Chauffage, eau chaude et compteurs", ["Chauffage et eau chaude (repris dans le bail)", "Chaudière gaz", "Compteurs"], [], "🔥", "Chauffage"),
+        ("dpe", "DPE et diagnostics", ["DPE (repris dans le bail)", "Étiquette énergie de l'annonce"], [], "📊", "DPE"),
+        ("annexes", "Accès, annexes et clauses du bail", ["Accès et annexes (repris dans le bail)"], [], "🔑", "Annexes"),
+        ("configuration", "Pièces et état des lieux", ["Configuration du logement (état des lieux)", "Équipements par pièce (état des lieux)"], [], "🛋️", "Pièces"),
+        ("relocation", "Relocation et photos", ["Location et annonce"], ["PhotoInline"], "📷", "Relocation"),
+        ("baux", "Historique des baux", [], ["BailInline"], "📄", "Baux"),
+        ("vente", "Vente", ["Vente"], [], "🏷️"),
+        ("notes", "Notes", ["Notes"], [], "📝"),
     ]
 
     def contenu_fiche(self, request, obj):
@@ -674,14 +695,16 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         return format_html('<a class="button" href="{}">Créer une annonce</a> <a class="button" href="{}">Envoyer un formulaire de candidature</a>',
                            url_annonce, url_candidature)
     fieldsets = [
-        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
-        ("Caractéristiques (reprises dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude"),
-                                                              ("code_porte", "cave", "parking"), ("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
-                                                              ("fichier_dpe", "attestation_dpe"),
-                                                              "equipements", "annexes", "clause_particuliere"],
-                                                   "description": "Le régime de copropriété, les équipements communs et la zone tendue se règlent sur la fiche du bien."}),
+        (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage"]}),
+        ("Exploitation", {"fields": [("exploitation", "tourisme_classe", "lmnp")]}),
+        ("Chauffage et eau chaude (repris dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude")]}),
+        ("DPE (repris dans le bail)", {"fields": [("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
+                                                 ("fichier_dpe", "attestation_dpe")]}),
+        ("Accès et annexes (repris dans le bail)", {"fields": [("code_porte", "cave", "parking"), "equipements", "annexes", "clause_particuliere"],
+                                                    "description": "Le régime de copropriété, les équipements communs et la zone tendue se règlent sur la fiche du bien."}),
         ("Chaudière gaz", {"fields": [("chaudiere_gaz", "date_entretien_chaudiere")]}),
-        ("Location et annonce", {"fields": ["loyer_propose", ("classe_ges", "energie_annee"), ("energie_min", "energie_max"), "outils_relocation"]}),
+        ("Location et annonce", {"fields": ["loyer_propose", "outils_relocation"]}),
+        ("Étiquette énergie de l'annonce", {"fields": [("classe_ges", "energie_annee"), ("energie_min", "energie_max")]}),
         ("Configuration du logement (état des lieux)", {
             "fields": [tuple(f"config_{c}" for c in CODES_PIECES[i:i + 3]) for i in range(0, len(CODES_PIECES), 3)] + ["pieces"],
             "description": "Indiquez le nombre de chaque pièce : l'état des lieux (sur téléphone et en PDF) reprend ces pièces, "

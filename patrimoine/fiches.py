@@ -1,4 +1,5 @@
-"""Contenu des fiches bail, locataire et lot : titre, pastilles, liens vers les fiches liées, actions et encart « En bref »."""
+"""Contenu des fiches bien, lot, bail et locataire : titre, pastilles, cartes d'accès aux fiches liées, actions,
+résumé de chaque rubrique pliable et points à traiter."""
 from datetime import timedelta
 from decimal import Decimal
 
@@ -11,18 +12,25 @@ TYPES_MEUBLES = ("meuble", "etudiant", "mobilite")
 
 
 class Fiche:
-    """Contenu de l'en-tête et de l'encart d'une fiche (affiché par admin/fiche_change_form.html)."""
+    """Contenu de l'en-tête et des rubriques d'une fiche (affiché par admin/fiche_change_form.html)."""
 
     def __init__(self, titre):
         self.titre = titre
         self.badges, self.sous_titre, self.liens, self.actions, self.menu, self.bref, self.contenus = [], [], [], [], [], [], []
-        self.pastilles = {}  # {code d'onglet: nombre}
+        self.pastilles = {}  # {code de rubrique: nombre}
+        self.resumes = {}  # {code de rubrique: {"texte", "manque"}} : ce qu'affiche la rubrique repliée
+        self.vignette = None  # photo en tête de fiche (url)
 
     def badge(self, texte, classe="", url=None):
         self.badges.append({"texte": texte, "classe": classe, "url": url})
 
-    def lien(self, icone, libelle, url):
-        self.liens.append({"icone": icone, "libelle": libelle, "url": url})
+    def lien(self, icone, libelle, url, sur=""):
+        """Carte d'accès rapide de l'en-tête : `sur` = petite ligne au-dessus du libellé (ex. « Bail en cours · 840 € CC »)."""
+        self.liens.append({"icone": icone, "libelle": libelle, "url": url, "sur": sur})
+
+    def resume(self, code, texte, manque=False):
+        """Résumé d'une rubrique repliée ; `manque` : pastille « À compléter »."""
+        self.resumes[code] = {"texte": texte, "manque": manque}
 
     def action(self, icone, libelle, url=None, nouvel_onglet=False, point=False, principale=False, sous=None, titre=""):
         """Bouton de la barre d'actions ; `sous` = [(libellé, url, nouvel onglet)] pour un bouton à menu."""
@@ -35,7 +43,8 @@ class Fiche:
         self.menu.append({"libelle": libelle, "url": url, "nouvel_onglet": nouvel_onglet})
 
     def info(self, etiquette, valeur, detail="", classe="", bouton=None, envoi=None):
-        """Ligne de l'encart « En bref » ; `bouton` = (libellé, url) ; `envoi` = (libellé, url en POST, confirmation, info-bulle)."""
+        """Information sur la fiche ; seules celles qui ont une `classe` (orange, rouge) s'affichent, en « points à traiter »
+        au-dessus des rubriques. `bouton` = (libellé, url) ; `envoi` = (libellé, url en POST, confirmation, info-bulle)."""
         self.bref.append({"etiquette": etiquette, "valeur": valeur, "detail": detail, "classe": classe,
                           "bouton": {"libelle": bouton[0], "url": bouton[1]} if bouton else None,
                           "envoi": dict(zip(("libelle", "url", "confirmation", "titre"), envoi)) if envoi else None})
@@ -126,6 +135,12 @@ def _assurance(fiche, bail, locataire=None):
                    envoi=non_disponible)
     else:
         fiche.info("Assurance habitation", f"Reçue le {d:%d/%m/%Y}", "rappel annuel activé" if bail.rappel_assurance else "")
+
+
+def _etat_assurance(fiche):
+    """« Assurance : Reçue le … » pour le résumé de la rubrique (l'attestation manquante est déjà un point à traiter)."""
+    ligne = next((i for i in fiche.bref if i["etiquette"] == "Assurance habitation" and not i["classe"]), None)
+    return f"Assurance : {ligne['valeur']}" if ligne else ""
 
 
 def _depot(fiche, bail):
@@ -236,12 +251,10 @@ def fiche_bail(bail):
                     + (f" jusqu'au {bail.date_fin:%d/%m/%Y}" if bail.date_fin else ""),
                     f"{eur(bail.loyer_cc)} charges comprises ({eur(bail.loyer_hc)} + {eur(bail.charges)})" if bail.charges
                     else f"{eur(bail.loyer_hc)} hors charges", bail.lot.bien.proprietaire.nom]
-    f.lien("biens", f"Lot {nom_lot(bail.lot)}", _a("lot", bail.lot_id))
+    f.lien("biens", nom_lot(bail.lot), _a("lot", bail.lot_id), sur="Lot")
     for l in locataires:
-        f.lien("personne", "Fiche du locataire" if len(locataires) == 1 else str(l), _a("locataire", l.pk))
-    f.lien("loyers", "Loyers de ce bail", url_loyers)
-    if locataires:
-        f.lien("pdf", "Documents", _a("locataire", locataires[0].pk) + "#documents")
+        f.lien("personne", str(l), _a("locataire", l.pk), sur="Locataire")
+    f.lien("loyers", "Loyers de ce bail", url_loyers, sur=f"{len(retard)} non réglé{'s' if len(retard) > 1 else ''}" if retard else "Loyers")
 
     edl, word = _documents_bail(bail)
     attente = revision_en_attente(bail)
@@ -318,6 +331,27 @@ def fiche_bail(bail):
     elif bail.type_garantie:
         f.info("Garantie", bail.get_type_garantie_display().split(" (")[0], bail.detail_garantie)
     f.contenu("historique", _historique_loyers(bail))
+
+    # résumés des rubriques repliées
+    f.resume("general", _joindre(bail.get_type_display(), f"depuis le {bail.date_debut:%d/%m/%Y}"
+                                 + (f" jusqu'au {bail.date_fin:%d/%m/%Y}" if bail.date_fin else ""), noms, _etat_assurance(f)))
+    f.resume("argent", _joindre(eur(bail.loyer_hc) + charges, f"dépôt {eur(bail.depot_detenu)} détenu",
+                                f"{len(garants)} garant{'s' if len(garants) > 1 else ''}" if garants
+                                else (bail.type_garantie and bail.get_type_garantie_display().split(" (")[0])))
+    f.resume("compteurs", "Relevés des compteurs à l'entrée et à la sortie")
+    if not bail.revision_annuelle:
+        f.resume("revisions", "Pas de révision prévue au bail")
+    elif attente:
+        f.resume("revisions", f"Révision en attente depuis le {attente:%d/%m/%Y}", manque=True)
+    else:
+        prochaine = bail.actif and bail.prochaine_revision()
+        f.resume("revisions", _joindre(prochaine and f"Prochaine révision le {prochaine:%d/%m/%Y}",
+                                       bail.irl_trimestre and f"IRL {bail.irl_trimestre}") or "Révision annuelle",
+                 manque=not (bail.irl_trimestre and bail.irl_valeur))
+    f.resume("garants", _joindre(", ".join(dict.fromkeys(str(g) for g in garants)) if garants else "Aucun garant",
+                                 "pièces annexées et documents pré-remplis"))
+    f.resume("historique", f"{len(retard)} loyer{'s' if len(retard) > 1 else ''} non réglé{'s' if len(retard) > 1 else ''}"
+             if retard else "Les 24 derniers loyers", manque=bool(retard))
     return f
 
 
@@ -346,11 +380,11 @@ def fiche_locataire(locataire):
         f.sous_titre.append(locataire.email)
     if locataire.telephone:
         f.sous_titre.append(locataire.telephone)
+    # accès rapides : ses baux (le lot s'ouvre depuis le bail) et ses loyers
     for b in baux[:3]:
-        f.lien("baux", f"{'Bail en cours' if b.actif else 'Ancien bail'} : {nom_lot(b.lot)}", _a("bail", b.pk))
+        f.lien("baux", nom_lot(b.lot), _a("bail", b.pk), sur=f"Bail en cours · {eur(b.loyer_cc)} CC" if b.actif else "Ancien bail")
     if dernier:
-        f.lien("biens", f"Lot {nom_lot(dernier.lot)}", _a("lot", dernier.lot_id))
-        f.lien("loyers", "Loyers", reverse("admin:patrimoine_echeance_changelist") + f"?bail={dernier.pk}")
+        f.lien("loyers", "Loyers", reverse("admin:patrimoine_echeance_changelist") + f"?bail={dernier.pk}", sur=nom_lot(dernier.lot))
 
     if locataire.email:
         f.action("mail", "Contacter", reverse("admin:patrimoine_locataire_contacter", args=[locataire.pk]) + f"?retour={_a('locataire', locataire.pk)}")
@@ -387,13 +421,22 @@ def fiche_locataire(locataire):
         f.info("Garants", ", ".join(dict.fromkeys(str(g) for g in garants)), bouton=("Voir", "#garants"))
     documents = locataire.documents.count()
     f.pastilles["documents"] = documents or None
+    f.resume("general", _joindre(locataire.rcs_texte if locataire.est_societe else "", locataire.email, locataire.telephone,
+                                 _etat_assurance(f)) or "Coordonnées à compléter", manque=not (locataire.email or locataire.telephone))
+    f.resume("documents", f"{documents} document{'s' if documents > 1 else ''}" if documents else "Aucun document")
+    f.resume("garants", ", ".join(dict.fromkeys(str(g) for g in garants)) if garants else "Aucun garant")
     return f
+
+
+def _joindre(*morceaux):
+    return " · ".join(m for m in morceaux if m)
 
 
 def fiche_lot(lot):
     bail = lot.bail_actif
+    vendu = lot.vendu or lot.bien.vendu
     f = Fiche(nom_lot(lot) if lot.designation.strip().lower() != lot.bien.nom.strip().lower() else lot.designation)
-    if lot.vendu or lot.bien.vendu:
+    if vendu:
         f.badge("Vendu" + (f" le {lot.date_vente:%d/%m/%Y}" if lot.date_vente else ""), "gris")
     elif bail:
         f.badge("Loué", "ok")
@@ -405,49 +448,115 @@ def fiche_lot(lot):
         f.badge("LMNP", "gris")
     if bail:
         badge_impayes(f, [bail], reverse("admin:patrimoine_echeance_changelist") + f"?bail={bail.pk}")
-    f.lien("biens", f"Bien {lot.bien.nom}", _a("bien", lot.bien_id))
+    # accès rapides : le bien et le bail en cours (un seul accès au bail, avec le nom du locataire)
+    f.lien("biens", lot.bien.nom, _a("bien", lot.bien_id), sur="Bien")
     if bail:
-        f.lien("baux", "Bail en cours", _a("bail", bail.pk))
-        for l in bail.locataires.all():
-            f.lien("personne", str(l), _a("locataire", l.pk))
-        f.lien("loyers", "Loyers", reverse("admin:patrimoine_echeance_changelist") + f"?bail={bail.pk}")
+        noms = ", ".join(str(l) for l in bail.locataires.all()) or "sans locataire"
+        f.lien("baux", noms, _a("bail", bail.pk), sur=f"Bail en cours · {eur(bail.loyer_cc)} CC")
     if lot.exploitation == "courte":
-        f.lien("lcd", "Suivi courte durée", reverse("suivi_lcd") + f"?lot={lot.pk}")
+        f.lien("lcd", "Suivi des séjours", reverse("suivi_lcd") + f"?lot={lot.pk}", sur="Courte durée")
 
     loyer = lot.loyer_propose or (bail.loyer_cc if bail else "")
     if bail:
-        f.action("baux", "Ouvrir le bail", _a("bail", bail.pk), principale=True)
         f.action("depart", "Déclarer un départ", reverse("admin:patrimoine_changementlocataire_add") + f"?lot={lot.pk}&bail_sortant={bail.pk}")
-    elif not (lot.vendu or lot.bien.vendu):
+    elif not vendu:
         f.action("nouveau", "Nouveau bail", reverse("admin:patrimoine_bail_add") + f"?lot={lot.pk}", principale=lot.exploitation != "courte")
-    if not (lot.vendu or lot.bien.vendu):
+    if not vendu:
         f.action("annonces", "Créer une annonce", f"{reverse('admin:patrimoine_annonce_add')}?lot={lot.pk}&loyer_cc={loyer}"
                  f"&charges={bail.charges if bail else ''}&depot_garantie={bail.depot_garantie if bail else ''}")
         f.action("candidatures", "Formulaire de candidature", f"{reverse('admin:patrimoine_candidature_add')}?lot={lot.pk}")
-    if lot.photos.exists():
+    nb_photos = lot.photos.count()
+    if nb_photos:
         f.action("photo", "Photos (zip)", reverse("photos_zip", args=[lot.pk]))
 
-    if bail:
-        f.info("Bail en cours", ", ".join(str(l) for l in bail.locataires.all()) or "sans locataire",
-               f"{eur(bail.loyer_cc)} CC · depuis le {bail.date_debut:%d/%m/%Y}", bouton=("Ouvrir", _a("bail", bail.pk)))
-    elif lot.loyer_propose:
-        f.info("Loyer proposé", eur(lot.loyer_propose), "pour la prochaine annonce")
-    alertes_dpe = lot.dpe_alertes() if lot.type in ("appartement", "maison", "studio") else []
-    fin_dpe = lot.dpe_fin_validite
-    grave = next((a["niveau"] for a in alertes_dpe if a["niveau"] in ("rouge", "orange")), "")
-    f.info("Surface et DPE", (m2(lot.surface) if lot.surface else "Surface à compléter")
-           + (f" · classe {lot.classe_dpe}" if lot.classe_dpe else " · DPE à compléter"),
-           alertes_dpe[0]["texte"] if grave else (f"DPE valable jusqu'au {fin_dpe:%d/%m/%Y}" if fin_dpe else ""),
-           grave or ("" if lot.surface and lot.classe_dpe else "orange"),
-           None if lot.surface and lot.classe_dpe and not grave else ("Compléter", "#caracteristiques"))
+    # résumés des rubriques repliées
+    logement = lot.type in ("appartement", "maison", "studio")
+    f.resume("general", _joindre(lot.get_type_display() + (" meublé" if lot.meuble else ""), lot.surface and m2(lot.surface),
+                                 lot.nb_pieces and f"{lot.nb_pieces} pièce{'s' if lot.nb_pieces > 1 else ''}", lot.etage),
+             manque=logement and not lot.surface)
+    f.resume("exploitation", _joindre(lot.get_exploitation_display(), lot.lmnp and "LMNP",
+                                      lot.tourisme_classe and "meublé de tourisme classé",
+                                      lot.taux_tva and lot.get_taux_tva_display()))
+    chaudiere = ""
+    manque_chaudiere = False
     if lot.chaudiere_gaz:
         d = lot.date_entretien_chaudiere
-        en_retard = not d or d < timezone.localdate() - timedelta(days=365)
-        f.info("Chaudière gaz", f"Entretien le {d:%d/%m/%Y}" if d else "Entretien à renseigner", "attestation annuelle",
-               "orange" if en_retard else "")
-    if lot.pdl:
-        f.info("Compteur électrique", f"PDL {lot.pdl}")
-    anciens = lot.baux.filter(actif=False).count()
-    if anciens:
-        f.info("Anciens baux", f"{anciens} bail terminé" if anciens == 1 else f"{anciens} baux terminés", bouton=("Voir", "#baux"))
+        manque_chaudiere = not d or d < timezone.localdate() - timedelta(days=365)
+        chaudiere = f"chaudière gaz entretenue le {d:%d/%m/%Y}" if d else "entretien de la chaudière à renseigner"
+    f.resume("chauffage", _joindre(lot.mode_chauffage and f"Chauffage {lot.get_mode_chauffage_display().lower()}",
+                                   lot.mode_eau_chaude and f"eau chaude {lot.get_mode_eau_chaude_display().lower()}",
+                                   chaudiere, lot.pdl and f"PDL {lot.pdl}") or "Chauffage, eau chaude et compteur à renseigner",
+             manque=(logement and not lot.mode_chauffage) or manque_chaudiere)
+    alertes_dpe = lot.dpe_alertes() if logement else []
+    grave = next((a for a in alertes_dpe if a["niveau"] in ("rouge", "orange")), None)
+    fin_dpe = lot.dpe_fin_validite
+    if lot.classe_dpe:
+        dpe = _joindre(f"Classe {lot.classe_dpe}", grave["texte"] if grave else (f"valable jusqu'au {fin_dpe:%d/%m/%Y}" if fin_dpe else ""),
+                       lot.fichier_dpe and "PDF joint")
+    else:
+        dpe = "DPE à compléter" if logement else "Pas de DPE renseigné"
+    f.resume("dpe", dpe, manque=bool(grave) or (logement and not lot.classe_dpe))
+    f.resume("annexes", _joindre(lot.code_porte and f"code {lot.code_porte}", lot.cave and f"cave {lot.cave}",
+                                 lot.parking and f"parking {lot.parking}", lot.clause_particuliere and "clause particulière")
+             or "Code porte, cave, parking, équipements et clause particulière")
+    pieces = lot.liste_pieces() if (lot.configuration or lot.pieces.strip()) else []
+    f.resume("configuration", ", ".join(pieces[:6]) + ("…" if len(pieces) > 6 else "") if pieces else "Pièces du logement à indiquer",
+             manque=logement and not pieces)
+    f.resume("relocation", _joindre(lot.loyer_propose and f"Loyer proposé {eur(lot.loyer_propose)}",
+                                    f"{nb_photos} photo{'s' if nb_photos > 1 else ''}" if nb_photos else "aucune photo"))
+    nb_baux = lot.baux.count()
+    f.resume("baux", (f"{nb_baux} bail" if nb_baux == 1 else f"{nb_baux} baux") + (" dont 1 en cours" if bail else "") if nb_baux else "Aucun bail")
+    f.resume("vente", ("Vendu" + (f" le {lot.date_vente:%d/%m/%Y}" if lot.date_vente else "")) if vendu else "Non vendu")
+    f.resume("notes", (lot.notes.strip().splitlines() or [""])[0][:90] or "Aucune note")
+    return f
+
+
+def fiche_bien(bien):
+    from . import declarations, dossiers
+
+    lots = list(bien.lots.all())
+    f = Fiche(bien.nom)
+    f.vignette = bien.photo_carte
+    if bien.vendu:
+        f.badge("Vendu" + (f" le {bien.date_vente:%d/%m/%Y}" if bien.date_vente else ""), "gris")
+    f.badge(bien.regime_court + (" micro" if bien.micro else ""), "bleu")
+    loues = sum(1 for lot in lots if lot.bail_actif or (lot.exploitation == "courte" and not lot.vendu))
+    f.badge(f"{len(lots)} lot{'s' if len(lots) > 1 else ''}" + (f" · {loues} loué{'s' if loues > 1 else ''}" if lots else ""), "ok" if loues else "gris")
+    f.sous_titre = [x for x in (bien.adresse, f"{bien.code_postal} {bien.ville}".strip()) if x]
+    f.lien("personne", bien.proprietaire.nom, _a("proprietaire", bien.proprietaire_id), sur="Propriétaire")
+    if bien.agence_id:
+        f.lien("cles", str(bien.agence), _a("agencegestion", bien.agence_id), sur="Géré par l'agence")
+
+    if not bien.vendu:
+        f.action("nouveau", "Ajouter un lot", reverse("admin:patrimoine_lot_add") + f"?bien={bien.pk}", principale=True)
+    dossier = dossiers.dossier_du_bien(bien.pk)
+    factures = reverse("admin:patrimoine_piececomptable_changelist")
+    f.action("facture", "Dépenses du bien", f"{factures}?dossier={dossier['code']}&bien={bien.pk}" if dossier else f"{factures}?bien={bien.pk}")
+    if dossier:
+        annee = timezone.localdate().year - 1
+        url, _ = declarations._lien_formulaire(dossier["formulaire"], dossier["proprietaire"], annee, None)
+        if dossier["formulaire"] == "2072":
+            url += f"&bien={bien.pk}"  # seul ce bien coché
+        f.action("declarations", "Déclaration fiscale", url, titre=f"Déclaration {annee} où compte ce bien")
+
+    f.resume("general", _joindre(bien.adresse, f"{bien.code_postal} {bien.ville}".strip(), bien.syndic_id and f"syndic {bien.syndic}",
+                                 f"acquis le {bien.date_acquisition:%d/%m/%Y}" if bien.date_acquisition else "date d'acquisition à saisir"),
+             manque=not bien.date_acquisition)
+    f.resume("lots", " · ".join(lot.designation for lot in lots[:6]) + ("…" if len(lots) > 6 else "") if lots else "Aucun lot : ajoutez-en un",
+             manque=not lots)
+    f.resume("fiscal", _joindre(bien.get_regime_fiscal_display(), bien.regime_fiscal in bien.REGIMES_MICRO_POSSIBLE and bien.get_option_fiscale_display(),
+                                bien.residence_principale and "résidence principale"), manque=bien.regime_a_verifier)
+    communs = [champ.verbose_name.lower() for champ in bien._meta.fields
+               if champ.name in ("gardiennage", "ascenseur", "interphone", "local_velos", "chauffage_collectif", "eau_chaude_collective",
+                                 "antenne_tv", "fibre", "vide_ordures", "espaces_verts") and getattr(bien, champ.name)]
+    f.resume("immeuble", _joindre(bien.type_habitat and bien.get_type_habitat_display(), bien.regime_juridique and bien.get_regime_juridique_display(),
+                                  ", ".join(communs) if communs else "aucun équipement commun coché"),
+             manque=not bien.type_habitat)
+    f.resume("zone", ("Zone tendue" + (" · encadrement des loyers" if bien.encadrement_loyers else "")) if bien.zone_tendue
+             else ("Encadrement des loyers" if bien.encadrement_loyers else "Hors zone tendue"))
+    f.resume("agence", f"{bien.agence}" + (f" depuis le {bien.agence_depuis:%d/%m/%Y}" if bien.agence_depuis else "") if bien.agence_id
+             else "Géré en direct")
+    f.resume("vente", _joindre("Vendu" + (f" le {bien.date_vente:%d/%m/%Y}" if bien.date_vente else ""), bien.prix_vente and eur(bien.prix_vente))
+             if bien.vendu else "Non vendu")
+    f.resume("notes", (bien.notes.strip().splitlines() or [""])[0][:90] or "Aucune note")
     return f

@@ -3739,7 +3739,7 @@ class ControlesTests(TestCase):
 
 
 class FichesTests(TestCase):
-    """Fiches bail, locataire et lot : en-tête, actions, onglets, encart « En bref » ; dépôt Encaisser / Restituer."""
+    """Fiches bail, locataire et lot : en-tête, actions, rubriques pliables, points à traiter ; dépôt Encaisser / Restituer."""
 
     def setUp(self):
         proprio = Proprietaire.objects.create(nom="SCI ALFAB", type=Proprietaire.Type.SCI_IR)
@@ -3753,12 +3753,14 @@ class FichesTests(TestCase):
 
     def test_fiche_bail(self):
         page = self.client.get(f"/admin/patrimoine/bail/{self.bail.pk}/change/").content.decode()
-        for texte in ("Bail de Vaugneray", "En bref", "Bail PDF", "Déclarer un départ", 'data-onglet="argent"', "570\u00a0€ charges comprises",
-                      "Attestation non reçue", 'name="_save"', f"/baux/{self.bail.pk}/depot/encaisser/"):
+        for texte in ("Bail de Vaugneray", "Bail PDF", "Déclarer un départ", 'data-onglet="argent"', "570\u00a0€ charges comprises",
+                      "Attestation non reçue", 'name="_save"', f"/baux/{self.bail.pk}/depot/encaisser/", 'id="rubrique-argent"',
+                      "Tout déplier"):
             self.assertIn(texte, page)
+        self.assertNotIn("En bref", page)  # points à traiter au-dessus des rubriques pliables
         self.assertNotIn("Enregistrer et continuer", page)
         ajout = self.client.get(f"/admin/patrimoine/bail/add/?lot={self.lot.pk}").content.decode()
-        self.assertNotIn("onglets-fiche", ajout)  # création : formulaire d'un seul tenant
+        self.assertNotIn("menu-rubriques", ajout)  # création : formulaire d'un seul tenant
 
     def test_recherche_des_locataires_pour_un_bail(self):
         libre = Locataire.objects.create(nom="LIBRE")
@@ -3787,10 +3789,13 @@ class FichesTests(TestCase):
     def test_fiches_locataire_et_lot(self):
         page = self.client.get(f"/admin/patrimoine/locataire/{self.loc.pk}/change/").content.decode()
         self.assertIn("Présent", page)
-        self.assertIn("Bail en cours : Vaugneray", page)
+        self.assertIn("Bail en cours · 570\u00a0€ CC", page)
         self.assertIn("Contacter", page)
         page = self.client.get(f"/admin/patrimoine/lot/{self.lot.pk}/change/").content.decode()
-        self.assertIn("Ouvrir le bail", page)
+        # un seul accès au bail : la carte « Bail en cours » avec le locataire (plus de bouton « Ouvrir le bail » ni d'« En bref »)
+        self.assertIn("Bail en cours · 570\u00a0€ CC", page)
+        self.assertNotIn("Ouvrir le bail", page)
+        self.assertNotIn("En bref", page)
         self.assertIn("32\u00a0m²", page)
         self.assertNotIn('class="sous-titre-fiche"', page)  # plus de ligne d'infos sous le titre du lot
         self.assertIn("DPE à compléter", page)
