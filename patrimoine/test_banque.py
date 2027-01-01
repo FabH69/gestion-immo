@@ -1326,7 +1326,9 @@ class CategorieDepenseTests(Base):
 
     def test_depense_a_repartir_ouvre_la_page_scinder(self):
         l = self.ligne("PRLV SYNDIC COPRO IMMEUBLE", "-300.00")
-        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}",
+        # année de la ligne donnée : sans elle, l'année fiscale par défaut (l'année en cours à partir de juin) n'a pas de
+        # ligne, le retour se fait sur « toutes » et le test échouait dès juin 2027
+        r = self.client.post(f"/loyers/releve-de-banque/?compte={self.compte.pk}&an={l.date.year}",
                              {"action": "choisir", "ligne": l.pk, "nature": "depense", "bien": self.bien.pk, "rubrique": "13",
                               "repartir": "1"})
         piece = PieceComptable.objects.get()
