@@ -77,6 +77,23 @@ def alerte_visale(context):
             "modifiable": droit == "modification", "ici": request.get_full_path() if request else ""}
 
 
+@register.inclusion_tag("blog/_alerte_indexation.html", takes_context=True)
+def alerte_indexation(context):
+    """Accueil de l'administrateur du site : pages que Google n'a pas indexées ou n'arrive pas à lire, d'après la
+    vérification de la nuit. « Vu » masque le bandeau jusqu'à ce qu'une autre page pose problème."""
+    request, user = context.get("request"), context.get("user")
+    if not (user and user.is_superuser and request is not None and getattr(request, "espace", None) is None):
+        return {}
+    from blog import search_console
+
+    try:
+        compte = search_console.alerte_accueil()
+    except Exception:  # noqa: BLE001 — l'accueil s'affiche même si le fichier est abîmé
+        return {}
+    return {"compte": compte, "texte": search_console.texte_alerte(compte) if compte else "",
+            "csrf_token": context.get("csrf_token"), "ici": request.get_full_path()}
+
+
 @register.inclusion_tag("patrimoine/_premiers_pas.html", takes_context=True)
 def premiers_pas(context):
     """Accueil : guide de première connexion (fenêtre de bienvenue, carte « Vos premiers pas », visite en bulles)."""

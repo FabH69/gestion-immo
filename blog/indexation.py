@@ -16,6 +16,10 @@ def _reserve_site(request):
 def indexation_google(request):
     _reserve_site(request)
     adresses = [a for a, _ in adresses_du_plan(settings.SEARCH_CONSOLE_SITE)]
+    if request.method == "POST" and request.POST.get("action") == "vu":
+        search_console.marquer_vues()
+        suite = request.POST.get("next", "")
+        return redirect(suite if suite.startswith("/") and not suite.startswith("//") else "indexation_google")
     if request.method == "POST" and request.POST.get("action") == "verifier":
         try:
             etat = search_console.verifier(adresses)
@@ -32,6 +36,6 @@ def indexation_google(request):
         **admin.site.each_context(request), "title": "Indexation Google",
         "email": email, "erreur_cle": erreur_cle, "chemin_cle": search_console.chemin_cle(),
         "propriete": search_console.propriete(), "domaine": search_console.propriete().removeprefix("sc-domain:"),
-        "site": settings.SEARCH_CONSOLE_SITE, "nb_adresses": len(adresses),
+        "site": settings.SEARCH_CONSOLE_SITE, "nb_adresses": len(adresses), "delai": search_console.DELAI_NOUVELLE_PAGE,
         "etat": search_console.pour_affichage(search_console.dernier_etat(), set(adresses)),
     })

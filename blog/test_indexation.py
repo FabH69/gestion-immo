@@ -227,3 +227,87 @@ class PlanBDnsTests(IndexationGoogleTests.__base__):
         self.assertIn("adresse e-mail introuvable", html)
         self.assertIn("relier_search_console", html)
         self.assertIn("propriétaire validé", html)
+
+
+class AlertesIndexationTests(IndexationGoogleTests.__base__):
+    """Alerte des pages non indexées ou à corriger : bandeau de l'accueil + résumé du jour, une seule fois par page."""
+
+    def setUp(self):
+        IndexationGoogleTests.setUp(self)
+        IndexationGoogleTests.deposer_cle(self)
+
+    def verifier(self, **kw):
+        with google(**kw):
+            call_command("verifier_indexation", stdout=StringIO())
+
+    def vieillir(self, jours=8):
+        """Comme si les pages étaient connues depuis plus longtemps que le délai laissé aux pages nouvelles."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        chemin = self.dossier / "etat.json"
+        etat = json.loads(chemin.read_text())
+        for p in etat["pages"]:
+            p["premiere_vue"] = (timezone.localdate() - timedelta(days=jours)).isoformat()
+        chemin.write_text(json.dumps(etat))
+
+    def test_page_nouvelle_pas_d_alerte_mais_page_a_corriger_tout_de_suite(self):
+        self.verifier(indexees=["kozilou.fr/"], bloquees=["/confidentialite/"])
+        a = search_console.alerte_accueil()
+        self.assertEqual((a["a_demander"], a["a_corriger"]), (0, 1))
+        self.vieillir()
+        a = search_console.alerte_accueil()
+        self.assertGreater(a["a_demander"], 0)
+        self.assertEqual(a["a_corriger"], 1)
+
+    def test_bandeau_accueil_et_bouton_vu(self):
+        self.verifier(indexees=["kozilou.fr/"], bloquees=["/confidentialite/"])
+        html = self.client.get(reverse("admin:index")).content.decode()
+        self.assertIn('class="alerte-indexation"', html)
+        self.assertIn("Google : 1 page à corriger", html)
+        r = self.client.post(self.url, {"action": "vu", "next": reverse("admin:index")})
+        self.assertRedirects(r, reverse("admin:index"), fetch_redirect_response=False)
+        self.assertNotIn('class="alerte-indexation"', self.client.get(reverse("admin:index")).content.decode())
+        # une autre page qui pose problème fait revenir le bandeau
+        self.vieillir()
+        self.assertIn("pas encore indexée", self.client.get(reverse("admin:index")).content.decode())
+
+    def test_page_revenue_a_la_normale_puis_retombee_est_resignalee(self):
+        self.verifier(indexees=["kozilou.fr/"], bloquees=["/confidentialite/"])
+        self.client.post(self.url, {"action": "vu"})
+        self.assertIsNone(search_console.alerte_accueil())
+        self.verifier(indexees=["kozilou.fr/", "/confidentialite/"])
+        self.verifier(indexees=["kozilou.fr/"], bloquees=["/confidentialite/"])
+        self.assertEqual(search_console.alerte_accueil()["a_corriger"], 1)
+
+    def test_pas_de_bandeau_pour_un_autre_compte(self):
+        self.verifier(bloquees=["/confidentialite/"])
+        autre = User.objects.create_user("compta", "c@example.com", "x", is_staff=True)
+        self.client.force_login(autre)
+        self.assertNotIn('class="alerte-indexation"', self.client.get(reverse("admin:index")).content.decode())
+
+    def test_resume_du_jour_une_seule_fois_par_page(self):
+        from patrimoine import notifications
+        from patrimoine.models import AppareilNotification
+
+        notifications.reglages(self.admin, creer=True)
+        AppareilNotification.objects.create(utilisateur_id=self.admin.pk, endpoint="https://push.example/1", p256dh="x", auth="y")
+        self.verifier(bloquees=["/confidentialite/"])
+        textes = [t for t, _ in notifications.resume(self.admin)]
+        self.assertIn("🔎 Google : 1 page à corriger", textes)
+        with mock.patch.object(notifications, "_envoyer_a", return_value=True) as envoi:
+            self.assertEqual(notifications.envoyer_resume(self.admin), 1)
+        self.assertIn("Google : 1 page à corriger", envoi.call_args.args[1]["body"])
+        # la nuit suivante, même page toujours cassée : plus signalée sur le téléphone
+        self.verifier(bloquees=["/confidentialite/"])
+        self.assertNotIn("🔎 Google : 1 page à corriger", [t for t, _ in notifications.resume(self.admin)])
+        # le bandeau de l'accueil, lui, reste tant que « Vu » n'est pas cliqué
+        self.assertIsNotNone(search_console.alerte_accueil())
+
+    def test_pas_de_ligne_pour_un_compte_non_administrateur(self):
+        from patrimoine import notifications
+
+        autre = User.objects.create_user("compta", "c@example.com", "x", is_staff=True)
+        self.verifier(bloquees=["/confidentialite/"])
+        self.assertEqual(notifications._ligne_indexation(autre), [])

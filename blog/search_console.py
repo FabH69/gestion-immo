@@ -200,13 +200,99 @@ def verifier(adresses):
     # toutes en erreur 403 : c'est l'accès à la propriété, pas les pages
     if pages and all(p["etat"] == ERREUR for p in pages) and pages[0].get("code") in (401, 403):
         raise ErreurGoogle(pages[0]["couverture"])
-    etat = {"le": timezone.now().isoformat(), "propriete": propriete(), "pages": pages, "plans": lire_plans(acces)}
+    avant = dernier_etat() or {}
+    premieres = {p["url"]: p.get("premiere_vue") for p in avant.get("pages", [])}
+    aujourdhui = timezone.localdate().isoformat()
+    for p in pages:
+        p["premiere_vue"] = premieres.get(p["url"]) or aujourdhui
+    etat = {"le": timezone.now().isoformat(), "propriete": propriete(), "pages": pages, "plans": lire_plans(acces),
+            "vues": avant.get("vues", []), "notifiees": avant.get("notifiees", [])}
+    # une page revenue à la normale sort des listes « déjà vue / déjà signalée » : si elle retombe, on le redit
+    en_alerte = set(pages_en_alerte(etat))
+    etat["vues"] = [u for u in etat["vues"] if u in en_alerte]
+    etat["notifiees"] = [u for u in etat["notifiees"] if u in en_alerte]
+    _enregistrer(etat)
+    return etat
+
+
+def _enregistrer(etat):
     chemin = chemin_etat()
     chemin.parent.mkdir(parents=True, exist_ok=True)
     temporaire = chemin.with_suffix(".tmp")
     temporaire.write_text(json.dumps(etat, ensure_ascii=False, indent=1), encoding="utf-8")
     temporaire.replace(chemin)
-    return etat
+
+
+# Alertes (accueil de l'administrateur + résumé du jour sur le téléphone). Une page tout juste publiée a un délai :
+# Google met souvent quelques jours à la découvrir, inutile d'alerter avant.
+DELAI_NOUVELLE_PAGE = 7  # jours
+
+
+def pages_en_alerte(etat, aujourdhui=None):
+    """Adresses à signaler : pages à corriger ou en erreur tout de suite ; pages pas encore indexées une fois passé
+    le délai laissé aux pages nouvelles."""
+    if not etat:
+        return []
+    from datetime import date, timedelta
+
+    limite = (aujourdhui or timezone.localdate()) - timedelta(days=DELAI_NOUVELLE_PAGE)
+    resultat = []
+    for p in etat.get("pages", []):
+        if p["etat"] in (A_CORRIGER, ERREUR):
+            resultat.append(p["url"])
+        elif p["etat"] == A_DEMANDER:
+            try:
+                vue = date.fromisoformat(p.get("premiere_vue") or "")
+            except ValueError:
+                vue = limite
+            if vue <= limite:
+                resultat.append(p["url"])
+    return resultat
+
+
+def _compter(etat, adresses):
+    pages = {p["url"]: p for p in etat.get("pages", [])}
+    a_corriger = sum(1 for u in adresses if pages[u]["etat"] in (A_CORRIGER, ERREUR))
+    return {"a_demander": len(adresses) - a_corriger, "a_corriger": a_corriger, "total": len(adresses)}
+
+
+def alerte_accueil():
+    """Pour le bandeau de l'accueil : pages en alerte que l'administrateur n'a pas encore marquées « vues »."""
+    etat = dernier_etat()
+    nouvelles = [u for u in pages_en_alerte(etat) if u not in (etat or {}).get("vues", [])]
+    return _compter(etat, nouvelles) if nouvelles else None
+
+
+def marquer_vues():
+    etat = dernier_etat()
+    if etat:
+        etat["vues"] = sorted(set(etat.get("vues", [])) | set(pages_en_alerte(etat)))
+        _enregistrer(etat)
+
+
+def alerte_telephone():
+    """Pour le résumé du jour : pages en alerte pas encore signalées sur le téléphone (une seule fois par page)."""
+    etat = dernier_etat()
+    nouvelles = [u for u in pages_en_alerte(etat) if u not in (etat or {}).get("notifiees", [])]
+    return ({**_compter(etat, nouvelles), "adresses": nouvelles}) if nouvelles else None
+
+
+def marquer_notifiees(adresses):
+    etat = dernier_etat()
+    if etat and adresses:
+        etat["notifiees"] = sorted(set(etat.get("notifiees", [])) | set(adresses))
+        _enregistrer(etat)
+
+
+def texte_alerte(compte):
+    morceaux = []
+    if compte["a_demander"]:
+        n = compte["a_demander"]
+        morceaux.append(f"{n} page{'s' if n > 1 else ''} pas encore indexée{'s' if n > 1 else ''}")
+    if compte["a_corriger"]:
+        n = compte["a_corriger"]
+        morceaux.append(f"{n} page{'s' if n > 1 else ''} à corriger")
+    return "Google : " + ", ".join(morceaux)
 
 
 def dernier_etat():
