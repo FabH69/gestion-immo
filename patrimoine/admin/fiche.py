@@ -1,7 +1,8 @@
-"""Fiches (bail, locataire, lot) : en-tête avec les liens vers les fiches liées, barre d'actions, onglets et encart « En bref ».
+"""Fiches (bien, lot, bail, locataire) : en-tête avec les cartes d'accès aux fiches liées, barre d'actions, menu en ligne
+et rubriques pliables.
 
-Chaque écran déclare ses onglets et renvoie une `patrimoine.fiches.Fiche` ; le gabarit admin/fiche_change_form.html
-les affiche et patrimoine/fiche.js montre un onglet à la fois."""
+Chaque écran déclare ses rubriques (`onglets`) et renvoie une `patrimoine.fiches.Fiche` ; le gabarit
+admin/fiche_change_form.html les affiche et patrimoine/fiche.js range chaque bloc dans sa rubrique pliable."""
 from django.contrib.admin.utils import quote
 from django.urls import reverse
 
@@ -9,8 +10,9 @@ from django.urls import reverse
 class FicheMixin:
     """À placer avant admin.ModelAdmin.
 
-    `onglets` = [(code, libellé, [titres des blocs], [noms des classes de sous-listes])] : le premier onglet reçoit les
-    blocs non cités. `contenu_fiche(request, obj)` renvoie une Fiche (ou None). À la création, le formulaire reste d'un seul tenant."""
+    `onglets` = [(code, libellé, [titres des blocs], [noms des classes de sous-listes], icône, libellé court du menu)] ; les deux
+    derniers sont facultatifs. Une rubrique pliable chacun ; la première reçoit les blocs non cités.
+    `contenu_fiche(request, obj)` renvoie une Fiche (ou None). À la création, le formulaire reste d'un seul tenant."""
 
     change_form_template = "admin/fiche_change_form.html"
     onglets = []
@@ -47,8 +49,12 @@ class FicheMixin:
                 # un onglet vide (bloc absent pour cette fiche) n'est pas affiché
                 remplis = {c[7:] for _, o in context["adminform"].fieldsets for c in o.get("classes", []) if c.startswith("onglet-")}
                 remplis |= set(inlines.values()) | {c["code"] for c in fiche.contenus}
-                context["onglets"] = [{"code": code, "libelle": libelle, "pastille": fiche.pastilles.get(code)}
-                                      for code, libelle, *_ in self.onglets if code in remplis]
+                context["onglets"] = [{"code": code, "libelle": libelle, "pastille": fiche.pastilles.get(code),
+                                       "icone": reste[2] if len(reste) > 2 else "",
+                                       "court": reste[3] if len(reste) > 3 else libelle,
+                                       "resume": fiche.resumes.get(code, {}).get("texte", ""),
+                                       "manque": fiche.resumes.get(code, {}).get("manque", False)}
+                                      for code, libelle, *reste in self.onglets if code in remplis]
                 context["onglets_inlines"] = inlines
             opts = self.model._meta
             context["url_historique"] = reverse(f"admin:{opts.app_label}_{opts.model_name}_history", args=[quote(obj.pk)])

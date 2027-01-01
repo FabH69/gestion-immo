@@ -86,7 +86,7 @@ QUESTIONS = [
      "tâches (état des lieux de sortie, dépôt, relocation) se prépare. Suivi dans Location › Changements de locataire.",
      ("Changements de locataire", _a("changementlocataire")), "relocation", False, False),
     ("Où ranger les documents d'un locataire ?", "documents piece identite justificatif fichier locataire",
-     "Fiche du locataire, onglet « Documents » : vous y ajoutez et retrouvez ses pièces.",
+     "Fiche du locataire, rubrique « Documents » : vous y ajoutez et retrouvez ses pièces.",
      ("Locataires", _a("locataire")), "locataires", False, False),
     ("Où trouver l'acte de caution d'un garant ?", "garant caution acte cautionnement",
      "Sur la fiche du bail, menu « Acte de caution » (Word ou PDF), dès qu'un garant est sur le bail. "

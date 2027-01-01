@@ -256,9 +256,9 @@ class DocumentLocataireInline(admin.TabularInline):
 class LocataireAdmin(FicheMixin, admin.ModelAdmin):
     form = LocataireForm
     onglets = [
-        ("general", "Général", ["Particulier ou société", "Société", "Identité", "Notes"], []),
-        ("documents", "Documents", ["Documents"], ["DocumentLocataireInline"]),
-        ("garants", "Garants", [], ["GarantInline"]),
+        ("general", "Identité et coordonnées", ["Particulier ou société", "Société", "Identité", "Notes"], [], "🪪", "Identité"),
+        ("documents", "Documents", ["Documents"], ["DocumentLocataireInline"], "📎"),
+        ("garants", "Garants", [], ["GarantInline"], "🤝"),
     ]
 
     class Media:
@@ -837,12 +837,12 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
         if "_continue" not in request.POST:  # sinon la fiche rouverte le signale déjà
             _signaler_chevauchement(request, form.instance)
     onglets = [
-        ("general", "Général", [None, "Clauses particulières", "Envois automatiques"], []),
-        ("argent", "Argent", ["Conditions financières", "Préavis (garage / parking)", "Locataire société", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"]),
-        ("compteurs", "Compteurs", ["Relevés des compteurs"], []),
-        ("revisions", "Révisions", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], []),
-        ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"]),
-        ("historique", "Historique", [], []),
+        ("general", "Le bail", [None, "Clauses particulières", "Envois automatiques"], [], "📄", "Bail"),
+        ("argent", "Loyer, dépôt et garantie", ["Conditions financières", "Préavis (garage / parking)", "Locataire société", "Réduction temporaire", "Garantie"], ["MouvementDepotInline"], "💶", "Argent"),
+        ("compteurs", "Compteurs", ["Relevés des compteurs"], [], "🔌"),
+        ("revisions", "Révisions du loyer", ["Zone tendue", "Révision annuelle et rappels", "Historique des révisions"], [], "📈", "Révisions"),
+        ("garants", "Garants et documents", ["Garants", "Pièces annexées", "Documents pré-remplis"], ["GarantBailInline"], "🤝", "Garants"),
+        ("historique", "Historique des loyers", [], [], "🕘", "Historique"),
     ]
 
     def contenu_fiche(self, request, obj):

@@ -1,63 +1,84 @@
-/* Fiches (bail, locataire, lot) : un onglet visible à la fois, menus d'actions, modifications non enregistrées. */
+/* Fiches (bien, lot, bail, locataire) : rubriques pliables et menu en ligne, menus d'actions, modifications non enregistrées. */
 (function () {
   "use strict";
 
-  function onglets() {
-    var nav = document.querySelector(".onglets-fiche");
-    if (!nav) return;
-    var corps = document.querySelector(".fiche-corps");
+  function rubriques() {
+    var corps = document.querySelector(".fiche-corps.avec-rubriques");
+    if (!corps) return;
     var donnees = document.getElementById("onglets-inlines");
     var sousListes = donnees ? JSON.parse(donnees.textContent) : {};
     Object.keys(sousListes).forEach(function (prefixe) {
       var groupe = document.getElementById(prefixe + "-group");
       if (groupe) groupe.classList.add("onglet", "onglet-" + sousListes[prefixe]);
     });
-    var liens = Array.prototype.slice.call(nav.querySelectorAll("a[data-onglet]"));
-    var codes = liens.map(function (a) { return a.dataset.onglet; });
-    var cle = "onglet:" + location.pathname;
-
-    function activer(code, memoriser) {
-      if (codes.indexOf(code) < 0) code = codes[0];
-      liens.forEach(function (a) { a.classList.toggle("actif", a.dataset.onglet === code); a.setAttribute("aria-current", a.dataset.onglet === code ? "page" : "false"); });
-      corps.querySelectorAll(".onglet").forEach(function (el) { el.classList.toggle("visible", el.classList.contains("onglet-" + code)); });
-      if (memoriser !== false) {
-        try { sessionStorage.setItem(cle, code); } catch (e) { /* navigation privée */ }
-      }
-      var actif = nav.querySelector("a.actif");
-      if (actif && actif.scrollIntoView && nav.scrollWidth > nav.clientWidth) actif.scrollIntoView({block: "nearest", inline: "nearest"});
+    var blocs = Array.prototype.slice.call(corps.querySelectorAll("details.rubrique"));
+    var codes = blocs.map(function (d) { return d.dataset.onglet; });
+    // chaque bloc (fieldset, sous-liste, contenu) rejoint sa rubrique, dans l'ordre de la page
+    blocs.forEach(function (d) {
+      var dedans = d.querySelector(".corps-rubrique");
+      corps.querySelectorAll(".onglet-" + d.dataset.onglet).forEach(function (el) {
+        if (!el.closest("details.rubrique")) { el.classList.remove("onglet"); dedans.appendChild(el); }
+      });
+      // un seul bloc : son titre ferait doublon avec celui de la rubrique
+      if (dedans.children.length === 1) d.classList.add("un-seul-bloc");
+      if (!dedans.children.length) d.hidden = true;
+    });
+    var nav = document.querySelector(".menu-rubriques");
+    // le menu en ligne reste collé juste sous l'en-tête (barre de recherche), elle-même collée en haut
+    function caler() {
+      var entete = document.getElementById("header");
+      var haut = entete && getComputedStyle(entete).position === "sticky" ? entete.getBoundingClientRect().height : 0;
+      document.documentElement.style.setProperty("--haut-menu-rubriques", haut + "px");
     }
-
-    function ongletDe(el) {
-      var bloc = el && el.closest(".onglet");
-      if (!bloc) return null;
-      var classe = Array.prototype.find.call(bloc.classList, function (c) { return c.indexOf("onglet-") === 0; });
-      return classe ? classe.slice(7) : null;
+    caler();
+    window.addEventListener("resize", caler);
+    var liens = nav ? Array.prototype.slice.call(nav.querySelectorAll("a[data-onglet]")) : [];
+    var cle = "rubriques:" + location.pathname;
+    var ouvertes;
+    try { ouvertes = JSON.parse(sessionStorage.getItem(cle) || "[]"); } catch (e) { ouvertes = []; }
+    function memoriser() {
+      var liste = blocs.filter(function (d) { return d.open; }).map(function (d) { return d.dataset.onglet; });
+      try { sessionStorage.setItem(cle, JSON.stringify(liste)); } catch (e) { /* navigation privée */ }
     }
-
+    function marquer(code) {
+      liens.forEach(function (a) { a.classList.toggle("actif", a.dataset.onglet === code); });
+    }
+    function aller(code, defiler) {
+      var d = document.getElementById("rubrique-" + code);
+      if (!d) return;
+      d.open = true;
+      marquer(code);
+      if (defiler) d.scrollIntoView({behavior: "smooth", block: "start"});
+    }
+    blocs.forEach(function (d) {
+      if (ouvertes.indexOf(d.dataset.onglet) >= 0) d.open = true;
+      if (d.querySelector(".errorlist, .errors")) d.open = true;  // une erreur : sa rubrique s'ouvre
+      d.addEventListener("toggle", function () { memoriser(); if (d.open) marquer(d.dataset.onglet); });
+    });
     liens.forEach(function (a) {
       a.addEventListener("click", function (e) {
         e.preventDefault();
-        activer(a.dataset.onglet);
+        aller(a.dataset.onglet, true);
         history.replaceState(null, "", "#" + a.dataset.onglet);
       });
     });
-
-    // onglet de départ : la première erreur, sinon l'adresse (#argent), sinon le dernier ouvert sur cette fiche
-    var erreur = ongletDe(corps.querySelector(".errorlist, .errors"));
-    var depart = erreur || location.hash.slice(1);
-    if (codes.indexOf(depart) < 0) {
-      try { depart = sessionStorage.getItem(cle); } catch (e) { depart = null; }
-    }
-    activer(depart, false);
-    document.body.classList.add("onglets-prets");
-    window.addEventListener("hashchange", function () { if (codes.indexOf(location.hash.slice(1)) >= 0) activer(location.hash.slice(1)); });
-    // un lien interne vers un onglet (#argent) depuis l'encart « En bref »
-    document.querySelectorAll('.fiche-bref a[href^="#"]').forEach(function (a) {
-      a.addEventListener("click", function (e) {
-        var code = a.getAttribute("href").slice(1);
-        if (codes.indexOf(code) >= 0) { e.preventDefault(); activer(code); history.replaceState(null, "", "#" + code); window.scrollTo({top: 0, behavior: "smooth"}); }
+    document.querySelectorAll(".tout-rubriques").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var ouvrir = !!b.dataset.ouvrir;
+        blocs.forEach(function (d) { if (!d.hidden) d.open = ouvrir; });
+        memoriser();
       });
     });
+    // adresse #argent, #garants… (liens venus d'autres écrans) : la rubrique s'ouvre
+    function depuisAdresse() {
+      var code = location.hash.slice(1);
+      if (codes.indexOf(code) >= 0) aller(code, true);
+    }
+    depuisAdresse();
+    window.addEventListener("hashchange", depuisAdresse);
+    var erreur = corps.querySelector(".errorlist, .errors");
+    if (erreur && erreur.scrollIntoView) erreur.scrollIntoView({block: "center"});
+    corps.classList.add("rubriques-pretes");
   }
 
   function menus() {
@@ -93,6 +114,6 @@
     });
   }
 
-  function demarrer() { onglets(); menus(); modifications(); }
+  function demarrer() { rubriques(); menus(); modifications(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer); else demarrer();
 })();

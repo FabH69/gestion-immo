@@ -1,7 +1,8 @@
 {% extends "admin/change_form.html" %}
 {% load static admin_urls tableau_bord %}
-{% comment %}Fiche (bail, locataire, lot) : en-tête, liens vers les fiches liées, barre d'actions, onglets, encart « En bref »
-et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fiche.py.{% endcomment %}
+{% comment %}Fiche (bien, lot, bail, locataire) : en-tête avec cartes d'accès aux fiches liées, barre d'actions, menu en ligne,
+points à traiter, rubriques pliables (fiche.js y range les blocs) et une seule barre « Enregistrer » toujours visible.
+Voir patrimoine/admin/fiche.py.{% endcomment %}
 {% block extrahead %}{{ block.super }}<script src="{% static 'patrimoine/fiche.js' %}" defer></script>
 {% if add and not is_popup and opts.model_name == "bail" %}<link rel="stylesheet" href="{% static 'patrimoine/etapes.css' %}"><script src="{% static 'patrimoine/etapes.js' %}" defer></script>{% endif %}{% endblock %}
 {% block bodyclass %}{{ block.super }}{% if fiche %} fiche{% endif %}{% if not is_popup %} barre-fixe{% endif %}{% endblock %}
@@ -11,10 +12,11 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
   {% page_d_origine as origine %}
   {% if origine %}<a class="retour-fiche" href="{{ origine }}">‹ {% libelle_origine origine %}</a>
   {% else %}<a class="retour-fiche" href="{% url opts|admin_urlname:'changelist' %}">‹ {{ opts.verbose_name_plural|capfirst }}</a>{% endif %}
+  {% if fiche.vignette %}<img class="vignette-fiche" src="{{ fiche.vignette }}" alt="">{% endif %}
   <h1>{{ fiche.titre }}</h1>
   {% if fiche.badges %}<span class="badges-fiche">{% for b in fiche.badges %}{% if b.url %}<a class="pill {{ b.classe }}" href="{{ b.url }}">{{ b.texte }}</a>{% else %}<span class="pill {{ b.classe }}">{{ b.texte }}</span>{% endif %}{% endfor %}</span>{% endif %}
   {% if fiche.sous_titre %}<p class="sous-titre-fiche">{% for s in fiche.sous_titre %}<span>{{ s }}</span>{% endfor %}</p>{% endif %}
-  {% if fiche.liens %}<p class="liens-fiche">{% for l in fiche.liens %}<a href="{{ l.url }}">{% icone l.icone 15 %}{{ l.libelle }}</a>{% endfor %}</p>{% endif %}
+  {% if fiche.liens %}<nav class="acces-fiche" aria-label="Accès rapides">{% for l in fiche.liens %}<a href="{{ l.url }}"><span class="icone-acces">{% icone l.icone 16 %}</span><span>{% if l.sur %}<small>{{ l.sur }}</small>{% endif %}<b>{{ l.libelle }}</b></span><span class="fleche-acces" aria-hidden="true">›</span></a>{% endfor %}</nav>{% endif %}
 </div>
 {% else %}{{ block.super }}{% endif %}{% endblock %}
 {% block content_subtitle %}{% if not fiche %}{{ block.super }}{% endif %}{% endblock %}
@@ -38,26 +40,31 @@ et une seule barre « Enregistrer » toujours visible. Voir patrimoine/admin/fic
   </details>
 </div>
 {% if onglets %}
-<nav class="onglets-fiche" aria-label="Onglets de la fiche">{% for o in onglets %}<a href="#{{ o.code }}" data-onglet="{{ o.code }}">{{ o.libelle }}{% if o.pastille %}<span class="pastille-onglet">{{ o.pastille }}</span>{% endif %}</a>{% endfor %}</nav>
+<nav class="menu-rubriques" aria-label="Rubriques de la fiche">
+  {% for o in onglets %}<a href="#{{ o.code }}" data-onglet="{{ o.code }}">{{ o.court }}{% if o.pastille %}<span class="pastille-onglet">{{ o.pastille }}</span>{% elif o.manque %}<span class="point-manque" title="À compléter"></span>{% endif %}</a>{% endfor %}
+  <span class="espace-menu"></span>
+  <button type="button" class="tout-rubriques" data-ouvrir="1">Tout déplier</button><button type="button" class="tout-rubriques" data-ouvrir="">Tout replier</button>
+</nav>
 {{ onglets_inlines|json_script:"onglets-inlines" }}
 {% endif %}
-{# formulaires des boutons d'envoi de l'encart « En bref » : hors du formulaire de la fiche (Entrée dans un champ enregistre toujours la fiche) #}
+{# formulaires des boutons d'envoi des points à traiter : hors du formulaire de la fiche (Entrée dans un champ enregistre toujours la fiche) #}
 {% for i in fiche.bref %}{% if i.envoi %}<form id="envoi-bref-{{ forloop.counter }}" method="post" action="{{ i.envoi.url }}" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>{% endif %}{% endfor %}
 {% else %}{{ block.super }}{% endif %}{% endblock %}
 
-{% block field_sets %}{% if fiche %}<div class="fiche-grille{% if fiche.bref %} avec-bref{% endif %}"><div class="fiche-corps">{% endif %}{{ block.super }}{% endblock %}
+{% block field_sets %}{% if fiche %}<div class="fiche-corps{% if onglets %} avec-rubriques{% endif %}">
+  {% with alertes=fiche.bref %}{% for i in alertes %}{% if i.classe %}<div class="alerte-fiche {{ i.classe }}">
+    <div><span class="etiquette">{{ i.etiquette }}</span> <b>{{ i.valeur }}</b>{% if i.detail %} <small>{{ i.detail }}</small>{% endif %}</div>
+    <div class="boutons-alerte">{% if i.bouton %}<a class="bouton-bref" href="{{ i.bouton.url }}">{{ i.bouton.libelle }}</a>{% endif %}
+    {% if i.envoi %}<button type="submit" class="bouton-bref secondaire" form="envoi-bref-{{ forloop.counter }}"{% if i.envoi.titre %} title="{{ i.envoi.titre }}"{% endif %}{% if i.envoi.confirmation %} onclick="return confirm('{{ i.envoi.confirmation|escapejs }}')"{% endif %}>{{ i.envoi.libelle }}</button>{% endif %}</div>
+  </div>{% endif %}{% endfor %}{% endwith %}
+  {% if onglets %}<div class="rubriques">{% for o in onglets %}<details class="rubrique" id="rubrique-{{ o.code }}" data-onglet="{{ o.code }}">
+    <summary><span class="icone-rubrique" aria-hidden="true">{{ o.icone|default:"•" }}</span><span class="texte-rubrique"><b>{{ o.libelle }}</b>{% if o.resume %}<small>{{ o.resume }}</small>{% endif %}</span>{% if o.pastille %}<span class="etat-rubrique">{{ o.pastille }}</span>{% elif o.manque %}<span class="etat-rubrique manque">À compléter</span>{% endif %}<span class="chevron-rubrique" aria-hidden="true"></span></summary>
+    <div class="corps-rubrique"></div>
+  </details>{% endfor %}</div>{% endif %}
+{% endif %}{{ block.super }}{% endblock %}
 
 {% block after_related_objects %}{{ block.super }}{% if fiche %}
   {% for c in fiche.contenus %}<div class="module onglet onglet-{{ c.code }} contenu-onglet">{{ c.html }}</div>{% endfor %}
-  </div>
-  {% if fiche.bref %}<aside class="fiche-bref">
-    <h2>En bref</h2>
-    {% for i in fiche.bref %}<div class="ligne-bref">
-      <div><span class="etiquette">{{ i.etiquette }}</span><b class="{{ i.classe }}">{{ i.valeur }}</b>{% if i.detail %}<small>{{ i.detail }}</small>{% endif %}</div>
-      {% if i.envoi %}<div class="boutons-bref">{% endif %}{% if i.bouton %}<a class="bouton-bref" href="{{ i.bouton.url }}">{{ i.bouton.libelle }}</a>{% endif %}
-      {% if i.envoi %}<button type="submit" class="bouton-bref secondaire" form="envoi-bref-{{ forloop.counter }}"{% if i.envoi.titre %} title="{{ i.envoi.titre }}"{% endif %}{% if i.envoi.confirmation %} onclick="return confirm('{{ i.envoi.confirmation|escapejs }}')"{% endif %}>{{ i.envoi.libelle }}</button></div>{% endif %}
-    </div>{% endfor %}
-  </aside>{% endif %}
 </div>
 {% endif %}{% endblock %}
 
