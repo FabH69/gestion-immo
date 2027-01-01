@@ -1,6 +1,7 @@
 """Accueil, bloc « Trésorerie » : nouvelles lignes du relevé à saisir et solde à date de chaque compte, rangé à côté de
 « Comptabilité à faire », actions rapides en pleine largeur sous les chiffres clés. Toutes les données sont fictives."""
 import importlib
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -48,7 +49,10 @@ class BlocTresorerieTests(Base):
         self.assertIn('lignes <span class="tt-long">de relevé </span>à saisir', html)
         self.assertIn(f"{self.compte.nom} : 2", html)
         self.assertIn(f"?compte={self.compte.pk}&onglet=a_verifier", html)
-        self.assertNotIn("Compte à terme", html)
+        # pas de liste des comptes dans le bouton Trésorerie. En janvier, la carte « Comptabilité à faire » nomme les comptes
+        # dont le solde du 31/12 reste à saisir : elle est retirée avant de vérifier (le test échouait le 1/1/2027)
+        treso = re.sub(r'<button[^>]*data-ouvre-compta.*?</button>|<div id="compta-detail".*?(?=<script)', "", html, flags=re.S)
+        self.assertNotIn("Compte à terme", treso)
         page = self.page()  # la liste est en haut de la page Prévision, les lignes à classer dans son bandeau « À faire »
         self.assertIn("Soldes des comptes", page)
         self.assertIn("Compte à terme", page)

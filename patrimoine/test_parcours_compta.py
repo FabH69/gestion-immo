@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from . import rapprochement
 from .models import Bien, ClotureSaisie, Paiement, Pret, PieceComptable, RegleRapprochement
@@ -363,7 +364,8 @@ class ClotureTests(Base):
         self.assertTrue(ClotureSaisie.objects.filter(active=False).exists())
 
     def test_annee_en_cours_pas_de_cloture(self):
-        r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2026")
+        annee = timezone.localdate().year  # l'année en cours, quelle qu'elle soit (le test écrivait 2026 en dur)
+        r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee={annee}")
         self.assertFalse(r.context["peut_cloturer"])
         self.assertContains(r, "L'année n'est pas terminée")
 
