@@ -59,7 +59,7 @@ def versements(lot, annee, mois=None):
         res, ligne = g["reservations"], g["ligne"]
         v = {"date": g["date"], "ligne": ligne, "source": _source(res, ligne), "reservations": res,
              "brut": sum((r.montant_brut for r in res), ZERO), "commission": sum((r.commission for r in res), ZERO),
-             "frais": sum((r.frais_service for r in res), ZERO), "taxe": sum((r.taxe_sejour for r in res), ZERO),
+             "frais": sum((r.frais_service for r in res), ZERO), "taxe": sum((r.taxe_retenue for r in res), ZERO),
              "nuits": sum(r.nuits for r in res)}
         v["conciergerie"], v["detail_conciergerie"] = _frais_conciergerie(ligne, lot.bien_id)
         v["net"] = v["brut"] - v["commission"] - v["frais"] - v["taxe"] - v["conciergerie"]
@@ -102,7 +102,7 @@ def lignes_csv(lot, annee, mois=None):
             for x in v["reservations"]:
                 lignes.append([m["libelle"], jour, x.get_plateforme_display(), x.reference, x.voyageur, x.arrivee.strftime("%d/%m/%Y"),
                                x.depart.strftime("%d/%m/%Y"), x.nuits, _fr(x.montant_brut), _fr(x.commission), _fr(x.frais_service),
-                               _fr(x.taxe_sejour), "", _fr(x.net), "", ""])
+                               _fr(x.taxe_retenue), "", _fr(x.net), "", ""])
             lignes.append([m["libelle"], jour, v["source"], "Total du versement", "", "", "", v["nuits"], _fr(v["brut"]),
                            _fr(v["commission"]), _fr(v["frais"]), _fr(v["taxe"]), _fr(v["conciergerie"]), _fr(v["net"]),
                            _fr(v["recu"]), _fr(v["ecart"])])

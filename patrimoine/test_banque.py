@@ -1770,9 +1770,9 @@ class PlateformeLCDTests(Base):
         self.studio = Lot.objects.create(bien=self.bien, designation="Studio LCD", exploitation="courte")
         R = ReservationLCD
         self.r1 = R.objects.create(lot=self.studio, plateforme="airbnb", reference="HM1", voyageur="Ana", arrivee=date(2026, 7, 1),
-                                   depart=date(2026, 7, 4), montant_brut=D("300"), commission=D("45"), taxe_sejour=D("6"))
+                                   depart=date(2026, 7, 4), montant_brut=D("300"), commission=D("51"), taxe_sejour=D("6"))
         self.r2 = R.objects.create(lot=self.studio, plateforme="airbnb", reference="HM2", voyageur="Ben", arrivee=date(2026, 7, 5),
-                                   depart=date(2026, 7, 7), montant_brut=D("200"), commission=D("30"), taxe_sejour=D("4"))
+                                   depart=date(2026, 7, 7), montant_brut=D("200"), commission=D("34"), taxe_sejour=D("4"))
 
     def test_une_reservation(self):
         l = self.ligne("VIR AIRBNB PAYMENTS", "249.00", jour=date(2026, 7, 2))

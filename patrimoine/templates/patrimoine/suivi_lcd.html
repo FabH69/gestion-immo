@@ -91,7 +91,7 @@ table.suivi tr.nature-charge td:first-child { padding-left: 22px; }
     <tr><td>Montant brut</td>{% for m in mois %}<td>{{ m.brut|floatformat:0 }}</td>{% endfor %}<td class="total">{{ total.brut|floatformat:"0g" }}</td></tr>
     <tr><td>Commissions plateformes</td>{% for m in mois %}<td>{{ m.commission|negatif }}</td>{% endfor %}<td class="total">{{ total.commission|negatif }}</td></tr>
     <tr><td>Frais de paiement</td>{% for m in mois %}<td>{{ m.frais|negatif }}</td>{% endfor %}<td class="total">{{ total.frais|negatif }}</td></tr>
-    <tr><td>Taxe de séjour</td>{% for m in mois %}<td>{{ m.taxe|negatif }}</td>{% endfor %}<td class="total">{{ total.taxe|negatif }}</td></tr>
+    <tr><td>Taxe de séjour retenue</td>{% for m in mois %}<td>{{ m.taxe|negatif }}</td>{% endfor %}<td class="total">{{ total.taxe|negatif }}</td></tr>
     <tr class="fort"><td>Revenu net</td>{% for m in mois %}<td>{{ m.net|floatformat:0 }}</td>{% endfor %}<td class="total">{{ total.net|floatformat:"0g" }}</td></tr>
     <tr><td>Nuits louées</td>{% for m in mois %}<td>{{ m.nuits }}</td>{% endfor %}<td class="total">{{ total.nuits }}</td></tr>
     <tr><td>Séjours</td>{% for m in mois %}<td>{{ m.sejours }}</td>{% endfor %}<td class="total">{{ total.sejours }}</td></tr>

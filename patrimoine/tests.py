@@ -1597,9 +1597,10 @@ class LocationCourteDureeTests(TestCase):
         self.assertEqual(self.importer(airbnb)[1:], (2, 0, 1))
         r = ReservationLCD.objects.get(reference="HMR5A8FZ39")
         self.assertEqual((r.arrivee, r.depart, r.date_versement), (date(2025, 2, 1), date(2025, 2, 2), date(2025, 2, 3)))
-        # Taxe de séjour sortie des frais Airbnb (comme le tableau Excel) : le net versé ne change pas.
-        self.assertEqual((r.montant_brut, r.commission, r.taxe_sejour, r.net),
-                         (Decimal("82.00"), Decimal("13.27"), Decimal("1.49"), Decimal("67.24")))
+        # Airbnb : tous les frais de service sont la commission ; la taxe de séjour, reversée par Airbnb, n'est pas
+        # retenue sur le virement (net = brut − frais de service).
+        self.assertEqual((r.montant_brut, r.commission, r.taxe_sejour, r.taxe_retenue, r.net),
+                         (Decimal("82.00"), Decimal("14.76"), Decimal("1.49"), Decimal("0"), Decimal("67.24")))
 
     def test_import_resolution_airbnb_et_annulation_booking_payee(self):
         """Rien ne manque : dédommagement Airbnb repris, annulation Booking facturée comptée (comme l'Excel de suivi)."""

@@ -104,9 +104,15 @@ class ReservationLCD(models.Model):
         return (self.depart - self.arrivee).days
 
     @property
+    def taxe_retenue(self):
+        """Taxe de séjour retenue sur le virement. Airbnb l'encaisse et la reverse lui-même à la commune, en plus du
+        montant brut : elle ne passe jamais par le virement (Airbnb verse « brut − frais de service »)."""
+        return Decimal(0) if self.plateforme == self.Plateforme.AIRBNB else self.taxe_sejour
+
+    @property
     def net(self):
-        """Ce qui revient au propriétaire : brut moins commission, frais et taxe de séjour."""
-        return self.montant_brut - self.commission - self.frais_service - self.taxe_sejour
+        """Ce qui revient au propriétaire : brut moins commission, frais et taxe de séjour retenue sur le virement."""
+        return self.montant_brut - self.commission - self.frais_service - self.taxe_retenue
 
 
 class ParametresLCD(models.Model):

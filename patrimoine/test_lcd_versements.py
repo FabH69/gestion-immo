@@ -33,7 +33,7 @@ class VersementsTests(TestCase):
 
     def test_sejour_a_cheval_range_au_mois_du_virement(self):
         l = self.virement(date(2026, 2, 3), "455")
-        self.resa("A1", date(2026, 1, 28), date(2026, 2, 4), "560", commission="84", frais="6", taxe="15", ligne_releve=l)
+        self.resa("A1", date(2026, 1, 28), date(2026, 2, 4), "560", commission="84", frais="6", taxe="15", plateforme=P.BOOKING, ligne_releve=l)
         self.resa("A2", date(2026, 2, 10), date(2026, 2, 12), "200", date_versement=date(2026, 2, 13))  # export seulement
         self.resa("A3", date(2026, 3, 1), date(2026, 3, 3), "150")  # pas encore versé
         r = lv.versements(self.lot, 2026)
@@ -67,7 +67,7 @@ class VersementsTests(TestCase):
 
     def test_page_et_csv(self):
         l = self.virement(date(2026, 2, 3), "455")
-        self.resa("A1", date(2026, 1, 28), date(2026, 2, 4), "560", commission="84", frais="6", taxe="15", ligne_releve=l)
+        self.resa("A1", date(2026, 1, 28), date(2026, 2, 4), "560", commission="84", frais="6", taxe="15", plateforme=P.BOOKING, ligne_releve=l)
         url = reverse("lcd_versements")
         page = self.client.get(f"{url}?lot={self.lot.pk}&annee=2026").content.decode()
         for texte in ("Versé en février 2026", "Commission plateforme", "Taxe de séjour", "Voyageur A1", "Imprimer / PDF"):
@@ -76,8 +76,23 @@ class VersementsTests(TestCase):
         self.assertEqual(r["Content-Type"], "text/csv; charset=utf-8")
         texte = r.content.decode("utf-8-sig")
         self.assertIn("Mois de versement;Date du versement", texte)
-        self.assertIn("février 2026;03/02/2026;Airbnb;A1", texte)
+        self.assertIn("février 2026;03/02/2026;Booking;A1", texte)
         self.assertIn("560,00;84,00;6,00;15,00;;455,00", texte)
         self.assertIn("TOTAL DU MOIS", texte)
         # lien depuis le suivi mensuel
         self.assertIn(url, self.client.get(f"{reverse('suivi_lcd')}?lot={self.lot.pk}").content.decode())
+
+    def test_taxe_airbnb_pas_retenue_sur_le_virement(self):
+        """Airbnb encaisse la taxe de séjour en plus du brut et la reverse lui-même : net = brut − frais de service, toute la
+        commission reste une charge, la taxe n'est ni retenue ni retirée des recettes (chiffres de Chasselay, 11/2026)."""
+        from . import lcd
+        l = self.virement(date(2026, 11, 10), "171.75")
+        r = self.resa("HMFP8AYDMC", date(2026, 11, 8), date(2026, 11, 11), "211", commission="39.25", taxe="5.81", ligne_releve=l)
+        self.assertEqual((r.taxe_retenue, r.net), (D("0"), D("171.75")))
+        v = lv.versements(self.lot, 2026)["mois"][0]["versements"][0]
+        self.assertEqual((v["brut"], v["commission"], v["taxe"], v["net"], v["ecart"]), (D("211"), D("39.25"), D("0"), D("171.75"), D("0")))
+        novembre = lcd.suivi_annuel(self.lot, 2026)[10]
+        self.assertEqual((novembre["brut"], novembre["commission"], novembre["taxe"], novembre["taxe_reversee"], novembre["net"]),
+                         (D("211"), D("39.25"), D("0"), D("5.81"), D("171.75")))
+        csv = self.client.get(f"{reverse('lcd_versements')}?lot={self.lot.pk}&annee=2026&format=csv").content.decode("utf-8-sig")
+        self.assertIn("211,00;39,25;0,00;0,00;;171,75", csv)
