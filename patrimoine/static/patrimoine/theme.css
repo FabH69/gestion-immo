@@ -201,6 +201,25 @@ fieldset.cases-a-cocher .form-multiline label { width: auto; padding: 0; float: 
 fieldset.cases-a-cocher .form-multiline input[type=checkbox] { order: -1; margin: 0; }
 fieldset.cases-a-cocher .help { margin-left: 0; }
 @media (max-width: 767px) { fieldset.cases-a-cocher .form-multiline { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Fiche du bien, rubrique Vente : case « Bien vendu » puis date et prix, chacun avec son libellé au-dessus */
+fieldset.vente-bien .form-multiline { display: flex !important; flex-wrap: wrap; align-items: flex-end; gap: 10px 28px; }
+fieldset.vente-bien .form-multiline > div { margin: 0 !important; padding: 0 !important; min-width: 0; }
+fieldset.vente-bien .fieldBox { display: flex; flex-direction: column; align-items: flex-start; margin: 0 !important; }
+fieldset.vente-bien .form-row label { width: auto !important; float: none; padding: 0 0 3px !important; min-width: 0; }
+fieldset.vente-bien .field-vendu { flex-direction: row !important; align-items: center !important; gap: 8px; min-height: 38px; }
+fieldset.vente-bien .field-vendu label { padding: 0 !important; }
+fieldset.vente-bien .field-vendu input[type=checkbox] { order: -1; margin: 0; }
+fieldset.vente-bien input[type=date], fieldset.vente-bien input[type=text], fieldset.vente-bien input[type=number] { width: 170px; box-sizing: border-box; }
+fieldset.vente-bien .help { margin-left: 0 !important; padding-left: 0 !important; }
+fieldset.vente-bien ul.errorlist { margin-left: 0 !important; padding-left: 0 !important; }
+@media (max-width: 767px) {
+  fieldset.vente-bien .form-multiline { flex-direction: column; align-items: stretch !important; gap: 12px; }
+  fieldset.vente-bien .form-multiline > div, fieldset.vente-bien .fieldBox { align-items: stretch !important; width: 100%; }
+  fieldset.vente-bien .form-multiline .field-vendu { flex-direction: row !important; align-items: center !important; justify-content: flex-start; min-height: 0; }
+  fieldset.vente-bien .form-multiline { padding: 0 10px !important; box-sizing: border-box; }
+  fieldset.vente-bien .form-row label { font-size: .9rem; }
+  fieldset.vente-bien input[type=date], fieldset.vente-bien input[type=text], fieldset.vente-bien input[type=number] { width: 100%; }
+}
 /* fiche locataire : saisie compacte à gauche, encart Documents à droite */
 @media (min-width: 1024px) {
   body.model-locataire.change-form:not(.fiche) #locataire_form > div { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0 20px; align-items: start; }
