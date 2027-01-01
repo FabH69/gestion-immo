@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from . import rapprochement
 from .models import Bien, ClotureSaisie, Paiement, Pret, PieceComptable, RegleRapprochement
@@ -363,7 +364,8 @@ class ClotureTests(Base):
         self.assertTrue(ClotureSaisie.objects.filter(active=False).exists())
 
     def test_annee_en_cours_pas_de_cloture(self):
-        r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee=2026")
+        annee = timezone.localdate().year  # l'année en cours, quelle qu'elle soit (le test écrivait 2026 en dur)
+        r = self.client.get(f"/comptabilite/dossier/{self.dossier['code']}/cloture/?annee={annee}")
         self.assertFalse(r.context["peut_cloturer"])
         self.assertContains(r, "L'année n'est pas terminée")
 
@@ -544,6 +546,16 @@ class Lot5Tests(Base):
         self.assertEqual(loyers_pas_vus([self.compte], jour), [])
 
     def test_loyers_pas_vus_dans_a_traiter(self):
+        from datetime import timedelta
+
+        from .models import Echeance
+
+        # loyers des deux derniers mois, comme l'appli les crée chaque mois (la base du test n'a qu'octobre et
+        # novembre 2026 : à partir de février 2027, ils sortaient de la fenêtre regardée et le test échouait)
+        debut = timezone.localdate().replace(day=1)
+        for _ in range(2):
+            debut = (debut - timedelta(days=1)).replace(day=1)
+            Echeance.generer_pour_mois(debut)
         self.ligne("PRLV EDF", "-10.00", date.today())
         page = self.client.get("/comptabilite/a-traiter/").content.decode()
         self.assertIn("Loyers pas vus sur le relevé", page)

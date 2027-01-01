@@ -32,6 +32,12 @@ def operation(montant, jour, motif, sens="CRDT", nom="", statut="BOOK"):
             ("debtor" if sens == "CRDT" else "creditor"): {"name": nom}}
 
 
+def il_y_a(jours):
+    """Date d'opération récente (AAAA-MM-JJ) : la synchro ne reprend que les derniers mois, une date écrite en dur
+    (novembre 2026) sortait de la fenêtre au bout de quelques mois et les tests échouaient."""
+    return (timezone.localdate() - timedelta(days=jours)).isoformat()
+
+
 class FausseApi:
     """Répond comme Enable Banking ; garde les appels pour les vérifier."""
 
@@ -110,7 +116,7 @@ class ConversionTests(SynchroBase):
 
 class ConnexionTests(SynchroBase):
     def test_connecter_puis_retour_de_la_banque_synchronise(self):
-        api = FausseApi([operation("840.00", "2026-11-05", "VIR LOYER NOVEMBRE", nom="DURAND JEAN")])
+        api = FausseApi([operation("840.00", il_y_a(0), "VIR LOYER NOVEMBRE", nom="DURAND JEAN")])
         with mock.patch.object(enable_banking, "appel", api):
             r = self.client.post(f"/loyers/releve-de-banque/{self.compte.pk}/synchro/", {"action": "connecter", "banque": "Caisse d'Epargne Rhone Alpes",
                                                                                           "type_client": "business"})
@@ -187,7 +193,7 @@ class SansDoublonTests(SynchroBase):
 
     def test_tache_quotidienne(self):
         self.connecter()
-        with mock.patch.object(enable_banking, "appel", FausseApi([operation("12.00", "2026-11-20", "PRLV ASSURANCE", sens="DBIT")])):
+        with mock.patch.object(enable_banking, "appel", FausseApi([operation("12.00", il_y_a(0), "PRLV ASSURANCE", sens="DBIT")])):
             call_command("synchroniser_banques", stdout=mock.MagicMock())
         self.assertEqual(LigneReleve.objects.get().montant, D("-12.00"))
 
@@ -237,7 +243,7 @@ class TacheDuSoirTests(SynchroBase):
             c = CompteBancaire.objects.create(proprietaire=self.proprio, nom=nom, mode=CompteBancaire.Mode.RELEVE)
             autres.append(SynchroBancaire.objects.create(compte=c, banque="CE", session_id="s", compte_uid=nom,
                                                          valide_jusqu=timezone.now() + timedelta(days=50)))
-        api = FausseApi([operation("12.00", "2026-11-20", "PRLV", sens="DBIT")])
+        api = FausseApi([operation("12.00", il_y_a(0), "PRLV", sens="DBIT")])
 
         def appel(acces, methode, chemin, **kw):
             if "Compte A" in chemin:

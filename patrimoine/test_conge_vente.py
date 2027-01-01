@@ -2,6 +2,7 @@
 Toutes les données ci-dessous sont fictives."""
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -67,7 +68,9 @@ class CongePourVenteTests(Base):
 
     def test_fait_passe_a_l_echeance_suivante(self):
         b = self.bail()
-        self.client.post(reverse("rappel_fait", args=["conge", b.pk]), {"next": "/"})
+        # jour fixé pendant la période d'alerte : le 1/1/2027, la limite du 30/12/2026 était passée et le test échouait
+        with mock.patch("patrimoine.views.outils.timezone.localdate", return_value=date(2026, 12, 2)):
+            self.client.post(reverse("rappel_fait", args=["conge", b.pk]), {"next": "/"})
         b.refresh_from_db()
         self.assertEqual(b.conge_vente_traite, date(2027, 6, 30))
         self.assertEqual(b.conge_pour_vente(date(2026, 12, 2))["echeance"], date(2030, 6, 30))

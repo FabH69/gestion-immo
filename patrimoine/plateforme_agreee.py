@@ -236,8 +236,19 @@ def prise_en_charge(recue):
         return
     recue.prise_en_charge = True
     recue.save(update_fields=["prise_en_charge"])
-    noter_statut(recue, STATUT_PRISE_EN_CHARGE, par="Kozilou",
+    noter_statut(recue, STATUT_PRISE_EN_CHARGE, le=_date_evenement(reponse), par="Kozilou",
                  evenement=reponse.get("id", "") if isinstance(reponse, dict) else "")
+
+
+def _date_evenement(reponse):
+    """Date que la plateforme a donnée au statut envoyé (created_at), sinon maintenant. Les statuts se rangent tous à
+    l'heure de la plateforme : un statut du fournisseur relevé plus tard ne passe pas derrière le nôtre à cause d'un écart
+    d'horloge ou d'une relève faite quelques jours après."""
+    from django.utils.dateparse import parse_datetime
+
+    if isinstance(reponse, dict) and reponse.get("created_at"):
+        return parse_datetime(str(reponse["created_at"])) or None
+    return None
 
 
 def numero_statut(code):
@@ -319,7 +330,7 @@ def envoyer_statut(recue, numero, motif=""):
     if motif.strip():
         corps["reason"] = motif.strip()[:500]
     reponse = appel(recue.connexion, "POST", "invoice_events", json=corps)
-    noter_statut(recue, f"fr:{numero}", par="Kozilou", motif=motif.strip(),
+    noter_statut(recue, f"fr:{numero}", le=_date_evenement(reponse), par="Kozilou", motif=motif.strip(),
                  evenement=(reponse or {}).get("id") if isinstance(reponse, dict) else "")
 
 
