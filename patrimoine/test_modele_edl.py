@@ -2,6 +2,7 @@
 from datetime import date
 
 from django.contrib.auth.models import User
+from django.db.models.fields.files import FieldFile
 from django.test import TestCase
 
 from . import edl as logique
@@ -66,7 +67,7 @@ class ModeleEtatDesLieuxTests(TestCase):
         self.assertIn("Pièces et état des lieux", page)
         self.assertIn('name="config_chambre"', page)
         form = self.client.get(url).context["adminform"].form
-        donnees = {k: v for k, v in form.initial.items() if v is not None and not isinstance(v, (list, dict))}
+        donnees = {k: v for k, v in form.initial.items() if v is not None and not isinstance(v, (list, dict, FieldFile))}
         donnees.update({f"config_{c}": "" for c in modele_edl.CODES})
         donnees.update({"bien": self.bien.pk, "designation": "Maison", "type": "maison", "exploitation": "longue",
                         "config_chambre": "2", "config_wc": "1", "config_garage": "1",
