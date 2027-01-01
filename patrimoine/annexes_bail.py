@@ -194,3 +194,46 @@ def adaptateur(bail):
     connues = list(DocumentAnnexe.objects.values_list("nom", flat=True))
     caution = caution_physique(bail)
     return lambda xml: adapter_xml(xml, cochees, connues, caution)
+
+
+# DPE déposé sur la fiche du lot : joint aux annexes de chaque bail de ce logement (avec la ligne « Diagnostics »)
+PIECES_DPE = (("fichier_dpe", "DPE"), ("attestation_dpe", "Attestation ADEME du DPE"))
+
+
+def _diagnostics_joints(bail):
+    """Le DPE suit la ligne « Diagnostics » des annexes : joint si elle est cochée sur le bail (ou s'il n'y a pas de telle ligne)."""
+    from .models import DocumentAnnexe
+
+    if bail.type in ("parking", "commercial", "professionnel"):
+        return False
+    lignes = [a for a in DocumentAnnexe.objects.filter(actif=True) if normaliser(a.nom).startswith("diagnostic") and a.convient(bail)]
+    if not lignes:
+        return True
+    if not bail.pk:
+        return False
+    return bail.annexes.filter(pk__in=[a.pk for a in lignes]).exists()
+
+
+def pieces_dpe_du_lot(bail):
+    """[(code du champ, libellé)] des documents DPE déposés sur le lot du bail et à joindre au bail."""
+    if not bail.lot_id:
+        return []
+    lot = bail.lot
+    presents = [(champ, libelle) for champ, libelle in PIECES_DPE if getattr(lot, champ)]
+    return presents if presents and _diagnostics_joints(bail) else []
+
+
+def ouvrir_piece_dpe(lot, champ):
+    """(fichier ouvert en lecture binaire, nom de fichier lisible) ou None."""
+    from pathlib import Path
+
+    fichier = getattr(lot, champ, None) if champ in dict(PIECES_DPE) else None
+    if not fichier:
+        return None
+    try:
+        f = fichier.open("rb")
+    except (FileNotFoundError, OSError):
+        return None
+    extension = Path(fichier.name).suffix.lower() or ".pdf"
+    nom = f"{dict(PIECES_DPE)[champ]} - {lot}".replace("/", "-").strip()
+    return f, nom + extension

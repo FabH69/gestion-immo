@@ -211,11 +211,13 @@ def _documents_bail(bail):
             word += [(f"{m.nom} – entrée", url + "?edl=entree", False), (f"{m.nom} – sortie", url + "?edl=sortie", False)]
         else:
             word.append((m.nom, url, False))
-    from .annexes_bail import annexes_cochees
+    from .annexes_bail import annexes_cochees, pieces_dpe_du_lot
 
     avec_fichier = [a for a in annexes_cochees(bail) if a.a_un_fichier]
     word += [(f"Annexe : {a.nom}", reverse("annexe_bail", args=[a.pk]), True) for a in avec_fichier]
-    if avec_fichier:
+    dpe = pieces_dpe_du_lot(bail)
+    word += [(f"Annexe : {libelle}", reverse("lot_fichier_dpe", args=[bail.lot_id, champ]), True) for champ, libelle in dpe]
+    if avec_fichier or dpe:
         word.append(("Toutes les annexes (zip)", reverse("annexes_du_bail_zip", args=[bail.pk]), False))
     return edl, word
 

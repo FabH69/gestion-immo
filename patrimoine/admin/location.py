@@ -1083,14 +1083,15 @@ class BailAdmin(FicheMixin, LotsALouerMixin, admin.ModelAdmin):
                 continue
             else:
                 mes_modeles.append((url, m.nom))
-        from ..annexes_bail import annexes_cochees
+        from ..annexes_bail import annexes_cochees, pieces_dpe_du_lot
 
-        avec_fichier = [a for a in annexes_cochees(obj) if a.a_un_fichier]
+        liens_annexes = [(reverse("annexe_bail", args=[a.pk]), a.nom) for a in annexes_cochees(obj) if a.a_un_fichier]
+        liens_annexes += [(reverse("lot_fichier_dpe", args=[obj.lot_id, champ]), libelle) for champ, libelle in pieces_dpe_du_lot(obj)]
         bloc_annexes = ""
-        if avec_fichier:
+        if liens_annexes:
             bloc_annexes = format_html(
                 "<p style='margin-top:10px'><strong>Annexes à joindre :</strong> {} · <a href='{}'>Toutes (zip)</a></p>",
-                format_html_join(" · ", '<a href="{}" target="_blank">{}</a>', ((reverse("annexe_bail", args=[a.pk]), a.nom) for a in avec_fichier)),
+                format_html_join(" · ", '<a href="{}" target="_blank">{}</a>', liens_annexes),
                 reverse("annexes_du_bail_zip", args=[obj.pk]))
         bloc_word = ""
         if mes_modeles:

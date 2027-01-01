@@ -14,7 +14,7 @@ NIVEAUX = [(AUCUN, "Aucun accès"), (CONSULTATION, "Consultation"), (MODIFICATIO
 # (code, libellé, tables « app.modele », pages faites à la main (noms d'URL), pages qui modifient même en GET)
 MODULES = [
     ("biens", "Biens et lots", ["patrimoine.bien", "patrimoine.lot", "patrimoine.photolot", "patrimoine.proprietaire",
-                                "patrimoine.syndic"], ["import_excel", "modele_import_excel", "lot_dpe_ademe"], ["lot_dpe_ademe"]),
+                                "patrimoine.syndic"], ["import_excel", "modele_import_excel", "lot_dpe_ademe", "lot_fichier_dpe"], ["lot_dpe_ademe"]),
     ("locataires", "Locataires", ["patrimoine.locataire", "patrimoine.documentlocataire"],
      ["admin:patrimoine_locataire_contacter"], []),
     ("baux", "Baux, états des lieux et garants", ["patrimoine.bail", "patrimoine.etatdeslieux", "patrimoine.elementedl",

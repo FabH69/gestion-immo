@@ -304,6 +304,27 @@ def annexe_bail(request, pk):
 
 
 @staff_member_required
+def lot_fichier_dpe(request, pk, champ):
+    """Fiche du lot : le DPE ou l'attestation ADEME déposés (stockage privé), ouverts dans le navigateur."""
+    from urllib.parse import quote
+
+    from django.http import FileResponse, Http404
+
+    from ..annexes_bail import ouvrir_piece_dpe
+    from ..models import Lot
+
+    lot = get_object_or_404(Lot.objects.select_related("bien"), pk=pk)
+    ouvert = ouvrir_piece_dpe(lot, champ)
+    if not ouvert:
+        raise Http404("Aucun document déposé.")
+    f, nom = ouvert
+    types = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+    reponse = FileResponse(f, content_type=types.get(nom[nom.rfind("."):].lower(), "application/octet-stream"))
+    reponse["Content-Disposition"] = f"inline; filename*=UTF-8''{quote(nom)}"
+    return reponse
+
+
+@staff_member_required
 def annexes_du_bail_zip(request, bail_pk):
     """Toutes les annexes cochées sur le bail (celles qui ont un fichier), dans un seul .zip à remettre au locataire."""
     import io
@@ -312,14 +333,16 @@ def annexes_du_bail_zip(request, bail_pk):
 
     from django.http import Http404, HttpResponse
 
-    from ..annexes_bail import annexes_cochees
+    from ..annexes_bail import annexes_cochees, ouvrir_piece_dpe, pieces_dpe_du_lot
 
-    bail = get_object_or_404(Bail.objects.select_related("lot"), pk=bail_pk)
+    bail = get_object_or_404(Bail.objects.select_related("lot__bien"), pk=bail_pk)
     tampon = io.BytesIO()
     nb = 0
     with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
-        for a in annexes_cochees(bail):
-            ouvert = a.ouvrir()
+        ouvertures = [a.ouvrir for a in annexes_cochees(bail)]
+        ouvertures += [lambda c=champ: ouvrir_piece_dpe(bail.lot, c) for champ, _ in pieces_dpe_du_lot(bail)]
+        for ouvrir in ouvertures:
+            ouvert = ouvrir()
             if not ouvert:
                 continue
             f, nom = ouvert

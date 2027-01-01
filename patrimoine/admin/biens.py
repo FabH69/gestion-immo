@@ -249,6 +249,26 @@ def _lignes_equipements():
     return lignes
 
 
+class EntreeDocumentDpe(forms.ClearableFileInput):
+    """Fichier du DPE rangé dans le stockage privé : le lien « Actuellement » ouvre le fichier par l'appli (pas par /media/)."""
+
+    class _Actuel:
+        def __init__(self, url, nom):
+            self.url, self.nom = url, nom
+
+        def __str__(self):
+            return self.nom
+
+    def __init__(self, champ, attrs=None):
+        super().__init__(attrs={"accept": ".pdf,.jpg,.jpeg,.png", **(attrs or {})})
+        self.champ, self.lot_pk = champ, None
+
+    def format_value(self, value):
+        if self.is_initial(value) and self.lot_pk:
+            return self._Actuel(reverse("lot_fichier_dpe", args=[self.lot_pk, self.champ]), value.name.rsplit("/", 1)[-1].split("-", 1)[-1])
+        return super().format_value(value)
+
+
 class _LotFormBase(forms.ModelForm):
     """La configuration du logement (nombre de chambres, de salles de bains, de WC, garage, cave…) est rangée dans un seul champ."""
 
@@ -258,6 +278,10 @@ class _LotFormBase(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for champ in ("fichier_dpe", "attestation_dpe"):
+            if champ in self.fields:
+                self.fields[champ].widget = EntreeDocumentDpe(champ)
+                self.fields[champ].widget.lot_pk = self.instance.pk
         configuration = self.instance.configuration or {}
         for code in CODES_PIECES:
             if f"config_{code}" in self.fields:
@@ -653,6 +677,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage", ("exploitation", "tourisme_classe", "lmnp")]}),
         ("Caractéristiques (reprises dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude"),
                                                               ("code_porte", "cave", "parking"), ("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
+                                                              ("fichier_dpe", "attestation_dpe"),
                                                               "equipements", "annexes", "clause_particuliere"],
                                                    "description": "Le régime de copropriété, les équipements communs et la zone tendue se règlent sur la fiche du bien."}),
         ("Chaudière gaz", {"fields": [("chaudiere_gaz", "date_entretien_chaudiere")]}),
