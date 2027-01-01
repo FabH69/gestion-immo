@@ -91,6 +91,7 @@
     <p class="etat ok">✓ Clé déposée sur le serveur. Compte de service : <code>{{ email }}</code></p>
     <p class="discret">Lecture seule : l'appli ne peut rien changer dans Search Console. Vérification automatique chaque nuit (environ {{ nb_adresses }} demandes, Google en accepte 2 000 par jour).
       Pour changer de clé, refaites les étapes 3 et 5 du pas à pas ; pour couper l'accès, supprimez la clé dans Google Cloud.</p>
+    <p class="discret">🔔 Alertes : un bandeau sur l'accueil et une ligne dans le résumé du jour sur le téléphone (si les <a href="{% url 'notifications_reglages' %}">notifications</a> sont activées), une seule fois par page. Une page à corriger est signalée tout de suite ; une page pas encore indexée seulement après {{ delai }} jours, le temps que Google découvre les pages nouvelles.</p>
     <details class="mode-emploi"><summary>📖 Revoir le pas à pas</summary>{% include "blog/_pas_a_pas_search_console.html" %}</details>
   </div>
 {% else %}

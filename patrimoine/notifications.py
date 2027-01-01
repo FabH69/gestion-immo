@@ -177,7 +177,25 @@ def resume(user, aujourdhui=None):
             if len(alertes) > 1:
                 texte += f" (+{len(alertes) - 1} autre{'s' if len(alertes) > 2 else ''})"
             lignes.append((texte, reverse("tresorerie_prevision")))
+    lignes += _ligne_indexation(user)
     return lignes
+
+
+def _ligne_indexation(user):
+    """Administrateur du site seulement : pages du site que Google n'a pas indexées ou n'arrive pas à lire (une seule
+    fois par page, d'après la vérification de la nuit ; Paramètres › Indexation Google)."""
+    from espaces import aiguillage
+
+    if not (user.is_superuser and aiguillage.principal()):
+        return []
+    from blog import search_console
+
+    try:
+        alerte = search_console.alerte_telephone()
+    except Exception:  # noqa: BLE001 — l'indexation ne doit pas empêcher le reste du résumé
+        journal.exception("Notifications : indexation Google")
+        return []
+    return [("🔎 " + search_console.texte_alerte(alerte), reverse("indexation_google"))] if alerte else []
 
 
 def envoyer_resume(user, aujourdhui=None):
@@ -187,7 +205,13 @@ def envoyer_resume(user, aujourdhui=None):
         return 0
     url = lignes[0][1] if len({u for _, u in lignes}) == 1 else "/admin/"
     titre = "Kozilou : " + ("1 chose à voir" if len(lignes) == 1 else f"{len(lignes)} choses à voir")
-    return envoyer(user, titre, "\n".join(t for t, _ in lignes), url=url, tag="resume")
+    n = envoyer(user, titre, "\n".join(t for t, _ in lignes), url=url, tag="resume")
+    if n and any(u == reverse("indexation_google") for _, u in lignes):
+        from blog import search_console
+
+        alerte = search_console.alerte_telephone()
+        search_console.marquer_notifiees(alerte["adresses"] if alerte else [])
+    return n
 
 
 def envoyer_resumes(maintenant=None):

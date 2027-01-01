@@ -1,0 +1,9 @@
+{% if compte %}
+<div class="alerte-indexation" role="status">
+  <p>🔎 {{ texte }}</p>
+  <span class="actions">
+    <a class="button" href="{% url 'indexation_google' %}">Voir les pages</a>
+    <form method="post" action="{% url 'indexation_google' %}">{% csrf_token %}<input type="hidden" name="action" value="vu"><input type="hidden" name="next" value="{{ ici }}"><button type="submit" class="button" title="Masquer jusqu'à ce qu'une autre page pose problème">Vu</button></form>
+  </span>
+</div>
+{% endif %}
