@@ -1534,6 +1534,10 @@ class ListesPresentVenduTests(TestCase):
         self.assertIn("PARTI", page)
         self.assertIn("Parti", page)
         self.assertNotIn("PRESENT", page)
+        self.assertIn("date de départ", page.lower())  # colonne affichée avec le filtre « Partis »
+        self.assertIn("30/06/2023", page)
+        self.assertIn("30/06/2023", self.client.get("/admin/patrimoine/locataire/?present=non&o=3").content.decode())
+        self.assertNotIn("date de départ", self.client.get("/admin/patrimoine/locataire/").content.decode().lower())
         Lot.objects.create(bien=bien, designation="Vieux", vendu=True, date_vente=date(2024, 3, 1))
         page = self.client.get("/admin/patrimoine/lot/?vente=oui").content.decode()
         self.assertIn("Vieux", page)

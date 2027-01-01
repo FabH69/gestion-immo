@@ -5,7 +5,7 @@ from urllib.parse import quote
 from django import forms
 from django.forms.models import BaseInlineFormSet
 from django.contrib import admin, messages
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils.safestring import mark_safe
@@ -340,7 +340,14 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         baux = sorted(obj.baux.all(), key=lambda b: (b.actif, b.date_debut), reverse=True)
         return str(baux[0].lot) if baux else "–"
 
-    @admin.display(description="sorti le")
+    def get_list_display(self, request):
+        colonnes = list(super().get_list_display(request))
+        if request.GET.get(PresentFilter.parameter_name) == "non":
+            # filtre « Partis » : date de départ juste après le statut
+            colonnes.insert(colonnes.index("statut_present") + 1, "date_sortie")
+        return colonnes
+
+    @admin.display(description="date de départ", ordering="derniere_sortie")
     def date_sortie(self, obj):
         baux = list(obj.baux.all())
         if not baux or any(b.actif for b in baux):
@@ -349,7 +356,10 @@ class LocataireAdmin(FicheMixin, admin.ModelAdmin):
         return max(fins).strftime("%d/%m/%Y") if fins else "date inconnue"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("baux__lot__bien", "garants")
+        qs = super().get_queryset(request).prefetch_related("baux__lot__bien", "garants")
+        if request.GET.get(PresentFilter.parameter_name) == "non":
+            qs = qs.annotate(derniere_sortie=Max("baux__date_fin"))  # tri de la colonne « date de départ »
+        return qs
 
     @admin.display(description="garants")
     def liste_garants(self, obj):
