@@ -479,11 +479,13 @@ def _pieces(demande):
 
 
 def _annexes(bail):
-    from .annexes_bail import annexes_cochees
+    from .annexes_bail import annexes_cochees, ouvrir_piece_dpe, pieces_dpe_du_lot
 
     pieces = []
-    for a in annexes_cochees(bail):
-        ouvert = a.ouvrir()
+    ouvertures = [a.ouvrir for a in annexes_cochees(bail)]
+    ouvertures += [lambda c=champ: ouvrir_piece_dpe(bail.lot, c) for champ, _ in pieces_dpe_du_lot(bail)]
+    for ouvrir in ouvertures:
+        ouvert = ouvrir()
         if ouvert:
             f, nom = ouvert
             with f:

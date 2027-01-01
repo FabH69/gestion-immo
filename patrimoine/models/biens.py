@@ -1,6 +1,16 @@
 """Propriétaires, syndics, biens, lots et photos des lots."""
 import re
+
+from django.core.validators import FileExtensionValidator
 from django.db import models
+
+from .communs import stockage_prive
+
+
+def _chemin_dpe(instance, nom):
+    import secrets
+
+    return f"dpe/{secrets.token_hex(6)}-{nom}"
 
 
 # mentions de régime fiscal qu'on retire du nom du bailleur dans les documents du locataire
@@ -457,6 +467,12 @@ class Lot(models.Model):
     date_dpe = models.DateField("date du DPE", null=True, blank=True, help_text="Date de réalisation (« établi le »)")
     fin_validite_dpe = models.DateField("fin de validité du DPE", null=True, blank=True,
                                         help_text="Calculée depuis la date du DPE si vide (10 ans ; DPE d'avant juillet 2021 : plus valables)")
+    fichier_dpe = models.FileField("document du DPE", upload_to=_chemin_dpe, storage=stockage_prive, blank=True,
+                                   validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png"], "Fichier PDF ou photo attendu.")],
+                                   help_text="Le DPE remis par le diagnostiqueur (PDF) : joint aux annexes des baux de ce logement, ligne « Diagnostics »")
+    attestation_dpe = models.FileField("attestation ADEME (nouvelle étiquette)", upload_to=_chemin_dpe, storage=stockage_prive, blank=True,
+                                       validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png"], "Fichier PDF ou photo attendu.")],
+                                       help_text="Facultatif : attestation de l'ADEME avec la nouvelle classe, jointe au bail avec le DPE")
     energie_min = models.PositiveIntegerField("dépenses d'énergie annuelles estimées, min (€)", null=True, blank=True, help_text="Indiquées sur le DPE")
     energie_max = models.PositiveIntegerField("dépenses d'énergie annuelles estimées, max (€)", null=True, blank=True)
     energie_annee = models.PositiveSmallIntegerField("année de référence des prix de l'énergie", null=True, blank=True, help_text="ex. 2023, indiquée sur le DPE")

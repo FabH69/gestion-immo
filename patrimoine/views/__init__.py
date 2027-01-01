@@ -26,6 +26,7 @@ from .loyers import (  # noqa: F401
 from .documents import (  # noqa: F401
     annexe_bail,
     annexes_du_bail_zip,
+    lot_fichier_dpe,
     _montant_fr,
     _recu_depot_word,
     _rendu_edl,
