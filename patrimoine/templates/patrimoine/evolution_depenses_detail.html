@@ -18,7 +18,7 @@ details.corriger .button.supprimer { background: var(--rouge); color: #fff; }
 @media (max-width: 767px) { details.corriger select { max-width: 100%; flex: 1 1 100%; } table.tab-det .bien-det { display: none; } table.tab-det td, table.tab-det th { padding: 7px 4px; } }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{{ retour }}">Revue des comptes</a> › Détail</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › <a href="{{ retour }}">Revue des comptes</a> › Détail</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>{{ libelle }} · {{ periode }} {{ annee }}</h1></div>
 <p><a href="{{ retour }}">← Retour à la revue {% if vue == "mois" %}mois par mois{% else %}par année{% endif %}</a> · {{ perimetre }}</p>

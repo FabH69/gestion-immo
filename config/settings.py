@@ -65,6 +65,7 @@ MIDDLEWARE = [
     "patrimoine.loyers_auto.LoyersAutomatiquesMiddleware",
     "patrimoine.tache_quotidienne.TacheQuotidienneMiddleware",
     "patrimoine.controles.OublierApresModificationMiddleware",
+    "patrimoine.dossier_en_cours.DossierEnCoursMiddleware",  # garde le dernier dossier comptable ouvert (fil d'Ariane)
     "patrimoine.memo_page.MemoPageMiddleware",  # en dernier : après les loyers automatiques, juste autour de la vue
 ]
 
@@ -84,6 +85,7 @@ TEMPLATES = [
                 "patrimoine.droits.contexte",
                 "patrimoine.base_essai.contexte",
                 "espaces.aiguillage.contexte",
+                "patrimoine.dossier_en_cours.contexte",
             ],
         },
     },

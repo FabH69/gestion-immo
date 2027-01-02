@@ -80,4 +80,7 @@ a.tuile-d:hover .qui { text-decoration: underline; }
 .pc-actions .button { padding: 4px 12px; font-size: .8rem; }
 .pc-separateur { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--body-quiet-color); font-weight: 600; padding: 14px 0 2px; border-top: 1px solid var(--hairline-color); }
 .pc-etape details.param-d { margin-top: 8px; text-align: left; }
+/* bouton dans le texte d'une étape (« Comptes bancaires du dossier ») : en bloc, sous le texte, sans le recouvrir */
+.pc-etape p.pc-d { margin: 8px 0 0; line-height: 1.4; }
+.pc-etape p.pc-d .button { display: inline-block; }
 @media (max-width: 600px) { .pc-etape { grid-template-columns: 30px 1fr; } .pc-actions { grid-column: 2; justify-content: flex-start; } }

@@ -12,7 +12,7 @@
 .jur-d .alerte-d { border-left: 4px solid #b42318; background: #fff4f2; padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Juridique</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › Juridique</div>{% endblock %}
 {% block content %}
 <div class="jur-d">
 <div class="titre-liste titre-compta"><h1>Juridique</h1>

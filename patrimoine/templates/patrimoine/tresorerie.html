@@ -19,7 +19,7 @@
 @media (max-width: 700px) { .tr-table .tr-nature { display: none; } }
 </style>{% endblock %}
 {% block content_title %}<h1>Prévision{% if choisi %} · {{ choisi.nom }}{% endif %}</h1>{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Prévision</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › Prévision</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Le solde de chaque compte à la date des dernières lignes du relevé, puis jour par jour les loyers attendus et les sorties connues (prêts, dépenses récurrentes, factures à payer, opérations prévues).</p>
 {% if nb_a_classer or nb_loyers %}<div class="tr-a-faire" role="status"><b>À faire</b>
