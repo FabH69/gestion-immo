@@ -898,6 +898,7 @@ def filtres_haut(cl):
     en_liste = set(getattr(cl.model_admin, "filtres_en_liste", ()))
     dans_menu = set(getattr(cl.model_admin, "filtres_dans_menu", ()))
     a_droite = set(getattr(cl.model_admin, "filtres_a_droite", ()))
+    en_boutons = set(getattr(cl.model_admin, "filtres_en_boutons", ()))  # boutons même au-delà de 5 choix
     filtres = []
     for spec in cl.filter_specs:
         if caches & set(spec.expected_parameters()):
@@ -926,7 +927,7 @@ def filtres_haut(cl):
             import re
             for c in choix:
                 c["libelle"] = re.sub(r"\s*\(.*\)$", "", c["libelle"]) or c["libelle"]
-        filtres.append({"titre": titre[:1].upper() + titre[1:], "choix": choix, "boutons": len(choix) <= 5 and chemin not in en_liste and getattr(spec, "parameter_name", None) not in en_liste,
+        filtres.append({"titre": titre[:1].upper() + titre[1:], "choix": choix, "boutons": (len(choix) <= 5 or chemin in en_boutons) and chemin not in en_liste and getattr(spec, "parameter_name", None) not in en_liste,
                         "tous": choix[0]["actif"], "avec_titre": any(c["libelle"] in ("Oui", "Non") for c in choix),
                         "droite": chemin.split("__")[-1] == "proprietaire" or getattr(spec, "a_droite", False) or chemin in a_droite,
                         # regroupé sous le bouton « Filtre » (sous la recherche) au lieu d'une barre de boutons à part

@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from django.contrib import admin
 from django.http import HttpResponse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import Article, DemandeGuide, MessageContact
@@ -11,7 +12,9 @@ from .models import Article, DemandeGuide, MessageContact
 @admin.register(Article)
 class ArticleAdmin(admin.ModelAdmin):
     list_display = ("titre", "theme", "date_publication", "publie", "voir")
-    list_filter = ("publie", "theme")
+    list_filter = ("theme", "publie")
+    change_list_template = "admin/patrimoine/change_list.html"  # filtres en boutons au-dessus de la liste
+    filtres_en_boutons = ("theme",)
     list_editable = ("publie",)
     search_fields = ("titre", "chapeau", "contenu")
     prepopulated_fields = {"slug": ("titre",)}
@@ -28,7 +31,12 @@ class ArticleAdmin(admin.ModelAdmin):
     def voir(self, obj):
         if not obj.pk:
             return ""
-        libelle = "Voir l'article ↗" if obj.publie else "Aperçu du brouillon ↗"
+        if not obj.publie:
+            libelle = "Aperçu du brouillon ↗"
+        elif obj.date_publication > timezone.localdate():
+            libelle = f"Programmé le {obj.date_publication:%d/%m} ↗"  # invisible des visiteurs jusqu'à cette date
+        else:
+            libelle = "Voir l'article ↗"
         return format_html('<a href="{}" target="_blank" rel="noopener">{}</a>', obj.get_absolute_url(), libelle)
 
 
