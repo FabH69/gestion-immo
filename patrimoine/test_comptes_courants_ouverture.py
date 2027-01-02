@@ -75,6 +75,17 @@ class OuvertureComptesCourantsTests(Base):
         self.assertNotContains(r, "Comptable au 31/12/2025")  # pas de comparaison avec le comptable
         self.assertContains(r, "Solde au 31/12/2025")
 
+    def test_detail_repliable_par_associe(self):
+        r = self.client.get(self.url + "?an=2026")
+        html = r.content.decode()
+        self.assertEqual(html.count('<details class="bq-carte cc-associe"'), 2)
+        self.assertNotIn('class="bq-carte cc-associe" id="cc-1" open', html)  # plusieurs associés : repliés
+        self.assertContains(r, "Tout déplier")
+        self.assertContains(r, 'href="#cc-1" class="cc-ouvrir"')  # la synthèse déplie le détail de l'associé
+        self.assertContains(r, "solde <b>")  # résumé visible replié
+        r = self.client.get(self.url + "?an=2026&associe=Martin%20Paul")  # un seul associé choisi : déplié
+        self.assertContains(r, 'class="bq-carte cc-associe" id="cc-1" open')
+
 
 class SciIrSansComptesCourantsTests(Base):
     """SCI à l'IR : pas de comptes courants d'associés suivis (écran, carte du relevé, parcours de clôture)."""
