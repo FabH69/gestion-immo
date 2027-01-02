@@ -178,10 +178,8 @@ def importer(lot, fichier, nom, plateforme=None):
         # Booking : une réservation « Annulée » mais facturée (annulation non remboursable) a bien été payée :
         # elle reste dans les revenus. Seule une annulation sans montant est écartée.
         valeurs["annulee"] = ("cancel" in statut or "annul" in statut) and not valeurs["montant_brut"]
-        if plateforme == PLATEFORMES.AIRBNB and valeurs["commission"] >= valeurs["taxe_sejour"]:
-            # Comme le tableau Excel de suivi : brut − commission − taxe de séjour = net versé.
-            # Airbnb ne versant que « brut − frais de service », la taxe est retirée des frais de service.
-            valeurs["commission"] -= valeurs["taxe_sejour"]
+        # Airbnb : « Frais de service » = toute la commission ; « Taxes reversées par Airbnb » est payée par le voyageur en plus
+        # du brut et reversée par Airbnb à la commune, sans passer par le virement (voir ReservationLCD.taxe_retenue).
         _, cree = ReservationLCD.objects.update_or_create(plateforme=plateforme, reference=reference, defaults=valeurs)
         creees += cree
         mises_a_jour += not cree
@@ -203,7 +201,8 @@ def suivi_annuel(lot, annee):
     """Tableau mensuel : revenus par plateforme, remplissage, frais de gestion, charges, prêt et résultat."""
     zero = Decimal(0)
     mois = [{"mois": m, "jours": calendar.monthrange(annee, m)[1],
-             "plateformes": {p: {"brut": zero, "commission": zero, "frais": zero, "taxe": zero, "nuits": 0, "sejours": 0} for p in PLATEFORMES.values},
+             "plateformes": {p: {"brut": zero, "commission": zero, "frais": zero, "taxe": zero, "taxe_reversee": zero, "nuits": 0, "sejours": 0}
+                             for p in PLATEFORMES.values},
              } for m in range(1, 13)]
     reservations = ReservationLCD.objects.filter(lot=lot, annulee=False, depart__gt=date(annee, 1, 1), arrivee__lt=date(annee + 1, 1, 1))
     for r in reservations:
@@ -216,7 +215,8 @@ def suivi_annuel(lot, annee):
             ligne["brut"] += r.montant_brut * part
             ligne["commission"] += r.commission * part
             ligne["frais"] += r.frais_service * part
-            ligne["taxe"] += r.taxe_sejour * part
+            ligne["taxe"] += r.taxe_retenue * part  # retenue sur le virement (Booking)
+            ligne["taxe_reversee"] += (r.taxe_sejour - r.taxe_retenue) * part  # reversée par Airbnb, hors virement et hors brut
             ligne["nuits"] += n
         if r.arrivee.year == annee:
             mois[r.arrivee.month - 1]["plateformes"][r.plateforme]["sejours"] += 1
@@ -232,6 +232,7 @@ def suivi_annuel(lot, annee):
         m["commission"] = sum((x["commission"] for x in p), zero)
         m["frais"] = sum((x["frais"] for x in p), zero)
         m["taxe"] = sum((x["taxe"] for x in p), zero)
+        m["taxe_reversee"] = sum((x["taxe_reversee"] for x in p), zero)
         m["nuits"] = sum(x["nuits"] for x in p)
         m["sejours"] = sum(x["sejours"] for x in p)
         m["net"] = m["brut"] - m["commission"] - m["frais"] - m["taxe"]
@@ -291,7 +292,7 @@ def charges_par_nature(mois):
 def totaliser(mois, jusqua=12):
     """Cumul des mois 1 à `jusqua`."""
     retenus = [m for m in mois if m["mois"] <= jusqua]
-    total = {k: sum((m[k] for m in retenus), Decimal(0)) for k in ("brut", "commission", "frais", "taxe", "net", "gestion", "charges", "pret", "resultat", "cash_flow")}
+    total = {k: sum((m[k] for m in retenus), Decimal(0)) for k in ("brut", "commission", "frais", "taxe", "taxe_reversee", "net", "gestion", "charges", "pret", "resultat", "cash_flow")}
     total["nuits"] = sum(m["nuits"] for m in retenus)
     total["sejours"] = sum(m["sejours"] for m in retenus)
     total["jours"] = sum(m["jours"] for m in retenus)

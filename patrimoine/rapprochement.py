@@ -320,7 +320,7 @@ def _plateforme(ligne, ctx):
     if trouve:
         total = lambda champ: sum((getattr(r, champ) for r in trouve), Decimal(0))
         detail = (f"brut {_e(total('montant_brut'))} (recette) − commission {_e(total('commission'))} − frais "
-                  f"{_e(total('frais_service'))} (charges) − taxe de séjour {_e(total('taxe_sejour'))} (hors résultat)")
+                  f"{_e(total('frais_service'))} (charges) − taxe de séjour {_e(total('taxe_retenue'))} (hors résultat)")
         qui = trouve[0].voyageur if len(trouve) == 1 else f"{len(trouve)} réservations"
         return Proposition("lcd", SURE if len(trouve) == 1 else VERIFIER, f"Versement {nom} : {qui} – {trouve[0].lot}",
                            f"net des réservations importées = montant du virement ; {detail}", reservations=trouve)

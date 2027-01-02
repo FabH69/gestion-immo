@@ -33,7 +33,7 @@ table.vers td.net, table.vers th.net { font-weight: 700; }
     <noscript><button type="submit" class="button">Afficher</button></noscript>
     {% if lot %}<div class="boutons-v"><a class="button" href="?lot={{ lot.pk }}&amp;annee={{ annee }}{% if mois %}&amp;mois={{ mois }}{% endif %}&amp;format=csv">Télécharger (CSV / Excel)</a><button type="button" class="button" onclick="window.print()">Imprimer / PDF</button></div>{% endif %}
   </form>
-  <p class="note-v">Rangé par mois de versement, comme le comptable : date de la ligne du relevé de banque rapprochée, sinon date « versée le » de l'export Airbnb ou Booking. Net calculé = brut − commission − frais de paiement − taxe de séjour − frais retenus par la conciergerie.</p>
+  <p class="note-v">Rangé par mois de versement, comme le comptable : date de la ligne du relevé de banque rapprochée, sinon date « versée le » de l'export Airbnb ou Booking. Net calculé = brut − commission − frais de paiement − taxe de séjour retenue − frais retenus par la conciergerie. Airbnb ne retient pas la taxe de séjour : il l'encaisse en plus du brut et la reverse lui-même à la commune.</p>
 </div>
 
 {% if not lot %}<p>Aucun logement en courte durée.</p>
@@ -53,7 +53,7 @@ table.vers td.net, table.vers th.net { font-weight: 700; }
         <td>{% if v.recu is not None %}{{ v.recu|floatformat:"2g" }}{% elif v.partage %}<span title="Virement partagé avec un autre logement">partagé</span>{% else %}<span class="note-v">pas sur le relevé</span>{% endif %}</td>
         <td>{% if v.ecart %}<span class="ecart-v">{{ v.ecart|floatformat:"2g" }}</span>{% elif v.ecart is not None %}0,00{% endif %}</td></tr>
       {% for x in v.reservations %}<tr class="sejour"><td>{{ x.get_plateforme_display }} {{ x.reference }}</td><td class="txt">{{ x.voyageur|default:"—" }} · {{ x.arrivee|date:"d/m" }} → {{ x.depart|date:"d/m/Y" }}</td><td>{{ x.nuits }}</td>
-        <td>{{ x.montant_brut|floatformat:"2g" }}</td><td>{{ x.commission|floatformat:"2g" }}</td><td>{{ x.frais_service|floatformat:"2g" }}</td><td>{{ x.taxe_sejour|floatformat:"2g" }}</td><td></td><td>{{ x.net|floatformat:"2g" }}</td><td></td><td></td></tr>{% endfor %}
+        <td>{{ x.montant_brut|floatformat:"2g" }}</td><td>{{ x.commission|floatformat:"2g" }}</td><td>{{ x.frais_service|floatformat:"2g" }}</td><td>{{ x.taxe_retenue|floatformat:"2g" }}</td><td></td><td>{{ x.net|floatformat:"2g" }}</td><td></td><td></td></tr>{% endfor %}
     {% endfor %}
       <tr class="total-m"><td>Total {{ m.libelle }}</td><td class="txt">{{ m.totaux.nb }} séjour{{ m.totaux.nb|pluralize }}</td><td>{{ m.totaux.nuits }}</td>
         <td>{{ m.totaux.brut|floatformat:"2g" }}</td><td>{{ m.totaux.commission|floatformat:"2g" }}</td><td>{{ m.totaux.frais|floatformat:"2g" }}</td><td>{{ m.totaux.taxe|floatformat:"2g" }}</td>

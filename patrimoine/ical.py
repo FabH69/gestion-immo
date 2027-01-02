@@ -202,6 +202,7 @@ def indicateurs(lot, aujourdhui=None):
     ce_mois = dict(mois[aujourdhui.month - 1])
     ce_mois["commissions"] = ce_mois["commission"] + ce_mois["frais"]
     ce_mois["commissions_pct"] = ce_mois["commissions"] / ce_mois["brut"] * 100 if ce_mois["brut"] else None
+    ce_mois["taxe"] = ce_mois["taxe"] + ce_mois["taxe_reversee"]  # tuile : toute la taxe collectée par les plateformes
     ce_mois["taxe_pct"] = ce_mois["taxe"] / ce_mois["brut"] * 100 if ce_mois["brut"] else None
     return {
         "occupation_mois": round(Decimal(nuits_mois) / jours_mois * 100), "nuits_mois": nuits_mois, "jours_mois": jours_mois,
@@ -211,5 +212,5 @@ def indicateurs(lot, aujourdhui=None):
         "en_cours": en_cours, "a_venir": a_venir, "prochaine_arrivee": a_venir[0] if a_venir else None,
         "libres_30": 30 - nuits_30,
         "mois": ce_mois, "commissions": commissions, "commissions_pct": pourcent(commissions),
-        "taxe": cumul["taxe"], "taxe_pct": pourcent(cumul["taxe"]),
+        "taxe": cumul["taxe"] + cumul["taxe_reversee"], "taxe_pct": pourcent(cumul["taxe"] + cumul["taxe_reversee"]),
     }

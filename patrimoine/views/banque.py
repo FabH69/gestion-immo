@@ -439,11 +439,12 @@ def _choix_lcd(ligne, post, ctx):
         return None, "Versement de plateforme : cochez les réservations, ou indiquez le logement, les dates du séjour et le brut."
     if not lot or not montants["brut"] or depart <= arrivee:
         return None, "Versement de plateforme : indiquez le logement, les dates du séjour (départ après l'arrivée) et le brut."
-    net = montants["brut"] - montants["commission"] - montants["frais"] - montants["taxe"]
-    if abs(net - ligne.montant) > rapprochement.ARRONDI:
-        return None, (f"Brut − commission − frais − taxe de séjour = {net} €, le virement fait {ligne.montant} € : "
-                      "corrigez les montants.")
     code = rapprochement.plateforme_du_libelle(ligne) or R.Plateforme.DIRECT
+    airbnb = (post.get("plateforme_lcd") or code) == R.Plateforme.AIRBNB  # Airbnb ne retient pas la taxe de séjour
+    net = montants["brut"] - montants["commission"] - montants["frais"] - (0 if airbnb else montants["taxe"])
+    if abs(net - ligne.montant) > rapprochement.ARRONDI:
+        formule = "Brut − commission − frais (Airbnb ne retient pas la taxe de séjour)" if airbnb else "Brut − commission − frais − taxe de séjour"
+        return None, f"{formule} = {net} €, le virement fait {ligne.montant} € : corrigez les montants."
     nouvelle = {"lot": lot, "plateforme": post.get("plateforme_lcd") or code, "reference": f"RELEVE-{ligne.pk}",
                 "voyageur": post.get("voyageur", "").strip()[:150], "arrivee": arrivee, "depart": depart,
                 "montant_brut": montants["brut"], "commission": montants["commission"], "frais_service": montants["frais"],
