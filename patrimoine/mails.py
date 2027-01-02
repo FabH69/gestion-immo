@@ -22,9 +22,10 @@ def par_smtp_du_domaine():
     return bool(getattr(settings, "MAIL_SMTP_HOTE", "") and getattr(settings, "MAIL_ADRESSE_ENVOI", ""))
 
 
-def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=(), copie=()):
+def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=None, pieces_jointes=(), copie=(), repondre_a=None):
     """Envoie un mail texte (et sa version mise en forme si html) ; renvoie True si parti. Sans réglage, ne fait rien.
-    copie : adresses en copie cachée (ex. le bailleur, pour garder une trace des envois automatiques)."""
+    copie : adresses en copie cachée (ex. le bailleur, pour garder une trace des envois automatiques).
+    repondre_a : adresse de réponse à la place de celle de Paramètres › Mails (ex. le visiteur du formulaire de contact)."""
     r = reglage_mail or reglage()
     if not r:
         return False
@@ -44,7 +45,7 @@ def envoyer(destinataires, sujet, texte, reglage_mail=None, lever=False, html=No
                                    username=r.adresse, password=r.mot_de_passe, timeout=20)
         adresse_envoi = r.adresse
     expediteur = f"{r.nom_expediteur} <{adresse_envoi}>" if r.nom_expediteur else adresse_envoi
-    message = EmailMultiAlternatives(sujet, texte, expediteur, [d for d in destinataires if d], reply_to=[r.adresse],
+    message = EmailMultiAlternatives(sujet, texte, expediteur, [d for d in destinataires if d], reply_to=[repondre_a or r.adresse],
                                      bcc=[c for c in copie if c], connection=connexion)
     if html:
         message.attach_alternative(html, "text/html")

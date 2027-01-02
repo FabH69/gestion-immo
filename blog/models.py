@@ -97,3 +97,21 @@ class DemandeGuide(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class MessageContact(models.Model):
+    """Un message laissé par un visiteur sur kozilou.fr/contact/. Gardé ici même si le mail de prévenance ne part pas."""
+    nom = models.CharField("Nom", max_length=120)
+    email = models.EmailField("E-mail")
+    message = models.TextField("Message")
+    cree_le = models.DateTimeField("Reçu le", auto_now_add=True)
+    mail_envoye = models.BooleanField("Mail envoyé à l'adresse de contact", default=False)
+    traite = models.BooleanField("Traité", default=False, help_text="À cocher une fois la réponse faite.")
+
+    class Meta:
+        ordering = ["-cree_le"]
+        verbose_name = "message du formulaire de contact"
+        verbose_name_plural = "messages du formulaire de contact"
+
+    def __str__(self):
+        return f"{self.nom} <{self.email}>"

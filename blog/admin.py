@@ -1,10 +1,11 @@
 import csv
+from urllib.parse import quote
 
 from django.contrib import admin
 from django.http import HttpResponse
 from django.utils.html import format_html
 
-from .models import Article, DemandeGuide
+from .models import Article, DemandeGuide, MessageContact
 
 
 @admin.register(Article)
@@ -52,3 +53,24 @@ class DemandeGuideAdmin(admin.ModelAdmin):
         for d in queryset:
             ecrivain.writerow([d.email, d.prenom, "oui" if d.accepte_nouvelles else "non", d.cree_le.strftime("%d/%m/%Y")])
         return reponse
+
+
+@admin.register(MessageContact)
+class MessageContactAdmin(admin.ModelAdmin):
+    list_display = ("cree_le", "nom", "email", "debut", "mail_envoye", "traite")
+    list_filter = ("traite", "mail_envoye")
+    list_editable = ("traite",)
+    search_fields = ("nom", "email", "message")
+    readonly_fields = ("nom", "email", "message", "cree_le", "mail_envoye", "repondre")
+    fields = ("cree_le", "nom", "email", "repondre", "message", "mail_envoye", "traite")
+
+    def has_add_permission(self, request):
+        return False  # les messages viennent seulement du formulaire public
+
+    @admin.display(description="Message")
+    def debut(self, obj):
+        return obj.message[:80] + ("…" if len(obj.message) > 80 else "")
+
+    @admin.display(description="Répondre")
+    def repondre(self, obj):
+        return format_html('<a href="mailto:{}?subject={}">Écrire à {}</a>', obj.email, quote("Re : votre message à Kozilou"), obj.email)

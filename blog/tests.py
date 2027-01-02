@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.core.management import call_command
 
 from .importation import DOSSIER, lire
-from .models import Article, DemandeGuide
+from .models import Article, DemandeGuide, MessageContact
 from .seo import questions_frequentes
 
 
@@ -324,3 +324,71 @@ class PagesLegalesTests(TestCase):
         DemandeGuide.objects.update(derniere_demande=timezone.now() - datetime.timedelta(days=4 * 365))
         self.client.post("/guide-investisseur-debutant/", {"email": "nouveau@exemple.fr"})
         self.assertEqual(list(DemandeGuide.objects.values_list("email", flat=True)), ["nouveau@exemple.fr"])
+
+
+class ContactTests(TestCase):
+    """Page publique Contact : le message est enregistré et envoyé à contact@kozilou.fr, réponse au visiteur."""
+    URL = "/contact/"
+
+    def setUp(self):
+        from patrimoine.models import ParametresMail
+        ParametresMail.objects.update_or_create(pk=1, defaults={"adresse": "fab@gmail.com", "mot_de_passe": "x"})
+
+    def envoyer(self, **donnees):
+        base = {"nom": "Léa Martin", "email": "lea@exemple.fr", "message": "Bonjour, une question sur la 2072."}
+        base.update(donnees)
+        with self.settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            return self.client.post(self.URL, base)
+
+    def test_page_et_liens(self):
+        r = self.client.get(self.URL)
+        self.assertContains(r, 'name="message"')
+        self.assertContains(r, "contact@kozilou.fr")
+        accueil = self.client.get("/")
+        self.assertContains(accueil, 'href="/contact/"', count=2)  # en haut et en bas
+        self.assertContains(self.client.get("/sitemap.xml"), "/contact/</loc>")
+        self.assertContains(self.client.get("/robots.txt"), "Disallow: /contact/merci/")
+        self.assertContains(self.client.get("/confidentialite/"), "formulaire de contact")
+
+    def test_message_envoye(self):
+        from django.core import mail
+        r = self.envoyer()
+        self.assertRedirects(r, self.URL + "merci/")
+        m = MessageContact.objects.get()
+        self.assertEqual((m.nom, m.email, m.mail_envoye), ("Léa Martin", "lea@exemple.fr", True))
+        self.assertEqual(len(mail.outbox), 1)
+        envoi = mail.outbox[0]
+        self.assertEqual(envoi.to, ["contact@kozilou.fr"])
+        self.assertEqual(envoi.reply_to, ["lea@exemple.fr"])
+        self.assertIn("une question sur la 2072", envoi.body)
+        self.assertContains(self.client.get(self.URL + "merci/"), "Merci Léa")
+
+    def test_champs_obligatoires(self):
+        r = self.envoyer(nom="", email="pas-un-mail", message="")
+        self.assertContains(r, "Indiquez votre nom")
+        self.assertContains(r, "ne semble pas valide")
+        self.assertContains(r, "Écrivez votre message")
+        self.assertFalse(MessageContact.objects.exists())
+
+    def test_robot_et_abus_ignores(self):
+        self.envoyer(site_web="http://spam")
+        self.assertFalse(MessageContact.objects.exists())
+        for _ in range(8):
+            self.envoyer()
+        self.assertEqual(MessageContact.objects.count(), 5)
+
+    def test_merci_sans_message(self):
+        self.assertRedirects(self.client.get(self.URL + "merci/"), self.URL)
+
+    def test_garde_le_message_si_le_mail_echoue(self):
+        from patrimoine.models import ParametresMail
+        ParametresMail.objects.all().delete()  # pas de réglage mail : rien ne part
+        self.envoyer()
+        self.assertFalse(MessageContact.objects.get().mail_envoye)
+
+    def test_admin(self):
+        self.envoyer()
+        self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
+        self.assertContains(self.client.get("/admin/blog/messagecontact/"), "lea@exemple.fr")
+        self.assertContains(self.client.get(f"/admin/blog/messagecontact/{MessageContact.objects.get().pk}/change/"),
+                            "mailto:lea@exemple.fr")
