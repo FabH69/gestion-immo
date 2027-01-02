@@ -1333,3 +1333,13 @@ table.etat tr.bien td { background: #F7FAFE !important; }
 /* bulle « Une question ? » */
 .qa-bouton { background: var(--bleu) !important; }
 .qa-rond { background: #fff !important; color: var(--bleu) !important; }
+/* Restes de l'ancien style (janvier 2027) : variables partagées et écrans rarement ouverts passés au bleu */
+:root, html[data-theme="light"] {
+  --encre: #0F2A5C; --encre-fonce: #1553C4; --ambre: #1B63E6; --ambre-texte: #1B63E6; --accent: #1B63E6;
+  --primary: #1B63E6; --secondary: #1553C4; --creme: #F4F7FC; --craie: #EEF4FE; --ardoise: #5E7396;
+  --hairline-color: #E8EEF7; --border-color: #DCE3EC; --selected-bg: #EAF1FD; --selected-row: #EEF4FE;
+}
+.login #header { background: #1B63E6; }
+.envois-auto-bail div.radiolist label:has(input:checked), .boutons-envoi label:has(input:checked) { background: #E8ECF2; color: #0F2A5C; }
+.envois-auto-bail div.radiolist label:has(input[value="demander"]:checked), .boutons-envoi label:has(input[value="demander"]:checked) { background: #DCE8FC; color: #0F2A5C; }
+.envois-auto-bail div.radiolist label:has(input[value="seul"]:checked), .boutons-envoi label:has(input[value="seul"]:checked) { background: #1B63E6; color: #fff; }

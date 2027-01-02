@@ -6,12 +6,12 @@
 <title>{% block titre %}Candidature{% endblock %}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
-  :root { --primaire: #1F4A6E; --fonce: #13293D; --accent: #F0A23A; --texte: #1C2B38; --doux: #5B6B78; --fond: #F6F4EF; --bord: #DCD7CC; }
+  :root { --primaire: #1B63E6; --fonce: #1553C4; --accent: #FFFFFF; --texte: #0F2A5C; --doux: #5E7396; --fond: #F4F7FC; --bord: #DCE8FC; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--texte); background: var(--fond); font-size: 15px; line-height: 1.5; }
-  header { background: var(--fonce); color: #fff; padding: 18px 16px; }
+  header { background: var(--primaire); color: #fff; padding: 18px 16px; }
   header .contenu { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
-  header .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--fonce); display: grid; place-items: center; font-size: 22px; }
+  header .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--primaire); display: grid; place-items: center; font-size: 22px; }
   header h1 { margin: 0; font-size: 1.15rem; }
   header p { margin: 2px 0 0; opacity: .85; font-size: .9rem; }
   main { max-width: 720px; margin: 24px auto 60px; padding: 0 16px; }
@@ -21,7 +21,7 @@
   .plein { grid-column: 1 / -1; }
   label { display: block; font-weight: 500; font-size: .88rem; margin-bottom: 5px; }
   input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--bord); border-radius: 10px; font: inherit; background: #fff; }
-  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(47,111,115,.25); border-color: var(--primaire); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(27,99,230,.25); border-color: var(--primaire); }
   input[type=checkbox] { width: auto; margin-right: 8px; transform: scale(1.2); }
   .case { display: flex; align-items: flex-start; font-weight: 400; }
   .erreur { color: #c62828; font-size: .82rem; margin-top: 4px; }

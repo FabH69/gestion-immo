@@ -585,7 +585,7 @@ def guide_premiers_pas(request):
         profil = request.POST.get("profil", "")
         profils = {code: simple for code, _, _, simple in premiers_pas.PROFILS}
         logements = request.POST.get("logements", "")
-        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS, profil=profil if profil in profils else "",
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS, revu=False, profil=profil if profil in profils else "",
                                  logements=logements if logements in dict(premiers_pas.LOGEMENTS) else "")
         if profil in profils:
             mode_simple.regler(user, profils[profil])
@@ -600,7 +600,7 @@ def guide_premiers_pas(request):
         messages.info(request, "Guide masqué. Vous le retrouvez à tout moment par « Aide · revoir le guide », en bas du menu.")
         return redirect("admin:index")
     if action == "revoir":
-        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS)
+        premiers_pas.enregistrer(user, etat=premiers_pas.EN_COURS, revu=True)
         return redirect(reverse("admin:index") + "?bienvenue=1")
     return redirect("admin:index")
 
