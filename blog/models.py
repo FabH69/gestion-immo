@@ -101,6 +101,17 @@ class DemandeGuide(models.Model):
 
 class MessageContact(models.Model):
     """Un message laissé par un visiteur sur kozilou.fr/contact/. Gardé ici même si le mail de prévenance ne part pas."""
+    CATEGORIES = [
+        ("renseignements", "Je souhaite des renseignements sur Kozilou"),
+        ("essai", "Je voudrais essayer Kozilou ou être prévenu de l'ouverture"),
+        ("contenu", "J'ai une question sur un article, un guide ou un simulateur"),
+        ("probleme", "Je signale un problème sur le site"),
+        ("autre", "Autre demande"),
+    ]
+    # Mot court repris dans l'objet du mail, pour trier d'un coup d'œil.
+    OBJETS = {"renseignements": "Renseignements", "essai": "Essai / ouverture", "contenu": "Question sur un contenu",
+              "probleme": "Problème sur le site", "autre": "Autre demande"}
+    categorie = models.CharField("Votre demande concerne", max_length=20, choices=CATEGORIES, default="autre")
     nom = models.CharField("Nom", max_length=120)
     email = models.EmailField("E-mail")
     message = models.TextField("Message")

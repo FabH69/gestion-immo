@@ -354,7 +354,7 @@ class ContactTests(TestCase):
         ParametresMail.objects.update_or_create(pk=1, defaults={"adresse": "fab@gmail.com", "mot_de_passe": "x"})
 
     def envoyer(self, **donnees):
-        base = {"nom": "Léa Martin", "email": "lea@exemple.fr", "message": "Bonjour, une question sur la 2072."}
+        base = {"categorie": "renseignements", "nom": "Léa Martin", "email": "lea@exemple.fr", "message": "Bonjour, une question sur la 2072."}
         base.update(donnees)
         with self.settings(ENVOI_MAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
             return self.client.post(self.URL, base)
@@ -379,11 +379,16 @@ class ContactTests(TestCase):
         envoi = mail.outbox[0]
         self.assertEqual(envoi.to, ["contact@kozilou.fr"])
         self.assertEqual(envoi.reply_to, ["lea@exemple.fr"])
+        self.assertEqual(envoi.subject, "Contact Kozilou : Renseignements, Léa Martin")
+        self.assertTrue(envoi.from_email.startswith("Contact Kozilou <"))
+        self.assertIn("Demande : Je souhaite des renseignements sur Kozilou", envoi.body)
+        self.assertEqual(m.categorie, "renseignements")
         self.assertIn("une question sur la 2072", envoi.body)
         self.assertContains(self.client.get(self.URL + "merci/"), "Merci Léa")
 
     def test_champs_obligatoires(self):
-        r = self.envoyer(nom="", email="pas-un-mail", message="")
+        r = self.envoyer(categorie="", nom="", email="pas-un-mail", message="")
+        self.assertContains(r, "Choisissez l&#x27;objet de votre demande")
         self.assertContains(r, "Indiquez votre nom")
         self.assertContains(r, "ne semble pas valide")
         self.assertContains(r, "Écrivez votre message")
@@ -395,6 +400,13 @@ class ContactTests(TestCase):
         for _ in range(8):
             self.envoyer()
         self.assertEqual(MessageContact.objects.count(), 5)
+
+    def test_objet_selon_categorie(self):
+        from django.core import mail
+        self.envoyer(categorie="probleme", nom="Paul")
+        self.assertEqual(mail.outbox[-1].subject, "Contact Kozilou : Problème sur le site, Paul")
+        self.envoyer(categorie="inconnue")
+        self.assertEqual(len(mail.outbox), 1)  # choix hors liste refusé
 
     def test_merci_sans_message(self):
         self.assertRedirects(self.client.get(self.URL + "merci/"), self.URL)

@@ -13,9 +13,9 @@
   .formulaire { background: #fff; border: 1px solid var(--ligne); border-radius: 24px; padding: 28px; box-shadow: 0 14px 30px #0F2A5C10; }
   .champ { margin-bottom: 14px; }
   .champ label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 5px; }
-  .champ input[type=text], .champ input[type=email], .champ textarea { width: 100%; padding: 12px 14px; border: 1px solid #C9CFD5; border-radius: 12px; font: inherit; background: var(--fond); box-sizing: border-box; }
+  .champ input[type=text], .champ input[type=email], .champ textarea, .champ select { width: 100%; padding: 12px 14px; border: 1px solid #C9CFD5; border-radius: 12px; font: inherit; background: var(--fond); box-sizing: border-box; }
   .champ textarea { resize: vertical; min-height: 150px; }
-  .champ input:focus, .champ textarea:focus { outline: 2px solid var(--ambre); border-color: var(--ambre); }
+  .champ input:focus, .champ textarea:focus, .champ select:focus { outline: 2px solid var(--ambre); border-color: var(--ambre); }
   .erreur { color: #B03A2E; font-size: .88rem; margin-top: 4px; }
   .formulaire .btn { width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 700; padding: 14px; }
   .rgpd { font-size: .78rem; color: var(--ardoise); margin: 14px 0 0; }
@@ -33,6 +33,10 @@
 
   <form class="formulaire" method="post" novalidate>
     {% csrf_token %}
+    <div class="champ">
+      <label for="{{ form.categorie.id_for_label }}">{{ form.categorie.label }}</label>{{ form.categorie }}
+      {% for e in form.categorie.errors %}<p class="erreur">{{ e }}</p>{% endfor %}
+    </div>
     <div class="champ">
       <label for="{{ form.nom.id_for_label }}">{{ form.nom.label }}</label>{{ form.nom }}
       {% for e in form.nom.errors %}<p class="erreur">{{ e }}</p>{% endfor %}

@@ -15,6 +15,7 @@ MAX_PAR_HEURE = 5  # au-delà, par e-mail, les messages sont ignorés (anti-abus
 
 
 class FormulaireContact(forms.Form):
+    categorie = forms.ChoiceField(label="Votre demande concerne", error_messages={"required": "Choisissez l'objet de votre demande."})
     nom = forms.CharField(label="Votre nom", max_length=120,
                           widget=forms.TextInput(attrs={"autocomplete": "name", "placeholder": "Prénom Nom"}),
                           error_messages={"required": "Indiquez votre nom."})
@@ -28,8 +29,22 @@ class FormulaireContact(forms.Form):
     # Piège à robots : champ caché aux humains, rempli par les robots qui remplissent tout.
     site_web = forms.CharField(required=False, widget=forms.TextInput(attrs={"tabindex": "-1", "autocomplete": "off"}))
 
+    def __init__(self, *args, **kwargs):
+        from .models import MessageContact
+
+        super().__init__(*args, **kwargs)
+        self.fields["categorie"].choices = [("", "Choisissez…")] + MessageContact.CATEGORIES
+
     def est_un_robot(self):
         return bool(self.cleaned_data.get("site_web"))
+
+
+NOM_EXPEDITEUR = "Contact Kozilou"  # seulement pour ces mails : ceux des candidats et locataires gardent le nom de Paramètres › Mails
+
+
+def objet_du_mail(m):
+    """Objet selon la catégorie choisie, ex. « Contact Kozilou : Renseignements, Marie Durand »."""
+    return f"Contact Kozilou : {m.OBJETS.get(m.categorie, 'Autre demande')}, {m.nom}"
 
 
 def purger(MessageContact, ans=3):
@@ -48,14 +63,16 @@ def enregistrer_et_prevenir(MessageContact, donnees):
     from patrimoine import mails
 
     m = MessageContact.objects.create(nom=donnees["nom"].strip(), email=donnees["email"].strip(),
-                                      message=donnees["message"].strip())
+                                      message=donnees["message"].strip(), categorie=donnees["categorie"])
     texte = (f"Nouveau message reçu par le formulaire de contact de kozilou.fr\n\n"
+             f"Demande : {m.get_categorie_display()}\n"
              f"De : {m.nom} <{m.email}>\n"
              f"Le : {timezone.localtime(m.cree_le):%d/%m/%Y à %H:%M}\n\n"
              f"{m.message}\n\n"
              "Pour répondre, répondez simplement à ce mail.")
     destinataire = settings.SITE_EDITEUR.get("email") or "contact@kozilou.fr"
-    if mails.envoyer([destinataire], f"Kozilou · message de {m.nom}", texte, repondre_a=m.email):
+    if mails.envoyer([destinataire], objet_du_mail(m), texte, repondre_a=m.email,
+                     nom_expediteur=NOM_EXPEDITEUR):
         m.mail_envoye = True
         m.save(update_fields=["mail_envoye"])
     return m
