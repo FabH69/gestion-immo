@@ -65,12 +65,12 @@ class DemandeGuideAdmin(admin.ModelAdmin):
 
 @admin.register(MessageContact)
 class MessageContactAdmin(admin.ModelAdmin):
-    list_display = ("cree_le", "nom", "email", "debut", "mail_envoye", "traite")
-    list_filter = ("traite", "mail_envoye")
+    list_display = ("cree_le", "categorie", "nom", "email", "debut", "mail_envoye", "traite")
+    list_filter = ("traite", "categorie", "mail_envoye")
     list_editable = ("traite",)
     search_fields = ("nom", "email", "message")
-    readonly_fields = ("nom", "email", "message", "cree_le", "mail_envoye", "repondre")
-    fields = ("cree_le", "nom", "email", "repondre", "message", "mail_envoye", "traite")
+    readonly_fields = ("categorie", "nom", "email", "message", "cree_le", "mail_envoye", "repondre")
+    fields = ("cree_le", "categorie", "nom", "email", "repondre", "message", "mail_envoye", "traite")
 
     def has_add_permission(self, request):
         return False  # les messages viennent seulement du formulaire public
