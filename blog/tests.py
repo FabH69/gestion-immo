@@ -89,6 +89,25 @@ class SitePublicTests(TestCase):
         self.assertEqual(self.client.get("/admin/blog/article/add/").status_code, 200)
         self.assertContains(self.client.get("/admin/"), "Articles du blog")
 
+    def test_admin_liste_filtres_theme_en_boutons(self):
+        self.client.force_login(User.objects.create_superuser("fab", "f@example.com", "x"))
+        demain = timezone.localdate() + datetime.timedelta(days=1)
+        article(titre="Article SCI")
+        article(titre="Article baux", theme="baux", date_publication=demain)
+        article(titre="Brouillon fiscal", theme="fiscalite", publie=False)
+        r = self.client.get("/admin/blog/article/")
+        html = r.content.decode()
+        barre = html.split('class="barre-liste', 1)[1].split("</div>\n</div>", 1)[0]
+        for libelle in ("Investir", "Fiscalité", "Baux", "Courte durée", "Actualité"):
+            self.assertIn(f'class="chip">{libelle}</a>', barre)  # un bouton par thème, pas une liste déroulante
+        self.assertNotIn("<select", barre)
+        self.assertContains(r, f"Programmé le {demain:%d/%m}")
+        self.assertContains(r, "Aperçu du brouillon")
+        r = self.client.get("/admin/blog/article/?theme__exact=baux")
+        self.assertContains(r, "Article baux")
+        self.assertNotContains(r, "Article SCI")
+        self.assertContains(r, 'class="chip actif">Baux</a>')
+
 
 FAQ = """Intro.
 
