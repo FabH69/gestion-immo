@@ -48,6 +48,8 @@ def _trouver(queryset, valeur, quoi):
 def _relations(cible):
     """Les clés étrangères de toute l'application qui pointent vers le modèle `cible` (Bien ou Lot)."""
     for modele in apps.get_models():
+        if modele._meta.model_name == "changementexploitation":
+            continue  # chaque lot garde son propre historique d'exploitation
         for champ in modele._meta.get_fields():
             if (champ.is_relation and not champ.auto_created and champ.concrete
                     and (champ.many_to_one or champ.one_to_one) and champ.related_model is cible):

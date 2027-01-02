@@ -1,6 +1,6 @@
 """Contenu des fiches bien, lot, bail et locataire : titre, pastilles, cartes d'accès aux fiches liées, actions,
 résumé de chaque rubrique pliable et points à traiter."""
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.urls import reverse
@@ -474,7 +474,14 @@ def fiche_lot(lot):
     f.resume("general", _joindre(lot.get_type_display() + (" meublé" if lot.meuble else ""), lot.surface and m2(lot.surface),
                                  lot.nb_pieces and f"{lot.nb_pieces} pièce{'s' if lot.nb_pieces > 1 else ''}", lot.etage),
              manque=logement and not lot.surface)
-    f.resume("exploitation", _joindre(lot.get_exploitation_display(), lot.lmnp and "LMNP",
+    jour = date.today()
+    periodes = lot.periodes_exploitation()
+    en_cours = next((p for p in periodes if (p[1] is None or p[1] <= jour) and (p[2] is None or p[2] >= jour)), None)
+    depuis = en_cours[1] if en_cours else None
+    a_venir = next((c for c in lot.changements_exploitation.all() if c.date and c.date > jour), None)
+    f.resume("exploitation", _joindre(lot.get_exploitation_display() + (f" depuis le {depuis:%d/%m/%Y}" if depuis else ""),
+                                      a_venir and f"{a_venir.get_exploitation_display()} à partir du {a_venir.date:%d/%m/%Y}",
+                                      lot.lmnp and "LMNP",
                                       lot.tourisme_classe and "meublé de tourisme classé",
                                       lot.taux_tva and lot.get_taux_tva_display()))
     chaudiere = ""

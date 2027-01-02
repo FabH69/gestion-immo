@@ -23,8 +23,9 @@ class FinCourteDureeTests(TestCase):
         self.bail = Bail.objects.create(lot=self.lot, type="meuble", date_debut=date(2027, 1, 1), loyer_initial=D("700"),
                                         loyer_hc=D("700"), charges=D("55"))
 
-    def passer_en_location_classique(self):
+    def passer_en_location_classique(self, depuis=date(2027, 1, 1)):
         self.lot.exploitation = "longue"
+        self.lot._exploitation_depuis = depuis
         self.lot.save()
         self.lot = Lot.objects.get(pk=self.lot.pk)
 
@@ -44,6 +45,8 @@ class FinCourteDureeTests(TestCase):
         self.assertGreater(sum((r["montant"] for r in recettes), D(0)), 0)  # loyers du bail 2027
 
     def test_reservation_annulee_ne_compte_pas(self):
-        ReservationLCD.objects.all().update(annulee=True)
-        self.passer_en_location_classique()
-        self.assertFalse(lmnp.courte_duree_dans_l_annee(self.lot, 2026))
+        # logement toujours loué avec un bail : une réservation annulée ne le met pas en courte durée
+        lot = Lot.objects.create(bien=self.bien, designation="T3", surface=D("60"), meuble=True, exploitation="longue")
+        ReservationLCD.objects.create(lot=lot, plateforme="airbnb", reference="HM2", arrivee=date(2026, 7, 1),
+                                      depart=date(2026, 7, 5), montant_brut=D("500"), annulee=True)
+        self.assertFalse(lmnp.courte_duree_dans_l_annee(lot, 2026))

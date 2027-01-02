@@ -369,12 +369,14 @@ def controler(lot, facture):
 
 
 def lot_de_la_facture(bien):
-    """Logement contrôlé avec la facture de conciergerie d'un bien : le lot en courte durée, sinon celui qui a des paramètres
-    courte durée, sinon le lot unique du bien (None si on ne sait pas lequel)."""
+    """Logement contrôlé avec la facture de conciergerie d'un bien : le lot en courte durée, sinon celui qui l'a été
+    (passé depuis en location classique : ses dernières factures arrivent après le changement), sinon celui qui a des
+    paramètres courte durée, sinon le lot unique du bien (None si on ne sait pas lequel)."""
     if not bien:
         return None
     lots = list(bien.lots.all())
     return (next((l for l in lots if l.exploitation == "courte"), None)
+            or next((l for l in lots if l.a_ete_en_courte_duree()), None)
             or next((l for l in lots if hasattr(l, "parametres_lcd")), None)
             or (lots[0] if len(lots) == 1 else None))
 

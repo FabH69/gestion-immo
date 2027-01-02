@@ -52,7 +52,7 @@ select.choix-annee { height: 34px !important; border-radius: 999px; padding: 0 1
       <tr class="fort"><td colspan="2">Résultat avant amortissements</td><td class="m {% if b.resultat < 0 %}neg{% endif %}">{{ b.resultat|floatformat:"2g" }} €</td></tr>
       <tr><td colspan="2">Amortissements de l'année{% if b.amort_reporte %} (dont {{ b.amort_reporte|floatformat:"2g" }} € reportés){% endif %}</td><td class="m">{% if b.amortissements %}− {{ b.amort_deduit|floatformat:"2g" }} €{% else %}<a href="{% url 'admin:patrimoine_chargelmnp_add' %}?lot={{ b.lot.pk }}&annee={{ annee }}&categorie=amortissement">à saisir</a>{% endif %}</td></tr>
       <tr class="fort"><td colspan="2">Résultat fiscal (régime réel)</td><td class="m {% if b.resultat_fiscal < 0 %}neg{% endif %}">{{ b.resultat_fiscal|floatformat:"2g" }} €</td></tr>
-      <tr><td colspan="2" class="aide">Pour comparer : micro-BIC, abattement de {{ b.abattement_micro|floatformat:0 }} %</td><td class="m aide">{{ b.micro_imposable|floatformat:"0g" }} € imposables</td></tr>
+      <tr><td colspan="2" class="aide">Pour comparer : micro-BIC, abattement de {{ b.abattement_texte }} %</td><td class="m aide">{{ b.micro_imposable|floatformat:"0g" }} € imposables</td></tr>
     </table>
     <div class="liens">
       <a href="{% url 'admin:patrimoine_chargelmnp_add' %}?lot={{ b.lot.pk }}&annee={{ annee }}">+ Charge</a>

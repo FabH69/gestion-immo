@@ -158,7 +158,8 @@ class Contexte:
         # courte durée : réservations pas encore rapprochées d'un virement de plateforme, logements loués à la nuitée
         self.reservations = list(ReservationLCD.objects.filter(lot__bien__in=biens, annulee=False, ligne_releve=None)
                                  .select_related("lot__bien"))
-        self.lots_lcd = list(Lot.objects.filter(bien__in=biens).filter(Q(exploitation="courte") | Q(reservations_lcd__isnull=False))
+        self.lots_lcd = list(Lot.objects.filter(bien__in=biens).filter(Q(exploitation="courte") | Q(reservations_lcd__isnull=False)
+                                                                  | Q(changements_exploitation__exploitation="courte"))
                              .select_related("bien").distinct())
         self.agences = list(AgenceGestion.objects.filter(biens__in=biens).distinct())
         self.recaps = list(RecapAgence.objects.filter(proprietaire=p, ligne_solde=None).exclude(solde_annonce=None).select_related("agence"))
@@ -972,7 +973,8 @@ def _assurance(ligne, ctx):
     mots = set(ligne.texte.split())
     if ligne.montant <= 0 or not ("AIRCOVER" in ligne.texte or ({"INDEMNITE", "INDEMNISATION", "SINISTRE"} & mots and "ASSURANCE" in ligne.texte)):
         return None
-    lcd = [b for b in ctx.biens if any(l.exploitation == "courte" for l in b.lots.all())] if "AIRCOVER" in ligne.texte else []
+    lcd = [b for b in ctx.biens if any(l.exploitation == "courte" or l.en_courte_duree_pendant(ligne.date - timedelta(days=60), ligne.date)
+                                             for l in b.lots.all())] if "AIRCOVER" in ligne.texte else []
     choix = lcd if len(lcd) == 1 else ctx.biens
     bien = choix[0] if len(choix) == 1 else None
     rubrique = ("3" if famille_depense(bien) == "foncier" else "indemnite_assur") if bien else "indemnite_assur"

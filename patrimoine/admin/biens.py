@@ -4,10 +4,12 @@ from decimal import Decimal
 
 from django import forms
 from django.contrib import admin, messages
+from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
-from ..models import AgenceGestion, Associe, Syndic, Bail, Bien, PhotoLot, Lot, Proprietaire
+from ..models import AgenceGestion, Associe, Syndic, Bail, Bien, ChangementExploitation, PhotoLot, Lot, Proprietaire
 from .communs import euros_liste
 from .fiche import FicheMixin
 from ..modele_edl import (CODES as CODES_PIECES, EQUIPEMENTS, PAR_DEFAUT, PLAQUES, TYPES_PIECES, nettoyer as nettoyer_config,
@@ -58,6 +60,17 @@ class LotInline(admin.TabularInline):
     fields = ["designation", "type", "surface", "surface_sol", "meuble"]
     extra = 0
     show_change_link = True
+
+
+class ChangementExploitationInline(admin.TabularInline):
+    """Historique daté du mode d'exploitation du lot : corrigeable (date, mode), une ligne par changement."""
+    model = ChangementExploitation
+    fields = ["date", "exploitation", "cree_le"]
+    readonly_fields = ["cree_le"]
+    extra = 0
+    verbose_name = "changement"
+    verbose_name_plural = "Historique de l'exploitation"
+    formfield_overrides = {models.DateField: {"widget": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}}
 
 
 class BailInline(admin.TabularInline):
@@ -276,6 +289,11 @@ class _LotFormBase(forms.ModelForm):
         model = Lot
         exclude = ["configuration"]
 
+    exploitation_depuis = forms.DateField(
+        label="à partir du", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        help_text="Si vous changez le mode d'exploitation : date du changement (vide : aujourd'hui). Elle est gardée "
+                  "dans l'historique de l'exploitation ; les comptes de chaque année suivent le mode de l'époque.")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for champ in ("fichier_dpe", "attestation_dpe"):
@@ -295,6 +313,7 @@ class _LotFormBase(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
+        self.instance._exploitation_depuis = donnees.get("exploitation_depuis")
         if any(f"config_{code}" in self.fields for code in CODES_PIECES):
             configuration = nettoyer_config({code: donnees.get(f"config_{code}") for code in CODES_PIECES})
             if any(nom.startswith("eq__") for nom in self.fields):
@@ -620,7 +639,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
     # rubriques pliables : (code, titre, [titres des blocs], [sous-listes], icône, libellé court du menu)
     onglets = [
         ("general", "Le logement", [None], [], "🏠", "Logement"),
-        ("exploitation", "Exploitation et fiscalité", ["Exploitation", "TVA (société soumise à la TVA)"], [], "💼", "Fiscalité"),
+        ("exploitation", "Exploitation et fiscalité", ["Exploitation", "TVA (société soumise à la TVA)"], ["ChangementExploitationInline"], "💼", "Fiscalité"),
         ("chauffage", "Chauffage, eau chaude et compteurs", ["Chauffage et eau chaude (repris dans le bail)", "Chaudière gaz", "Compteurs"], [], "🔥", "Chauffage"),
         ("dpe", "DPE et diagnostics", ["DPE (repris dans le bail)", "Étiquette énergie de l'annonce"], [], "📊", "DPE"),
         ("annexes", "Accès, annexes et clauses du bail", ["Accès et annexes (repris dans le bail)"], [], "🔑", "Annexes"),
@@ -651,7 +670,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
             Prefetch("baux", queryset=Bail.objects.filter(actif=True).prefetch_related("locataires"), to_attr="baux_actifs_charges"))
     list_filter = [VenduFilter, "bien__proprietaire"]
     search_fields = ["designation", "bien__nom"]
-    inlines = [BailInline, PhotoInline]
+    inlines = [BailInline, PhotoInline, ChangementExploitationInline]
     form = LotForm
     readonly_fields = ["outils_relocation", "verification_dpe", "modele_edl"]
 
@@ -696,7 +715,7 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
                            url_annonce, url_candidature)
     fieldsets = [
         (None, {"classes": ["identite-lot"], "fields": ["bien", "designation", ("type", "surface", "surface_sol", "nb_pieces", "meuble"), "etage"]}),
-        ("Exploitation", {"fields": [("exploitation", "tourisme_classe", "lmnp")]}),
+        ("Exploitation", {"fields": [("exploitation", "exploitation_depuis"), ("tourisme_classe", "lmnp")]}),
         ("Chauffage et eau chaude (repris dans le bail)", {"fields": ["annee_construction", ("mode_chauffage", "chauffage"), ("mode_eau_chaude", "eau_chaude")]}),
         ("DPE (repris dans le bail)", {"fields": [("classe_dpe", "numero_dpe"), ("date_dpe", "fin_validite_dpe"), "verification_dpe",
                                                  ("fichier_dpe", "attestation_dpe")]}),
@@ -730,8 +749,21 @@ class LotAdmin(FicheMixin, admin.ModelAdmin):
         super().save_model(request, obj, form, change)
         from ..rappels import rappel_import_lcd
 
+        if change and form is not None and "exploitation" in form.changed_data:
+            depuis = form.cleaned_data.get("exploitation_depuis")
+            if depuis and depuis > timezone.localdate():
+                messages.info(request, f"Changement noté dans l'historique : le logement passe en « "
+                                       f"{dict(Lot._meta.get_field('exploitation').choices)[form.cleaned_data['exploitation']]} » "
+                                       f"le {depuis:%d/%m/%Y}. D'ici là, il reste dans son mode actuel.")
         if rappel_import_lcd(obj):
             messages.info(request, "Rappel mensuel ajouté : importer les réservations du mois précédent le 5 de chaque mois.")
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        # historique corrigé à la main : le mode de la fiche suit celui du jour
+        lot = form.instance
+        if lot.pk and lot.aligner_exploitation():
+            messages.info(request, f"Mode d'exploitation du logement mis à jour d'après l'historique : {lot.get_exploitation_display()}.")
 
     @admin.display(description="locataire")
     def locataire_actuel(self, obj):

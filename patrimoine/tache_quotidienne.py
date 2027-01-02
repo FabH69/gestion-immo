@@ -20,7 +20,8 @@ ETAPES = [("envois_automatiques", "Envois automatiques (quittances, relances…)
           ("synchroniser_banques", "Synchro des comptes bancaires"),
           ("relever_factures_recues", "Factures reçues (plateforme agréée)"), ("recuperer_irl", "Indices IRL (Insee)"),
           ("envoyer_notifications", "Notifications sur le téléphone (résumé du jour)"),
-          ("relancer_signatures", "Relances des signatures électroniques")]
+          ("relancer_signatures", "Relances des signatures électroniques"),
+          ("appliquer_changements_exploitation", "Changements de mode d'exploitation datés (courte durée / bail)")]
 journal = logging.getLogger(__name__)
 
 

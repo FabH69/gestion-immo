@@ -24,12 +24,12 @@ def _a_un_bail_dans_l_annee(lot, annee):
 
 
 def courte_duree_dans_l_annee(lot, annee):
-    """Le lot a-t-il été loué en courte durée pendant l'année ? Oui s'il l'est aujourd'hui, mais aussi s'il est passé
-    depuis en location classique (bail à partir du 1er janvier suivant…) : ses réservations ou encaissements courte
-    durée de l'année comptent toujours, le mode d'exploitation de la fiche du lot n'étant pas daté."""
+    """Le lot a-t-il été loué en courte durée pendant l'année ? Oui si l'historique daté de son mode d'exploitation
+    le dit en courte durée à un moment de l'année (passage en location classique ou l'inverse en cours d'année), et
+    aussi s'il a des réservations ou encaissements courte durée dans l'année."""
     from .models import ReservationLCD
 
-    if lot.exploitation == "courte":
+    if lot.en_courte_duree_pendant(date(annee, 1, 1), date(annee, 12, 31)):
         return True
     if EncaissementLCD.objects.filter(lot=lot, mois__year=annee).exists():
         return True
@@ -119,14 +119,16 @@ def _courte_duree(lot, annee):
 
 @par_page
 def bilan_lot(lot, annee):
-    recettes, charges = [], []
+    recettes, charges, courte = [], [], ZERO
     if courte_duree_dans_l_annee(lot, annee):
         recettes, charges = _courte_duree(lot, annee)
+        courte = sum((r["montant"] for r in recettes), ZERO)
         # logement loué avec un bail une partie de l'année (avant ou après la courte durée) : ses loyers comptent aussi
         if _a_un_bail_dans_l_annee(lot, annee):
             recettes = _recettes_baux(lot, annee) + recettes
     else:
         recettes = _recettes_baux(lot, annee)
+    lot._recettes_courte = courte  # lu par _resultat : micro-BIC, chaque nature avec son abattement
 
     seul_lot = lot.bien.comptabilite == "lmnp" and not lot.bien.lots.exclude(pk=lot.pk).filter(
         pk__in=lots_lmnp().values("pk")).exists()
@@ -217,13 +219,24 @@ def _resultat(lot, recettes, charges, manuelles, dotations=ZERO):
     resultat = total_recettes - total_charges
     # les amortissements ne peuvent pas créer de déficit : l'excédent se reporte sans limite de durée
     amort_deduit = min(amortissements, max(resultat, ZERO))
-    # courte durée : 30 % si le meublé de tourisme n'est pas classé, 50 % s'il l'est (comme le meublé classique)
-    abattement = ABATTEMENT_MICRO["courte" if lot.exploitation == "courte" and not lot.tourisme_classe else "longue"]
+    # courte durée : 30 % si le meublé de tourisme n'est pas classé, 50 % s'il l'est (comme le meublé classique) ;
+    # lot passé de l'un à l'autre en cours d'année : chaque part des recettes garde son abattement
+    recettes_courte = min(getattr(lot, "_recettes_courte", ZERO), total_recettes)
+    recettes_classique = total_recettes - recettes_courte
+    abattement_courte = ABATTEMENT_MICRO["longue" if lot.tourisme_classe else "courte"]
+    micro_imposable = (recettes_courte * (100 - abattement_courte) / 100
+                       + recettes_classique * (100 - ABATTEMENT_MICRO["longue"]) / 100).quantize(Decimal("1"))
+    if recettes_courte and recettes_classique and abattement_courte != ABATTEMENT_MICRO["longue"]:
+        abattement = f"{abattement_courte:.0f} % sur la courte durée et {ABATTEMENT_MICRO['longue']:.0f}"
+    else:
+        courte_seule = recettes_courte or (not total_recettes and lot.exploitation == "courte")
+        abattement = abattement_courte if courte_seule else ABATTEMENT_MICRO["longue"]
     return {
         "lot": lot, "amort_saisis": saisis, "dotations": dotations, "recettes": recettes, "charges": charges, "total_recettes": total_recettes, "total_charges": total_charges,
         "resultat": resultat, "amortissements": amortissements, "amort_deduit": amort_deduit, "amort_reporte": amortissements - amort_deduit,
         "resultat_fiscal": resultat - amort_deduit, "abattement_micro": abattement,
-        "micro_imposable": (total_recettes * (100 - abattement) / 100).quantize(Decimal("1")),
+        "abattement_texte": abattement if isinstance(abattement, str) else f"{abattement:.0f}",
+        "micro_imposable": micro_imposable, "recettes_courte": recettes_courte, "recettes_classique": recettes_classique,
     }
 
 

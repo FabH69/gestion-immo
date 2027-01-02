@@ -17,14 +17,17 @@ def _arrondi(x):
 
 def lots_du_proprietaire(proprietaire, annee):
     debut = date(annee, 1, 1)
-    lots = (Lot.objects.filter(bien__proprietaire=proprietaire).select_related("bien")
+    lots = (Lot.objects.filter(bien__proprietaire=proprietaire).select_related("bien").prefetch_related("changements_exploitation")
             .exclude(vendu=True, date_vente__lt=debut).order_by("bien__nom", "designation"))
     # un logement passé en courte durée garde ses loyers classiques des années où il était loué avec un bail
     fin = date(annee, 12, 31)
     avec_bail = set(Bail.objects.filter(lot__in=lots, date_debut__lte=fin).filter(Q(date_fin__isnull=True) | Q(date_fin__gte=debut))
                     .values_list("lot_id", flat=True))
-    return ([l for l in lots if l.exploitation == "courte"],
-            [l for l in lots if l.exploitation != "courte" or l.pk in avec_bail])
+    # mode d'exploitation de l'année, d'après l'historique daté du lot (passage en location classique en cours d'année…)
+    debut_annee = date(annee, 1, 1)
+    courte = {l.pk for l in lots if l.en_courte_duree_pendant(debut_annee, fin)}
+    return ([l for l in lots if l.pk in courte],
+            [l for l in lots if l.pk not in courte or l.pk in avec_bail])
 
 
 def _part_du_mois(bail, premier, dernier, entrees=()):
