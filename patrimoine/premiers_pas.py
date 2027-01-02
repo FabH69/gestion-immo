@@ -110,10 +110,13 @@ def etapes(user, droits):
 
 def carte(user, droits):
     """Données de la carte « Vos premiers pas », ou None quand elle n'a pas à s'afficher."""
-    if etat(user).get("etat") != EN_COURS:
+    guide = etat(user)
+    if guide.get("etat") != EN_COURS:
         return None
     lignes = etapes(user, droits)
     faits = sum(1 for l in lignes if l["fait"])
+    if lignes and faits == len(lignes) and not guide.get("revu"):
+        return None  # guide terminé : la carte s'efface seule (elle ne revient que par « Aide · revoir le guide »)
     return {"etapes": lignes, "faits": faits, "total": len(lignes), "fini": faits == len(lignes),
             "pourcentage": round(100 * faits / len(lignes)) if lignes else 100}
 

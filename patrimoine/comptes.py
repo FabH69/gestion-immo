@@ -70,7 +70,7 @@ def _html(paragraphes, bouton, lien, fin):
     corps = "".join(f"<p>{escape(p)}</p>" for p in paragraphes)
     return f"""<!doctype html><html lang="fr"><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#222;line-height:1.5">
 {corps}
-<p style="margin:24px 0"><a href="{escape(lien)}" style="background:#13293D;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">{escape(bouton)}</a></p>
+<p style="margin:24px 0"><a href="{escape(lien)}" style="background:#1B63E6;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">{escape(bouton)}</a></p>
 <p style="font-size:13px;color:#555">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br><a href="{escape(lien)}">{escape(lien)}</a></p>
 {"".join(f"<p>{escape(p)}</p>" for p in fin)}
 <p>L'équipe Kozilou</p>

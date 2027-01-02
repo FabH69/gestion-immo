@@ -77,6 +77,16 @@ class PremiersPasTests(TestCase):
         self.assertIn('id="pp-bienvenue"', html)
         self.assertIn('class="pp-carte"', html)
 
+    def test_guide_termine_s_efface_seul(self):
+        droits = {"biens": "modification"}
+        premiers_pas.enregistrer(self.user, etat=premiers_pas.EN_COURS, revu=False)
+        Bien.objects.create(nom="Chazay", proprietaire=Proprietaire.objects.create(nom="Julie"))
+        self.assertIsNone(premiers_pas.carte(self.user, droits))
+        # rouvert par « Aide · revoir le guide » : la carte « Bravo » reste visible
+        self.client.post("/accueil/premiers-pas/", {"action": "revoir"})
+        carte = premiers_pas.carte(self.user, droits)
+        self.assertTrue(carte["fini"])
+
     def test_personnaliser_l_accueil_garde_le_guide(self):
         premiers_pas.enregistrer(self.user, etat=premiers_pas.EN_COURS, profil="sci")
         accueil.enregistrer(self.user, accueil.reglages_d_origine())
