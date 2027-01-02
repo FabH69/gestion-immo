@@ -193,3 +193,27 @@ a.rl-filtre { padding: 7px 14px; }
 .rl-compact tr.rl-ligne:hover > td { background: transparent; }
 .rl-compact tr.rl-ligne:hover { background: #FBFAF7 !important; }
 @media (max-width: 700px) { .rl-compact tr.rl-ligne:has(.rl-titre) .rl-titre { white-space: normal; line-height: 1.3; } }
+
+/* ---- couleurs « bleu clair » (janvier 2027, choix « M ») : bandeau clair, onglet ouvert et Importer en bleu vif ---- */
+.rl-hero2 { background: #EEF4FE; color: #0F2A5C; border: 1px solid #DCE8FC; border-radius: 24px; }
+.rl-hero2 .rl-compte { background: #fff; }
+.rl-hero2 .rl-compte select { color: #0F2A5C; }
+.rl-hero2 .rl-solde > a { color: #0F2A5C !important; }
+.rl-hero2 .rl-solde.negatif > a { color: #C8463D !important; }
+.rl-hero2 .rl-solde > small, .rl-hero2 .rl-solde.inconnu small { color: #5E7396; }
+#content .rl-hero.rl-hero2 .rl-actions .button, #content .rl-hero.rl-hero2 .rl-actions summary.button,
+#content .rl-hero.rl-hero2 .rl-actions details.bq-menu > summary.button { background: #fff !important; color: #0F2A5C !important; }
+#content .rl-hero.rl-hero2 .rl-actions .button.rl-importer { background: #1B63E6 !important; color: #fff !important; }
+.rl-hero2 .rl-tuile { background: #fff; border: 1px solid #DCE8FC; border-radius: 16px; color: #0F2A5C !important; }
+.rl-hero2 .rl-tuile:hover { border-color: #A9C4F2; }
+.rl-hero2 .rl-tuile b { color: #0F2A5C; }
+.rl-hero2 .rl-tuile small { color: #5E7396; }
+.rl-hero2 .rl-tuile.actif { background: #1B63E6; border-color: #1B63E6; box-shadow: 0 6px 16px rgba(27, 99, 230, .3); }
+.rl-hero2 .rl-tuile.actif b, .rl-hero2 .rl-tuile.actif small { color: #fff; }
+.rl-lignes tr.rl-jour td { background: #EAF1FD; color: #4A6791; border-top-color: #DCE8FC; }
+.rl-lignes tr.rl-ligne { border-top-color: #E8EEF7; }
+.rl-compact tr.rl-ligne:hover { background: #F7FAFE !important; }
+.rl-filtre, .rl-recherche { background: #fff; border-color: #DCE8FC; }
+.rl-filtre.actif { background: #1B63E6; border-color: #1B63E6; }
+.rl-biens2 { background: #EAF1FD; color: #1B63E6; }
+#form-sures.bq-pied { background: #0F2A5C; }
