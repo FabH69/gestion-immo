@@ -1261,3 +1261,72 @@ html body span.infobulle.bulle-a-faire.visible { max-width: min(380px, calc(100v
   #documents-group tbody tr.form-row:not(.empty-form) { grid-template-columns: minmax(0, 1fr); }
   #documents-group td.field-fichier, #documents-group td.delete { grid-column: 1; }
 }
+
+/* ============================================================================================================
+   Couleurs « bleu clair » (janvier 2027, choix de Fabien « M · bleu Nova ») : menu blanc, rubrique ouverte en bleu vif,
+   fond bleu très pâle, boutons principaux bleus (à la place de l'ambre), bandeaux clairs. Les alertes gardent leurs
+   couleurs (rouge, orange, jaune) et « Valider » passe en vert menthe. Bloc en dernier : il l'emporte sur les précédents.
+   ============================================================================================================ */
+:root, html[data-theme="light"] {
+  --bleu: #1B63E6; --bleu-survol: #1553C4; --bleu-pale: #EAF1FD; --bleu-fond: #F4F7FC; --bleu-bord: #DCE8FC; --bleu-encre: #0F2A5C;
+  --bleu-doux: #5E7396; --menthe: #DDF4E6; --menthe-texte: #1E7A4C;
+  --darkened-bg: var(--bleu-fond); --header-bg: #fff; --link-fg: var(--bleu); --breadcrumbs-link-fg: var(--bleu);
+  --lateral-bg: #fff; --lateral-fg: #24324F; --lateral-quiet: #7D8BA3;
+  --default-button-bg: var(--bleu); --default-button-hover-bg: var(--bleu-survol);
+  --clair-bouton: #fff; --clair-bouton-survol: var(--bleu-pale); --clair-bouton-bord: var(--bleu-bord);
+}
+body { background: var(--bleu-fond); }
+body:not(.login) #header { background: #fff; border-bottom: 1px solid #E8EEF7; }
+#content h1 { color: var(--bleu-encre); }
+/* menu de gauche */
+#barre-laterale { background: #fff; border-right: 1px solid #E8EEF7; }
+.logo-lateral { color: var(--bleu-encre) !important; }
+.logo-lateral .logo, #site-name .logo { background: var(--bleu); color: #fff; }
+.menu-entree:hover { background: var(--bleu-pale); }
+.menu-entree.actif { background: var(--bleu); color: #fff !important; }
+.menu-entree.actif .icone { color: #fff; }
+.menu-sous { border-left-color: #E1E8F2; }
+.menu-sous a:hover, .menu-sous a.actif { color: var(--bleu-encre) !important; font-weight: 600; }
+.menu-pastille.douce { background: var(--bleu-bord); color: var(--bleu); }
+.menu-guide button:hover, a.menu-modes-emploi:hover, .menu-mode-simple button:hover { background: var(--bleu-pale); }
+.menu-mode-simple button { border-color: #DCE3EC; }
+.menu-utilisateur { border-top-color: #E8EEF7; }
+.menu-utilisateur .avatar { background: var(--bleu-pale); color: var(--bleu); }
+.menu-utilisateur .nom { color: var(--bleu-encre); }
+.menu-utilisateur .lien-mdp { color: var(--lateral-quiet) !important; }
+.menu-utilisateur button:hover, .menu-mode-simple button:hover { color: var(--bleu-encre); }
+@media (max-width: 767px) { #barre-laterale { box-shadow: 0 0 40px rgba(15, 42, 92, .18); } }
+/* boutons : principal bleu, les autres blancs à filet bleu pâle */
+.button.default, input[type=submit].default, .submit-row input.default, #content .submit-row input[type=submit].default,
+.object-tools a.addlink, .object-tools li:last-child a.addlink, a.bouton-action.principale, #changelist-form .actions .actions-boutons .button.principal,
+#fenetre-selection .button.principal, .panneau-enregistrer, .bandeau-actions a.principale {
+  background: var(--bleu) !important; border-color: var(--bleu) !important; color: #fff !important; }
+.button.default:hover, input[type=submit].default:hover, .object-tools a.addlink:hover, .object-tools li:last-child a.addlink:hover, .bandeau-actions a.principale:hover {
+  background: var(--bleu-survol) !important; border-color: var(--bleu-survol) !important; }
+body .object-tools li.bascule-vue a.actif { background: var(--bleu) !important; color: #fff !important; }
+.chip.actif { background: var(--bleu-pale) !important; border-color: var(--bleu) !important; color: var(--bleu-encre) !important; }
+input:focus, textarea:focus, select:focus { outline-color: rgba(27, 99, 230, .35); border-color: var(--bleu); }
+/* « Valider » (relevé, encaissements) : vert menthe */
+.bq-recu, #content .bq-recu { background: var(--menthe) !important; border-color: var(--menthe) !important; color: var(--menthe-texte) !important; }
+.bq-recu:hover, #content .bq-recu:hover { background: #CDEEDA !important; border-color: #CDEEDA !important; }
+/* bandeaux des états (propriétaire / bien) */
+table.etat tr.proprio td { background: var(--bleu-pale) !important; color: var(--bleu-encre) !important; border-top-color: var(--bleu-bord) !important; }
+table.etat tr.proprio td:first-child { box-shadow: inset 3px 0 0 var(--bleu); }
+table.etat tr.proprio td * { color: var(--bleu-encre) !important; }
+table.etat tr.bien td { background: #F7FAFE !important; }
+#changelist table thead th { background: #F7FAFE; }
+/* bandeau de l'accueil : clair, comme celui du relevé */
+.bandeau-accueil { background: #EEF4FE; color: var(--bleu-encre); border: 1px solid var(--bleu-bord); }
+#content .bandeau-accueil h1, .bandeau-accueil h1 { color: var(--bleu-encre); }
+.bandeau-sur, .bandeau-chiffres span, .anneau small, .bandeau-personnaliser, .bandeau-vide { color: var(--bleu-doux) !important; }
+.bandeau-chiffres a { color: var(--bleu-encre) !important; }
+.anneau { background: conic-gradient(var(--bleu) 0 var(--angle), var(--bleu-bord) var(--angle) 360deg); }
+.anneau span { background: #EEF4FE; color: var(--bleu-encre); }
+.bandeau-actions { border-top-color: var(--bleu-bord); }
+.bandeau-actions a { background: #fff; border-color: var(--bleu-bord); color: var(--bleu-encre) !important; }
+.bandeau-actions a:hover { background: var(--bleu-pale); }
+.bandeau-actions a.bandeau-choisir { color: var(--bleu-doux) !important; border-color: var(--bleu-bord); }
+.icone-a-faire { background: var(--bleu-pale); color: var(--bleu); }
+/* bulle « Une question ? » */
+.qa-bouton { background: var(--bleu) !important; }
+.qa-rond { background: #fff !important; color: var(--bleu) !important; }
