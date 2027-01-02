@@ -9,7 +9,7 @@
           @bottom-left { content: "Le petit guide de l'investisseur débutant · Kozilou"; font: 8pt Inter, "DejaVu Sans", sans-serif; color: #8A97A2; }
           @bottom-right { content: counter(page); font: 8pt Inter, "DejaVu Sans", sans-serif; color: #8A97A2; } }
   @page couverture { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
-  :root { --encre: #13293D; --ambre: #F0A23A; --craie: #F6F4EF; --ardoise: #5B6B78; --ligne: #E4E0D7; --sable: #FDF0DC; }
+  :root { --encre: #0F2A5C; --ambre: #1B63E6; --craie: #EEF4FE; --ardoise: #5E7396; --ligne: #E1E8F3; --sable: #EAF1FD; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Inter, "DejaVu Sans", sans-serif; font-size: 9.4pt; line-height: 1.45; color: var(--encre); }
   h1, h2, h3, .titre { font-family: Manrope, Inter, "DejaVu Sans", sans-serif; letter-spacing: -.02em; }
@@ -18,17 +18,17 @@
   p { margin: 0 0 2.2mm; }
   ul, ol { margin: 0 0 3mm; padding-left: 5mm; }
   li { margin-bottom: .9mm; }
-  a { color: #1F5A85; text-decoration: none; }
+  a { color: #1B63E6; text-decoration: none; }
   strong { font-weight: 700; }
   .page { page-break-before: always; }
-  .etiquette { display: inline-block; font-size: 7.5pt; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: #A7651A; margin-bottom: 2mm; }
+  .etiquette { display: inline-block; font-size: 7.5pt; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: #1B63E6; margin-bottom: 2mm; }
   .intro { font-size: 10.8pt; color: #3D4C58; margin-bottom: 3.5mm; }
   table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9pt; page-break-inside: avoid; }
   th, td { text-align: left; vertical-align: top; padding: 1.7mm 2.4mm; border-bottom: .3mm solid var(--ligne); }
   th { background: var(--craie); font-weight: 700; }
   .encadre { background: var(--sable); border-radius: 4mm; padding: 3.2mm 4.5mm; margin: 2.5mm 0 3mm; page-break-inside: avoid; }
-  .encadre.encre { background: var(--encre); color: #fff; }
-  .encadre.encre a { color: var(--ambre); }
+  .encadre.encre { background: #1B63E6; color: #fff; }
+  .encadre.encre a { color: #CFE0FF; }
   .encadre .titre { font-weight: 800; font-size: 10.5pt; margin-bottom: 1.5mm; }
   .encadre p:last-child, .encadre ul:last-child { margin-bottom: 0; }
   .liste { list-style: none; padding-left: 0; page-break-inside: avoid; }
@@ -36,10 +36,10 @@
   .liste li::before { content: ""; position: absolute; left: 0; top: .6mm; width: 3.4mm; height: 3.4mm; border: .4mm solid var(--encre); border-radius: .8mm; background: #fff; }
   .checklist { border: .4mm solid var(--ligne); border-radius: 4mm; padding: 4mm 5mm 2mm; margin: 4mm 0; page-break-inside: avoid; }
   .checklist .titre { font-weight: 800; font-size: 11pt; margin-bottom: 2.5mm; }
-  .checklist .titre span { color: #A7651A; }
+  .checklist .titre span { color: #1B63E6; }
   .deux { display: flex; gap: 6mm; }
   .deux > div { flex: 1; }
-  .numero { display: inline-block; width: 9mm; height: 9mm; border-radius: 2.5mm; background: var(--ambre); color: var(--encre); font-weight: 800; text-align: center; line-height: 9mm; font-size: 13pt; margin-right: 3mm; }
+  .numero { display: inline-block; width: 9mm; height: 9mm; border-radius: 2.5mm; background: var(--ambre); color: #fff; font-weight: 800; text-align: center; line-height: 9mm; font-size: 13pt; margin-right: 3mm; }
   h2.entete-etape { margin-bottom: 3mm; }
   .entete-etape .numero { vertical-align: middle; position: relative; top: -.6mm; }
   .question { font-style: italic; color: #3D4C58; }
@@ -52,23 +52,23 @@
   .petit { font-size: 8.5pt; color: var(--ardoise); }
 
   /* Couverture */
-  .couverture { page: couverture; height: 297mm; background: var(--encre); color: #fff; padding: 26mm 22mm; position: relative; }
+  .couverture { page: couverture; height: 297mm; background: #1B63E6; color: #fff; padding: 26mm 22mm; position: relative; }
   .couverture .marque { display: flex; align-items: center; font-family: Manrope, Inter, sans-serif; font-size: 18pt; }
   .couverture .marque svg { width: 13mm; height: 13mm; margin-right: 4mm; }
   .couverture .marque b { font-weight: 800; }
   .couverture h1 { font-size: 40pt; line-height: 1.04; margin: 58mm 0 8mm; font-weight: 800; }
-  .couverture h1 span { color: var(--ambre); }
-  .couverture .sous-titre { font-size: 15pt; line-height: 1.35; color: #C9D3DB; max-width: 140mm; }
+  .couverture h1 span { color: #CFE0FF; }
+  .couverture .sous-titre { font-size: 15pt; line-height: 1.35; color: #DCE8FC; max-width: 140mm; }
   .couverture .pastilles { margin-top: 14mm; }
-  .couverture .pastilles span { display: inline-block; border: .4mm solid #5B6B78; border-radius: 20mm; padding: 2mm 5mm; margin: 0 2mm 2mm 0; font-size: 9.5pt; color: #E4E8EC; }
-  .couverture .pied { position: absolute; left: 22mm; right: 22mm; bottom: 22mm; font-size: 9pt; color: #8A97A2; display: flex; justify-content: space-between; }
+  .couverture .pastilles span { display: inline-block; border: .4mm solid #9FC0F7; border-radius: 20mm; padding: 2mm 5mm; margin: 0 2mm 2mm 0; font-size: 9.5pt; color: #E4E8EC; }
+  .couverture .pied { position: absolute; left: 22mm; right: 22mm; bottom: 22mm; font-size: 9pt; color: #DCE8FC; display: flex; justify-content: space-between; }
 </style>
 </head>
 <body>
 
 <!-- ============ COUVERTURE ============ -->
 <section class="couverture">
-  <div class="marque"><svg viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#F6F4EF"/><path d="M12 23.5 L24 13 L36 23.5 V34 a2 2 0 0 1-2 2 H14 a2 2 0 0 1-2-2Z" fill="#F0A23A"/><rect x="21" y="27" width="6" height="9" rx="1.5" fill="#13293D"/></svg><span><b>Kozi</b>lou</span></div>
+  <div class="marque"><svg viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#FFFFFF"/><path d="M12 23.5 L24 13 L36 23.5 V34 a2 2 0 0 1-2 2 H14 a2 2 0 0 1-2-2Z" fill="#1B63E6"/><rect x="21" y="27" width="6" height="9" rx="1.5" fill="#FFFFFF"/></svg><span><b>Kozi</b>lou</span></div>
   <h1>Le petit guide<br>de l'investisseur<br><span>débutant.</span></h1>
   <p class="sous-titre">Vous avez envie d'investir dans l'immobilier, mais vous ne savez pas par où commencer ? Ce guide vous accompagne pas à pas, pour franchir le pas sereinement et éviter les embûches.</p>
   <div class="pastilles"><span>7 étapes</span><span>Des check-lists à cocher</span><span>Les 12 erreurs à éviter</span></div>
