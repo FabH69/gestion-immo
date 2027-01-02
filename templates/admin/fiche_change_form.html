@@ -16,13 +16,9 @@ Voir patrimoine/admin/fiche.py.{% endcomment %}
   <h1>{{ fiche.titre }}</h1>
   {% if fiche.badges %}<span class="badges-fiche">{% for b in fiche.badges %}{% if b.url %}<a class="pill {{ b.classe }}" href="{{ b.url }}">{{ b.texte }}</a>{% else %}<span class="pill {{ b.classe }}">{{ b.texte }}</span>{% endif %}{% endfor %}</span>{% endif %}
   {% if fiche.sous_titre %}<p class="sous-titre-fiche">{% for s in fiche.sous_titre %}<span>{{ s }}</span>{% endfor %}</p>{% endif %}
+  <div class="ligne-acces">
   {% if fiche.liens %}<nav class="acces-fiche" aria-label="Accès rapides">{% for l in fiche.liens %}<a href="{{ l.url }}"><span class="icone-acces">{% icone l.icone 16 %}</span><span>{% if l.sur %}<small>{{ l.sur }}</small>{% endif %}<b>{{ l.libelle }}</b></span><span class="fleche-acces" aria-hidden="true">›</span></a>{% endfor %}</nav>{% endif %}
-</div>
-{% else %}{{ block.super }}{% endif %}{% endblock %}
-{% block content_subtitle %}{% if not fiche %}{{ block.super }}{% endif %}{% endblock %}
-
-{% block object-tools %}{% if fiche %}
-<div class="barre-actions" role="toolbar" aria-label="Actions">
+  <div class="barre-actions" role="toolbar" aria-label="Actions">
   {% for a in fiche.actions %}
   {% if a.sous %}<details class="menu-action">
     <summary class="bouton-action">{% icone a.icone 16 %}<span>{{ a.libelle }}</span><span class="fleche-menu" aria-hidden="true"></span></summary>
@@ -39,6 +35,12 @@ Voir patrimoine/admin/fiche.py.{% endcomment %}
     </div>
   </details>
 </div>
+  </div>
+</div>
+{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block content_subtitle %}{% if not fiche %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block object-tools %}{% if fiche %}
 {% if onglets %}
 <nav class="menu-rubriques" aria-label="Rubriques de la fiche">
   {% for o in onglets %}<a href="#{{ o.code }}" data-onglet="{{ o.code }}">{{ o.court }}{% if o.pastille %}<span class="pastille-onglet">{{ o.pastille }}</span>{% elif o.manque %}<span class="point-manque" title="À compléter"></span>{% endif %}</a>{% endfor %}
