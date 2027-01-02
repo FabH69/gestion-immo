@@ -9,8 +9,8 @@ from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 
-from . import guide
-from .models import Article, DemandeGuide
+from . import contact, guide
+from .models import Article, DemandeGuide, MessageContact
 from .seo import json_ld
 
 
@@ -80,7 +80,27 @@ def guide_investisseur_pdf(request):
     return reponse
 
 
-MAJ_PAGES_LEGALES = datetime.date(2026, 12, 19)
+def page_contact(request):
+    """Page publique « Contact » : nom, e-mail, message, envoyés à l'adresse de contact du site."""
+    form = contact.FormulaireContact(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        contact.purger(MessageContact)
+        if not form.est_un_robot() and not contact.trop_de_messages(MessageContact, form.cleaned_data["email"]):
+            contact.enregistrer_et_prevenir(MessageContact, form.cleaned_data)
+        request.session[contact.CLE_SESSION] = form.cleaned_data["nom"].split(" ")[0]
+        return redirect("contact_merci")
+    return render(request, "blog/contact.html", {"form": form, "rubrique": "contact",
+                                                 "email_contact": settings.SITE_EDITEUR.get("email") or "contact@kozilou.fr"})
+
+
+def contact_merci(request):
+    if contact.CLE_SESSION not in request.session:
+        return redirect("contact")
+    return render(request, "blog/contact_merci.html", {"prenom": request.session.get(contact.CLE_SESSION, ""),
+                                                       "rubrique": "contact"})
+
+
+MAJ_PAGES_LEGALES = datetime.date(2027, 1, 2)
 CHAMPS_EDITEUR = [("nom", "nom de l'éditeur"), ("immatriculation", "immatriculation"), ("adresse", "adresse")]
 
 
@@ -113,7 +133,7 @@ def adresses_du_plan(base):
 
     base = base.rstrip("/")
     lignes = [(base + "/", None), (base + reverse("blog:liste"), None), (base + reverse("guide_investisseur"), None),
-              (base + reverse("a_propos"), None),
+              (base + reverse("a_propos"), None), (base + reverse("contact"), None),
               (base + reverse("mentions_legales"), None), (base + reverse("confidentialite"), None)]
     lignes += [(base + reverse("simulateurs:accueil"), None)]
     lignes += [(base + reverse(s.nom_url), None) for s in simulateurs_publics() if not s.vedette and not s.reserve_admin]
@@ -132,5 +152,5 @@ def sitemap(request):
 
 def robots(request):
     plan = request.build_absolute_uri(reverse("sitemap"))
-    texte = "User-agent: *\nDisallow: /admin/\nDisallow: /prive/\nDisallow: /candidature/\nDisallow: /guide-investisseur-debutant/merci/\nDisallow: /guide-investisseur-debutant/telecharger/\nAllow: /\n\nSitemap: " + plan + "\n"
+    texte = "User-agent: *\nDisallow: /admin/\nDisallow: /prive/\nDisallow: /candidature/\nDisallow: /guide-investisseur-debutant/merci/\nDisallow: /guide-investisseur-debutant/telecharger/\nDisallow: /contact/merci/\nAllow: /\n\nSitemap: " + plan + "\n"
     return HttpResponse(texte, content_type="text/plain")

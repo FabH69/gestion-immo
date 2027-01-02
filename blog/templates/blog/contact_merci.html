@@ -1,0 +1,18 @@
+{% extends "blog/base.html" %}
+{% block titre %}Message envoyé | Kozilou{% endblock %}
+{% block tete %}<meta name="robots" content="noindex">{% endblock %}
+{% block style %}
+  .merci { max-width: 720px; margin: 0 auto; padding: 40px 0 20px; text-align: center; }
+  .merci h1 { font-size: 2.4rem; line-height: 1.1; margin: 10px 0 14px; font-weight: 800; }
+  .merci p { color: var(--gris); font-size: 1.08rem; }
+  .merci .btn { margin: 14px 6px 8px; }
+{% endblock %}
+{% block contenu %}
+<section class="merci">
+  <span class="lab ambre">Merci{% if prenom %} {{ prenom }}{% endif %} !</span>
+  <h1>Votre message est bien parti.</h1>
+  <p>Nous vous répondons par e-mail, en général sous quelques jours. Pensez à jeter un œil à vos courriers indésirables.</p>
+  <a class="btn btn-encre" href="{% url 'blog:liste' %}">Lire le blog</a>
+  <a class="btn btn-ambre" href="{% url 'accueil_public' %}">Retour à l'accueil</a>
+</section>
+{% endblock %}

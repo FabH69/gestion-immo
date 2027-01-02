@@ -1,0 +1,53 @@
+{% extends "blog/base.html" %}
+{% block titre %}Contact | Kozilou{% endblock %}
+{% block description %}Une question sur Kozilou, la gestion locative ou la comptabilité de vos locations ? Écrivez-nous, nous vous répondons par e-mail.{% endblock %}
+{% block og_titre %}Contacter Kozilou{% endblock %}
+{% block og_description %}Une question, une remarque, une idée ? Écrivez-nous, nous vous répondons par e-mail.{% endblock %}
+{% block style %}
+  .contact { display: grid; grid-template-columns: .9fr 1.1fr; gap: 48px; align-items: start; padding: 36px 0 10px; }
+  .contact h1 { font-size: 2.7rem; line-height: 1.08; margin: 10px 0 16px; font-weight: 800; }
+  .contact h1 em { font-style: normal; color: #A7651A; }
+  .contact .chapeau { font-size: 1.15rem; color: var(--gris); margin: 0 0 22px; }
+  .contact .direct { color: var(--gris); }
+  .contact .direct a { text-decoration: underline; color: var(--encre); }
+  .formulaire { background: #fff; border: 1px solid var(--ligne); border-radius: 24px; padding: 28px; box-shadow: 0 14px 30px #13293D10; }
+  .champ { margin-bottom: 14px; }
+  .champ label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 5px; }
+  .champ input[type=text], .champ input[type=email], .champ textarea { width: 100%; padding: 12px 14px; border: 1px solid #C9CFD5; border-radius: 12px; font: inherit; background: var(--fond); box-sizing: border-box; }
+  .champ textarea { resize: vertical; min-height: 150px; }
+  .champ input:focus, .champ textarea:focus { outline: 2px solid var(--ambre); border-color: var(--ambre); }
+  .erreur { color: #B03A2E; font-size: .88rem; margin-top: 4px; }
+  .formulaire .btn { width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 700; padding: 14px; }
+  .rgpd { font-size: .78rem; color: var(--ardoise); margin: 14px 0 0; }
+  .piege { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  @media (max-width: 860px) { .contact { grid-template-columns: 1fr; gap: 24px; } .contact h1 { font-size: 2rem; } }
+{% endblock %}
+{% block contenu %}
+<section class="contact">
+  <div>
+    <span class="lab ambre">Contact</span>
+    <h1>Une question ? <em>Écrivez-nous.</em></h1>
+    <p class="chapeau">Une question sur Kozilou, une remarque sur un article du blog, une idée de fonctionnalité : laissez-nous un message, nous vous répondons par e-mail.</p>
+    <p class="direct">Vous préférez votre messagerie ? Écrivez directement à <a href="mailto:{{ email_contact }}">{{ email_contact }}</a>.</p>
+  </div>
+
+  <form class="formulaire" method="post" novalidate>
+    {% csrf_token %}
+    <div class="champ">
+      <label for="{{ form.nom.id_for_label }}">{{ form.nom.label }}</label>{{ form.nom }}
+      {% for e in form.nom.errors %}<p class="erreur">{{ e }}</p>{% endfor %}
+    </div>
+    <div class="champ">
+      <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>{{ form.email }}
+      {% for e in form.email.errors %}<p class="erreur">{{ e }}</p>{% endfor %}
+    </div>
+    <div class="champ">
+      <label for="{{ form.message.id_for_label }}">{{ form.message.label }}</label>{{ form.message }}
+      {% for e in form.message.errors %}<p class="erreur">{{ e }}</p>{% endfor %}
+    </div>
+    <div class="piege" aria-hidden="true"><label for="{{ form.site_web.id_for_label }}">Ne pas remplir</label>{{ form.site_web }}</div>
+    <button class="btn btn-ambre" type="submit">Envoyer le message</button>
+    <p class="rgpd">Votre nom et votre e-mail servent seulement à vous répondre. Ils ne sont ni vendus ni cédés. <a href="{% url 'confidentialite' %}" style="text-decoration:underline">Politique de confidentialité</a></p>
+  </form>
+</section>
+{% endblock %}
