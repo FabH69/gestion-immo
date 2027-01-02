@@ -15,6 +15,15 @@
     .cc-table col.cc-c-remb { width: 160px; }
     .cc-table td { overflow-wrap: anywhere; }
   }
+  details.cc-associe > summary { list-style: none; cursor: pointer; }
+  details.cc-associe > summary::-webkit-details-marker { display: none; }
+  details.cc-associe > summary h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+  details.cc-associe[open] > summary h2 { margin-bottom: 10px; }
+  .cc-chevron::before { content: "▸"; color: var(--body-quiet-color); }
+  details.cc-associe[open] .cc-chevron::before { content: "▾"; }
+  .cc-resume { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--body-quiet-color); }
+  .cc-resume b { color: var(--body-fg); }
+  .cc-replis { margin: 0 0 10px; display: flex; gap: 8px; }
   .cc-note { font-size: 12px; padding: 1px 7px; border-radius: 9px; background: var(--darkened-bg); color: var(--body-quiet-color); white-space: nowrap; }
   #cc-fenetre { position: fixed; z-index: 999; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--body-bg, #fff); color: var(--body-fg); border: 1px solid var(--border-color, #ccc);
@@ -24,7 +33,7 @@
   #cc-fenetre .button { cursor: pointer; height: auto; padding: 8px 14px; border-radius: 10px; font-weight: 600; }
   #cc-fenetre .principal { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
   @media (max-width: 767px) { #cc-fenetre { bottom: 10px; width: calc(100vw - 20px); } }
-  @media print { .cc-table col.cc-c-coche { width: 0; } #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
+  @media print { .cc-table col.cc-c-coche { width: 0; } .cc-chevron, .cc-resume { display: none; } #header, .breadcrumbs, .bq-barre, .cc-pas-imprime, .cc-coche, #cc-fenetre, footer { display: none !important; } .bq-carte { box-shadow: none; border: 0; } }
 </style>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › <a href="{% url 'tresorerie_prevision' %}">Prévision</a> › {% if compte %}<a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a> › {% endif %}Comptes courants d'associés</div>{% endblock %}
 {% block content %}
@@ -43,20 +52,23 @@
 <table class="bq-table cc-synthese"><thead><tr><th>Associé</th>
   <th class="m">{% if an %}Ouverture au 31/12/{{ an|add:-1 }}{% elif ouverture %}Ouverture au 31/12/{{ ouverture|add:-1 }}{% else %}Ouverture{% endif %}</th>
   <th class="m">Apports</th><th class="m">Remboursements</th><th class="m">{% if an and not en_cours %}Solde au 31/12/{{ an }}{% else %}Solde à ce jour{% endif %}</th></tr></thead><tbody>
-{% for c in comptes %}<tr><td><a href="?associe={{ c.associe|urlencode }}{% if an %}&an={{ an }}{% endif %}">{{ c.associe }}</a></td><td class="m">{{ c.report|euros:2 }}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}
+{% for c in comptes %}<tr><td><a href="#cc-{{ forloop.counter }}" class="cc-ouvrir" title="Déplier le détail de {{ c.associe }}">{{ c.associe }}</a></td><td class="m">{{ c.report|euros:2 }}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m"><b>{{ c.solde|euros:2 }}</b></td></tr>{% endfor %}
 {% if comptes|length > 1 %}<tr class="cc-total"><td>Total</td><td class="m">{{ total.report|euros:2 }}</td><td class="m">{{ total.apports|euros:2 }}</td><td class="m">{{ total.remboursements|euros:2 }}</td><td class="m">{{ total.solde|euros:2 }}</td></tr>{% endif %}
 </tbody></table>
 </div>
 {% endif %}
+{% if comptes|length > 1 %}<p class="cc-replis cc-pas-imprime"><button type="button" class="button" data-cc-tout="1">Tout déplier</button> <button type="button" class="button" data-cc-tout="0">Tout replier</button></p>{% endif %}
 <form method="post" id="cc-form">{% csrf_token %}<input type="hidden" name="action" value="changer_associe">
 {% for c in comptes %}
-<div class="bq-carte"><h2>{{ c.associe }}{% if an %} – {{ an }}{% endif %}</h2>
+<details class="bq-carte cc-associe" id="cc-{{ forloop.counter }}"{% if associe or comptes|length == 1 %} open{% endif %}>
+<summary><h2><span class="cc-chevron" aria-hidden="true"></span>{{ c.associe }}{% if an %} – {{ an }}{% endif %}
+  <span class="cc-resume">{{ c.mouvements|length }} ligne{{ c.mouvements|length|pluralize }} · apports {{ c.apports|euros:2 }} · remb. {{ c.remboursements|euros:2 }} · solde <b>{{ c.solde|euros:2 }}</b></span></h2></summary>
 <table class="bq-table cc-table"><colgroup>{% if peut_modifier and noms_associes %}<col class="cc-c-coche">{% endif %}<col class="cc-c-date"><col class="cc-c-libelle"><col class="cc-c-compte"><col class="cc-c-apport"><col class="cc-c-remb"><col class="cc-c-solde"></colgroup><thead><tr>{% if peut_modifier and noms_associes %}<th class="cc-coche"><input type="checkbox" class="cc-tout" title="Tout cocher" aria-label="Tout cocher"></th>{% endif %}<th>Date</th><th>Libellé</th><th>Compte</th><th class="m">Apport</th><th class="m">Remboursement</th><th class="m">Solde</th></tr></thead><tbody>
 {% if an or c.ouverture %}<tr class="cc-report">{% if peut_modifier and noms_associes %}<td class="cc-coche"></td>{% endif %}{% if c.ouverture == c.date_report %}<td>31/12/{{ c.date_report|add:-1 }}</td><td colspan="4">Solde d'ouverture (bilan du comptable)</td>{% else %}<td>01/01/{{ c.date_report }}</td><td colspan="4">Solde au 1er janvier</td>{% endif %}<td class="m">{{ c.report|euros:2 }}</td></tr>{% endif %}
 {% for m in c.mouvements %}<tr{% if m.type == 'ajustement' %} class="cc-ajustement"{% endif %}>{% if peut_modifier and noms_associes %}<td class="cc-coche">{% if m.type != 'ajustement' %}<input type="checkbox" name="mouvement" value="{{ m.type }}:{{ m.pk }}" aria-label="Cocher">{% endif %}</td>{% endif %}<td>{{ m.date|date:"d/m/Y" }}</td><td>{% if m.url %}<a href="{{ m.url }}{% if m.type == 'note' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{{ m.libelle }}</a>{% else %}{{ m.libelle }}{% endif %}</td><td>{% if m.type == 'note' or m.type == 'ajustement' %}<span class="cc-note">{{ m.compte }}</span>{% else %}{{ m.compte }}{% endif %}</td>
   <td class="m">{% if m.apport %}{{ m.apport|euros:2 }}{% endif %}</td><td class="m">{% if m.remboursement %}{{ m.remboursement|euros:2 }}{% endif %}</td><td class="m">{{ m.solde|euros:2 }}</td></tr>{% endfor %}
 <tr class="cc-total"><td colspan="{% if peut_modifier and noms_associes %}4{% else %}3{% endif %}">{% if an %}Total {{ an }} et solde au 31/12/{{ an }}{% else %}Total et solde à ce jour{% endif %}</td><td class="m">{{ c.apports|euros:2 }}</td><td class="m">{{ c.remboursements|euros:2 }}</td><td class="m">{{ c.solde|euros:2 }}</td></tr>
-</tbody></table></div>
+</tbody></table></details>
 {% empty %}<div class="bq-carte"><p>Aucun apport ni remboursement d'associé{% if an %} en {{ an }}{% endif %}.</p></div>{% endfor %}
 {% if peut_modifier and noms_associes %}
 <div id="cc-fenetre" role="dialog" aria-label="Lignes cochées" hidden>
@@ -87,5 +99,22 @@
 </script>
 {% endif %}
 </form>
+<script>
+(function () {
+  var cartes = document.querySelectorAll("details.cc-associe");
+  document.querySelectorAll("[data-cc-tout]").forEach(function (b) {
+    b.addEventListener("click", function () { var o = b.dataset.ccTout === "1"; cartes.forEach(function (d) { d.open = o; }); });
+  });
+  function ouvrir(id) { var d = id && document.getElementById(id); if (d && d.classList.contains("cc-associe")) { d.open = true; d.scrollIntoView({block: "start"}); } }
+  document.querySelectorAll("a.cc-ouvrir").forEach(function (a) {
+    a.addEventListener("click", function (e) { e.preventDefault(); ouvrir(a.getAttribute("href").slice(1)); history.replaceState(null, "", a.getAttribute("href")); });
+  });
+  ouvrir(location.hash.slice(1));
+  // à l'impression, tout est déplié
+  var avant = [];
+  window.addEventListener("beforeprint", function () { avant = Array.prototype.map.call(cartes, function (d) { return d.open; }); cartes.forEach(function (d) { d.open = true; }); });
+  window.addEventListener("afterprint", function () { cartes.forEach(function (d, i) { d.open = avant[i]; }); });
+})();
+</script>
 
 {% endblock %}
