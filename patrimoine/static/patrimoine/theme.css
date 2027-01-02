@@ -762,7 +762,8 @@ details[open] .chevron::after { transform: rotate(-135deg); top: 12px; }
 .badges-fiche a.pill:hover { text-decoration: none; filter: brightness(.97); }
 .sous-titre-fiche { width: 100%; margin: 2px 0 0; color: var(--body-quiet-color); display: flex; flex-wrap: wrap; gap: 2px 22px; font-size: 14px; }
 .vignette-fiche { width: 56px; height: 56px; border-radius: 14px; object-fit: cover; flex: none; }
-.acces-fiche { width: 100%; display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; }
+.ligne-acces { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline-color); }
+.acces-fiche { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
 .acces-fiche a { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px; background: var(--body-bg); border: 1px solid var(--hairline-color);
   border-radius: 12px; text-decoration: none; color: var(--body-loud-color); box-shadow: 0 1px 2px rgba(16,24,40,.04); min-width: 0; }
 .acces-fiche a:hover { border-color: var(--primary); text-decoration: none; }
@@ -770,7 +771,7 @@ details[open] .chevron::after { transform: rotate(-135deg); top: 12px; }
 .acces-fiche small { display: block; font-size: 11.5px; color: var(--body-quiet-color); font-weight: 500; }
 .acces-fiche b { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
 .fleche-acces { color: var(--body-quiet-color); font-size: 18px; margin-left: 2px; }
-.barre-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0 12px; margin-top: 10px; border-top: 1px solid var(--hairline-color); }
+.barre-actions { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bouton-action { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 10px;
   background: var(--body-bg); color: var(--body-fg); font-weight: 500; font-size: 14px; text-decoration: none; cursor: pointer; white-space: nowrap; list-style: none; }
 a.bouton-action:hover, .menu-action > summary.bouton-action:hover { border-color: var(--primary); color: var(--primary); text-decoration: none; }
@@ -857,7 +858,9 @@ details.rubrique[open] .chevron-rubrique { transform: rotate(-135deg); margin: 6
   .retour-fiche { display: block; }
   .entete-fiche h1 { width: 100%; }
   .sous-titre-fiche { font-size: 13px; gap: 0 12px; }
-  .barre-actions { flex-wrap: nowrap; overflow-x: auto; margin: 6px -12px 0; padding: 10px 12px; scrollbar-width: none; border-top: 0; }
+  .ligne-acces { gap: 4px; padding-bottom: 0; border-bottom: 0; }
+  .acces-fiche { width: 100%; }
+  .barre-actions { flex: none; width: calc(100% + 24px); flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px; padding: 8px 12px; scrollbar-width: none; }
   .barre-actions::-webkit-scrollbar { display: none; }
   .menu-action[open] .sous-menu { position: fixed; left: 12px; right: 12px; top: auto; bottom: 90px; z-index: 200; max-height: 60vh; overflow: auto; }
   .menu-rubriques { margin: 0 -12px 10px; padding: 8px 10px; }

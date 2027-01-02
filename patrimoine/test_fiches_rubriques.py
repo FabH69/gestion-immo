@@ -24,6 +24,10 @@ class FichesRubriquesTests(TestCase):
             self.assertIn(texte, page)
         self.assertNotIn("En bref", page)
         self.assertNotIn("Bail en cours", page)  # pas de bail : carte « Suivi des séjours » à la place
+        # boutons d'action sur la même ligne que les cartes d'accès (demandé 2027-01-02)
+        ligne = page[page.index('class="ligne-acces"'):page.index('class="menu-rubriques"')]
+        self.assertLess(ligne.index('class="acces-fiche"'), ligne.index('class="barre-actions"'))
+        self.assertIn("Nouveau bail", ligne)
 
     def test_fiche_du_lot_loue(self):
         self.lot.exploitation = "longue"
