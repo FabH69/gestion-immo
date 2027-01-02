@@ -28,7 +28,7 @@ class SitePublicTests(TestCase):
         article(titre="Brouillon caché", publie=False)
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "Vos locations, gérées <em>tranquillement.</em>")
+        self.assertContains(r, "Du bail à la déclaration, <em>tout est au même endroit.</em>")
         self.assertContains(r, "Remplir la 2072")
         self.assertNotContains(r, "Brouillon caché")
         self.assertContains(r, 'href="/admin/login/"')

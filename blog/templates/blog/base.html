@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block titre %}Kozilou, la gestion locative tranquille{% endblock %}</title>
+<title>{% block titre %}Kozilou, du bail à la déclaration au même endroit{% endblock %}</title>
 <meta name="description" content="{% block description %}Baux, quittances, relances et déclarations 2044 / 2072 : Kozilou s'occupe de la paperasse des petits bailleurs. Et un blog pour tout comprendre.{% endblock %}">
 <link rel="canonical" href="{{ request.build_absolute_uri }}">
 <meta property="og:site_name" content="Kozilou">
-<meta property="og:title" content="{% block og_titre %}Kozilou, la gestion locative tranquille{% endblock %}">
+<meta property="og:title" content="{% block og_titre %}Kozilou, du bail à la déclaration au même endroit{% endblock %}">
 <meta property="og:description" content="{% block og_description %}Le blog et l'outil des petits bailleurs : location nue, SCI à l'IR, 2044, 2072, quittances.{% endblock %}">
 <meta property="og:type" content="{% block og_type %}website{% endblock %}">
 <meta property="og:url" content="{{ request.build_absolute_uri }}">
@@ -76,8 +76,8 @@
     </nav>
   </header>
   {% block contenu %}{% endblock %}
-  {% block bande %}<section class="bande">{% if user.is_authenticated %}<div><h2>Bon retour ! <span>Vos locations vous attendent.</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:index' %}">Mon espace</a>{% else %}<div><h2>Déjà un compte ? <span>Content de vous revoir.</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:login' %}">Se connecter</a>{% endif %}</section>{% endblock %}
+  {% block bande %}<section class="bande">{% if user.is_authenticated %}<div><h2>Content de vous revoir ! <span>On reprend où vous en étiez ?</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:index' %}">Mon espace</a>{% else %}<div><h2>Déjà un compte ? <span>Content de vous revoir.</span></h2><p>Retrouvez vos biens, vos loyers et vos déclarations.</p></div><a class="btn btn-ambre" href="{% url 'admin:login' %}">Se connecter</a>{% endif %}</section>{% endblock %}
 </div>
-<footer><div class="wrap"><span>© {% now "Y" %} Kozilou · la gestion locative tranquille</span><span><a href="{% url 'blog:liste' %}">Le blog</a> · <a href="{% url 'a_propos' %}">À propos</a> · <a href="{% url 'contact' %}">Contact</a> · <a href="{% url 'mentions_legales' %}">Mentions légales</a> · <a href="{% url 'confidentialite' %}">Confidentialité</a> · <a href="{% url 'admin:login' %}">Se connecter</a></span></div></footer>
+<footer><div class="wrap"><span>© {% now "Y" %} Kozilou · du bail à la déclaration, tout au même endroit</span><span><a href="{% url 'blog:liste' %}">Le blog</a> · <a href="{% url 'a_propos' %}">À propos</a> · <a href="{% url 'contact' %}">Contact</a> · <a href="{% url 'mentions_legales' %}">Mentions légales</a> · <a href="{% url 'confidentialite' %}">Confidentialité</a> · <a href="{% url 'admin:login' %}">Se connecter</a></span></div></footer>
 </body>
 </html>
