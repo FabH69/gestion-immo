@@ -312,10 +312,10 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
     date_hierarchy = "recue_le"
     navigation_par = "mois"
     inlines = [GarantCandidatureInline, CotitulaireCandidatureInline, PieceCandidatureInline]
-    list_display = ["candidat", "bien", "statut", "revenus", "taux_effort", "type_garantie", "garant_3_fois", "recue_le"]
+    list_display = ["candidat", "bien", "statut_dossier", "revenus", "taux_effort", "type_garantie", "garant_3_fois", "recue_le"]
     list_filter = [CandidatureArchivesFilter, "statut", BienCandidatureFilter]
     list_select_related = ["lot__bien"]
-    readonly_fields = ["lien_a_envoyer", "statut", "recue_le", "complete_le", "taux_effort", "garant_3_fois", "suite"]
+    readonly_fields = ["lien_a_envoyer", "statut_dossier", "recue_le", "complete_le", "taux_effort", "garant_3_fois", "suite"]
     actions = ["retenir", "refuser", "archiver", "ressortir"]
 
     def changelist_view(self, request, extra_context=None):
@@ -378,7 +378,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         # garant résumé de la 1re étape (lien, revenus, profession) : seulement les champs remplis
         anciens |= {f.name for f in Candidature._meta.fields if (f.name.startswith("garant_") or f.name in ("visale_numero", "visale_validite", "visale_montant_max")) and getattr(obj, f.name) in ("", None)}
         reponses = [f.name for f in Candidature._meta.fields
-                    if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "recue_le", "complete_le",
+                    if f.name not in {"id", "lot", "loyer_cc", "visale_faite_le", "jeton", "statut", "cree_le", "lien_envoye_le", "recue_le", "complete_le",
                                       "locataire", "consentement", "confirmation_envoyee_le", "retenue_le", "relance_le",
                                       "archivee_le", "hors_archives", *anciens}]
         # statut, dates et boutons de suite : dans la colonne « Suivi du dossier » (gabarit candidature/change_form.html)
@@ -441,6 +441,13 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
         couleur = "#2e7d32" if taux <= 33 else "#ef6c00" if taux <= 40 else "#c62828"
         return format_html('<strong style="color:{}">{} %</strong>', couleur, taux)
 
+    @admin.display(description="statut", ordering="statut")
+    def statut_dossier(self, obj):
+        """« Lien à envoyer » tant que rien n'est parti (ni par l'appli, ni noté envoyé à la main), puis « Lien envoyé »."""
+        if obj.lien_pas_envoye:
+            return format_html('<span style="color:#ef6c00;font-weight:bold">{}</span>', obj.statut_affiche)
+        return obj.statut_affiche
+
     @admin.display(description="lien à envoyer au candidat")
     def lien_a_envoyer(self, obj):
         from .. import mails
@@ -455,6 +462,14 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                 reverse("envoyer_lien_candidature", args=[obj.pk]))
         etape = ("<p><strong>2e étape – dossier de bail</strong> (état civil, adresse, deuxième titulaire, garants détaillés, "
                  "Visale, assurance)</p>") if obj.statut == Candidature.Statut.RETENUE else ""
+        if obj.lien_pas_envoye:
+            envoi = format_html(
+                '{} <button type="submit" class="button" formaction="{}" formnovalidate>Marquer comme envoyé</button>',
+                envoi, reverse("lien_candidature_envoye", args=[obj.pk]))
+            etape = format_html("<p style='color:#ef6c00'><strong>Lien pas encore envoyé.</strong> Envoyé par Outlook, SMS ou "
+                                "Leboncoin ? Cliquez sur « Marquer comme envoyé ».</p>")
+        elif obj.statut == Candidature.Statut.ENVOYEE:
+            etape = format_html("<p>Lien envoyé le {}.</p>", f"{timezone.localtime(obj.lien_envoye_le):%d/%m/%Y à %H:%M}")
         return format_html(
             '{}<input type="text" value="{}" readonly style="width:100%;max-width:560px" onclick="this.select()"> '
             '<p><a class="button" href="{}">Préparer le mail dans Outlook (mis en forme)</a> '
@@ -502,7 +517,16 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
             etapes.append({"cle": cle, "titre": titre, "icone": icone, "fait": fait, "quand": quand, "detail": detail,
                            "actions": mark_safe(" ".join(str(a) for a in actions)), "attente": attente})
 
-        etape("lien", "Lien créé", "✉️", True, obj.cree_le, "Lien personnel du formulaire de candidature")
+        if obj.lien_pas_envoye:
+            envoi = ([bouton(reverse("envoyer_lien_candidature", args=[obj.pk]), "Envoyer le lien par mail", True)]
+                     if obj.email and ParametresMail.objects.filter(pk=1).exists() else [])
+            etape("lien", "Lien à envoyer", "✉️", False, None,
+                  "Lien personnel du formulaire de candidature, pas encore envoyé au candidat",
+                  [*envoi, bouton(reverse("lien_candidature_envoye", args=[obj.pk]), "Marquer comme envoyé", not envoi),
+                   format_html('<button type="button" class="button copier-lien" data-lien="{}">Copier le lien</button>',
+                               mails.lien_candidature(obj, request))])
+        else:
+            etape("lien", "Lien envoyé", "✉️", True, obj.lien_envoye_le, "Lien personnel du formulaire de candidature")
         taux = obj.taux_effort(obj.loyer_affiche)
         etape("recue", "Dossier reçu", "📥", bool(obj.recue_le), obj.recue_le,
               "1re étape remplie" + (f" · taux d'effort {taux} %" if taux is not None else ""))
@@ -608,7 +632,7 @@ class CandidatureAdmin(LotsALouerMixin, admin.ModelAdmin):
                         "texte": ("Ira dans les archives une fois : " + ", ".join(reste) + "." if reste and not obj.hors_archives else
                                   "Ressortie des archives à la main : n'y retourne plus toute seule." if obj.hors_archives else "")}
         archives["url"] = reverse("admin:patrimoine_candidature_archives", args=[obj.pk])
-        return {"etapes": etapes, "faites": sum(e["fait"] for e in etapes), "total": len(etapes), "statut": obj.get_statut_display(),
+        return {"etapes": etapes, "faites": sum(e["fait"] for e in etapes), "total": len(etapes), "statut": obj.statut_affiche,
                 "refusee": obj.statut == Candidature.Statut.REFUSEE, "archives": archives}
 
     def response_add(self, request, obj, post_url_continue=None):

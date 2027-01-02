@@ -347,14 +347,31 @@ def envoyer_lien_candidature(request, pk):
     if not email:
         messages.error(request, "Renseignez d'abord l'e-mail du candidat.")
     elif mails.envoyer([email], *message):
-        if relance:
-            from django.utils import timezone
+        from django.utils import timezone
 
+        if relance:
             c.relance_le = timezone.now()  # « Relancer le candidat » du suivi du dossier
             c.save(update_fields=["relance_le"])
+        elif c.statut == Candidature.Statut.ENVOYEE:
+            c.lien_envoye_le = timezone.now()  # le statut passe de « Lien à envoyer » à « Lien envoyé »
+            c.save(update_fields=["lien_envoye_le"])
         messages.success(request, f"Relance envoyée à {email}." if relance else f"Lien envoyé à {email}.")
     else:
         messages.error(request, "Le mail n'est pas parti : vérifiez les Paramètres › Mails (adresse et mot de passe d'application).")
+    return redirect("admin:patrimoine_candidature_change", pk)
+
+
+@staff_member_required
+@require_POST
+def lien_candidature_envoye(request, pk):
+    """« Marquer comme envoyé » : lien envoyé hors de l'appli (Outlook, SMS, Leboncoin…), que l'appli ne peut pas voir."""
+    from django.utils import timezone
+
+    c = get_object_or_404(Candidature, pk=pk)
+    if not c.lien_envoye_le:
+        c.lien_envoye_le = timezone.now()
+        c.save(update_fields=["lien_envoye_le"])
+    messages.success(request, "Lien noté comme envoyé au candidat.")
     return redirect("admin:patrimoine_candidature_change", pk)
 
 
