@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'regimes_fiscaux' %}">Réglages compta</a> › Facture électronique</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › <a href="{% url 'regimes_fiscaux' %}">Réglages compta</a> › Facture électronique</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Depuis le 1<sup>er</sup> septembre 2026, les factures de vos fournisseurs arrivent par une <b>plateforme agréée</b>. L'appli se branche sur <b>Super PDP</b> (plateforme immatriculée par la DGFiP) : chaque jour, elle va chercher les factures reçues par chaque propriétaire et les range dans <a href="{{ request.scheme }}://{{ request.get_host }}{% url 'admin:patrimoine_piececomptable_changelist' %}?a_codifier=oui">Factures › À classer</a>, avec numéro, fournisseur, date et montants lus dans la facture.</p>
 {% if nb_a_ranger %}<p class="bq-intro"><a class="button" href="{% url 'factures_recues' %}">{{ nb_a_ranger }} facture{{ nb_a_ranger|pluralize }} reçue{{ nb_a_ranger|pluralize }} attend{{ nb_a_ranger|pluralize:"ent" }} le choix du bien</a></p>{% endif %}

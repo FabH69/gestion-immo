@@ -1,7 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% load tableau_bord static %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'patrimoine/releve.css' %}">{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › {% if dossier %}<a href="{% url 'dossier_compta' dossier.code %}">{{ dossier.titre }}</a>{% else %}<a href="{% url 'tresorerie_prevision' %}">Prévision</a>{% endif %} › Relevé de banque</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › {% if dossier %}<a href="{% url 'dossier_compta' dossier.code %}">{{ dossier.titre }}</a>{% else %}<a href="{% url 'tresorerie_prevision' %}">Prévision</a>{% endif %} › Relevé de banque</div>{% endblock %}
 {% block content %}
 {% if dossier %}<p class="bq-regle rl-filtre-dossier" style="margin:0 0 8px">📁 Comptes du dossier <b>{{ dossier.titre }}</b> ({{ comptes|length }}) · <a href="?dossier=tous">voir tous les comptes</a></p>{% endif %}
 {% if not compte and dossier %}

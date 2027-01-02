@@ -42,7 +42,7 @@ table.tab-mois tr.total-ev:first-child td { border-top: 2px solid var(--border-c
 }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Revue des comptes</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › Revue des comptes</div>{% endblock %}
 {% block content %}
 <div class="titre-liste titre-compta"><h1>Revue des comptes</h1></div>
 <nav class="onglets-page" aria-label="Présentation"><a href="{{ lien_annees }}"{% if vue == "annees" %} class="actif" aria-current="page"{% endif %}>Par année</a><a href="{{ lien_mois }}"{% if vue == "mois" %} class="actif" aria-current="page"{% endif %}>Par mois</a></nav>

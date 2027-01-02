@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › <a href="{% url 'admin:patrimoine_piececomptable_changelist' %}">Factures</a> › Suivi factures électroniques</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › <a href="{% url 'admin:patrimoine_piececomptable_changelist' %}">Factures</a> › Suivi factures électroniques</div>{% endblock %}
 {% block content %}
 <p class="bq-intro">Les factures électroniques reçues par Super PDP arrivent ici. Celles dont le bien est connu vont directement dans <a href="{{ url_a_classer }}">À classer</a>. Les autres attendent que vous choisissiez le bien.
 {% if droits.admin %}<a href="{{ url_reglages }}">Régler les connexions</a>.{% endif %}</p>

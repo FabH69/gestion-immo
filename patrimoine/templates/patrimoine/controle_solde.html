@@ -15,7 +15,7 @@
 .solde-d .verrou { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 </style>{% endblock %}
 {% block content_title %}{% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › <a href="{% url 'compta_accueil' %}">Ma comptabilité</a> › Contrôle du solde</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Accueil</a> › {% include "patrimoine/_fil_ma_compta.html" %} › Contrôle du solde</div>{% endblock %}
 {% block content %}
 <div class="solde-d">
 <div class="titre-liste titre-compta"><h1>Contrôle du solde {{ annee }}</h1></div>
@@ -82,6 +82,6 @@
   {% endif %}
   {% if historique %}<p class="petit-d" style="margin-top:10px">Historique : {% for h in historique %}{{ h.annee }} verrouillée le {{ h.verrouille_le|date:"d/m/Y" }}{% if h.deverrouille_le %}, déverrouillée le {{ h.deverrouille_le|date:"d/m/Y" }}{% endif %}{% if h.verrouille %} 🔒{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 </section>
-<p class="petit-d" style="margin-top:12px"><a href="{% url 'compta_accueil' %}?annee={{ annee }}">← Ma comptabilité</a>{% if compte.mode == "releve" %} · <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a>{% endif %}</p>
+<p class="petit-d" style="margin-top:12px">{% if dossier_en_cours %}<a href="{{ dossier_en_cours.url }}">← {{ dossier_en_cours.titre }}</a> · <a href="{% url 'compta_accueil' %}?annee={{ annee }}">Mes dossiers</a>{% else %}<a href="{% url 'compta_accueil' %}?annee={{ annee }}">← Ma comptabilité</a>{% endif %}{% if compte.mode == "releve" %} · <a href="{% url 'releve_banque' %}?compte={{ compte.pk }}">Relevé de banque</a>{% endif %}</p>
 </div>
 {% endblock %}

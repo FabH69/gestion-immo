@@ -1,0 +1,1 @@
+<a href="{% url 'compta_accueil' %}">Ma comptabilité</a>{% if dossier_en_cours and dossier_en_cours.titre != libelle_regime and dossier_en_cours.code != dossier.code %} › <a href="{{ dossier_en_cours.url }}" title="Revenir au dossier sur lequel vous travaillez">{{ dossier_en_cours.titre }}</a>{% endif %}
