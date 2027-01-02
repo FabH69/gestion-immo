@@ -372,7 +372,7 @@ def resultats_recherche(q, user, par_groupe=15):
     ajouter("Garants", "baux", Garant.objects.filter(filtre(["nom", "prenom", "email"])).select_related("locataire"),
             change("garant"), lambda o: f"garant de {o.locataire}")
     ajouter("Candidatures", "relocation", Candidature.objects.filter(filtre(["nom", "prenom", "email"])).select_related("lot__bien"),
-            change("candidature"), lambda o: f"{o.lot} · {o.get_statut_display()}")
+            change("candidature"), lambda o: f"{o.lot} · {o.statut_affiche}")
     ajouter("Prêts", "finances", Pret.objects.filter(filtre(["banque", "reference", "bien__nom"])).select_related("proprietaire"),
             change("pret"), lambda o: str(o.proprietaire))
     ajouter("Syndics", "biens", Syndic.objects.filter(filtre(["nom", "ville"])), change("syndic"))

@@ -237,7 +237,7 @@ class Candidature(InfosSociete):
     """Dossier rempli par un candidat locataire via un lien personnel (sans compte)."""
 
     class Statut(models.TextChoices):
-        ENVOYEE = "envoyee", "Lien envoyé"
+        ENVOYEE = "envoyee", "En attente du dossier"  # lien à envoyer ou envoyé : voir lien_envoye_le
         RECUE = "recue", "Dossier reçu"
         RETENUE = "retenue", "Retenue"
         REFUSEE = "refusee", "Non retenue"
@@ -246,6 +246,8 @@ class Candidature(InfosSociete):
     jeton = models.CharField(max_length=40, unique=True, editable=False)
     statut = models.CharField(max_length=10, choices=Statut.choices, default=Statut.ENVOYEE)
     cree_le = models.DateTimeField("créée le", auto_now_add=True)
+    lien_envoye_le = models.DateTimeField("lien envoyé le", null=True, blank=True, editable=False,
+                                          help_text="Envoi par l'appli, ou « Marquer comme envoyé » après un envoi par Outlook, SMS…")
     recue_le = models.DateTimeField("reçue le", null=True, blank=True)
     complete_le = models.DateTimeField("dossier de bail complété le", null=True, blank=True,
                                        help_text="Seconde étape, remplie par le candidat retenu (état civil, garants détaillés, assurance, RIB)")
@@ -317,6 +319,18 @@ class Candidature(InfosSociete):
         """Candidats retenus avec la garantie Visale dont le contrat n'est pas encore complété sur visale.fr."""
         return cls.objects.filter(statut=cls.Statut.RETENUE, type_garantie="visale", visale_faite_le__isnull=True) \
             .select_related("lot__bien").order_by("cree_le")
+
+    @property
+    def lien_pas_envoye(self):
+        """Dossier pas encore reçu et lien jamais envoyé (ni par l'appli, ni noté « envoyé » à la main)."""
+        return self.statut == self.Statut.ENVOYEE and not self.lien_envoye_le
+
+    @property
+    def statut_affiche(self):
+        """Statut lisible : « Lien à envoyer » / « Lien envoyé » tant que le dossier n'est pas reçu."""
+        if self.statut == self.Statut.ENVOYEE:
+            return "Lien à envoyer" if not self.lien_envoye_le else "Lien envoyé"
+        return self.get_statut_display()
 
     def __str__(self):
         qui = (self.denomination.strip() if self.est_societe else "") or f"{self.prenom} {self.nom}".strip() or "(non remplie)"

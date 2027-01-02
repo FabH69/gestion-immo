@@ -51,6 +51,7 @@ from .relocation import (  # noqa: F401
     candidature_publique,
     creer_bail_candidature,
     envoyer_lien_candidature,
+    lien_candidature_envoye,
     lot_dpe_ademe,
     photos_zip,
     preparer_mail_candidature,
