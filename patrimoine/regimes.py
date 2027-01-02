@@ -103,7 +103,9 @@ def chiffres_bien(bien, annee):
             recettes += b["total_recettes"]
             charges += b["total_charges"]
             resultat += b["micro_imposable"] if bien.micro else b["resultat_fiscal"]
-            par_categorie[categorie_meuble(lot)] += b["total_recettes"]
+            # lot passé de la courte durée à un bail en cours d'année : chaque part compte dans sa catégorie
+            par_categorie["classe" if lot.tourisme_classe else "non_classe"] += b["recettes_courte"]
+            par_categorie["classique"] += b["recettes_classique"]
         return {"recettes": recettes, "charges": charges, "resultat": resultat, "par_categorie": par_categorie}
     return {"recettes": ZERO, "charges": ZERO, "resultat": ZERO, "par_categorie": {}}
 

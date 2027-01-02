@@ -47,7 +47,9 @@ def onglets(regime, actif, request=None):
 
 def lots_conciergerie(regime=None):
     """Logements en courte durée dont la comptabilité est tenue par rubrique (factures de conciergerie)."""
-    qs = Lot.objects.filter(exploitation="courte", bien__comptabilite__in=compta.PAR_RUBRIQUE).select_related("bien")
+    # en courte durée, ou passé depuis en location classique (historique daté) : ses dernières factures restent contrôlées
+    qs = Lot.objects.filter(Q(exploitation="courte") | Q(changements_exploitation__exploitation="courte"),
+                            bien__comptabilite__in=compta.PAR_RUBRIQUE).distinct().select_related("bien")
     return qs.filter(bien__comptabilite=regime) if regime else qs
 
 
@@ -95,7 +97,8 @@ def _pieces_liees(principale):
 
 def factures_conciergerie(regime=None):
     """Factures de conciergerie enregistrées (pièce Commission qui porte le PDF), les plus récentes d'abord."""
-    qs = PieceComptable.objects.filter(rubrique="commission", fournisseur__istartswith="concierg", bien__lots__exploitation="courte") \
+    qs = PieceComptable.objects.filter(rubrique="commission", fournisseur__istartswith="concierg") \
+        .filter(Q(bien__lots__exploitation="courte") | Q(bien__lots__changements_exploitation__exploitation="courte")) \
         .exclude(fichier="").select_related("bien").distinct()
     if regime:
         qs = qs.filter(bien__comptabilite=regime)

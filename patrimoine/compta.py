@@ -199,7 +199,9 @@ def _lien(regime, bien, rubrique, annee, sources):
     if source == "F":
         return f"{reverse('admin:patrimoine_piececomptable_changelist')}?compta={regime}&bien={bien.pk}&rubrique={rubrique}&annee={annee}"
     if source == "R":
-        lot = next((l for l in bien.lots.all() if l.exploitation == "courte"), None)
+        from .lmnp import courte_duree_dans_l_annee
+
+        lot = next((l for l in bien.lots.all() if courte_duree_dans_l_annee(l, annee)), None)
         return f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}" if lot else ""
     if source == "P":
         return f"{reverse('admin:patrimoine_pret_changelist')}?bien__id__exact={bien.pk}"

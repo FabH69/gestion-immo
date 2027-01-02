@@ -124,9 +124,11 @@ def lmnp(annee):
         if not (b["total_recettes"] or b["total_charges"] or b["amortissements"]):
             continue
         if lot.bien.micro:
-            case = ("5NG" if lot.tourisme_classe else "5NH") if lot.exploitation == "courte" else "5NI"
-            micro[case] += euros(b["total_recettes"])
-            detail_micro.append({"lot": lot, "case": case, "recettes": euros(b["total_recettes"])})
+            # lot passé de la courte durée à un bail (ou l'inverse) en cours d'année : chaque part dans sa case
+            parts = [("5NG" if lot.tourisme_classe else "5NH", b["recettes_courte"]), ("5NI", b["recettes_classique"])]
+            for case, montant in [p for p in parts if p[1]] or [parts[0] if lot.exploitation == "courte" else parts[1]]:
+                micro[case] += euros(montant)
+                detail_micro.append({"lot": lot, "case": case, "recettes": euros(montant)})
         else:
             reel.append(b)
     t = lambda k: sum((b[k] for b in reel), ZERO)

@@ -523,6 +523,86 @@ class Lot(models.Model):
             return self.designation  # « Chazay » plutôt que « Chazay – Chazay »
         return f"{self.bien.nom} – {self.designation}"
 
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        if "exploitation" in field_names:
+            instance._exploitation_chargee = instance.exploitation
+        return instance
+
+    def save(self, *args, **kwargs):
+        """Chaque changement de mode d'exploitation est gardé, daté, dans l'historique du lot (ChangementExploitation) :
+        les comptes d'une année passée suivent le mode de l'époque. La date vient de la fiche (« à partir du »),
+        sinon c'est aujourd'hui ; un changement daté dans le futur ne s'applique au lot qu'à cette date."""
+        from django.utils import timezone
+
+        ancien = getattr(self, "_exploitation_chargee", None)
+        depuis = getattr(self, "_exploitation_depuis", None)
+        super().save(*args, **kwargs)
+        historique = self.changements_exploitation
+        if not historique.exists():
+            historique.create(date=None, exploitation=ancien or self.exploitation)
+            if ancien and ancien != self.exploitation:
+                historique.create(date=depuis or timezone.localdate(), exploitation=self.exploitation)
+        elif ancien is not None and ancien != self.exploitation:
+            jour = depuis or timezone.localdate()
+            historique.filter(date=jour).delete()
+            historique.create(date=jour, exploitation=self.exploitation)
+        self._exploitation_depuis = None
+        self.aligner_exploitation()
+
+    def aligner_exploitation(self, aujourdhui=None):
+        """Met le mode d'exploitation de la fiche sur celui de l'historique à la date du jour (changement daté dans le
+        futur, ou historique corrigé à la main). Renvoie True si la fiche a changé."""
+        from django.utils import timezone
+
+        actuel = self.exploitation_au(aujourdhui or timezone.localdate())
+        self._exploitation_chargee = actuel
+        if actuel and actuel != self.exploitation:
+            Lot.objects.filter(pk=self.pk).update(exploitation=actuel)
+            self.exploitation = actuel
+            return True
+        return False
+
+    def _historique_exploitation(self):
+        return list(self.changements_exploitation.all()) if self.pk else []  # ordre : date (origine d'abord), puis saisie
+
+    def exploitation_au(self, jour):
+        """Mode d'exploitation (« courte » ou « longue ») du lot à une date, d'après l'historique des changements."""
+        historique = self._historique_exploitation()
+        if not historique:
+            return self.exploitation
+        mode = historique[0].exploitation
+        for c in historique:
+            if c.date is None or c.date <= jour:
+                mode = c.exploitation
+        return mode
+
+    def periodes_exploitation(self):
+        """[(mode, début ou None, fin ou None)] : les périodes successives de l'historique, la dernière sans fin."""
+        from datetime import timedelta
+
+        historique = self._historique_exploitation()
+        if not historique:
+            return [(self.exploitation, None, None)]
+        periodes = []
+        for i, c in enumerate(historique):
+            suivant = historique[i + 1].date if i + 1 < len(historique) else None
+            fin = suivant - timedelta(days=1) if suivant else None
+            if periodes and periodes[-1][0] == c.exploitation:
+                periodes[-1] = (c.exploitation, periodes[-1][1], fin)
+            else:
+                periodes.append((c.exploitation, c.date, fin))
+        return periodes
+
+    def en_courte_duree_pendant(self, debut, fin):
+        """Le lot était-il en courte durée, d'après son historique, à un moment entre ces deux dates ?"""
+        return any(mode == "courte" and (d is None or d <= fin) and (f is None or f >= debut)
+                   for mode, d, f in self.periodes_exploitation())
+
+    def a_ete_en_courte_duree(self):
+        return any(mode == "courte" for mode, _, _ in self.periodes_exploitation())
+
     @property
     def surface_affichee(self):
         """Surface reprise dans le bail et l'annonce : la surface au sol si elle est remplie, sinon la surface Carrez."""
@@ -594,6 +674,24 @@ class Lot(models.Model):
 
 def _chemin_photo(instance, nom):
     return f"photos/lot-{instance.lot_id}/{nom}"
+
+
+class ChangementExploitation(models.Model):
+    """Historique daté du mode d'exploitation d'un lot (courte durée ou location classique avec un bail). La première
+    ligne, sans date, est le mode d'origine ; chaque ligne suivante vaut à partir de sa date."""
+    lot = models.ForeignKey(Lot, on_delete=models.CASCADE, related_name="changements_exploitation")
+    date = models.DateField("à partir du", null=True, blank=True, help_text="Vide : mode d'origine du logement")
+    exploitation = models.CharField("mode d'exploitation", max_length=10, choices=Lot._meta.get_field("exploitation").choices)
+    cree_le = models.DateTimeField("noté le", auto_now_add=True)
+
+    class Meta:
+        ordering = [models.F("date").asc(nulls_first=True), "pk"]
+        verbose_name = "changement d'exploitation"
+        verbose_name_plural = "historique de l'exploitation"
+
+    def __str__(self):
+        mode = self.get_exploitation_display()
+        return f"{mode} à partir du {self.date:%d/%m/%Y}" if self.date else f"{mode} (à l'origine)"
 
 
 class PhotoLot(models.Model):

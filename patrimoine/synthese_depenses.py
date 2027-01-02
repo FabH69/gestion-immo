@@ -427,7 +427,9 @@ def _autres_sources(bien, annee, mois, codes):
                 for n, case in par_mois_.items():
                     if mois is None or n == mois:
                         lettres |= case["sources"] - ({"F"} if n else set())
-        lot = next((l for l in bien.lots.all() if l.exploitation == "courte"), None)
+        from .lmnp import courte_duree_dans_l_annee
+
+        lot = next((l for l in bien.lots.all() if courte_duree_dans_l_annee(l, annee)), None)
         libelles = {
             "R": ("Courte durée : commissions, ménage, consommables des réservations",
                   f"{reverse('suivi_lcd')}?lot={lot.pk}&annee={annee}" if lot else ""),

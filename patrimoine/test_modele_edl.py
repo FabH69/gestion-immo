@@ -71,7 +71,8 @@ class ModeleEtatDesLieuxTests(TestCase):
         donnees.update({f"config_{c}": "" for c in modele_edl.CODES})
         donnees.update({"bien": self.bien.pk, "designation": "Maison", "type": "maison", "exploitation": "longue",
                         "config_chambre": "2", "config_wc": "1", "config_garage": "1",
-                        "baux-TOTAL_FORMS": "0", "baux-INITIAL_FORMS": "0", "photos-TOTAL_FORMS": "0", "photos-INITIAL_FORMS": "0"})
+                        "baux-TOTAL_FORMS": "0", "baux-INITIAL_FORMS": "0", "photos-TOTAL_FORMS": "0", "photos-INITIAL_FORMS": "0",
+                        "changements_exploitation-TOTAL_FORMS": "0", "changements_exploitation-INITIAL_FORMS": "0"})
         for cle in list(donnees):
             if donnees[cle] is True:
                 donnees[cle] = "on"
@@ -164,7 +165,8 @@ class EquipementsParPieceTests(TestCase):
                         "config_cuisine": "1", "config_chambre": "1",
                         "eq__cuisine__plaques": "on", "eq__cuisine__plaques_type": "induction", "eq__cuisine__feux": "3", "eq__cuisine__four": "on",
                         "eq__chambre__radiateur": "on",
-                        "baux-TOTAL_FORMS": "0", "baux-INITIAL_FORMS": "0", "photos-TOTAL_FORMS": "0", "photos-INITIAL_FORMS": "0"})
+                        "baux-TOTAL_FORMS": "0", "baux-INITIAL_FORMS": "0", "photos-TOTAL_FORMS": "0", "photos-INITIAL_FORMS": "0",
+                        "changements_exploitation-TOTAL_FORMS": "0", "changements_exploitation-INITIAL_FORMS": "0"})
         r = self.client.post(url, donnees)
         self.assertEqual(r.status_code, 302, r.context and r.context["adminform"].form.errors)
         self.lot.refresh_from_db()

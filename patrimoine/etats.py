@@ -38,18 +38,35 @@ def versements_courte_duree(annee, proprietaire=None, regles=False):
     else:
         lignes = lignes.filter(date__year=annee)
     lignes = lignes.select_related("compte", "bien").prefetch_related("reservations_lcd__lot__bien__proprietaire").order_by("date", "pk")
-    lots_du_compte = {}
+    en_courte, lots_de = {}, {}
+
+    def premier_en_courte_duree(lots, annee):
+        """Premier lot en courte durée pendant l'année (historique daté du mode d'exploitation, réservations…)."""
+        from .lmnp import courte_duree_dans_l_annee
+
+        cle = (tuple(l.pk for l in lots), annee)
+        if cle not in en_courte:
+            en_courte[cle] = next((l for l in lots if courte_duree_dans_l_annee(l, annee)), None)
+        return en_courte[cle]
 
     def lot_par_defaut(ligne):
-        """Logement en courte durée de la ligne, sans réservation : celui de son bien, sinon des biens du compte."""
+        """Logement en courte durée de la ligne, sans réservation : celui de son bien, sinon des biens du compte, tel
+        qu'il était exploité l'année du virement (un lot passé depuis en location classique garde ses versements)."""
+        annee_ligne = ligne.date.year
         if ligne.bien_id:
-            lot = Lot.objects.filter(bien=ligne.bien, exploitation="courte").select_related("bien__proprietaire").order_by("pk").first()
+            if ("b", ligne.bien_id) not in lots_de:
+                lots_de[("b", ligne.bien_id)] = list(Lot.objects.filter(bien=ligne.bien).select_related("bien__proprietaire").order_by("pk"))
+            lots = lots_de[("b", ligne.bien_id)]
+            lot = premier_en_courte_duree(lots, annee_ligne)
             if lot:
                 return lot
-        if ligne.compte_id not in lots_du_compte:
-            lots_du_compte[ligne.compte_id] = (Lot.objects.filter(bien__in=ligne.compte.biens_geres(), exploitation="courte")
-                                               .select_related("bien__proprietaire").order_by("pk").first())
-        return lots_du_compte[ligne.compte_id]
+        if ligne.compte_id:
+            if ("c", ligne.compte_id) not in lots_de:
+                lots_de[("c", ligne.compte_id)] = list(Lot.objects.filter(bien__in=ligne.compte.biens_geres())
+                                                       .select_related("bien__proprietaire").order_by("pk"))
+            lots = lots_de[("c", ligne.compte_id)]
+            return premier_en_courte_duree(lots, annee_ligne)
+        return None
 
     resultat = []
     for ligne in lignes:
